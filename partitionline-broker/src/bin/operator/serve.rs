@@ -149,12 +149,33 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
     if config.data.join("quorum.identity").exists() {
         return Err("metadata quorum data cannot be opened as an ordinary server".into());
     }
+    let catalog_exists = config
+        .data
+        .join("catalog.journal")
+        .try_exists()
+        .map_err(|error| format!("catalog lookup: {error}"))?;
+    if !catalog_exists {
+        match fs::read_dir(config.data.join("partitions")) {
+            Ok(mut entries) => {
+                if entries
+                    .next()
+                    .transpose()
+                    .map_err(|e| format!("partition lookup: {e}"))?
+                    .is_some()
+                {
+                    return Err("missing catalog.journal for existing partitions; restore the matching catalog".into());
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("partition lookup: {error}")),
+        }
+    }
     let identity = format!(
         "partitionline-rf1-v1\n{}\n{}\n",
         config.cluster, config.broker_id
     );
     let path = config.data.join("serve.identity");
-    if !path.exists() && config.data.join("catalog.journal").exists() {
+    if !path.exists() && catalog_exists {
         return Err("existing catalog has no server identity; refusing adoption".into());
     }
     match OpenOptions::new().write(true).create_new(true).open(&path) {

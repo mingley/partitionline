@@ -1,8 +1,47 @@
 # Next work
 
-Updated 20 November 2026. Use the latest stable Rust. The
+Updated 2 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
+
+The goal is the fastest fully featured, production-ready Kafka client **and**
+broker. Track client interoperability, broker recovery and comparative
+performance independently. Published client baseline: 0.2.0. Main contains
+0.2.1 preparation. Qualify each small crate update on its exact candidate.
+
+## Wire and recovery priorities
+
+The RF1 plaintext operator advertises Produce 3–13, Fetch 4–6, ListOffsets
+1–3, Metadata 0–13, ApiVersions 0–4, CreateTopics 2–4 and DeleteTopics 1–6.
+The process test exercises ApiVersions v0, Metadata v1, CreateTopics v4,
+Produce v3 and Fetch v4, including readback after restart. For each remaining
+range, compare the minimum, maximum and unsupported versions against pinned
+Apache brokers (4.1.2, 4.2.1, 4.3.1), then record negotiated versions,
+per-partition errors and readback with Java and librdkafka clients. Track
+Kafka 4.4 as a separate compatibility target.
+[Process test](../../partitionline-broker/tests/operator_server.rs) ·
+[Apache wire schemas](https://kafka.apache.org/43/design/protocol/)
+
+1. Preserve acknowledged RF1 data during recovery. The operator now refuses
+   startup before creating a replacement catalog when partition files remain.
+   On Linux x86_64 the process test failed on `bbc087a` because startup
+   created an empty journal. With the guard, it passed after restoring the
+   original catalog and comparing the Fetch response byte for byte. A local
+   librdkafka 2.16.0 peer also created a topic, produced with acks=1 and
+   idempotence off, and fetched the original value at offset 0 by direct
+   assignment after restoration.
+   Next, exercise incomplete backups, abrupt process death and rolling upgrades.
+2. Qualify replicated acknowledgments and leader failover before extending
+   durability claims. Record client-visible offsets and errors alongside ISR,
+   high watermark and recovery diagnostics. Follow with group rebalances,
+   transaction-marker recovery, read-committed isolation and SASL renewal.
+3. Triage dependency PR failures separately. PR 125's ListOffsets generator
+   hit an HTTP 404. PR 126 exceeded a macOS scheduling bound in offset commit
+   validation. PR 123 recorded a different macOS bound and a Windows consumer
+   exit (0xc00000fd). Reproduce those failures on their respective targets.
+   [PR 125](https://github.com/mingley/partitionline/pull/125) ·
+   [PR 126](https://github.com/mingley/partitionline/pull/126) ·
+   [PR 123](https://github.com/mingley/partitionline/pull/123)
 
 ## Client
 
@@ -68,6 +107,14 @@ missed the limit. Repeat the codec checks on the release candidate.
 [LZ4 trace](../evidence/client/lz4-main-decode-20261119/linked-code.md) ·
 [Record parser](../evidence/client/record-slice-20261120/README.md) ·
 [Frame reader](../evidence/client/lz4-input-slice-20261120/README.md)
+
+For client comparisons, hold the Apache broker fixed and vary the client.
+For broker comparisons, hold the real client and offered load fixed and vary
+the server. Pin records, partitions, batching, codec, acknowledgments, ISR,
+fsync policy and security. Report producer throughput, consumer throughput,
+open-loop p50/p95/p99/p99.9 latency, errors and resource use with repeated
+paired runs and verified record histories. Keep RF1 comparisons in their own
+profile until replicated behavior matches.
 
 Run matched client and broker cases on a
 controlled x86_64 host, with equal durability and security settings, raw

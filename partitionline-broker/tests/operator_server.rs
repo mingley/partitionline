@@ -247,6 +247,21 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
         .unwrap();
     assert!(!wrong.status.success());
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("identity does not match"));
+    let catalog = data.join("catalog.journal");
+    let backup = data.join("saved-catalog");
+    fs::rename(&catalog, &backup).unwrap();
+    // Occupy the port so a regression that accepts the store also exits.
+    let occupied = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let missing = Command::new(env!("CARGO_BIN_EXE_operator"))
+        .args(args(&data, port, "operator-test"))
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(!catalog.exists(), "startup created a replacement catalog");
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing catalog.journal"));
+    drop(occupied);
+    fs::rename(backup, catalog).unwrap();
+
     let restarted = start(&data, port);
     assert_advertised_profile(port);
     assert_eq!(exchange(port, fetch_request), before);

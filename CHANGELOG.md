@@ -7,6 +7,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Fixed
+
+- The RF1 broker operator refuses to create an empty catalog when partition
+  files survive a missing catalog. Its startup error directs the operator to
+  restore the matching catalog.
+
 ## [0.2.1] - 2026-11-20
 
 ### Fixed
