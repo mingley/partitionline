@@ -9,7 +9,7 @@ asynchronous Rust Kafka client. The standalone RF1 server lives in
 | --- | --- |
 | Choose a client or broker task | [Current priorities](docs/plan/next-work.md), [task registry](docs/plan/tasks.json) and [task selection](docs/plan/README.md#find-ready-work) |
 | See what works with real peers | [Support matrix](docs/support.md), [feature registry](tests/conformance/features.json) and [current results](docs/STATUS.md) |
-| Exercise the product | [Client and broker quickstart](README.md#run-the-client-and-broker-locally) and [broker recovery](docs/broker-operations.md) |
+| Exercise the product | [Client and broker quickstart](README.md#run-the-client-and-broker-locally) and [RF1 snapshot checksums, recovery and rollback](docs/broker-operations.md#back-up-and-verify-a-stopped-kafka-server) |
 | Find the relevant code and tests | [Client design](docs/design.md), [broker README](partitionline-broker/README.md), [schema README](partitionline-schema/README.md) and [contributor commands](CONTRIBUTING.md) |
 | Check a speed or release claim | [Benchmark contract](docs/benchmark-contract.md), [measured client and broker runs](docs/evidence/perf/rf1-client-broker-20261203/README.md) and [release guide](docs/RELEASE.md) |
 

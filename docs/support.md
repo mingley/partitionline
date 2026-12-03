@@ -28,22 +28,24 @@ older 3.9.1 and 4.1.0 smoke runs are historical coverage.
 
 ## What the standalone broker accepts
 
-On 3 December 2026, ApiVersions v0 returned 75 API keys from stock Apache
-Kafka 4.3.1 and seven from Partitionline's plaintext RF1 `operator serve`.
+On 3 December 2026, ApiVersions v0 returned 77 API keys from stock Apache
+Kafka 4.4.0, 75 from Apache 4.3.1 and seven from the plaintext RF1
+`operator serve`. [Complete listener comparison](https://github.com/mingley/partitionline/blob/efe52a2c0f48754e9c9b9a6a5ba463046f967474/docs/evidence/client/apache-4.4.0-20261203/wire-ranges.csv)
+
 The listener columns report the advertised ranges. The client column gives
 the versions available in source. Each connection negotiates the range shared
 with its peer.
 [Live version snapshots](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/api-versions.json) · [Client API and behavior coverage](gaps.md)
 
-| API (key) | Partitionline client source | Apache 4.3.1 listener | Partitionline RF1 listener | Use on RF1 |
-| --- | --- | --- | --- | --- |
-| Produce (0) | 3–13 | 0–13 advertised | 3–13 | Ordinary record batches, RF1 acknowledgments |
-| Fetch (1) | 4–18 | 4–18 | 4–6 | Direct assignment, full fetch by topic name |
-| ListOffsets (2) | 1–11 | 1–11 | 1–3 | Earliest and latest offsets |
-| Metadata (3) | 0–13 | 0–13 | 0–13 | Topic discovery and partition leader |
-| ApiVersions (18) | 0–4 | 0–4 | 0–4 | Per-API version negotiation |
-| CreateTopics (19) | 0–7 | 2–7 | 2–4 | Local RF1 topics |
-| DeleteTopics (20) | 0–6 | 1–6 | 1–6 | Local topic deletion |
+| API (key) | Partitionline client source | Apache 4.3.1 listener | Apache 4.4.0 listener | Partitionline RF1 listener | Use on RF1 |
+| --- | --- | --- | --- | --- | --- |
+| Produce (0) | 3–13 | 0–13 advertised | 0–13 advertised | 3–13 | Ordinary record batches, RF1 acknowledgments |
+| Fetch (1) | 4–18 | 4–18 | 4–18 | 4–6 | Direct assignment, full fetch by topic name |
+| ListOffsets (2) | 1–11 | 1–11 | 1–11 | 1–3 | Earliest and latest offsets |
+| Metadata (3) | 0–13 | 0–13 | 0–13 | 0–13 | Topic discovery and partition leader |
+| ApiVersions (18) | 0–4 | 0–4 | 0–5 | 0–4 | Per-API version negotiation |
+| CreateTopics (19) | 0–7 | 2–7 | 2–7 | 2–4 | Local RF1 topics |
+| DeleteTopics (20) | 0–6 | 1–6 | 1–6 | 1–6 | Local topic deletion |
 
 Apache 4.3.1 lists Produce v0 for negotiation compatibility with older
 librdkafka clients. Its request schema begins at v3. The version table
@@ -53,8 +55,12 @@ both ends of each shared range still requires peer tests.
 
 Rust's Admin and round-trip examples create a topic, produce and fetch by
 offset on the standalone listener. An independent librdkafka 2.16.0 producer
-and assigned consumer checked acknowledged RF1 data after restore. Apache's
-Java 4.3.1 client checked contiguous offsets and full payloads for each timed
+and assigned consumer checked acknowledged RF1 data after a single missing
+journal was restored. The operator process test also checks an abrupt exit
+after acknowledgment. Use the stopped-snapshot digest to check a restored
+generation before startup. [RF1 backup and restore](broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
+
+Apache's Java 4.3.1 client checked contiguous offsets and full payloads for each timed
 run. On Apache, the current-broker profiles below additionally exercise
 consumer groups and transactions. The RF1 listener omits the group coordinator,
 transaction and SASL APIs, including JoinGroup (Apache v0–9), OffsetCommit

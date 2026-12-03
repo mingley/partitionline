@@ -43,14 +43,50 @@ The archive, file inventory, checksums, toolchain versions, and command logs
 are written to `target/broker-package`. The CI check uses Linux x86_64 on the
 latest stable Rust.
 
-Backup and restore here cover the admin journal. For Kafka serving, the
-RF1 listener stores the topic-to-ID mapping in `catalog.journal` and record
-data in `partitions/`. Stop the listener before copying its data directory
-and restore the identity, catalog and partition directory from the same copy.
-Startup refuses a catalog without its partition directory, or partition files
-without their catalog. Check an acknowledged offset and payload with a
-manually assigned consumer after restoring. Individual missing journals and
-copies taken during writes still require separate integrity checks.
+## Back up and verify a stopped Kafka server
+
+The RF1 listener records cluster and broker identity in `serve.identity`, topic
+IDs in `catalog.journal`, and acknowledged batches in `partitions/`. Its
+hidden `.partition-inventory-v1/` directory registers journals on first use.
+A topic partition that has never received a write can have no journal.
+
+Stop the listener, keep it stopped during the copy, and keep the expected
+checksum separately from the data. From the broker crate directory, these
+commands use the operator built above and a new backup destination.
+
+```sh
+./target/debug/operator snapshot-checksum --data ./broker-data > ./original.sha256
+cp -a ./broker-data ./broker-backup
+./target/debug/operator snapshot-checksum --data ./broker-backup --expect "$(cat ./original.sha256)"
+```
+
+Run the last command against the restored directory before starting it.
+The command acquires the same exclusive lock as the listener. It streams
+SHA-256 over the identity, catalog and every registered journal in filename
+order. It validates that the inventory and journal filenames agree. The file
+names and lengths are part of the digest, so an old journal with a valid
+header and the same topic ID changes the result. The digest covers the
+serving state. The separate admin journal uses the `backup` and `restore`
+commands above.
+
+On startup the operator checks for missing or empty registered journals,
+a missing inventory or catalog, and unregistered journals containing
+records. It refuses the affected directory before opening a listener.
+Restore the matching files and verify the checksum. After startup, read an
+acknowledged offset and value through a manually assigned consumer.
+
+### Upgrade an existing RF1 directory
+
+Keep a stopped copy before the first upgrade. On first startup the new
+operator registers the journals present on disk, then marks the identity
+before accepting connections. Older binaries reject the upgraded identity.
+Use the retained pre-upgrade copy for rollback. Missing files from before
+registration cannot be inferred from that directory. A trusted checksum
+taken at backup time also detects a journal and its registration lost
+together, and distinguishes generations whose journals are individually
+valid. A matching checksum establishes byte identity with that snapshot.
+Verify the expected topic IDs, offsets and values to establish what the
+snapshot contained.
 
 ## Capacity
 

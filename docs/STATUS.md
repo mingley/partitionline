@@ -9,6 +9,22 @@ single-node profile.
 
 ## Client
 
+- On a fresh Apache Kafka 4.4.0 broker, Rust Admin created a topic, the
+  round-trip example verified offset 0, and the transaction example committed
+  offset 1. An independent librdkafka producer aborted offset 3. Readers
+  reached high watermark 5 and saw offsets 0/1 with committed isolation
+  and 0/1/3 with uncommitted isolation. All payloads matched.
+  [4.4.0 receipt, version ranges and reproduction](https://github.com/mingley/partitionline/blob/efe52a2c0f48754e9c9b9a6a5ba463046f967474/docs/evidence/client/apache-4.4.0-20261203/README.md)
+
+- On `e5f31225`, cancelling assignment in a large decoded queue left 4,096
+  charged bytes for 2,048 live bytes. Regression checks now cancel twice,
+  compare the charge with live records and fetch all 2,048 unaffected records
+  in order. A separate test keeps 2,047 assigned framed queues through
+  cancellation during key discovery and frame cleanup. Cancelling a public
+  `assign_many` after the peer received Metadata also used to lose the prior
+  assignment. Its position, leader epoch and topic identity now survive.
+  [Consumer regression cases](https://github.com/mingley/partitionline/commit/35ec92b4c78782169931dcbd5220dfba313017b7)
+
 - At `e63b8829`, the Windows caller responsiveness test measured 80.63 ms
   against an 80 ms limit on a fixture with 500,000 successful replica log
   directory rows. The revised Admin path keeps only errors and skips the
@@ -58,6 +74,15 @@ single-node profile.
   declares support through v12. [Metadata checks](https://github.com/mingley/partitionline/actions/runs/44648227549)
 
 ## Broker
+
+- With only one partition journal missing on `e5f31225`, librdkafka 2.16.0
+  received offset 0 for a replacement value. The revised operator refused
+  that copy, then returned the original value at offset 0 and acknowledged
+  the next write at offset 1 after restoration. The process regression also
+  covers an abrupt exit immediately after acknowledgment, legacy registration
+  and an interrupted identity upgrade. The offline snapshot checksum detects
+  a stale journal with the correct topic ID and a missing journal/marker pair.
+  [Backup, verification and rollback](broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
 
 - With an intact catalog but a missing partition directory, the previous
   server acknowledged a different value at a previously used offset.

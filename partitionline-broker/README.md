@@ -45,18 +45,17 @@ port. `--sync-concurrency` limits simultaneous partition syncs per storage actor
 the actor shuts down. A single partition syncs on the actor. Each helper
 requests a 256 KiB stack, with up to three helpers at the default setting.
 
-When restoring a stopped listener, keep `serve.identity`, `catalog.journal`
-and the entire `partitions/` directory from the same copy. Partition journals
-belong to topic IDs recorded in that catalog. If startup reports a missing
-catalog or partition directory, restore the matching files before restarting.
-Creating an empty directory by hand can make previously acknowledged offsets
-appear available for reuse. The startup check detects a missing directory;
-it cannot detect every missing file inside an existing directory.
+For a Kafka backup, stop the listener and copy the entire data directory,
+including hidden entries. Run `operator snapshot-checksum --data DIR`
+before the copy. Keep its output separately. Before starting the restored
+directory, run `operator snapshot-checksum --data RESTORED --expect DIGEST`.
+The command checks the identity, catalog and registered partition journals.
+Startup also refuses a missing registered journal. On first upgrade the
+operator registers the files present and marks its identity. Keep a stopped
+pre-upgrade copy for rollback with an older binary.
 
-The other operator commands configure a separate on-disk admin journal. Their
-backup and restore commands cover that admin journal only; they do not back up
-the listener's catalog or partition journals. See
-[broker operations](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/docs/broker-operations.md).
+The separate admin journal has its own `backup` and `restore` commands.
+[Broker operations](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/docs/broker-operations.md)
 
 The embedded Raft runtime's `Handle::propose` rejects an empty or oversized
 record and also rejects a `Vec` whose allocation capacity exceeds the largest

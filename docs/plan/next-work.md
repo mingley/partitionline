@@ -11,28 +11,44 @@ performance independently. Published client baseline: 0.2.0. Main contains
 
 ## Wire and recovery priorities
 
-Stock Apache Kafka 4.3.1 advertised 75 API keys on a live plaintext listener.
-The RF1 operator advertised seven. The support matrix records every shared API
+Fresh Apache Kafka 4.4.0 advertised 77 API keys on a live plaintext listener.
+Apache 4.3.1 advertised 75 and the RF1 operator advertised seven. The support matrix records every shared API
 range, client-side version support and the real peer checks. Compare each
 minimum, maximum and unsupported version, including per-partition errors and
 verified side effects. Use the pinned 4.1.2, 4.2.1 and 4.3.1 profiles for
-regressions and add 4.4 as a distinct qualification target.
+regressions. The new 4.4.0 smoke verified Rust Admin, Produce, Fetch and a
+committed transaction. Independent librdkafka readers reached offset 5 with
+the expected committed and aborted histories. Add a digest-pinned 4.4.0
+profile for groups, share delivery and the full transaction suite.
+[4.4.0 live results and 77-key comparison](../evidence/client/apache-4.4.0-20261203/README.md) ·
 [Wire matrix](../support.md#what-the-standalone-broker-accepts) ·
 [Raw ApiVersions replies](../evidence/perf/rf1-client-broker-20261203/api-versions.json) ·
+[Machine-readable Apache message inventory](../../tests/conformance/broker/api-matrix.json) ·
+[Local handler profiles and fixture hashes](../../tests/conformance/broker/implemented-api-versions.json) ·
 [Apache protocol](https://kafka.apache.org/43/design/protocol/)
 
 | Priority | Implemented or observed | Next behavioral milestone |
 | --- | --- | --- |
-| Acknowledged RF1 recovery | Startup now rejects partition files without a catalog and a catalog without its partition directory. On the prior implementation, removing that directory let the next Produce reuse offset zero for different data. After restoration, the operator test and librdkafka read back the original record and the next Produce advanced to offset one. | Detect individual missing partition journals and mismatched backup generations. Compare offsets, payloads and topic IDs after abrupt exit and restore. |
+| Acknowledged RF1 recovery | At `e5f31225`, removing one journal from a stopped server allowed librdkafka to receive offset 0 twice for different payloads. The operator registers materialized journals before ack and refuses single-file loss. The process test covers empty journals, catalog loss, migration, abrupt exit after ack, and continued offsets. An offline snapshot checksum detects an older valid journal or loss of both journal and marker. | Qualify copy/restore on independent filesystems, power loss and upgrade/rollback across versions. Verify topic IDs and independent histories under injected sync failures. |
 | Client group reliability | Native Windows failed during interval auto-commit on `bbc087a0`. Linux reproduced the subprocess overflow with a 768 KiB stack. The new polling future passed there and on [native Windows with default features](https://github.com/mingley/partitionline/actions/runs/47168448354/job/144474923525) at `51853179`. | Require the exact candidate’s native default and tracing runs. Keep cancellation and failed-commit offset cases. |
-| Manual consumer cancellation | Cancelling a public assignment during a queue scan and retrying returned only 1,023 of 2,998 unaffected records on `51853179`. The scan now preserves the unvisited runs and restores delivery order on cancellation. | Extend cancellation tests to the separate record-queue and accounting phases of reassignment, including broker faults and repeated retries. |
+| Manual consumer cancellation | A 4,096-record reassignment on `e5f31225` charged 4,096 bytes after only 2,048 remained. Repeated cancellation now preserves record order and live byte charges. Retained frames survive interrupted pruning, and a bulk Metadata wait preserves the old position and topic identity. | Exercise cancellation with broker disconnects, coordinator failover and ambiguous offset commits against Apache. Verify delivered positions, group epochs and read-committed visibility after restart. |
 | Admin response latency | The [native Windows check](https://github.com/mingley/partitionline/actions/runs/47173929905/job/144494816894) at `e63b8829` exceeded its 80 ms bound on 500,000 successful replica directory rows. The client now indexes only failures. Java and Rust Admin agreed on success and `LOG_DIR_NOT_FOUND` against Apache 4.3.1. | Keep the native bound. Measure responsiveness on a wide error-heavy response with a recorded error fraction. |
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
 
+[Independent RF1 recovery probe](../evidence/broker/rf1-snapshot-20261203/README.md) ·
 [Operator process test](../../partitionline-broker/tests/operator_server.rs) ·
 [Broker operations](../broker-operations.md) · [Client capabilities](../gaps.md)
+
+The previous candidate `e5f31225` passed all 27 required CI jobs, including
+native platforms and the three Apache profiles. Local default and all-feature
+release runs also saw intermittent 80 ms responsiveness failures on a shared
+host. Keep the workload, time bound and exact candidate visible in each run.
+The release script builds the two executable fixtures required by its CLI
+tests and uses the native CI test-thread setting by default. The coordinator
+refusal and timeout cases now reserve and order both loopback sockets.
+[Qualified previous CI](https://github.com/mingley/partitionline/actions/runs/47179545796)
 
 Six open dependency PRs and no open issues were visible on 3 December. PR 123
 and main both recorded the Windows consumer exit `0xc00000fd`. PR 125's
@@ -77,7 +93,9 @@ timing bounds. Retain those separate failures when updating their dependencies.
   At `51853179`, an operator installed from the default archive refused an
   incomplete RF1 restore. librdkafka verified the restored value at offset 0
   and the next write at offset 1. Repeat with both installed feature profiles,
-  security, abrupt shutdown and mixed-version upgrades.
+  security and mixed-version upgrades. Run the stopped-snapshot checksum on
+  the source and on a restored copy, including deliberately mixed journal
+  generations. [Restore and rollback procedure](../broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
   [Broker archive](../evidence/broker/archive-20261120/README.md)
 - Verify process-wide bounds with real contention, overload, graceful shutdown,
   mixed-version upgrades, backup and restore. The benchmark plan depends on the

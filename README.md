@@ -229,8 +229,8 @@ produces a record and fetches its value by the acknowledged offset. A fresh
 topic prints `ok partitionline-0@0 bytes=14`. Stop the listener with Ctrl-C.
 For an existing Kafka cluster, set `KAFKA_BOOTSTRAP` and `KAFKA_TOPIC` on
 the client commands. Group and transaction examples require a broker with
-those APIs. See [broker storage and recovery](docs/broker-operations.md) and
-[protocol support](docs/support.md).
+those APIs. To verify a stopped broker backup before restarting it, use
+`operator snapshot-checksum`. [Recovery and rollback](docs/broker-operations.md#back-up-and-verify-a-stopped-kafka-server) · [Protocol support](docs/support.md)
 
 ## Examples
 

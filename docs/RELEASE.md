@@ -44,7 +44,10 @@ retain queued records across
 cancellation and yield during large reservation scans. Group consumers use
 less stack when Fetch overlaps an interval commit. Manual consumers retain
 buffered records for unaffected partitions when an assignment is cancelled
-during queue pruning and retried. TLS uses the application's
+during queue pruning and retried. Decoded records and retained Fetch frames
+keep their exact byte charges across cancellation. If an application's
+`assign_many` is cancelled waiting for Metadata, it can still inspect its
+previous assignment and position. TLS uses the application's
 installed provider when present. Admin replica log directory moves avoid
 building an error index for successful results. Batch sizing and
 independent-block LZ4 decoding reduce intermediate work. The changelog
@@ -52,6 +55,11 @@ lists dependency and wire fixture changes. Applications already using
 `partitionline = "0.2"` can
 select the patch through their lockfile after publication.
 [Changelog](../CHANGELOG.md#021---2026-11-20) · [API stability](api-stability.md)
+
+A separate Apache 4.4.0 smoke verified Admin topic creation, a Produce/Fetch
+round trip and independent visibility of a committed Rust transaction. The
+pinned release matrix exercises broader behavior on 4.1.2, 4.2.1 and 4.3.1.
+[4.4.0 observations](https://github.com/mingley/partitionline/blob/efe52a2c0f48754e9c9b9a6a5ba463046f967474/docs/evidence/client/apache-4.4.0-20261203/README.md)
 
 The patch milestone is a green exact-commit main CI, including the native
 Windows auto-commit regression, a verified client archive with four consumer

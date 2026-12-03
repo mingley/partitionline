@@ -22,7 +22,7 @@ the [client and broker support matrix](support.md) or the
 | I want to | Start here |
 | --- | --- |
 | Start the single-node server and verify an acknowledged record | [Run the client and broker locally](../README.md#run-the-client-and-broker-locally) |
-| Inspect storage, backup and restore | [Broker operator guide](broker-operations.md) and [broker crate README](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md) |
+| Verify a stopped RF1 backup, detect missing journals or roll back an upgrade | [Snapshot checksum and recovery](broker-operations.md#back-up-and-verify-a-stopped-kafka-server) and [broker crate README](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md) |
 | Check a Kafka API before choosing a deployment | [Client, Apache and RF1 wire matrix](support.md#what-the-standalone-broker-accepts), [wire versions](wire-versions.md) and [capability gaps](gaps.md) |
 | Use Avro, JSON Schema or Protobuf | [Schema Registry companion](schema-companion.md) |
 

@@ -12,7 +12,16 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - The experimental RF1 broker refuses startup if partition files remain
   without their catalog, or a catalog remains without its partition directory.
   The latter case previously let a producer receive an already acknowledged
-  offset for a different record. Restore both from the same stopped listener.
+  offset for a different record. The operator now also registers each partition
+  journal before its first acknowledged write and refuses missing registered
+  journals on restart. Keep a stopped pre-upgrade copy for rollback.
+
+### Added
+
+- The experimental broker's `operator snapshot-checksum` reads stopped RF1
+  serving data and verifies a restored copy against its original SHA-256
+  digest. This detects mixed generations and a journal lost along with its
+  registration.
 
 ## [0.2.1] - 2026-11-20
 
@@ -21,6 +30,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - Cancelling a manual consumer assignment while it scans a large buffered
   delivery queue preserves the order and availability of records for other
   partitions. Retrying the assignment and fetching returns those records.
+  Repeated cancellation now keeps decoded and framed byte charges consistent.
+  Cancelling `assign_many` during Metadata keeps the previous assignment,
+  position, topic ID and leader epoch.
 - Group polling uses less stack when a Fetch overlaps a periodic offset
   commit. Both requests still run concurrently. The change preserves manual
   commits, timeout behavior and which delivered offsets are eligible.
