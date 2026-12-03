@@ -42,7 +42,9 @@ The group polling fix needs no configuration changes. The default Cargo
 features and minimum Rust version (1.99) carry over from 0.2.0. Producers
 retain queued records across
 cancellation and yield during large reservation scans. Group consumers use
-less stack when Fetch overlaps an interval commit. TLS uses the application's
+less stack when Fetch overlaps an interval commit. Manual consumers retain
+buffered records for unaffected partitions when an assignment is cancelled
+during queue pruning and retried. TLS uses the application's
 installed provider when present. Batch sizing and independent-block LZ4
 decoding reduce intermediate work. The changelog lists dependency and wire
 fixture changes. Applications already using `partitionline = "0.2"` can
@@ -54,8 +56,10 @@ Windows auto-commit regression, a verified client archive with four consumer
 feature profiles and a successful release rehearsal. Registry confirmation
 belongs to the subsequent publication step. Benchmark results and production
 qualification are tracked independently. The broker recovery fixes ship in
-the source checkout. Its first crate release still needs an installed
-listener proof, an explicit support scope and its own publication workflow.
+the source checkout. The default archived operator passed an RF1
+restore and readback check at `51853179`. Its first crate release still needs
+both installed feature profiles, a defined support scope and its own
+publication workflow.
 The schema companion has a separate archive and qualification track.
 [Validation status](STATUS.md) · [Broker recovery](broker-operations.md)
 

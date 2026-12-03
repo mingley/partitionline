@@ -9,12 +9,17 @@ single-node profile.
 
 ## Client
 
+- Cancelling and retrying a manual assignment on `51853179` let the next
+  Fetch return only 1,023 of 2,998 buffered records from unaffected
+  partitions. With the revised scan, the same public calls returned all
+  2,998 in their original interleaved order and released their buffer charge.
+  [Regression and fix](https://github.com/mingley/partitionline/commit/98e713e1a881882701d170f433bd96a485c19b71)
 - The Linux verifiable consumer reproduced a stack overflow in the interval
   auto-commit path under a 768 KiB stack limit. The revised group polling
   code passed the same end-to-end case and the existing close/commit and CLI
-  suites. The failure on the previous main was on native Windows. The release
-  gate requires a native run on the candidate.
-  [Windows failure](https://github.com/mingley/partitionline/actions/runs/44678700295/job/136096626936) · [Group change](https://github.com/mingley/partitionline/commit/37561e42b4edc91a6fe85f660b08fe17bba71880)
+  suites. The native Windows default-feature run also passed at `51853179`.
+  The patch release requires both native profiles on its exact candidate.
+  [Windows failure](https://github.com/mingley/partitionline/actions/runs/44678700295/job/136096626936) · [Native candidate check](https://github.com/mingley/partitionline/actions/runs/47168448354/job/144474923525) · [Group change](https://github.com/mingley/partitionline/commit/37561e42b4edc91a6fe85f660b08fe17bba71880)
 
 - Kafka 4.3.1 verified 3,072 producer receipts under each of default and all
   features. After flush and close, Apache's Java tools checked all 3,840
@@ -51,6 +56,9 @@ single-node profile.
   original record and appends at the next offset. The public listener's seven
   advertised APIs and the current Apache baseline are in the [support matrix](support.md#what-the-standalone-broker-accepts).
   [Recovery change](https://github.com/mingley/partitionline/commit/dbe876365c21185a846216787dcb663f58998e42)
+- At `51853179`, a locked installation from the broker crate archive passed
+  the same incomplete-restore and readback check using librdkafka 2.16.0.
+  [Archive CI](https://github.com/mingley/partitionline/actions/runs/47168448511) · [Operator steps](broker-operations.md)
 
 - The RF1 broker can pace Produce on an opt-in plaintext listener. Client
   labels share bounded buckets across connections. Stable Rust passed 826
