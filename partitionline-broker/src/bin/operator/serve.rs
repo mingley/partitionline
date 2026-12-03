@@ -154,22 +154,31 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
         .join("catalog.journal")
         .try_exists()
         .map_err(|error| format!("catalog lookup: {error}"))?;
-    if !catalog_exists {
-        match fs::read_dir(config.data.join("partitions")) {
-            Ok(mut entries) => {
-                if entries
+    let partitions = config.data.join("partitions");
+    let create_partitions = match fs::read_dir(&partitions) {
+        Ok(mut entries) => {
+            if !catalog_exists
+                && entries
                     .next()
                     .transpose()
-                    .map_err(|e| format!("partition lookup: {e}"))?
+                    .map_err(|error| format!("partition lookup: {error}"))?
                     .is_some()
-                {
-                    return Err("missing catalog.journal for existing partitions; restore the matching catalog".into());
-                }
+            {
+                return Err(
+                    "missing catalog.journal for existing partitions; restore the matching catalog"
+                        .into(),
+                );
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("partition lookup: {error}")),
+            false
         }
-    }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if catalog_exists {
+                return Err("missing partitions directory for existing catalog.journal; restore the matching partition data".into());
+            }
+            true
+        }
+        Err(error) => return Err(format!("partition lookup: {error}")),
+    };
     let identity = format!(
         "partitionline-rf1-v1\n{}\n{}\n",
         config.cluster, config.broker_id
@@ -184,10 +193,6 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
                 .map_err(|error| format!("identity write: {error}"))?;
             file.sync_all()
                 .map_err(|error| format!("identity sync: {error}"))?;
-            #[cfg(unix)]
-            File::open(&config.data)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| format!("identity directory sync: {error}"))?;
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             let mut actual = Vec::new();
@@ -199,6 +204,18 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
             }
         }
         Err(error) => return Err(format!("identity open: {error}")),
+    }
+    // Make the identity and partition directory durable before the router can
+    // create the catalog. A restart can then distinguish initialization from
+    // reopening a catalog whose partition directory has disappeared.
+    if create_partitions {
+        fs::create_dir(&partitions).map_err(|error| format!("create partitions: {error}"))?;
+    }
+    #[cfg(unix)]
+    if !catalog_exists {
+        File::open(&config.data)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| format!("data directory sync: {error}"))?;
     }
     Ok(lock)
 }

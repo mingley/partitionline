@@ -44,7 +44,13 @@ are written to `target/broker-package`. The CI check uses Linux x86_64 on the
 latest stable Rust.
 
 Backup and restore here cover the admin journal. For Kafka serving, the
-catalog and partition journals need a separate backup workflow.
+RF1 listener stores the topic-to-ID mapping in `catalog.journal` and record
+data in `partitions/`. Stop the listener before copying its data directory
+and restore the identity, catalog and partition directory from the same copy.
+Startup refuses a catalog without its partition directory, or partition files
+without their catalog. Check an acknowledged offset and payload with a
+manually assigned consumer after restoring. Individual missing journals and
+copies taken during writes still require separate integrity checks.
 
 ## Capacity
 

@@ -259,12 +259,27 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
     assert!(!missing.status.success());
     assert!(!catalog.exists(), "startup created a replacement catalog");
     assert!(String::from_utf8_lossy(&missing.stderr).contains("missing catalog.journal"));
-    drop(occupied);
     fs::rename(backup, catalog).unwrap();
+
+    let partitions = data.join("partitions");
+    let saved = data.join("saved-partitions");
+    fs::rename(&partitions, &saved).unwrap();
+    let missing = Command::new(env!("CARGO_BIN_EXE_operator"))
+        .args(args(&data, port, "operator-test"))
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(!partitions.exists(), "startup recreated missing partitions");
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing partitions directory"));
+    fs::rename(saved, partitions).unwrap();
+    drop(occupied);
 
     let restarted = start(&data, port);
     assert_advertised_profile(port);
     assert_eq!(exchange(port, fetch_request), before);
+    let appended = exchange(port, produce_request);
+    assert_eq!(i16::from_be_bytes(appended[23..25].try_into().unwrap()), 0);
+    assert_eq!(i64::from_be_bytes(appended[25..33].try_into().unwrap()), 1);
     stop(restarted);
     fs::remove_dir_all(data).unwrap();
 }

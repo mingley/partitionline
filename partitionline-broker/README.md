@@ -45,6 +45,14 @@ port. `--sync-concurrency` limits simultaneous partition syncs per storage actor
 the actor shuts down. A single partition syncs on the actor. Each helper
 requests a 256 KiB stack, with up to three helpers at the default setting.
 
+When restoring a stopped listener, keep `serve.identity`, `catalog.journal`
+and the entire `partitions/` directory from the same copy. Partition journals
+belong to topic IDs recorded in that catalog. If startup reports a missing
+catalog or partition directory, restore the matching files before restarting.
+Creating an empty directory by hand can make previously acknowledged offsets
+appear available for reuse. The startup check detects a missing directory;
+it cannot detect every missing file inside an existing directory.
+
 The other operator commands configure a separate on-disk admin journal. Their
 backup and restore commands cover that admin journal only; they do not back up
 the listener's catalog or partition journals. See

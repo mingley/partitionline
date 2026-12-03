@@ -9,9 +9,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
-- The RF1 broker operator refuses to create an empty catalog when partition
-  files survive a missing catalog. Its startup error directs the operator to
-  restore the matching catalog.
+- The experimental RF1 broker refuses startup if partition files remain
+  without their catalog, or a catalog remains without its partition directory.
+  The latter case previously let a producer receive an already acknowledged
+  offset for a different record. Restore both from the same stopped listener.
 
 ## [0.2.1] - 2026-11-20
 
