@@ -1,0 +1,30 @@
+[
+  {
+    "repeat": 1,
+    "peer": "apache",
+    "tool_output": [
+      "Warmup first 50 records. Steady state results will print after the complete test summary.",
+      "300 records sent, 198.807157 records/sec (0.00 MB/sec), 588.14 ms avg latency, 897.00 ms max latency, 618 ms 50th, 872 ms 95th, 896 ms 99th, 897 ms 99.9th.",
+      "250 steady state records sent, 263.157895 records/sec (0.00 MB/sec), 660.85 ms avg latency, 897.00 ms max latency, 676 ms 50th, 878 ms 95th, 896 ms 99th, 897 ms 99.9th."
+    ],
+    "total_process_s": 3.827,
+    "librdkafka": "2.16.0",
+    "records": 300,
+    "scan_ns": 74476162,
+    "first_batch_ns": 74386339
+  },
+  {
+    "repeat": 1,
+    "peer": "rf1",
+    "tool_output": [
+      "Warmup first 50 records. Steady state results will print after the complete test summary.",
+      "300 records sent, 358.851675 records/sec (0.00 MB/sec), 172.07 ms avg latency, 531.00 ms max latency, 175 ms 50th, 270 ms 95th, 278 ms 99th, 531 ms 99.9th.",
+      "250 steady state records sent, 762.195122 records/sec (0.00 MB/sec), 192.33 ms avg latency, 278.00 ms max latency, 191 ms 50th, 270 ms 95th, 277 ms 99th, 278 ms 99.9th."
+    ],
+    "total_process_s": 2.964,
+    "librdkafka": "2.16.0",
+    "records": 300,
+    "scan_ns": 44145892,
+    "first_batch_ns": 44062829
+  }
+]

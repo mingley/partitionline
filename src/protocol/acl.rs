@@ -3210,7 +3210,7 @@ pub async fn decode_delete_acls_filter_results_cooperative<B: Buf>(
         for _ in 0..mn {
             matching.push(get_delete_matching_acl(buf, version, flexible)?);
             walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
+            if walked == 1024 {
                 walked = 0;
                 tokio::task::yield_now().await;
             }
@@ -3224,7 +3224,7 @@ pub async fn decode_delete_acls_filter_results_cooperative<B: Buf>(
             matching,
         });
         walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
+        if walked == 1024 {
             walked = 0;
             tokio::task::yield_now().await;
         }

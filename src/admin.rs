@@ -20745,6 +20745,22 @@ mod tests {
         let mut body = bytes::BytesMut::new();
         crate::protocol::acl::encode_delete_acls_response(&mut body, 3, 0, &matching)
             .unwrap_or_else(|error| panic!("{error}"));
+        // A valid 1,025-match filter must return control before decoding its
+        // final match. Verify the actual wire cursor at the first yield.
+        let mut probe = bytes::BytesMut::new();
+        crate::protocol::acl::encode_delete_acls_response(&mut probe, 3, 0, &matching[..1025])
+            .unwrap_or_else(|error| panic!("{error}"));
+        tokio::select! {
+            biased;
+            result = decode_delete_acls_filter_results_cooperative(&mut probe, 3) => panic!("decoder completed before yielding: {result:?}"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(probe
+            .windows(b"topic-1024".len())
+            .any(|bytes| bytes == b"topic-1024"));
+        assert!(!probe
+            .windows(b"topic-1023".len())
+            .any(|bytes| bytes == b"topic-1023"));
         let started = std::time::Instant::now();
         tokio::select! {
             decoded = decode_delete_acls_filter_results_cooperative(&mut body, 3) => {

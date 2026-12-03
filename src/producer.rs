@@ -10384,34 +10384,53 @@ async fn partition_pending<F>(pending: Vec<Pending>, mut take: F) -> (Vec<Pendin
 where
     F: FnMut(&Pending) -> bool,
 {
-    let mut kept = Vec::new();
-    let mut taken = Vec::new();
-    let mut rest = pending.into_iter();
-    loop {
-        let mut chunk = Vec::with_capacity(8 * 1024);
-        for _ in 0..(8 * 1024) {
-            let Some(record) = rest.next() else {
-                break;
-            };
-            chunk.push(record);
-        }
-        if chunk.is_empty() {
+    let Some(first) = pending.first() else {
+        return (pending, Vec::new());
+    };
+    let first_taken = take(first);
+    let mut prefix = 1usize;
+    for record in pending.iter().skip(1) {
+        if take(record) != first_taken {
             break;
         }
-        for record in chunk {
-            if take(&record) {
-                if taken.len() == taken.capacity() {
-                    taken.reserve(8 * 1024);
-                }
-                taken.push(record);
-            } else if kept.len() == kept.capacity() {
-                kept.reserve(8 * 1024);
-                kept.push(record);
-            } else {
-                kept.push(record);
-            }
+        prefix += 1;
+        if prefix.is_multiple_of(1024) {
+            tokio::task::yield_now().await;
         }
-        tokio::task::yield_now().await;
+    }
+    // Sticky ownership often leaves the entire queue on one side. Return its
+    // allocation directly. A mixed queue still evaluates the predicate once
+    // per record, in the same order, even if the policy changes at a yield.
+    if prefix == pending.len() {
+        return if first_taken {
+            (Vec::new(), pending)
+        } else {
+            (pending, Vec::new())
+        };
+    }
+    let mut records = pending.into_iter();
+    let mut same = Vec::with_capacity(prefix);
+    for (index, record) in records.by_ref().take(prefix).enumerate() {
+        same.push(record);
+        if (index + 1).is_multiple_of(1024) {
+            tokio::task::yield_now().await;
+        }
+    }
+    let other: Vec<_> = records.next().into_iter().collect();
+    let (mut kept, mut taken) = if first_taken {
+        (other, same)
+    } else {
+        (same, other)
+    };
+    for (index, record) in records.enumerate() {
+        if take(&record) {
+            taken.push(record);
+        } else {
+            kept.push(record);
+        }
+        if (index + 1).is_multiple_of(1024) {
+            tokio::task::yield_now().await;
+        }
     }
     (kept, taken)
 }
@@ -15586,6 +15605,44 @@ mod tests {
             kept.get(1).map(|record| record.rec.topic.as_ref()),
             Some("payments")
         );
+
+        for selected in [false, true] {
+            let homogeneous = vec![queued("orders", Some(0)), queued("orders", Some(1))];
+            let allocation = homogeneous.as_ptr();
+            let mut visited = Vec::new();
+            let (kept, taken) = partition_pending(homogeneous, |record| {
+                visited.push(record.rec.partition);
+                selected
+            })
+            .await;
+            let (whole, empty) = if selected {
+                (taken, kept)
+            } else {
+                (kept, taken)
+            };
+            assert!(empty.is_empty());
+            assert_eq!(whole.as_ptr(), allocation);
+            assert_eq!(visited, [Some(0), Some(1)]);
+        }
+        // The first change at index one must not evaluate a stateful predicate twice.
+        let mixed: Vec<_> = (0..6)
+            .map(|partition| queued("orders", Some(partition)))
+            .collect();
+        let mut visited = Vec::new();
+        let (kept, taken) = partition_pending(mixed, |record| {
+            visited.push(record.rec.partition);
+            matches!(record.rec.partition, Some(0 | 2 | 5))
+        })
+        .await;
+        let partitions = |records: Vec<Pending>| {
+            records
+                .into_iter()
+                .map(|r| r.rec.partition)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(visited, (0..6).map(Some).collect::<Vec<_>>());
+        assert_eq!(partitions(kept), [Some(1), Some(3), Some(4)]);
+        assert_eq!(partitions(taken), [Some(0), Some(2), Some(5)]);
 
         // 4_000_000 records: moving the queue held the caller 1.32s.
         let topic: Arc<str> = Arc::from("orders");
