@@ -1,12 +1,20 @@
 # Status
 
-Updated 20 November 2026. The client is prepared as
-[partitionline 0.2.1](https://crates.io/crates/partitionline/0.2.1)
-(`0.2.0` is published on [crates.io](https://crates.io/crates/partitionline/0.2.0);
-see [`CHANGELOG.md`](../CHANGELOG.md#021---2026-11-20)). The broker and Schema
-Registry companion are unpublished. The broker is experimental.
+Updated 3 December 2026. The published client is
+[partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
+Client 0.2.1 is a release candidate. Its [release notes](../CHANGELOG.md#021---2026-11-20)
+and [release checks](RELEASE.md) describe the upgrade. The broker and Schema
+Registry companion are unpublished. The standalone broker serves a plaintext,
+single-node profile.
 
 ## Client
+
+- The Linux verifiable consumer reproduced a stack overflow in the interval
+  auto-commit path under a 768 KiB stack limit. The revised group polling
+  code passed the same end-to-end case and the existing close/commit and CLI
+  suites. The failure on the previous main was on native Windows. The release
+  gate requires a native run on the candidate.
+  [Windows failure](https://github.com/mingley/partitionline/actions/runs/44678700295/job/136096626936) · [Group change](https://github.com/mingley/partitionline/commit/37561e42b4edc91a6fe85f660b08fe17bba71880)
 
 - Kafka 4.3.1 verified 3,072 producer receipts under each of default and all
   features. After flush and close, Apache's Java tools checked all 3,840
@@ -35,6 +43,14 @@ Registry companion are unpublished. The broker is experimental.
   declares support through v12. [Metadata checks](https://github.com/mingley/partitionline/actions/runs/44648227549)
 
 ## Broker
+
+- With an intact catalog but a missing partition directory, the previous
+  server acknowledged a different value at a previously used offset.
+  Startup now refuses this layout and also refuses partition files without
+  a catalog. A process-level test restores the stopped copy, fetches the
+  original record and appends at the next offset. The public listener's seven
+  advertised APIs and the current Apache baseline are in the [support matrix](support.md#what-the-standalone-broker-accepts).
+  [Recovery change](https://github.com/mingley/partitionline/commit/dbe876365c21185a846216787dcb663f58998e42)
 
 - The RF1 broker can pace Produce on an opt-in plaintext listener. Client
   labels share bounded buckets across connections. Stable Rust passed 826
@@ -76,21 +92,20 @@ isolated. [Combined trial](https://github.com/mingley/partitionline/actions/runs
 
 ## Validation
 
-On `2774dbff9`, the broker workflow (including the Raft and fuzz checks) and
-Linux client checks, native macOS and Windows checks, docs, packaging, audit,
-deny, release rehearsal, `init-producer-id`, `zstd-decode`, conformance
-fixtures, `broker-smoke`, `broker-current`, `auth-smoke`, `integrity-smoke`,
-and `latency-gate` passed. Three CI jobs failed on `2774dbff9`: `resource-soak`
-(`/proc/<pid>/fd` `PermissionError` during child exit), `schema` (unretried
-Maven Central peer download), and `perf-gate`.
-[Client CI](https://github.com/mingley/partitionline/actions/runs/44649838144) · [Broker CI](https://github.com/mingley/partitionline/actions/runs/44649837984)
+On the preceding main commit, `bbc087a0`, 26 client CI jobs passed, including
+the three pinned Apache profiles, package, rehearsal, macOS, resource soak
+and the codec instruction gate. Native Windows failed during the interval
+auto-commit case. The optional conformance-live job was skipped. The earlier
+LZ4 instruction miss and resource/schema failures remain in the historical
+run. Only checks on the exact candidate qualify a release.
+[Main CI](https://github.com/mingley/partitionline/actions/runs/44678700295) · [Earlier CI](https://github.com/mingley/partitionline/actions/runs/44649838144)
 
-LZ4 decode measured 920,136 instructions against 903,610 on x86_64,
-a 1.83% increase against a 1% limit. Seven trials missed the instruction
-or paired timing checks. The two latest covered header-free record parsing
-and the frame input reader. Both passed record and allocation checks.
-[Instruction gate](https://github.com/mingley/partitionline/actions/runs/44649838144) · [Record parser](https://github.com/mingley/partitionline/actions/runs/44646514535) ·
-[Frame reader](https://github.com/mingley/partitionline/actions/runs/44647341685)
+Three fixed-load Linux repetitions per client/server pairing measured producer
+acknowledgment tails and direct-consumer throughput. All nine repeated scans
+completed and passed independent Java readback. An earlier RF1 pilot scan
+timed out after 21,945 of 30,000 records. The p99 ranking changed between
+repetitions. The performance qualification suite remains on hold.
+[Results, settings and raw samples](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md)
 
 ## Release gates
 
@@ -99,7 +114,7 @@ administration, live bearer tokens and credential rotation, 24-hour fault qualif
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/774df94f41906d8b95137e050dbbe17fbf3fa3db/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/faa8745040d0410cf7dd7f9a35c4daaa58247212/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).

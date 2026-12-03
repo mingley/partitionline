@@ -2,7 +2,7 @@
 
 An asynchronous Apache Kafka client with producer, consumer, group, transaction,
 and Admin APIs. This repository also contains an experimental
-[broker](https://github.com/mingley/partitionline/blob/dfe179d7066e2c1afecb88df5ba76d2920308c46/partitionline-broker/README.md) and a
+[broker](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md) and a
 [Schema Registry companion](https://github.com/mingley/partitionline/blob/a2d0af0a71a1364fefd3c2520dca4b7041d4a2dc/partitionline-schema/README.md).
 
 [![ci](https://github.com/mingley/partitionline/actions/workflows/ci.yml/badge.svg)](https://github.com/mingley/partitionline/actions/workflows/ci.yml)
@@ -14,18 +14,19 @@ and Admin APIs. This repository also contains an experimental
 partitionline = "0.2"
 ```
 
-Version 0.2.1 is available on [crates.io](https://crates.io/crates/partitionline/0.2.1).
-See the [API docs](https://docs.rs/partitionline/0.2.1/partitionline/) and
-[changelog](CHANGELOG.md). To try changes after the release, point your
-application at a local checkout.
+Cargo selects the latest published 0.2.x client. The
+[registry](https://crates.io/crates/partitionline) and [API docs](https://docs.rs/partitionline)
+cover published versions. See the [release guide](docs/RELEASE.md) for the
+current candidate. To try it before publication, use a local checkout.
 
 ```toml
 [dependencies]
 partitionline = { path = "../partitionline" }
 ```
 
-Production qualification and comparative performance work are ongoing. See
-the [current status](docs/STATUS.md) and [support matrix](docs/support.md).
+The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/faa8745040d0410cf7dd7f9a35c4daaa58247212/docs/plan/next-work.md) tracks
+production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
 and Ring needs a C toolchain for TLS builds. The examples assume a running
@@ -201,15 +202,35 @@ Kerberos is not implemented. The companion requires an
 application-selected serializer. See [protocol support](docs/gaps.md) for
 version ranges and remaining gaps.
 
+## Run the client and broker locally
+
+From a repository checkout, start the experimental single-node broker in one
+terminal. It binds to loopback and stores its journals under `./broker-data`.
+
+```sh
+cargo run --locked --manifest-path partitionline-broker/Cargo.toml --bin operator -- \
+  serve --data ./broker-data --listen 127.0.0.1:9092 \
+  --advertise-host 127.0.0.1 --cluster local --broker-id 0
+```
+
+After the `ready` line, run these from the checkout in another terminal:
+
+```sh
+cargo run --locked --example admin
+cargo run --locked --example roundtrip
+```
+
+The first command creates the one-partition topic `partitionline`. The second
+produces a record and fetches its value by the acknowledged offset. A fresh
+topic prints `ok partitionline-0@0 bytes=14`. Stop the listener with Ctrl-C.
+For an existing Kafka cluster, set `KAFKA_BOOTSTRAP` and `KAFKA_TOPIC` on
+the client commands. Group and transaction examples require a broker with
+those APIs. See [broker storage and recovery](docs/broker-operations.md) and
+[protocol support](docs/support.md).
+
 ## Examples
 
-With a broker on `127.0.0.1:9092` and an existing topic named `partitionline`:
-
-```
-cargo run --release --example roundtrip
-```
-
-Also: `produce`, `consume`, `group`, `txn`, `admin`, `sasl`, `oauth`, `tls`, `eos`,
+`produce`, `consume`, `group`, `txn`, `admin`, `sasl`, `oauth`, `tls`, `eos`,
 `offsets`, `share`, `wakeup`, `pause`, `metrics`, `cooperative`, `intercept`,
 `consume_intercept`.
 
