@@ -159,6 +159,12 @@ throughput was 488,934 and 95,632 records/s respectively. The measurement
 covers local plaintext RF1 at one offered load.
 [Java tool output, settings and readback](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
 
+The producer queue selection test preserves four million records and its 80 ms
+timer. Six opt-level 1 runs took 4.6–7.6 ms to split the queue. Synchronous
+cleanup of the returned records on the worker took 82–346 ms and delayed the
+sibling timer. The release regression now keeps the returned queue alive.
+[Client scheduling measurements and reproduction](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/evidence/client/producer-queue-split-20261203/README.md)
+
 ## Release gates
 
 Open work includes broker replication, authenticated quotas and quota
@@ -166,7 +172,7 @@ administration, live bearer tokens and credential rotation, 24-hour fault qualif
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/b00341e4569bea70ba1eaa7a6985e46e364f6bef/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).

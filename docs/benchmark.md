@@ -21,6 +21,10 @@ librdkafka. Each report includes settings, raw measurements and commands.
 [Fixed-Apache client study](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md) ·
 [Fixed-Java broker study](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
 
+For client runtime scheduling, a separate probe times producer queue selection
+and destruction of the returned records. It retains all six observations.
+[Queue selection and cleanup](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/evidence/client/producer-queue-split-20261203/README.md)
+
 ## What each number means
 
 | Number | What it counts | What it does not count |
