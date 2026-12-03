@@ -183,7 +183,20 @@ fn assert_advertised_profile(port: u16) {
     );
 }
 
+fn checksum(data: &Path, expected: Option<&str>) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_operator"));
+    command.args(["snapshot-checksum", "--data"]).arg(data);
+    if let Some(expected) = expected {
+        command.args(["--expect", expected]);
+    }
+    command.output().unwrap()
+}
+
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test changes files only after the broker exits"
+)]
 fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
     let name = format!(
         "partitionline-operator-{}-{}",
@@ -208,6 +221,9 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr).contains("sync concurrency"));
     }
+    let online = checksum(&data, None);
+    assert!(!online.status.success());
+    assert!(String::from_utf8_lossy(&online.stderr).contains("stop the RF1 listener"));
     let conflicting = Command::new(env!("CARGO_BIN_EXE_operator"))
         .args(args(&data, port, "operator-test"))
         .output()
@@ -272,14 +288,106 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
     assert!(!partitions.exists(), "startup recreated missing partitions");
     assert!(String::from_utf8_lossy(&missing.stderr).contains("missing partitions directory"));
     fs::rename(saved, partitions).unwrap();
+    let partitions = data.join("partitions");
+    let journal = fs::read_dir(&partitions)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "journal"))
+        .unwrap();
+    let registered = partitions.join(".partition-inventory-v1");
+    let identity = data.join("serve.identity");
+    let first_snapshot = checksum(&data, None);
+    assert!(first_snapshot.status.success(), "{first_snapshot:?}");
+    let first_digest = String::from_utf8(first_snapshot.stdout).unwrap();
+    let first_digest = first_digest.trim();
+    assert_eq!(first_digest.len(), 64);
+    let first_journal = fs::read(&journal).unwrap();
+    let marked_identity = fs::read(&identity).unwrap();
+    let marker = b"partition-inventory-v1\n";
+    assert!(marked_identity.ends_with(marker));
+    let saved = data.join("saved-one-journal");
+    fs::rename(&journal, &saved).unwrap();
+    let refused = |message: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_operator"))
+            .args(args(&data, port, "operator-test"))
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{result:?}"
+        );
+    };
+    refused("missing registered partition journal");
+    assert!(!journal.exists());
+    fs::write(&journal, []).unwrap();
+    refused("missing registered partition journal");
+    assert_eq!(fs::metadata(&journal).unwrap().len(), 0);
+    fs::remove_file(&journal).unwrap();
+    fs::rename(saved, &journal).unwrap();
+    let registration = registered.join(journal.file_name().unwrap());
+    fs::remove_file(&registration).unwrap();
+    refused("unregistered partition journal");
+    assert!(!registration.exists());
+    fs::write(&registration, []).unwrap();
+    let catalog = data.join("catalog.journal");
+    let saved_catalog = fs::read(&catalog).unwrap();
+    fs::write(&catalog, []).unwrap();
+    refused("invalid catalog.journal");
+    assert_eq!(fs::metadata(&catalog).unwrap().len(), 0);
+    fs::write(catalog, saved_catalog).unwrap();
+    let saved_inventory = data.join("saved-inventory");
+    fs::rename(&registered, &saved_inventory).unwrap();
+    refused("missing partition inventory");
+    assert!(!registered.exists());
+    // A legacy stopped directory has only the original identity and journals.
+    // Seed only the partition that actually contains data; alpha-1 is unused.
+    fs::write(&identity, marked_identity.strip_suffix(marker).unwrap()).unwrap();
     drop(occupied);
 
-    let restarted = start(&data, port);
+    let mut restarted = start(&data, port);
     assert_advertised_profile(port);
+    assert_eq!(fs::read(&identity).unwrap(), marked_identity);
+    assert_eq!(fs::read_dir(&registered).unwrap().count(), 1);
     assert_eq!(exchange(port, fetch_request), before);
     let appended = exchange(port, produce_request);
     assert_eq!(i16::from_be_bytes(appended[23..25].try_into().unwrap()), 0);
     assert_eq!(i64::from_be_bytes(appended[25..33].try_into().unwrap()), 1);
+    // An acknowledged append survives an abrupt exit and a torn upgrade marker
+    // can be finished using the already-durable inventory.
+    restarted.0.kill().unwrap();
+    let _ = restarted.0.wait().unwrap();
+    fs::write(&identity, &marked_identity[..marked_identity.len() - 3]).unwrap();
+    let restarted = start(&data, port);
+    assert_eq!(fs::read(&identity).unwrap(), marked_identity);
+    let fetched = exchange(port, fetch_request);
+    assert_eq!(i64::from_be_bytes(fetched[29..37].try_into().unwrap()), 2);
+    assert!(fetched
+        .windows(protected_batch.len())
+        .any(|part| part == protected_batch));
+    let appended = exchange(port, produce_request);
+    assert_eq!(i64::from_be_bytes(appended[25..33].try_into().unwrap()), 2);
     stop(restarted);
+    // Both journal generations replay with the same topic ID; only the
+    // snapshot captured outside the data tree distinguishes the older copy.
+    let latest = checksum(&data, None);
+    assert!(latest.status.success(), "{latest:?}");
+    let latest_digest = String::from_utf8(latest.stdout).unwrap();
+    let latest_digest = latest_digest.trim();
+    assert_ne!(latest_digest, first_digest);
+    let latest_journal = fs::read(&journal).unwrap();
+    fs::write(&journal, &first_journal).unwrap();
+    let mixed = checksum(&data, Some(latest_digest));
+    assert!(!mixed.status.success());
+    assert!(String::from_utf8_lossy(&mixed.stderr).contains("checksum mismatch"));
+    assert!(checksum(&data, Some(first_digest)).status.success());
+    fs::write(&journal, &latest_journal).unwrap();
+    assert!(checksum(&data, Some(latest_digest)).status.success());
+    // Losing both a journal and its registration also changes the digest.
+    fs::remove_file(&journal).unwrap();
+    fs::remove_file(registered.join(journal.file_name().unwrap())).unwrap();
+    let incomplete = checksum(&data, Some(latest_digest));
+    assert!(!incomplete.status.success());
+    assert!(String::from_utf8_lossy(&incomplete.stderr).contains("checksum mismatch"));
     fs::remove_dir_all(data).unwrap();
 }

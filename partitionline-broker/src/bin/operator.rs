@@ -1,5 +1,8 @@
 //! Operator commands and an experimental, single-node RF1 Kafka listener.
 
+#[path = "operator/checksum.rs"]
+mod checksum;
+
 #[path = "operator/serve.rs"]
 mod serve;
 
@@ -28,6 +31,7 @@ fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
     let command = args.first().map(String::as_str).unwrap_or("");
     match command {
         "serve" => serve::run(&args),
+        "snapshot-checksum" => checksum::run(&args),
         "serve-quorum" => quorum::run(&args),
         "init" => init(&args),
         "register-dir" => register_dir(&args),
@@ -37,7 +41,7 @@ fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         "backup" => backup(&args),
         "restore" => restore(&args),
         _ => Err(
-            "usage: operator serve|serve-quorum|init|register-dir|assign|feature|status|backup|restore"
+            "usage: operator serve|snapshot-checksum|serve-quorum|init|register-dir|assign|feature|status|backup|restore"
                 .to_owned(),
         ),
     }

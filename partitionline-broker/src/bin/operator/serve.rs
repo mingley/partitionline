@@ -1,6 +1,6 @@
 //! Standalone ordinary single-node listener. This is not a Kafka cluster.
 
-use partitionline_broker::{fetch, metadata, produce, quotas, transport};
+use partitionline_broker::{catalog, fetch, metadata, produce, quotas, transport};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -133,9 +133,17 @@ fn parse_produce_quota(value: &str, clients: Option<&str>) -> Result<quotas::Pro
         .map_err(|error| format!("Produce quota: {error}"))
 }
 
-// Keep the lock file open for the entire server lifetime. The identity is
-// created once and synchronized; a partial or mismatched file fails closed.
-fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
+pub(super) const INVENTORY_MARKER: &[u8] = b"partition-inventory-v1\n";
+
+struct ServeDirectory {
+    _lock: File,
+    identity: File,
+    inventory_marker_len: usize,
+    new_catalog: bool,
+}
+
+// Keep the exclusive lock until the listener and storage actor have stopped.
+fn lock_and_validate_identity(config: &Config) -> Result<ServeDirectory, String> {
     fs::create_dir_all(&config.data).map_err(|error| format!("data directory: {error}"))?;
     let lock = OpenOptions::new()
         .read(true)
@@ -187,24 +195,47 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
     if !path.exists() && catalog_exists {
         return Err("existing catalog has no server identity; refusing adoption".into());
     }
-    match OpenOptions::new().write(true).create_new(true).open(&path) {
+    let (file, inventory_marker_len) = match OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .open(&path)
+    {
         Ok(mut file) => {
             file.write_all(identity.as_bytes())
                 .map_err(|error| format!("identity write: {error}"))?;
             file.sync_all()
                 .map_err(|error| format!("identity sync: {error}"))?;
+            (file, 0)
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .open(&path)
+                .map_err(|error| format!("identity open: {error}"))?;
             let mut actual = Vec::new();
-            File::open(&path)
-                .and_then(|file| file.take(512).read_to_end(&mut actual))
+            Read::by_ref(&mut file)
+                .take(512)
+                .read_to_end(&mut actual)
                 .map_err(|error| format!("identity read: {error}"))?;
-            if actual != identity.as_bytes() {
-                return Err("data directory cluster or broker identity does not match".into());
+            let suffix = actual
+                .strip_prefix(identity.as_bytes())
+                .filter(|suffix| INVENTORY_MARKER.starts_with(suffix))
+                .ok_or("data directory cluster or broker identity does not match")?;
+            if !suffix.is_empty() && !catalog_exists {
+                return Err("missing catalog.journal for registered partitions; restore the matching catalog".into());
             }
+            if !suffix.is_empty() {
+                let catalog = fs::symlink_metadata(config.data.join("catalog.journal"))
+                    .map_err(|error| format!("catalog lookup: {error}"))?;
+                if !catalog.is_file() || catalog.len() == 0 {
+                    return Err("invalid catalog.journal for registered partitions; restore the matching catalog".into());
+                }
+            }
+            (file, suffix.len())
         }
         Err(error) => return Err(format!("identity open: {error}")),
-    }
+    };
     // Make the identity and partition directory durable before the router can
     // create the catalog. A restart can then distinguish initialization from
     // reopening a catalog whose partition directory has disappeared.
@@ -217,7 +248,12 @@ fn lock_and_validate_identity(config: &Config) -> Result<File, String> {
             .and_then(|directory| directory.sync_all())
             .map_err(|error| format!("data directory sync: {error}"))?;
     }
-    Ok(lock)
+    Ok(ServeDirectory {
+        _lock: lock,
+        identity: file,
+        inventory_marker_len,
+        new_catalog: !catalog_exists,
+    })
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), String> {
@@ -238,7 +274,7 @@ async fn serve(config: Config) -> Result<(), String> {
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|error| format!("SIGTERM handler: {error}"))?;
-    let _lock = lock_and_validate_identity(&config)?;
+    let mut directory = lock_and_validate_identity(&config)?;
     let advertised = format!("{}:{}", config.advertised_host, config.advertised_port);
     let router_config = metadata::Config::new(
         config.broker_id,
@@ -250,14 +286,37 @@ async fn serve(config: Config) -> Result<(), String> {
     if let Some(concurrency) = config.sync_concurrency {
         produce_config.max_sync_concurrency = concurrency;
     }
+    let catalog_path = config.data.join("catalog.journal");
+    if directory.new_catalog {
+        // Publish the catalog before the inventory directory exists. A crash
+        // during first startup can retry without looking like a lost catalog.
+        catalog::Catalog::open(&catalog_path, router_config.catalog_limits)
+            .map_err(|error| format!("catalog startup: {error}"))?;
+    }
+    if directory.inventory_marker_len == 0 {
+        produce_config.initialize_partition_inventory()
+    } else {
+        produce_config.verify_partition_inventory()
+    }
+    .map_err(|error| format!("partition inventory: {error}"))?;
     let (router, recovery) = metadata::Router::open_with_read_store(
-        config.data.join("catalog.journal"),
+        catalog_path,
         router_config,
         produce_config,
         fetch::Limits::default(),
     )
     .await
     .map_err(|error| format!("router startup: {error}"))?;
+    // Mark the upgrade only after both the catalog and its registered journals
+    // recovered. An interrupted append is a prefix we can finish on restart.
+    if let Err(error) = directory
+        .identity
+        .write_all(&INVENTORY_MARKER[directory.inventory_marker_len..])
+        .and_then(|()| directory.identity.sync_all())
+    {
+        let _ = router.shutdown().await;
+        return Err(format!("inventory identity sync: {error}"));
+    }
     let router = Arc::new(router);
     let limits = transport::Config::default();
     let listener = match config.produce_quota {

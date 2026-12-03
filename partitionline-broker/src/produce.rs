@@ -43,6 +43,8 @@ pub static DATA_API_VERSIONS: [protocol::ApiVersion; 5] = [
 /// The maximum configurable number of concurrent partition syncs per actor.
 pub const MAX_SYNC_CONCURRENCY: usize = 64;
 
+mod inventory;
+
 const DEFAULT_SYNC_CONCURRENCY: usize = 4;
 
 /// Positive storage, normalized-work and historical-resource envelopes.
@@ -195,6 +197,12 @@ pub enum Error {
     ResourceLimit,
     /// Directory layout or unknown persisted identity is invalid.
     InvalidStore,
+    /// A previously registered ordinary partition has lost its journal.
+    MissingRegisteredPartition,
+    /// A nonempty journal has lost its durable registration.
+    UnregisteredPartition,
+    /// The operator identity requires a partition inventory that is absent.
+    MissingPartitionInventory,
     /// Startup filesystem failure; no data router was returned.
     Io(std::io::Error),
     /// Startup partition recovery failed; no data router was returned.
@@ -218,6 +226,15 @@ impl From<partition::Error> for Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::MissingRegisteredPartition => {
+                f.write_str("missing registered partition journal; restore matching partition data")
+            }
+            Self::UnregisteredPartition => {
+                f.write_str("unregistered partition journal; restore matching partition inventory")
+            }
+            Self::MissingPartitionInventory => {
+                f.write_str("missing partition inventory; restore matching partition data")
+            }
             Self::Io(error) => write!(f, "produce storage I/O: {:?}", error.kind()),
             Self::Partition(error) => write!(f, "produce recovery: {error}"),
             _ => write!(f, "produce error: {self:?}"),
@@ -261,6 +278,7 @@ pub(crate) struct Store {
     // Join helpers before dropping the open logs, including on actor unwind.
     sync_workers: sync::Pool<journal::SyncFile>,
     config: Config,
+    inventory: Option<inventory::Inventory>,
     slots: Vec<Slot>,
     /// Open log position in `slots`, keyed by topic identity and partition.
     located: HashMap<(TopicId, i32), usize>,
@@ -307,16 +325,21 @@ impl Store {
         if !info.file_type().is_dir() {
             return Err(Error::InvalidStore);
         }
+        let inventory = inventory::Inventory::open(&config)?;
         let mut slots = Vec::new();
         slots
             .try_reserve_exact(config.max_stores)
             .map_err(|_| Error::ResourceLimit)?;
         let mut located = HashMap::new();
         for entry in fs::read_dir(&config.directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if inventory.is_some() && name == inventory::DIRECTORY {
+                continue;
+            }
             if slots.len() >= config.max_stores {
                 return Err(Error::ResourceLimit);
             }
-            let entry = entry?;
             let kind = entry.file_type()?;
             if if config.segment_limits.is_some() {
                 !kind.is_dir()
@@ -325,7 +348,6 @@ impl Store {
             } {
                 return Err(Error::InvalidStore);
             }
-            let name = entry.file_name();
             let (id, index) = parse_storage_filename(
                 name.to_str().ok_or(Error::InvalidStore)?,
                 config.segment_limits.is_some(),
@@ -339,6 +361,15 @@ impl Store {
                 return Err(Error::InvalidStore);
             }
             let partition = open_partition(&entry.path(), &config)?;
+            if let Some(inventory) = &inventory {
+                if !inventory.exists(Path::new(&name))? {
+                    // A crash can leave an empty journal between creation and registration.
+                    if partition.next_offset() != 0 {
+                        return Err(Error::UnregisteredPartition);
+                    }
+                    inventory.record(Path::new(&name))?;
+                }
+            }
             let _ = located.insert((id, index), slots.len());
             slots.push(Slot {
                 id,
@@ -350,6 +381,7 @@ impl Store {
         Ok(Self {
             sync_workers: sync::Pool::new(journal::SyncFile::sync_data),
             config,
+            inventory,
             slots,
             located,
             changed: false,
@@ -542,12 +574,12 @@ impl Store {
         if self.slots.len() >= self.config.max_stores {
             return Err(56);
         }
-        let path = self.config.directory.join(storage_filename(
-            id,
-            index,
-            self.config.segment_limits.is_some(),
-        ));
+        let name = storage_filename(id, index, self.config.segment_limits.is_some());
+        let path = self.config.directory.join(&name);
         let partition = open_partition(&path, &self.config).map_err(|_| 56i16)?;
+        if let Some(inventory) = &self.inventory {
+            inventory.record(Path::new(&name)).map_err(|_| 56i16)?;
+        }
         let position = self.slots.len();
         self.slots.push(Slot {
             id,
