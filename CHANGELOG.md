@@ -18,6 +18,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- Group polling uses less stack when a Fetch overlaps a periodic offset
+  commit. Both requests still run concurrently. The change preserves manual
+  commits, timeout behavior and which delivered offsets are eligible.
 - Producer batch selection preserves queued records, their order, and their
   accounting when canceled during the queue scan, and retains staged partition
   groups across cooperative yields.

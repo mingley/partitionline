@@ -2852,10 +2852,10 @@ impl ConsumerGroup {
             || !self.cfg.interceptors.is_empty()
         {
             self.maybe_auto_commit_interval().await?;
-            return self.fetch_for_poll(wait).await;
+            return self.consumer.fetch_for_group(wait).await;
         }
         let Some(positions) = self.last_delivered_positions.as_deref() else {
-            return self.fetch_for_poll(wait).await;
+            return self.consumer.fetch_for_group(wait).await;
         };
         let mut to_commit = clone_delivered_positions(positions).await;
         retain_interval_commits(
@@ -2866,7 +2866,7 @@ impl ConsumerGroup {
         )
         .await;
         if to_commit.is_empty() {
-            return self.fetch_for_poll(wait).await;
+            return self.consumer.fetch_for_group(wait).await;
         }
         let timeout = self.cfg.request_timeout;
         let mut topics = std::mem::take(&mut self.classic_commit_topics);
@@ -2876,7 +2876,7 @@ impl ConsumerGroup {
         .await;
         if topics.is_empty() {
             self.classic_commit_topics = topics;
-            return self.fetch_for_poll(wait).await;
+            return self.consumer.fetch_for_group(wait).await;
         }
         let generation_id = self.generation_id;
         let group_id = self.group_id.clone();
@@ -2895,8 +2895,10 @@ impl ConsumerGroup {
             instance: instance.as_deref(),
             topics: &topics,
         };
+        // Both operations stay live across the join. Keep their state off the
+        // caller's stack when a poll overlaps an interval commit with a fetch.
         let (committed, fetched) = tokio::join!(
-            offsets::coord_offsets_typed(
+            Box::pin(offsets::coord_offsets_typed(
                 coord,
                 cfg,
                 &group_id,
@@ -2906,13 +2908,8 @@ impl ConsumerGroup {
                 &address_keys,
                 prior,
                 timeout,
-            ),
-            async {
-                match wait {
-                    Some(timeout) => consumer.fetch_allow_unassigned_timeout(timeout).await,
-                    None => consumer.fetch_allow_unassigned().await,
-                }
-            },
+            )),
+            Box::pin(consumer.fetch_for_group(wait)),
         );
         self.classic_commit_topics = topics;
         let (version, body) = match committed {
@@ -2943,13 +2940,6 @@ impl ConsumerGroup {
         }
         self.last_auto_commit = Instant::now();
         fetched
-    }
-
-    async fn fetch_for_poll(&mut self, wait: Option<Duration>) -> Result<ConsumerRecords> {
-        match wait {
-            Some(timeout) => self.consumer.fetch_allow_unassigned_timeout(timeout).await,
-            None => self.consumer.fetch_allow_unassigned().await,
-        }
     }
 
     async fn maybe_auto_commit_interval(&mut self) -> Result<()> {

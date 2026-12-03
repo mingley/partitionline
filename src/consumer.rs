@@ -6588,8 +6588,12 @@ impl Consumer {
     ///
     /// Fetch interceptors run when the group returns the records, after a
     /// zero-interval auto-commit has succeeded.
-    pub(crate) async fn fetch_allow_unassigned(&mut self) -> Result<ConsumerRecords> {
-        self.fetch_records(false, self.cfg.max_wait_ms, false).await
+    pub(crate) fn fetch_for_group(
+        &mut self,
+        wait: Option<Duration>,
+    ) -> impl std::future::Future<Output = Result<ConsumerRecords>> + '_ {
+        let max_wait_ms = wait.map_or(self.cfg.max_wait_ms, duration_millis_i32);
+        self.fetch_records(false, max_wait_ms, false)
     }
 
     async fn fetch_records(
@@ -6650,14 +6654,6 @@ impl Consumer {
     /// assigned is the same Java `IllegalStateException` as [`Self::fetch`].
     pub async fn fetch_timeout(&mut self, timeout: Duration) -> Result<ConsumerRecords> {
         self.fetch_records_timeout(timeout, true, true).await
-    }
-
-    /// [`Self::fetch_timeout`] for a subscribed [`crate::ConsumerGroup`].
-    pub(crate) async fn fetch_allow_unassigned_timeout(
-        &mut self,
-        timeout: Duration,
-    ) -> Result<ConsumerRecords> {
-        self.fetch_records_timeout(timeout, false, false).await
     }
 
     async fn fetch_records_timeout(
