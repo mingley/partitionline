@@ -1,9 +1,13 @@
 # partitionline
 
-An asynchronous Apache Kafka client with producer, consumer, group, transaction,
-and Admin APIs. This repository also contains an experimental
-[broker](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md) and a
-[Schema Registry companion](https://github.com/mingley/partitionline/blob/a2d0af0a71a1364fefd3c2520dca4b7041d4a2dc/partitionline-schema/README.md).
+Partitionline is an asynchronous Rust client for Apache Kafka. It provides
+producer, consumer-group, transaction and Admin APIs. The same repository
+contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md)
+and a [Schema Registry companion](docs/schema-companion.md).
+
+[Run a client and broker locally](#run-the-client-and-broker-locally) ·
+[Kafka API compatibility](docs/support.md#what-the-standalone-broker-accepts) ·
+[Documentation and current work](docs/index.md#find-active-engineering-work-and-evidence)
 
 [![ci](https://github.com/mingley/partitionline/actions/workflows/ci.yml/badge.svg)](https://github.com/mingley/partitionline/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/partitionline.svg)](https://crates.io/crates/partitionline)
@@ -25,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/faa8745040d0410cf7dd7f9a35c4daaa58247212/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,

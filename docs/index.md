@@ -1,34 +1,41 @@
-# Documentation
+# Partitionline documentation
 
-| Topic | Read |
-|---|---|
-| Install and send your first records | [README](../README.md) |
-| Configuration, recipes, and troubleshooting | [Operator guide](guide.md) |
-| Published methods and types | [API docs](https://docs.rs/partitionline) |
-| Java client names (current source) | [`java_crosswalk`](https://github.com/mingley/partitionline/blob/dfe179d7066e2c1afecb88df5ba76d2920308c46/src/lib.rs#L165) |
-| Port a rust-rdkafka application | [Migration guide](migrate-from-rdkafka.md) |
-| Delivery, memory, and cancellation | [Resource contract](resource-contract.md) |
-| API stability and errors | [API stability](api-stability.md) |
-| Tested platforms and Kafka versions | [Support matrix](support.md) |
-| Protocol versions and missing features | [Protocol support](gaps.md) |
-| TLS, SASL, and credential handling | [Security](security.md) and [token lifecycle](auth-refresh.md) |
-| Client internals | [Design](design.md) |
-| Broker development | [Broker README](https://github.com/mingley/partitionline/blob/dfe179d7066e2c1afecb88df5ba76d2920308c46/partitionline-broker/README.md) |
-| Schema Registry and serialization | [Companion README](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/partitionline-schema/README.md) |
-| Versions this client speaks | [Wire versions](wire-versions.md) |
-| Run and compare benchmarks | [Benchmark instructions](benchmark.md) and [measurement rules](benchmark-contract.md) |
-| Release process | [Release guide](RELEASE.md) |
-| Plan an application rollout | [Adoption guide](ADOPTION.md) and [exercise template](adopter-exercise.md) |
+Partitionline is a Rust client for Apache Kafka. This repository also contains
+an experimental Kafka server and a Schema Registry companion. Start with
+the [working local example](../README.md#run-the-client-and-broker-locally),
+the [client and broker support matrix](support.md) or the
+[current work plan](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/next-work.md).
 
-## Development plans
+## Use the Rust Kafka client
 
-The [task registry](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/docs/plan/tasks.json) tracks status and dependencies. Use the
-[work plan](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/docs/plan/README.md) to select work. The [roadmap](ROADMAP.md),
-[client performance plan](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/docs/plan/performance-leadership.md),
-[gateway plan](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/docs/plan/gateway-adoption.md), and
-[broker plan](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/docs/plan/broker-implementation.md) describe the goals and checks.
+| I want to | Start here |
+| --- | --- |
+| Produce, fetch or join a consumer group | [Examples](../README.md#produce) and [published API reference](https://docs.rs/partitionline) |
+| Configure batching, commits, transactions or retries | [Configuration and troubleshooting](guide.md) |
+| Port an existing application | [rust-rdkafka migration](migrate-from-rdkafka.md) or [Java client API crosswalk](https://github.com/mingley/partitionline/blob/518531792adc25a909727f7d08c036f0c6cf8460/src/lib.rs#L165) |
+| Understand delivery, memory and cancellation | [Resource contract](resource-contract.md), [error categories](api-stability.md) and [client design](design.md) |
+| Configure TLS, SASL or token refresh | [Security](security.md) and [token lifecycle](auth-refresh.md) |
+| Choose versions for an application rollout | [Release notes and checks](RELEASE.md), [adoption guide](ADOPTION.md) and [rollout exercise](adopter-exercise.md) |
 
-[STATUS.md](STATUS.md) records current qualification results and open work.
-[CIVILIZATION.md](CIVILIZATION.md) and dated audits preserve earlier plans and
-results. Links to development plans and the companion guide point to a source
-snapshot; see the repository for later changes.
+## Run a Kafka server or check compatibility
+
+| I want to | Start here |
+| --- | --- |
+| Start the single-node server and verify an acknowledged record | [Run the client and broker locally](../README.md#run-the-client-and-broker-locally) |
+| Inspect storage, backup and restore | [Broker operator guide](broker-operations.md) and [broker crate README](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md) |
+| Check a Kafka API before choosing a deployment | [Client, Apache and RF1 wire matrix](support.md#what-the-standalone-broker-accepts), [wire versions](wire-versions.md) and [capability gaps](gaps.md) |
+| Use Avro, JSON Schema or Protobuf | [Schema Registry companion](schema-companion.md) |
+
+## Find active engineering work and evidence
+
+In a checkout, `docs/plan/next-work.md` names the next client and broker
+milestones. `docs/plan/tasks.json` supplies task IDs, dependencies and
+acceptance criteria. `tests/conformance/features.json` records behavior by
+feature. Follow the evidence link for the source, version, peer and test
+profile behind a result.
+[Work plan](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
+
+- **Current results and open production gates.** [Status](STATUS.md) and [roadmap](ROADMAP.md)
+- **Reproduce a performance comparison.** [Benchmark commands](benchmark.md), [measurement rules](benchmark-contract.md) and [fixed-client and fixed-broker results](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md)
+- **Choose a contribution and run the relevant checks.** [Contributor guide](https://github.com/mingley/partitionline/blob/b7d32571e61ffc5a2e95b187327108e933c706e0/CONTRIBUTING.md), [coding-agent guide](https://github.com/mingley/partitionline/blob/b7d32571e61ffc5a2e95b187327108e933c706e0/AGENTS.md) and [task workflow](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/README.md)
+- **Track design history.** [Long-term plan](CIVILIZATION.md) and [broker implementation plan](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/broker-implementation.md)
