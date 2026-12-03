@@ -1781,6 +1781,19 @@ async fn offset_fetch_reuses_the_bootstrap_coordinator_socket() {
     );
 }
 
+// The offset client orders its coordinator dials by address text. Reserve both
+// endpoints first so the test controls that order on every ephemeral port range.
+fn ordered_coordinator_sockets() -> [tokio::net::TcpSocket; 2] {
+    let bind = || {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        socket
+    };
+    let mut pair = [bind(), bind()];
+    pair.sort_by_key(|socket| socket.local_addr().unwrap().to_string());
+    pair
+}
+
 /// An offset fetch that times out finishes a coordinator dial still in flight.
 #[tokio::test(flavor = "current_thread")]
 async fn offset_fetch_finishes_a_blocked_coordinator_dial() {
@@ -1788,19 +1801,9 @@ async fn offset_fetch_finishes_a_blocked_coordinator_dial() {
     use std::sync::Arc;
     use tokio::io::AsyncReadExt;
 
-    let mock = common::Mock::start_two_node().await;
-    let mut slow_addr = String::new();
-    let mut listener = None;
-    for _ in 0..32 {
-        let candidate = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = candidate.local_addr().unwrap().to_string();
-        if addr > mock.addr {
-            slow_addr = addr;
-            listener = Some(candidate);
-            break;
-        }
-    }
-    let listener = listener.expect("blackhole port sorts after the mock");
+    let [bootstrap, blackhole] = ordered_coordinator_sockets();
+    let mock = common::Mock::start_two_node_on(bootstrap.listen(128).unwrap()).await;
+    let listener = blackhole.listen(128).unwrap();
     let slow = listener.local_addr().unwrap();
     mock.set_broker_address(2, "127.0.0.1", i32::from(slow.port()));
     mock.set_group_coordinator("fast", 1);
@@ -1848,7 +1851,6 @@ async fn offset_fetch_finishes_a_blocked_coordinator_dial() {
         "offset fetch left the coordinator dial blocked in a broker read"
     );
     peer.abort();
-    let _ = slow_addr;
 }
 
 /// A consumer fetch timeout closes a leader handshake before the call returns.
@@ -2755,22 +2757,10 @@ async fn offset_fetch_finishes_a_dial_when_an_earlier_handshake_fails() {
     use tokio::io::AsyncReadExt;
 
     let mock = common::Mock::start_two_node().await;
-    let mut closed = None;
-    let mut listener = None;
-    for _ in 0..32 {
-        let refused = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let blackhole = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let refused_addr = refused.local_addr().unwrap().to_string();
-        let blackhole_addr = blackhole.local_addr().unwrap().to_string();
-        if refused_addr < blackhole_addr {
-            closed = Some(refused.local_addr().unwrap());
-            listener = Some(blackhole);
-            drop(refused);
-            break;
-        }
-    }
-    let closed = closed.expect("refused port sorts before the blackhole");
-    let listener = listener.expect("blackhole");
+    let [refused, blackhole] = ordered_coordinator_sockets();
+    // The bound socket reserves the address while still refusing connections.
+    let closed = refused.local_addr().unwrap();
+    let listener = blackhole.listen(128).unwrap();
     let slow = listener.local_addr().unwrap();
     let dropped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&dropped);

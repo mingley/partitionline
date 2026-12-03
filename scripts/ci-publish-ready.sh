@@ -16,7 +16,12 @@ echo "== clippy =="
 cargo clippy --locked --all-targets --all-features -- -D warnings
 
 echo "== test =="
+# Match the native CI profiles. The contract tests launch real executables
+# alongside their harness; cargo test alone does not build those examples.
+export RUST_TEST_THREADS="${RUST_TEST_THREADS:-1}"
+cargo build --locked --example verifiable_producer --example verifiable_consumer
 cargo test --locked --all-targets
+cargo build --locked --all-features --example verifiable_producer --example verifiable_consumer
 cargo test --locked --all-targets --all-features
 
 echo "== deny =="

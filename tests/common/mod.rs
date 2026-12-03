@@ -2011,6 +2011,10 @@ impl Mock {
 
     pub async fn start_two_node() -> Self {
         let l1 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::start_two_node_on(l1).await
+    }
+
+    pub async fn start_two_node_on(l1: TcpListener) -> Self {
         let l2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let a1 = l1.local_addr().unwrap();
         let a2 = l2.local_addr().unwrap();
