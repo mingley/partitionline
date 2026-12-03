@@ -1,0 +1,6 @@
+early_drop=true split_us=7582 timer_us=353656 worker_drop_us=346047 caller_drop_us=0
+early_drop=false split_us=4624 timer_us=31731 worker_drop_us=0 caller_drop_us=79153
+early_drop=false split_us=4666 timer_us=30784 worker_drop_us=0 caller_drop_us=83926
+early_drop=true split_us=4644 timer_us=87099 worker_drop_us=82428 caller_drop_us=0
+early_drop=false split_us=4632 timer_us=30735 worker_drop_us=0 caller_drop_us=81688
+early_drop=true split_us=4617 timer_us=88791 worker_drop_us=84148 caller_drop_us=0

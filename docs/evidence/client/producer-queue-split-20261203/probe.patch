@@ -1,0 +1,82 @@
+diff --git a/src/producer.rs b/src/producer.rs
+index d500ad48..348b6722 100644
+--- a/src/producer.rs
++++ b/src/producer.rs
+@@ -19260,3 +19260,64 @@ mod rediscover_stop_tests {
+ #[cfg(test)]
+ #[path = "producer/txn_error_state_controls.rs"]
+ mod txn_error_state_controls;
++
++/// Local comparison of split and returned-record destruction.
++#[doc(hidden)]
++pub async fn queue_split_diagnostic(early_drop: bool) {
++    fn queued(topic: &str, partition: Option<i32>) -> Pending {
++        let now = Instant::now();
++        let mut rec = ProduceRecord::to(topic);
++        if let Some(partition) = partition {
++            rec = rec.partition(partition);
++        }
++        Pending {
++            sticky_record: None,
++            sticky: None,
++            rec,
++            tx: None,
++            seq: None,
++            batch_base_seq: None,
++            batch_len: 1,
++            epoch_gen: 0,
++            deadline: now,
++            queued_at: now,
++            retry: 0,
++            skip_meta_refresh: false,
++            retry_after: now,
++        }
++    }
++
++    let topic: Arc<str> = Arc::from("orders");
++    let mut batch = Vec::with_capacity(4_000_000);
++    for _ in 0..4_000_000 {
++        let mut pending = queued("orders", Some(0));
++        pending.rec.topic = Arc::clone(&topic);
++        batch.push(pending);
++    }
++    let started = std::time::Instant::now();
++    let worker = tokio::spawn(async move {
++        let (kept, taken) = partition_pending(batch, |_| false).await;
++        let split = started.elapsed();
++        assert!(taken.is_empty());
++        assert_eq!(kept.len(), 4_000_000);
++        let mut owned = Some(kept);
++        let drop_started = std::time::Instant::now();
++        if early_drop {
++            drop(owned.take());
++        }
++        (owned, split, drop_started.elapsed())
++    });
++    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
++    let timer = started.elapsed();
++    let (owned, split, worker_drop) = worker.await.unwrap();
++    let drop_started = std::time::Instant::now();
++    drop(owned);
++    let caller_drop = drop_started.elapsed();
++    println!(
++        "early_drop={early_drop} split_us={} timer_us={} worker_drop_us={} caller_drop_us={}",
++        split.as_micros(),
++        timer.as_micros(),
++        worker_drop.as_micros(),
++        caller_drop.as_micros()
++    );
++}
+diff --git a/examples/queue_split_diagnostic.rs b/examples/queue_split_diagnostic.rs
+new file mode 100644
+index 00000000..5dad3beb
+--- /dev/null
++++ b/examples/queue_split_diagnostic.rs
+@@ -0,0 +1,7 @@
++//! Compare producer queue split and teardown on a single-thread runtime.
++#[tokio::main(flavor = "current_thread")]
++async fn main() {
++    for early in [true, false, false, true, false, true] {
++        partitionline::producer::queue_split_diagnostic(early).await;
++    }
++}

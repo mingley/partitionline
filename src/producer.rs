@@ -15644,6 +15644,21 @@ mod tests {
         assert_eq!(partitions(kept), [Some(1), Some(3), Some(4)]);
         assert_eq!(partitions(taken), [Some(0), Some(2), Some(5)]);
 
+        // A consistently matching predicate still yields before the final
+        // record. This catches an uninterrupted scan on a fast host.
+        let probe: Vec<_> = (0..1025)
+            .map(|partition| queued("orders", Some(partition)))
+            .collect();
+        let mut visits = 0;
+        tokio::select! {
+            biased;
+            _ = partition_pending(probe, |_| { visits += 1; false }) => {
+                panic!("queue split completed before yielding");
+            }
+            () = std::future::ready(()) => {}
+        }
+        assert_eq!(visits, 1024);
+
         // 4_000_000 records: moving the queue held the caller 1.32s.
         let topic: Arc<str> = Arc::from("orders");
         let mut batch = Vec::with_capacity(4_000_000);
@@ -15653,13 +15668,14 @@ mod tests {
             batch.push(pending);
         }
         let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let (kept, _) = partition_pending(batch, |_| false).await;
-            kept.len()
-        });
+        // The worker keeps its queue after selection. Returning the vector
+        // also keeps its destructors outside the timer when the scan is fast.
+        let worker = tokio::spawn(partition_pending(batch, |_| false));
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
         let elapsed = started.elapsed();
+        let (kept, taken) = worker.await.unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(kept.len(), 4_000_000);
+        assert!(taken.is_empty());
         assert!(
             elapsed < std::time::Duration::from_millis(80),
             "splitting queued records held the caller for {elapsed:?}"

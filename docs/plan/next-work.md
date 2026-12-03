@@ -51,6 +51,25 @@ snapshot hash dependencies. The release rehearsal checks both required CLI
 builds before running their corresponding tests.
 [Client changes](https://github.com/mingley/partitionline/commit/e1f4177e34159f299a2697d8afc3c1f27d9bec35)
 
+At `5d3acc76`, 26 of 27 required jobs passed, including native Windows,
+the three pinned Apache distributions and 2,347 Linux library tests. GitHub
+cancelled macOS after no hosted arm64 runner acquired the job. Both isolated
+broker archive installations passed restoration and readback. Four actual
+client archive profiles and a Cargo publication dry run passed. Local full
+test runs exceeded 80 ms on different Admin, consumer, network and Share
+operations. Keep those observations when qualifying the next patch.
+[CI](https://github.com/mingley/partitionline/actions/runs/47201113153) ·
+[macOS runner result](https://github.com/mingley/partitionline/actions/runs/47201113153/job/144592964991)
+
+One producer check reproduced at opt-level 1 in isolation. Six trials timed
+the same four-million-record split at 4.6–7.6 ms. Dropping its result
+immediately on the worker stretched the 30 ms sibling timer to 87–354 ms.
+Returning the queue to its owner kept that timer at 30.7–31.7 ms. The
+regression now retains and verifies the whole queue, checks the first yield
+deterministically, and preserves the 80 ms limit. Measure bulk teardown as
+its own workload when evaluating producer shutdown.
+[Probe, all trials and commands](../evidence/client/producer-queue-split-20261203/README.md)
+
 The previous candidate `e5f31225` passed all 27 required CI jobs, including
 native platforms and the three Apache profiles. Local default and all-feature
 release runs also saw intermittent 80 ms responsiveness failures on a shared
