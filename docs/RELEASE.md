@@ -36,6 +36,29 @@ release. Changes to [protocol helpers](api-stability.md) may use a patch if
 the changelog describes them. Release notes for `0.2.1` and upgrade notes for
 `0.2.0` are in the [changelog](../CHANGELOG.md#021---2026-11-20).
 
+## 0.2.1 release notes
+
+The group polling fix needs no configuration changes. The default Cargo
+features and minimum Rust version (1.99) carry over from 0.2.0. Producers
+retain queued records across
+cancellation and yield during large reservation scans. Group consumers use
+less stack when Fetch overlaps an interval commit. TLS uses the application's
+installed provider when present. Batch sizing and independent-block LZ4
+decoding reduce intermediate work. The changelog lists dependency and wire
+fixture changes. Applications already using `partitionline = "0.2"` can
+select the patch through their lockfile after publication.
+[Changelog](../CHANGELOG.md#021---2026-11-20) · [API stability](api-stability.md)
+
+The patch milestone is a green exact-commit main CI, including the native
+Windows auto-commit regression, a verified client archive with four consumer
+feature profiles and a successful release rehearsal. Registry confirmation
+belongs to the subsequent publication step. Benchmark results and production
+qualification are tracked independently. The broker recovery fixes ship in
+the source checkout. Its first crate release still needs an installed
+listener proof, an explicit support scope and its own publication workflow.
+The schema companion has a separate archive and qualification track.
+[Validation status](STATUS.md) · [Broker recovery](broker-operations.md)
+
 ## Prepare the candidate
 
 1. Fix open release blockers and run default and all-feature tests, formatting,

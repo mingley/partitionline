@@ -2,7 +2,7 @@
 
 This describes CI coverage for work on `main`. See the
 [current results](STATUS.md#validation) and the
-[published 0.2.1 API docs](https://docs.rs/partitionline/0.2.1/partitionline/).
+[published API docs](https://docs.rs/partitionline).
 
 API changes follow the [0.x policy](api-stability.md). Cuts are described in
 [RELEASE.md](RELEASE.md). Adopter steps are in [ADOPTION.md](ADOPTION.md).
@@ -18,13 +18,48 @@ older 3.9.1 and 4.1.0 smoke runs are historical coverage.
 
 | Dimension | Configured scope | Evidence |
 |---|---|---|
-| Client release | `0.2.1` | [Release record](RELEASE.md) |
+| Client release | Published 0.2.0, candidate 0.2.1 | [Release record](RELEASE.md) |
 | Rust | Latest stable; `rust-version` minimum is **1.99** | Stable-only CI for the client, broker and schema companion. Older compilers are not supported. |
 | Host OS (CI) | Linux (`ubuntu-latest`); native macOS (`macos-15`) and Windows (`windows-2025`) for mock/runtime and packed consumers | `.github/workflows/ci.yml`; KL08-05 / KL08-14 native default/tracing cells |
 | Host arch (CI) | Linux `x86_64`; macOS `arm64`; Windows `x86_64` MSVC | Native compiler/runtime guards and retained platform reports |
 | Brokers (current source) | Apache Kafka **4.1.2**, **4.2.1**, **4.3.1**; historical smoke on `apache/kafka:3.9.1` and `apache/kafka:4.1.0` | `broker-current` required profiles and separate `broker-smoke` history; [frozen image digests](../tests/conformance/current-broker-cells.json) |
 | Default features | gzip through `zlib-rs`; TLS through rustls and Ring | `Cargo.toml` defaults + deny/audit lanes |
 | Auth in smoke | SASL PLAIN / SCRAM / OAUTHBEARER + rustls TLS (when auth smoke runs) | `scripts/ci-auth-smoke.sh` (soft-skip without Java/Kafka unless `REQUIRE_AUTH=1`) |
+
+## What the standalone broker accepts
+
+On 3 December 2026, ApiVersions v0 returned 75 API keys from stock Apache
+Kafka 4.3.1 and seven from Partitionline's plaintext RF1 `operator serve`.
+The listener columns report the advertised ranges. The client column gives
+the versions available in source. Each connection negotiates the range shared
+with its peer.
+[Live version snapshots](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/api-versions.json) · [Client API and behavior coverage](gaps.md)
+
+| API (key) | Partitionline client source | Apache 4.3.1 listener | Partitionline RF1 listener | Use on RF1 |
+| --- | --- | --- | --- | --- |
+| Produce (0) | 3–13 | 0–13 advertised | 3–13 | Ordinary record batches, RF1 acknowledgments |
+| Fetch (1) | 4–18 | 4–18 | 4–6 | Direct assignment, full fetch by topic name |
+| ListOffsets (2) | 1–11 | 1–11 | 1–3 | Earliest and latest offsets |
+| Metadata (3) | 0–13 | 0–13 | 0–13 | Topic discovery and partition leader |
+| ApiVersions (18) | 0–4 | 0–4 | 0–4 | Per-API version negotiation |
+| CreateTopics (19) | 0–7 | 2–7 | 2–4 | Local RF1 topics |
+| DeleteTopics (20) | 0–6 | 1–6 | 1–6 | Local topic deletion |
+
+Apache 4.3.1 lists Produce v0 for negotiation compatibility with older
+librdkafka clients. Its request schema begins at v3. The version table
+describes discovery; checking error behavior and durable side effects at
+both ends of each shared range still requires peer tests.
+[Apache ApiKeys](https://github.com/apache/kafka/blob/4.3.1/clients/src/main/java/org/apache/kafka/common/protocol/ApiKeys.java) · [Produce schema](https://github.com/apache/kafka/blob/4.3.1/clients/src/main/resources/common/message/ProduceRequest.json)
+
+Rust's Admin and round-trip examples create a topic, produce and fetch by
+offset on the standalone listener. An independent librdkafka 2.16.0 producer
+and assigned consumer checked acknowledged RF1 data after restore. Apache's
+Java 4.3.1 client checked contiguous offsets and full payloads for each timed
+run. On Apache, the current-broker profiles below additionally exercise
+consumer groups and transactions. The RF1 listener omits the group coordinator,
+transaction and SASL APIs, including JoinGroup (Apache v0–9), OffsetCommit
+(v2–10), EndTxn (v0–5) and SaslAuthenticate (v0–2).
+[Local setup](../README.md#run-the-client-and-broker-locally) · [Peer measurements](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md)
 
 ## What a current broker profile checks
 
@@ -49,8 +84,8 @@ Each attempt keeps its source SHA, compiler, image, streams, and failures.
 This is one producer and consumer scenario. It is not the full ducktape suite
 or the full SDK case registry. The earlier mock-only case is historical.
 
-The three live Kafka profiles passed at the 0.2.0 tag and on the latest
-recorded `main` run. Each profile uses default features inside the same
+The three live Kafka profiles passed at the 0.2.0 tag and on
+[`bbc087a0`](https://github.com/mingley/partitionline/actions/runs/44678700295). Each profile uses default features inside the same
 single-broker topology. Areas outside these profiles include
 
 - Multi-broker HA, rebalance churn, or share lock expiry
@@ -140,9 +175,9 @@ A lost response can leave membership ambiguous. Inspect the quorum before
 another change. A production membership change needs an operator-approved
 procedure.
 
-### Published crate
+### Published client and candidate
 
-Version `0.2.1` builds on [`0.2.0`](../CHANGELOG.md#020---2026-11-13)
+The `0.2.1` candidate builds on [`0.2.0`](../CHANGELOG.md#020---2026-11-13)
 (which added the buffer limits, compact record types, and `zlib-rs` default
 gzip backend) with the producer cancellation, bounded-reservation, and
 single-pass sizing fixes in the [0.2.1 changelog](../CHANGELOG.md#021---2026-11-20).

@@ -7,15 +7,15 @@ and qualification limits.
 
 ## Install
 
-Version 0.2.1 is available on [crates.io](https://crates.io/crates/partitionline/0.2.1).
-Use the latest stable Rust. The [0.2.1 API docs](https://docs.rs/partitionline/0.2.1/partitionline/)
-cover the published crate.
+Use the latest stable Rust. This dependency selects the published 0.2.x
+client. Match the [API documentation](https://docs.rs/partitionline) to
+the version in your application's `Cargo.lock`. The [release guide](RELEASE.md)
+tracks candidates and published versions.
 
 ```toml
 [dependencies]
 partitionline = "0.2"
 ```
-
 
 ## Pilot checklist
 
