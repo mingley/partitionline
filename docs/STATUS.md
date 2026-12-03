@@ -166,7 +166,7 @@ administration, live bearer tokens and credential rotation, 24-hour fault qualif
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/faa8745040d0410cf7dd7f9a35c4daaa58247212/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/b00341e4569bea70ba1eaa7a6985e46e364f6bef/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).
