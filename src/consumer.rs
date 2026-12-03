@@ -1913,6 +1913,26 @@ impl<V> PartitionMap<V> {
         self.get(topic, partition).is_some()
     }
 
+    // Collect just the keys to erase. A cancelled scan never detaches retained
+    // queues, and finding the next key does not depend on HashMap iteration order.
+    async fn unassigned_keys(&self, assigned: &PartitionMap<()>) -> Vec<(TopicName, i32)> {
+        let mut keys = Vec::new();
+        let mut walked = 0;
+        for (topic, partitions) in &self.topics {
+            for &partition in partitions.keys() {
+                if !assigned.contains(topic, partition) {
+                    keys.push((topic.clone(), partition));
+                }
+                walked += 1;
+                if walked == 1024 {
+                    walked = 0;
+                    tokio::task::yield_now().await;
+                }
+            }
+        }
+        keys
+    }
+
     fn topic_partitions(&self, topic: &str) -> Option<&HashMap<i32, V>> {
         self.topics.get(topic)
     }
@@ -2437,36 +2457,6 @@ impl PendingRecords {
         removed_bytes
     }
 
-    /// Count bytes in queues that are leaving the fetch buffer.
-    ///
-    /// The walk pauses every 8,192 records. Without that pause, accounting
-    /// for 4,000,000 dropped records held the caller for 262 milliseconds.
-    ///
-    /// Each listed partition is removed. A partition that is not queued
-    /// contributes nothing.
-    async fn account_dropped_queues(&mut self, parts: &[(&str, i32)]) -> usize {
-        if parts.is_empty() {
-            return 0;
-        }
-        let drop_set: HashSet<(&str, i32)> = parts.iter().copied().collect();
-        let mut removed_bytes = 0usize;
-        let mut walked = 0usize;
-        for &(topic, partition) in &drop_set {
-            let Some(queue) = self.partitions.remove(topic, partition) else {
-                continue;
-            };
-            for record in queue {
-                removed_bytes = removed_bytes.saturating_add(record_bytes(&record));
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-        removed_bytes
-    }
-
     fn drop_many(&mut self, parts: &[(&str, i32)]) -> usize {
         let removed = self.drop_queues(parts);
         if parts.is_empty() {
@@ -2478,81 +2468,69 @@ impl PendingRecords {
         removed
     }
 
-    /// Drop queued runs for these partitions.
-    ///
-    /// The walk pauses every 1,024 runs. Without that pause, dropping
-    /// 2,000,000 queued runs held the caller for 520 milliseconds.
-    ///
-    /// A run that is not listed stays, in its original order.
-    async fn drop_order_runs(&mut self, parts: &[(&str, i32)]) {
+    async fn drop_partitions(&mut self, parts: &[(&str, i32)], bytes: &mut usize) {
         if parts.is_empty() {
             return;
         }
-        let drop_set: HashSet<(&str, i32)> = parts.iter().copied().collect();
-        self.retain_order_runs(|run| !drop_set.contains(&(run.topic.as_str(), run.partition)))
-            .await;
+        let dropped: HashSet<_> = parts.iter().copied().collect();
+        self.prune_runs(bytes, |run| {
+            !dropped.contains(&(run.topic.as_str(), run.partition))
+        })
+        .await;
+        for (index, (topic, partition)) in dropped.into_iter().enumerate() {
+            self.discard_remaining_queue(topic, partition, bytes).await;
+            if (index + 1).is_multiple_of(1024) {
+                tokio::task::yield_now().await;
+            }
+        }
     }
 
-    /// Drop queued records for partitions that are no longer assigned.
-    ///
-    /// The walk pauses every 8,192 records. Without that pause, releasing
-    /// 4,000,000 unassigned records held the caller for 255 milliseconds.
-    ///
-    /// A partition that is still assigned keeps its queue. A partition that
-    /// is not assigned is removed, and its bytes are returned.
-    async fn retain_assigned(&mut self, assigned: &PartitionMap<()>) -> usize {
-        let topics = std::mem::take(&mut self.partitions.topics);
-        let mut removed_bytes = 0usize;
-        let mut walked = 0usize;
-        for (mut topic, partitions) in topics {
-            let mut kept = Vec::new();
-            for (partition, records) in partitions {
-                if assigned.contains(topic.as_str(), partition) {
-                    kept.push((partition, records));
-                } else {
-                    for record in records {
-                        removed_bytes = removed_bytes.saturating_add(record_bytes(&record));
-                        walked = walked.saturating_add(1);
-                        if walked == 1024 {
-                            walked = 0;
-                            tokio::task::yield_now().await;
-                        }
-                    }
-                }
+    async fn retain_assigned(&mut self, assigned: &PartitionMap<()>, bytes: &mut usize) {
+        self.prune_runs(bytes, |run| assigned.contains(&run.topic, run.partition))
+            .await;
+        let unassigned = self.partitions.unassigned_keys(assigned).await;
+        for (index, (topic, partition)) in unassigned.into_iter().enumerate() {
+            self.discard_remaining_queue(&topic, partition, bytes).await;
+            if (index + 1).is_multiple_of(1024) {
+                tokio::task::yield_now().await;
             }
-            let count = kept.len();
-            let mut restored = 0usize;
-            for (index, (partition, records)) in kept.into_iter().enumerate() {
-                let name = if index.saturating_add(1) == count {
-                    std::mem::replace(&mut topic, TopicName::from(""))
-                } else {
-                    topic.clone()
-                };
-                let _previous = self.partitions.insert_owned(name, partition, records);
-                restored = restored.saturating_add(1);
-                if restored == 8 * 1024 {
-                    restored = 0;
+        }
+    }
+
+    // Reservations can leave empty queues without a delivery run. Keep any
+    // remaining records and their charge in the map until each one is removed.
+    async fn discard_remaining_queue(&mut self, topic: &str, partition: i32, bytes: &mut usize) {
+        if let Some(queue) = self.partitions.get_mut(topic, partition) {
+            let mut walked = 0;
+            while let Some(record) = queue.pop_front() {
+                *bytes = bytes.saturating_sub(record_bytes(&record));
+                walked += 1;
+                if walked == 1024 {
+                    walked = 0;
                     tokio::task::yield_now().await;
                 }
             }
         }
-        removed_bytes
+        let _empty = self.partitions.remove(topic, partition);
     }
 
-    /// Keep queued runs that are still assigned.
-    ///
-    /// The walk pauses every 1,024 runs. Without that pause, keeping
-    /// 2,000,000 pending runs held the caller for 977 milliseconds.
-    ///
-    /// A run that is no longer assigned is dropped. Runs that stay keep their order.
-    async fn retain_assigned_runs(&mut self, assigned: &PartitionMap<()>) {
-        self.retain_order_runs(|run| assigned.contains(run.topic.as_str(), run.partition))
-            .await;
-    }
-
-    async fn retain_order_runs(&mut self, keep: impl Fn(&PendingRun) -> bool) {
-        // Unvisited runs stay at the front; keepers move to the back. On cancellation
-        // restore the processed keepers ahead of the unvisited suffix in delivery order.
+    async fn prune_runs(&mut self, bytes: &mut usize, keep: impl Fn(&PendingRun) -> bool) {
+        // An unchanged assignment needs no queue rewrites. Until the first
+        // removal, cancellation can simply leave the original order in place.
+        let mut prefix = 0usize;
+        for run in &self.order {
+            if !keep(run) {
+                break;
+            }
+            prefix += 1;
+            if prefix.is_multiple_of(1024) {
+                tokio::task::yield_now().await;
+            }
+        }
+        let remaining = self.order.len() - prefix;
+        if remaining == 0 {
+            return;
+        }
         struct Scan<'a> {
             order: &'a mut VecDeque<PendingRun>,
             kept: usize,
@@ -2562,19 +2540,37 @@ impl PendingRecords {
                 self.order.rotate_right(self.kept);
             }
         }
-
+        self.order.rotate_left(prefix);
         let mut scan = Scan {
             order: &mut self.order,
-            kept: 0,
+            kept: prefix,
         };
-        let mut walked = 0;
-        for _ in 0..scan.order.len() {
-            let Some(run) = scan.order.pop_front() else {
+        let mut walked = prefix % 1024;
+        for _ in 0..remaining {
+            let Some(run) = scan.order.front_mut() else {
                 break;
             };
-            if keep(&run) {
-                scan.order.push_back(run);
-                scan.kept += 1;
+            if keep(run) {
+                if let Some(kept) = scan.order.pop_front() {
+                    scan.order.push_back(kept);
+                    scan.kept += 1;
+                }
+            } else {
+                if let Some(queue) = self.partitions.get_mut(&run.topic, run.partition) {
+                    while run.count > 0 {
+                        let Some(record) = queue.pop_front() else {
+                            break;
+                        };
+                        *bytes = bytes.saturating_sub(record_bytes(&record));
+                        run.count -= 1;
+                        walked += 1;
+                        if walked == 1024 {
+                            walked = 0;
+                            tokio::task::yield_now().await;
+                        }
+                    }
+                }
+                let _removed = scan.order.pop_front();
             }
             walked += 1;
             if walked == 1024 {
@@ -4751,17 +4747,15 @@ impl Consumer {
     }
 
     pub(crate) async fn clear_assignment_cooperative(&mut self) {
-        self.abort_inflight_fetches();
-        self.assigned.clear();
-        self.cursor_index = None;
-        self.cursor_slots = None;
-        self.assigned_topic_ids.clear();
-        self.pending.clear_records().await;
-        drop_held_fetches(&mut self.retained).await;
-        self.retained_bytes = 0;
-        self.buffered_bytes = 0;
-        self.fetched_epochs.clear();
-        self.aborted.clear();
+        // Clear logical ownership and both budgets together. Detached storage
+        // can then be released cooperatively even if the caller cancels.
+        let mut pending = std::mem::replace(&mut self.pending, PendingRecords::new());
+        let mut retained = std::mem::replace(&mut self.retained, PartitionMap::new());
+        self.clear_assignment();
+        pending.clear_records().await;
+        drop_held_fetches(&mut retained).await;
+        self.pending = pending;
+        self.retained = retained;
     }
 
     /// Replace the assignment. One Metadata refresh for the topic set.
@@ -4799,58 +4793,40 @@ impl Consumer {
                 }
             }
         }
-        let old_ids = std::mem::take(&mut self.assigned_topic_ids);
-        let mut old_assigned = PartitionMap::new();
-        Self::extend_assigned_rows(&mut old_assigned, &self.assigned, |offset| offset).await;
-        let previous_assigned = std::mem::take(&mut self.assigned);
-        self.cursor_index = None;
-        self.cursor_slots = None;
-        let previous_epochs = std::mem::take(&mut self.fetched_epochs);
-        let previous_aborted = std::mem::replace(&mut self.aborted, PartitionMap::new());
         if starts.is_empty() {
-            self.pending.clear_records().await;
-            drop_held_fetches(&mut self.retained).await;
-            self.retained_bytes = 0;
-            self.buffered_bytes = 0;
+            self.clear_assignment_cooperative().await;
             return Ok(());
         }
-        // A classic join already loaded this topic set. Refresh when forced
-        // (manual assign or UUID v10 identity verification) or when stale.
+        // Keep the current positions, topic IDs and epochs available throughout
+        // the network request. Dropping the future cannot run an error handler.
         if force_refresh
             || !topics
                 .iter()
                 .all(|topic| self.cluster.topic_fresh(topic, self.cfg.metadata_max_age))
         {
-            if let Err(error) = self.refresh_metadata(Some(&topics)).await {
-                self.assigned = previous_assigned;
-                self.assigned_topic_ids = old_ids;
-                self.fetched_epochs = previous_epochs;
-                self.aborted = previous_aborted;
-                return Err(error);
-            }
+            self.refresh_metadata(Some(&topics)).await?;
         }
-        let cached = &self.name_to_id;
+        let mut old_assigned = PartitionMap::new();
+        Self::extend_assigned_rows(&mut old_assigned, &self.assigned, |offset| offset).await;
         let mut names: HashMap<&str, Arc<str>> = HashMap::new();
-        self.assigned
-            .extend(starts.iter().map(|(topic, part, offset)| {
-                let name = if let Some(existing) = names.get(topic.as_str()) {
-                    Arc::clone(existing)
-                } else {
-                    let name = assigned_topic_name(cached, topic);
-                    let _previous = names.insert(topic.as_str(), Arc::clone(&name));
-                    name
-                };
-                (name, *part, *offset)
-            }));
-        self.fetched_epochs.clear();
-        self.fetched_epochs.resize(
-            self.assigned.len(),
-            crate::RecordBatch::NO_PARTITION_LEADER_EPOCH,
-        );
-        let mut walked = 0usize;
+        let mut next = Vec::with_capacity(starts.len());
+        let mut next_ids: HashMap<Arc<str>, HashMap<i32, [u8; 16]>> = HashMap::new();
+        let mut keep = PartitionMap::new();
         let mut drop_parts = Vec::new();
+        let mut walked = 0usize;
         for (topic, part, offset) in starts {
+            let name = names
+                .entry(topic.as_str())
+                .or_insert_with(|| assigned_topic_name(&self.name_to_id, topic));
+            next.push((Arc::clone(name), *part, *offset));
+            let _ = keep.insert_shared(name, *part, ());
             let metadata_id = self.name_to_id.get(topic.as_str()).copied();
+            if let Some(id) = metadata_id.filter(|id| *id != [0; 16]) {
+                let _ = next_ids
+                    .entry(Arc::clone(name))
+                    .or_default()
+                    .insert(*part, id);
+            }
             let effective_old = if preserve_retained_pending {
                 old_assigned.get(topic, *part).copied()
             } else {
@@ -4862,7 +4838,8 @@ impl Consumer {
             };
             let drop_pending = if let Some(old_offset) = effective_old {
                 old_offset != *offset
-                    || old_ids
+                    || self
+                        .assigned_topic_ids
                         .get(topic.as_str())
                         .and_then(|parts| parts.get(part))
                         .copied()
@@ -4880,8 +4857,19 @@ impl Consumer {
             }
         }
         self.drop_pending_many(&drop_parts).await;
-        self.retain_pending_assigned().await;
-        self.capture_assigned_topic_ids().await;
+        self.pending
+            .retain_assigned(&keep, &mut self.buffered_bytes)
+            .await;
+        retain_held_topics(&mut self.retained, &mut self.retained_bytes, &keep).await;
+        // Install the complete assignment together after the last cancellation point.
+        self.assigned = next;
+        self.assigned_topic_ids = next_ids;
+        self.cursor_index = None;
+        self.cursor_slots = None;
+        self.fetched_epochs.clear();
+        self.fetched_epochs
+            .resize(starts.len(), crate::RecordBatch::NO_PARTITION_LEADER_EPOCH);
+        self.aborted.clear();
         Ok(())
     }
 
@@ -4964,21 +4952,25 @@ impl Consumer {
                 continue;
             };
             let empty = if let Some(parts) = stored.get_mut(topic.as_ref()) {
-                let mut next = HashMap::new();
-                {
-                    let mut drain = parts.drain();
-                    for (partition, id) in &mut drain {
-                        if kept.contains(&partition) {
-                            let _stored = next.insert(partition, id);
-                        }
-                        walked = walked.saturating_add(1);
-                        if walked == 1024 {
-                            walked = 0;
-                            tokio::task::yield_now().await;
-                        }
+                let mut removed = Vec::new();
+                for &partition in parts.keys() {
+                    if !kept.contains(&partition) {
+                        removed.push(partition);
+                    }
+                    walked += 1;
+                    if walked == 1024 {
+                        walked = 0;
+                        tokio::task::yield_now().await;
                     }
                 }
-                *parts = next;
+                for partition in removed {
+                    let _ = parts.remove(&partition);
+                    walked += 1;
+                    if walked == 1024 {
+                        walked = 0;
+                        tokio::task::yield_now().await;
+                    }
+                }
                 parts.is_empty()
             } else {
                 false
@@ -10751,14 +10743,7 @@ impl Consumer {
             .iter()
             .map(|(topic, partition)| (topic.as_ref(), *partition))
             .collect();
-        self.buffered_bytes = self
-            .buffered_bytes
-            .saturating_sub(self.pending.account_dropped_queues(&pairs).await);
-        self.pending.drop_order_runs(&pairs).await;
-        for (topic, partition) in &pairs {
-            self.drop_retained_for(topic, *partition);
-            let _state = self.aborted.remove(topic, *partition);
-        }
+        self.drop_pending_many(&pairs).await;
         batch.clear();
     }
 
@@ -11119,14 +11104,7 @@ impl Consumer {
     }
 
     async fn drop_pending_for_cooperative(&mut self, topic: &str, partition: i32) {
-        self.buffered_bytes = self.buffered_bytes.saturating_sub(
-            self.pending
-                .account_dropped_queues(&[(topic, partition)])
-                .await,
-        );
-        self.pending.drop_order_runs(&[(topic, partition)]).await;
-        self.drop_retained_for(topic, partition);
-        let _state = self.aborted.remove(topic, partition);
+        self.drop_pending_many(&[(topic, partition)]).await;
     }
 
     async fn drop_pending_partitions(&mut self, topic: &str, parts: &mut Vec<i32>) {
@@ -11141,10 +11119,9 @@ impl Consumer {
     }
 
     async fn drop_pending_many(&mut self, parts: &[(&str, i32)]) {
-        self.buffered_bytes = self
-            .buffered_bytes
-            .saturating_sub(self.pending.account_dropped_queues(parts).await);
-        self.pending.drop_order_runs(parts).await;
+        self.pending
+            .drop_partitions(parts, &mut self.buffered_bytes)
+            .await;
         for &(topic, partition) in parts {
             self.drop_retained_for(topic, partition);
             let _state = self.aborted.remove(topic, partition);
@@ -11167,15 +11144,6 @@ impl Consumer {
         }
     }
 
-    async fn retain_pending_assigned(&mut self) {
-        let mut assigned = PartitionMap::new();
-        Self::extend_assigned_rows(&mut assigned, &self.assigned, |_| ()).await;
-        let removed = self.pending.retain_assigned(&assigned).await;
-        self.pending.retain_assigned_runs(&assigned).await;
-        self.buffered_bytes = self.buffered_bytes.saturating_sub(removed);
-        self.retain_held_assigned(&assigned).await;
-    }
-
     fn drop_retained_for(&mut self, topic: &str, partition: i32) {
         let Some(held) = self.retained.remove(topic, partition) else {
             return;
@@ -11183,10 +11151,6 @@ impl Consumer {
         for batch in held.batches {
             self.retained_bytes = self.retained_bytes.saturating_sub(batch.framed_len());
         }
-    }
-
-    async fn retain_held_assigned(&mut self, assigned: &PartitionMap<()>) {
-        retain_held_topics(&mut self.retained, &mut self.retained_bytes, assigned).await;
     }
 
     /// Keep framed batches so a later poll can decode them without another fetch.
@@ -11718,7 +11682,13 @@ async fn retained_topics_share_a_long_name() {
         last_stable_offset: 1,
         batches: std::collections::VecDeque::new(),
     };
-    restore_kept_held(&mut retained, long, vec![(0, held()), (1, held())]).await;
+    let mut assigned = PartitionMap::new();
+    for partition in [0, 1] {
+        let _ = assigned.insert_owned(long.clone(), partition, ());
+        let _ = retained.insert_owned(long.clone(), partition, held());
+    }
+    let mut bytes = 0;
+    retain_held_topics(&mut retained, &mut bytes, &assigned).await;
     let groups = retained.topic_groups();
     let Some((topic, partitions)) = groups.first() else {
         panic!("missing topic");
@@ -12223,59 +12193,28 @@ async fn drop_held_fetches(retained: &mut PartitionMap<HeldFetch>) {
     }
 }
 
-/// Refill `topics` with the first copy of each name, in iterator order.
-///
-/// A name that is already in its slot is left on that allocation. A different
-/// name reuses the slot's buffer.
-/// Keep framed fetches whose partitions are still assigned.
-///
-/// The walk pauses every 8,192 partitions. Without that pause, keeping
-/// 2,000,000 held fetches held the caller for 2,927 milliseconds.
-///
-/// A partition that is no longer assigned drops its framed batches. Partitions
-/// that stay keep those batches, including a shared long topic name.
+/// Keep assigned framed batches in place across cancellation and debit each
+/// discarded frame before yielding to the runtime.
 async fn retain_held_topics(
     retained: &mut PartitionMap<HeldFetch>,
     retained_bytes: &mut usize,
     assigned: &PartitionMap<()>,
 ) {
-    let topics = std::mem::take(&mut retained.topics);
-    let mut walked = 0usize;
-    for (topic, partitions) in topics {
-        let mut kept = Vec::new();
-        for (partition, held) in partitions {
-            if assigned.contains(&topic, partition) {
-                kept.push((partition, held));
-            } else {
-                for batch in held.batches {
-                    *retained_bytes = retained_bytes.saturating_sub(batch.framed_len());
+    let keys = retained.unassigned_keys(assigned).await;
+    let mut walked = 0;
+    for (topic, partition) in keys {
+        if let Some(held) = retained.get_mut(&topic, partition) {
+            while let Some(batch) = held.batches.pop_front() {
+                *retained_bytes = retained_bytes.saturating_sub(batch.framed_len());
+                walked += 1;
+                if walked == 1024 {
+                    walked = 0;
+                    tokio::task::yield_now().await;
                 }
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        restore_kept_held(retained, topic, kept).await;
-    }
-}
-
-async fn restore_kept_held(
-    retained: &mut PartitionMap<HeldFetch>,
-    mut topic: TopicName,
-    kept: Vec<(i32, HeldFetch)>,
-) {
-    let count = kept.len();
-    let mut walked = 0usize;
-    for (index, (partition, held)) in kept.into_iter().enumerate() {
-        let name = if index.saturating_add(1) == count {
-            std::mem::replace(&mut topic, TopicName::from(""))
-        } else {
-            topic.clone()
-        };
-        let _previous = retained.insert_owned(name, partition, held);
-        walked = walked.saturating_add(1);
+        let _empty = retained.remove(&topic, partition);
+        walked += 1;
         if walked == 1024 {
             walked = 0;
             tokio::task::yield_now().await;
@@ -14578,7 +14517,10 @@ mod tests {
         );
         let assigned = PartitionMap::new();
         let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { pending.retain_assigned(&assigned).await });
+        let worker = tokio::spawn(async move {
+            let mut bytes = 4_000_000;
+            pending.retain_assigned(&assigned, &mut bytes).await;
+        });
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         worker.abort();
         let elapsed = started.elapsed();
@@ -14599,8 +14541,9 @@ mod tests {
         );
         let mut keep = PartitionMap::new();
         let _ = keep.insert("orders", 1, ());
-        let removed = few.retain_assigned(&keep).await;
-        assert_eq!(removed, 1);
+        let mut bytes = 2;
+        few.retain_assigned(&keep, &mut bytes).await;
+        assert_eq!(bytes, 1);
         assert!(few.partitions.contains("orders", 1));
         assert!(!few.partitions.contains("payments", 2));
     }
@@ -14615,8 +14558,10 @@ mod tests {
             std::collections::VecDeque::from(records),
         );
         let started = std::time::Instant::now();
-        let worker =
-            tokio::spawn(async move { pending.account_dropped_queues(&[("orders", 0)]).await });
+        let worker = tokio::spawn(async move {
+            let mut bytes = 4_000_000;
+            pending.drop_partitions(&[("orders", 0)], &mut bytes).await;
+        });
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         worker.abort();
         let elapsed = started.elapsed();
@@ -14635,8 +14580,9 @@ mod tests {
             1,
             std::collections::VecDeque::from(many_fetched(1)),
         );
-        let removed = few.account_dropped_queues(&[("orders", 0)]).await;
-        assert_eq!(removed, 1);
+        let mut bytes = 2;
+        few.drop_partitions(&[("orders", 0)], &mut bytes).await;
+        assert_eq!(bytes, 1);
         assert!(few.partitions.contains("payments", 1));
         assert!(!few.partitions.contains("orders", 0));
     }
@@ -14694,6 +14640,56 @@ mod tests {
         retain_held_topics(&mut sample, &mut bytes, &keep).await;
         assert!(sample.contains("orders", 1));
         assert!(!sample.contains("orders", 2));
+    }
+
+    #[tokio::test]
+    async fn cancelling_retained_fetch_cleanup_preserves_frames_and_their_charge() {
+        let mut retained = PartitionMap::new();
+        let mut assigned = PartitionMap::new();
+        let mut bytes = 0;
+        for partition in 0..2048 {
+            let count = if partition == 0 { 4096 } else { 1 };
+            let batches: VecDeque<_> = (0..count).map(|_| EncodedBatch::test_tiny()).collect();
+            bytes += batches.iter().map(EncodedBatch::framed_len).sum::<usize>();
+            let _ = retained.insert(
+                "orders",
+                partition,
+                HeldFetch {
+                    last_stable_offset: 1,
+                    batches,
+                },
+            );
+            if partition != 0 {
+                let _ = assigned.insert("orders", partition, ());
+            }
+        }
+        let kept_bytes = 2047 * EncodedBatch::test_tiny().framed_len();
+        // Stop during key discovery, then again after the first batch cleanup slice.
+        for polls in [1, 3] {
+            {
+                let mut cleanup =
+                    std::pin::pin!(retain_held_topics(&mut retained, &mut bytes, &assigned));
+                for _ in 0..polls {
+                    tokio::select! {
+                        biased;
+                        () = &mut cleanup => panic!("cleanup finished before cancellation"),
+                        () = std::future::ready(()) => {}
+                    }
+                }
+            }
+            for partition in 1..2048 {
+                assert_eq!(retained.get("orders", partition).unwrap().batches.len(), 1);
+            }
+            let remaining = retained.get("orders", 0).unwrap().batches.len();
+            assert_eq!(remaining, if polls == 1 { 4096 } else { 3072 });
+            assert_eq!(
+                bytes,
+                kept_bytes + remaining * EncodedBatch::test_tiny().framed_len()
+            );
+        }
+        retain_held_topics(&mut retained, &mut bytes, &assigned).await;
+        assert_eq!(bytes, kept_bytes);
+        assert!(!retained.contains("orders", 0));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -14779,6 +14775,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn canceled_bulk_assignment_during_metadata_keeps_the_previous_position_and_identity() {
+        use tokio::io::AsyncReadExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let conn = BrokerConn::connect(&addr, "assign-many", Duration::from_secs(2))
+            .await
+            .unwrap();
+        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
+        consumer.metadata_version = 9;
+        let topic: Arc<str> = Arc::from("orders");
+        consumer.push_assigned(Arc::clone(&topic), 3, 71);
+        consumer.set_last_fetched_epoch("orders", 3, 8);
+        let _ = consumer
+            .assigned_topic_ids
+            .entry(topic)
+            .or_default()
+            .insert(3, [7; 16]);
+        let (mut peer, _) = listener.accept().await.unwrap();
+        // An independent peer receives Metadata and never replies. Cancel only
+        // after the request has left the client.
+        tokio::select! {
+            biased;
+            result = consumer.assign_many([(TopicPartition::new("replacement", 1), 42)]) => panic!("completed before reply: {result:?}"),
+            header = async {
+                let mut frame = [0u8; 6];
+                let _ = peer.read_exact(&mut frame).await.unwrap();
+                frame
+            } => assert_eq!(i16::from_be_bytes([header[4], header[5]]), METADATA)
+        }
+        assert_eq!(
+            consumer.assignment(),
+            vec![TopicPartition::new("orders", 3)]
+        );
+        assert_eq!(consumer.position("orders", 3).unwrap(), 71);
+        assert_eq!(consumer.fetched_epochs, [8]);
+        assert_eq!(consumer.assigned_topic_ids["orders"][&3], [7; 16]);
+    }
+
+    #[tokio::test]
     async fn canceled_assignment_preserves_buffered_fetch_order_for_other_partitions() {
         use crate::protocol::api::{PartitionMetadata, TopicMetadata};
 
@@ -14823,12 +14859,57 @@ mod tests {
             result = consumer.assign("orders", 2, 100) => panic!("scan finished before yielding: {result:?}"),
             () = std::future::ready(()) => {}
         }
-        assert_eq!(consumer.buffered_bytes, 2998);
+        assert_eq!(consumer.buffered_bytes, 2999); // The later revoked run has not been visited.
         consumer.assign("orders", 2, 100).await.unwrap();
         let delivered = consumer.fetch().await.unwrap();
         let actual: Vec<_> = delivered.iter().map(|r| (r.partition, r.offset)).collect();
         assert_eq!(actual.len(), expected.len());
         assert_eq!(actual, expected);
+        assert_eq!(consumer.buffered_bytes, 0);
+
+        // Cancel inside a single large revoked queue, before order pruning
+        // used to start. Record ownership and its byte charge must agree.
+        let mut records = many_fetched(4096);
+        for record in &mut records {
+            record.partition = if record.offset < 2048 {
+                2
+            } else {
+                i32::from(record.offset % 2 != 0)
+            };
+        }
+        let expected: Vec<_> = records
+            .iter()
+            .filter(|r| r.partition != 2)
+            .map(|r| (r.partition, r.offset))
+            .collect();
+        consumer.buffered_bytes = sum_fetched_bytes(&records).await;
+        let _spare = consumer.pending.extend_reusing(records).await;
+        for _ in 0..2 {
+            tokio::select! {
+                biased;
+                result = consumer.assign("orders", 2, 200) => panic!("assignment completed before cancellation: {result:?}"),
+                () = std::future::ready(()) => {}
+            }
+            let live_bytes: usize = consumer
+                .pending
+                .partitions
+                .topics
+                .values()
+                .flat_map(|partitions| partitions.values())
+                .flatten()
+                .map(record_bytes)
+                .sum();
+            assert_eq!(consumer.buffered_bytes, live_bytes);
+        }
+        consumer.assign("orders", 2, 200).await.unwrap();
+        let delivered = consumer.fetch().await.unwrap();
+        assert_eq!(
+            delivered
+                .iter()
+                .map(|r| (r.partition, r.offset))
+                .collect::<Vec<_>>(),
+            expected
+        );
         assert_eq!(consumer.buffered_bytes, 0);
     }
 
@@ -14843,9 +14924,10 @@ mod tests {
                 count: 1,
             })
             .collect();
+        let mut bytes = 0;
         let started = std::time::Instant::now();
         tokio::select! {
-            _ = pending.drop_order_runs(&[("orders", 0)]) => {}
+            _ = pending.drop_partitions(&[("orders", 0)], &mut bytes) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -14869,7 +14951,7 @@ mod tests {
             partition: 3,
             count: 1,
         });
-        few.drop_order_runs(&[("orders", 1)]).await;
+        few.drop_partitions(&[("orders", 1)], &mut bytes).await;
         assert_eq!(few.order.len(), 2);
         assert_eq!(few.order.front().map(|run| run.partition), Some(0));
         assert_eq!(few.order.back().map(|run| run.partition), Some(3));
@@ -14890,9 +14972,10 @@ mod tests {
         for partition in 0..2_000_000 {
             let _ = assigned.insert("orders", partition, ());
         }
+        let mut bytes = 0;
         let started = std::time::Instant::now();
         tokio::select! {
-            _ = pending.retain_assigned_runs(&assigned) => {}
+            _ = pending.retain_assigned(&assigned, &mut bytes) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -14919,7 +15002,7 @@ mod tests {
         let mut keep = PartitionMap::new();
         let _ = keep.insert("orders", 1, ());
         let _ = keep.insert("orders", 3, ());
-        few.retain_assigned_runs(&keep).await;
+        few.retain_assigned(&keep, &mut bytes).await;
         assert_eq!(few.order.len(), 2);
         assert_eq!(few.order.front().map(|run| run.partition), Some(1));
         assert_eq!(few.order.back().map(|run| run.partition), Some(3));
