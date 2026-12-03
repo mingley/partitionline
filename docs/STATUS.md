@@ -152,6 +152,13 @@ timed out after 21,945 of 30,000 records. The p99 ranking changed between
 repetitions. The performance qualification suite remains on hold.
 [Results, settings and raw samples](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md)
 
+Eight runs holding the Apache 4.4.0 Java producer fixed across the two brokers
+verified 36,000 distinct values and offsets with librdkafka. Median per-run
+Produce p99 was 1,156 ms for Apache and 654.5 ms for RF1. Median readback
+throughput was 488,934 and 95,632 records/s respectively. The measurement
+covers local plaintext RF1 at one offered load.
+[Java tool output, settings and readback](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
+
 ## Release gates
 
 Open work includes broker replication, authenticated quotas and quota

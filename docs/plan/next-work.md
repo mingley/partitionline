@@ -41,6 +41,16 @@ profile for groups, share delivery and the full transaction suite.
 [Operator process test](../../partitionline-broker/tests/operator_server.rs) ·
 [Broker operations](../broker-operations.md) · [Client capabilities](../gaps.md)
 
+A local release run at `9ddf4057` took 156 ms to yield during a 200,000-match
+DeleteAcls response and 122 ms when splitting a 4-million-record producer
+queue. Both exceeded 80 ms. DeleteAcls now yields every 1,024 rows. The
+producer reuses uniform queues and directly splits mixed queues in bounded
+steps. Regression tests check the wire cursor, allocation reuse, visit order
+and the original timing limit. The broker test workspace now locks the
+snapshot hash dependencies. The release rehearsal checks both required CLI
+builds before running their corresponding tests.
+[Client changes](https://github.com/mingley/partitionline/commit/e1f4177e34159f299a2697d8afc3c1f27d9bec35)
+
 The previous candidate `e5f31225` passed all 27 required CI jobs, including
 native platforms and the three Apache profiles. Local default and all-feature
 release runs also saw intermittent 80 ms responsiveness failures on a shared
@@ -92,7 +102,8 @@ timing bounds. Retain those separate failures when updating their dependencies.
 - The archive and installed operator passed a local admin journal round trip.
   At `51853179`, an operator installed from the default archive refused an
   incomplete RF1 restore. librdkafka verified the restored value at offset 0
-  and the next write at offset 1. Repeat with both installed feature profiles,
+  and the next write at offset 1. Both installed feature profiles passed single-journal refusal, checksum
+  mismatch and restored offset 0/1 readback at `9ddf4057`. Repeat under
   security and mixed-version upgrades. Run the stopped-snapshot checksum on
   the source and on a restored copy, including deliberately mixed journal
   generations. [Restore and rollback procedure](../broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
@@ -136,9 +147,16 @@ Fetch timed out after 21,945 of 30,000 records, while Java verified every
 offset. Capture Fetch request and response timing and position on recurrence.
 [Results, raw samples and reproduction](../evidence/perf/rf1-client-broker-20261203/README.md)
 
-Next, run client peers (Java and librdkafka) against one fixed Apache
-distribution. Separately compare the two brokers with a fixed independent
-client. Sweep offered load to saturation, batch size, partition count and
+A second comparison held the Java 4.4.0 performance tool fixed across Apache
+4.4.0 and the packaged RF1 operator. Across four balanced pairs, median
+Produce p99 was 1,156 ms on Apache and 654.5 ms on RF1. Median verified
+readback was 488,934 and 95,632 records/s respectively. Librdkafka verified
+all 36,000 unique values and offsets. Java reports send-to-callback latency.
+[Broker measurements, raw Java output and verifier](../evidence/perf/fixed-java-rf1-20261203/README.md)
+
+Next, compare client peers (Java and librdkafka) against one fixed Apache
+distribution. Repeat the fixed-Java broker comparison on independent hardware.
+Sweep offered load to saturation, batch size, partition count and
 codec. Record achieved throughput, errors, CPU/I/O, process memory and
 open-loop p50/p95/p99/p99.9 for Produce and Fetch. Verify unique record
 histories and match ISR, fsync and security. Add RF3 only once the server
@@ -156,8 +174,8 @@ For frequent client patches, keep each independently useful fix small and
 cut from the first exact candidate that satisfies format/lint, default and
 all-feature correctness, native platforms, Apache profiles, packaged consumers
 and the release rehearsal. The 0.2.1 notes are prepared. Both installed
-broker feature profiles passed incomplete-restore refusal and real-client
-readback at `e63b8829`. Its first crate release still needs a defined support
+broker feature profiles passed incomplete-restore refusal, mixed-snapshot
+verification and real-client readback at `9ddf4057`. Its first crate release still needs a defined support
 scope and publication workflow. The schema companion separately needs its
 archive, registry/auth profiles and a defined publishing workflow. Track
 long-running production evidence and performance qualification beyond these

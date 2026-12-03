@@ -250,9 +250,10 @@ COUNT=100000 WARMUP_SECS=0 PAYLOAD_BYTES=100 ACKS=1 LINGER_MS=5 KAFKA_TOPIC=plbe
 
 Create a dedicated topic and verify its record history before comparing results.
 This local sample uses seeded 100-byte payloads, 16-byte ID keys, and no
-warmup. [Benchmark instructions and results](docs/benchmark.md) describe the
-settings and limits of recorded runs. They do not establish a fastest-client
-or fastest-broker claim; qualification remains in progress.
+warmup. The benchmark guide links to a client comparison on a fixed Apache
+broker and a broker comparison with a fixed Java producer. Both reports include
+settings, tail latencies, independent readback and reproduction commands.
+[Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
 ## Documentation
 

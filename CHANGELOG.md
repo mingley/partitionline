@@ -55,6 +55,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - Admin replica log directory moves keep only failed partitions in their
   response index. An all-success response needs no error map allocation.
   Callers still receive a result for every requested replica in input order.
+- Producer queue selection reuses its input allocation when all records stay or
+  all move. Mixed selections visit the predicate once per record and retain
+  order. Large DeleteAcls responses yield every 1,024 matches or filter rows.
 - Producer batch admission computes batch size and maximum timestamp in a
   single pass.
 - Independent-block LZ4 batch decompression decodes directly into the bounded

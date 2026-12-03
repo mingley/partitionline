@@ -12,6 +12,15 @@ same security, and the same warmup and payload. The rules are in the
 Suite HOLD is still on. Local tables in this file are engineering samples.
 They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
+## Reproduce the client and broker comparisons
+
+The fixed-Apache study compares published Rust client 0.2.0 with a candidate
+and includes individual Produce acknowledgments. The fixed-Java study compares
+Apache 4.4.0 with the RF1 operator and verifies every unique value with
+librdkafka. Each report includes settings, raw measurements and commands.
+[Fixed-Apache client study](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md) ·
+[Fixed-Java broker study](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
+
 ## What each number means
 
 | Number | What it counts | What it does not count |

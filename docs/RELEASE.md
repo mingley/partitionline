@@ -49,7 +49,8 @@ keep their exact byte charges across cancellation. If an application's
 `assign_many` is cancelled waiting for Metadata, it can still inspect its
 previous assignment and position. TLS uses the application's
 installed provider when present. Admin replica log directory moves avoid
-building an error index for successful results. Batch sizing and
+building an error index for successful results. DeleteAcls yields during large
+responses, and producer queue selection reuses homogeneous batches. Batch sizing and
 independent-block LZ4 decoding reduce intermediate work. The changelog
 lists dependency and wire fixture changes. Applications already using
 `partitionline = "0.2"` can
@@ -66,9 +67,9 @@ Windows auto-commit regression, a verified client archive with four consumer
 feature profiles and a successful release rehearsal. Registry confirmation
 belongs to the subsequent publication step. Benchmark results and production
 qualification are tracked independently. The broker recovery fixes ship in
-the source checkout. At `e63b8829`, both default and all-feature
-installations from the broker archive passed RF1 restore and readback
-with librdkafka. Its first crate release still needs a defined support
+the source checkout. At `9ddf4057`, both default and all-feature
+installations from the broker archive refused missing journals and mixed
+snapshot checksums, then passed restored offset and value readback with librdkafka. Its first crate release still needs a defined support
 scope and its own publication workflow.
 The schema companion has a separate archive and qualification track.
 [Validation status](STATUS.md) · [Broker recovery](broker-operations.md)
