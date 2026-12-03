@@ -306,7 +306,10 @@ async fn serve(config: Config) -> Result<(), String> {
         fetch::Limits::default(),
     )
     .await
-    .map_err(|error| format!("router startup: {error}"))?;
+    .map_err(|error| match error {
+        metadata::Error::Produce(error) => format!("partition recovery: {error}"),
+        error => format!("router startup: {error}"),
+    })?;
     // Mark the upgrade only after both the catalog and its registered journals
     // recovered. An interrupted append is a prefix we can finish on restart.
     if let Err(error) = directory
