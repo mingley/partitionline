@@ -18,6 +18,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- Cancelling a manual consumer assignment while it scans a large buffered
+  delivery queue preserves the order and availability of records for other
+  partitions. Retrying the assignment and fetching returns those records.
 - Group polling uses less stack when a Fetch overlaps a periodic offset
   commit. Both requests still run concurrently. The change preserves manual
   commits, timeout behavior and which delivered offsets are eligible.

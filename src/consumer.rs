@@ -2480,7 +2480,7 @@ impl PendingRecords {
 
     /// Drop queued runs for these partitions.
     ///
-    /// The walk pauses every 8,192 runs. Without that pause, dropping
+    /// The walk pauses every 1,024 runs. Without that pause, dropping
     /// 2,000,000 queued runs held the caller for 520 milliseconds.
     ///
     /// A run that is not listed stays, in its original order.
@@ -2489,18 +2489,8 @@ impl PendingRecords {
             return;
         }
         let drop_set: HashSet<(&str, i32)> = parts.iter().copied().collect();
-        let pending = std::mem::take(&mut self.order);
-        let mut walked = 0usize;
-        for run in pending {
-            if !drop_set.contains(&(run.topic.as_str(), run.partition)) {
-                self.order.push_back(run);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
+        self.retain_order_runs(|run| !drop_set.contains(&(run.topic.as_str(), run.partition)))
+            .await;
     }
 
     /// Drop queued records for partitions that are no longer assigned.
@@ -2551,18 +2541,42 @@ impl PendingRecords {
 
     /// Keep queued runs that are still assigned.
     ///
-    /// The walk pauses every 8,192 runs. Without that pause, keeping
+    /// The walk pauses every 1,024 runs. Without that pause, keeping
     /// 2,000,000 pending runs held the caller for 977 milliseconds.
     ///
     /// A run that is no longer assigned is dropped. Runs that stay keep their order.
     async fn retain_assigned_runs(&mut self, assigned: &PartitionMap<()>) {
-        let pending = std::mem::take(&mut self.order);
-        let mut walked = 0usize;
-        for run in pending {
-            if assigned.contains(run.topic.as_str(), run.partition) {
-                self.order.push_back(run);
+        self.retain_order_runs(|run| assigned.contains(run.topic.as_str(), run.partition))
+            .await;
+    }
+
+    async fn retain_order_runs(&mut self, keep: impl Fn(&PendingRun) -> bool) {
+        // Unvisited runs stay at the front; keepers move to the back. On cancellation
+        // restore the processed keepers ahead of the unvisited suffix in delivery order.
+        struct Scan<'a> {
+            order: &'a mut VecDeque<PendingRun>,
+            kept: usize,
+        }
+        impl Drop for Scan<'_> {
+            fn drop(&mut self) {
+                self.order.rotate_right(self.kept);
             }
-            walked = walked.saturating_add(1);
+        }
+
+        let mut scan = Scan {
+            order: &mut self.order,
+            kept: 0,
+        };
+        let mut walked = 0;
+        for _ in 0..scan.order.len() {
+            let Some(run) = scan.order.pop_front() else {
+                break;
+            };
+            if keep(&run) {
+                scan.order.push_back(run);
+                scan.kept += 1;
+            }
+            walked += 1;
             if walked == 1024 {
                 walked = 0;
                 tokio::task::yield_now().await;
@@ -14762,6 +14776,60 @@ mod tests {
         let mut paused_few = PartitionMap::new();
         let _ = paused_few.insert("orders", 2, ());
         assert_eq!(few.count_runnable(&paused_few).await, 4);
+    }
+
+    #[tokio::test]
+    async fn canceled_assignment_preserves_buffered_fetch_order_for_other_partitions() {
+        use crate::protocol::api::{PartitionMetadata, TopicMetadata};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let conn = crate::net::BrokerConn::connect(&address, "test", Duration::from_secs(2))
+            .await
+            .unwrap();
+        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
+        let mut metadata = MetadataResponse::blank();
+        let partitions = (0..3)
+            .map(|id| PartitionMetadata::new(0, id, Some(1), Some(1), vec![1], vec![1], vec![]))
+            .collect();
+        metadata
+            .topics
+            .push(TopicMetadata::new(0, "orders", false, partitions));
+        consumer.cluster.apply_image(&metadata, 12).await;
+        consumer.metadata = Some(metadata);
+        for partition in 0..3 {
+            consumer.assign("orders", partition, 0).await.unwrap();
+        }
+
+        let mut records = many_fetched(3000);
+        for record in &mut records {
+            record.partition = if matches!(record.offset, 47 | 2080) {
+                2
+            } else {
+                i32::from(record.offset % 2 != 0)
+            };
+        }
+        let expected: Vec<_> = records
+            .iter()
+            .filter(|r| r.partition != 2)
+            .map(|r| (r.partition, r.offset))
+            .collect();
+        consumer.buffered_bytes = sum_fetched_bytes(&records).await;
+        let _spare = consumer.pending.extend_reusing(records).await;
+
+        // Stop the actual assign future at the first yield while pruning queue order.
+        tokio::select! {
+            biased;
+            result = consumer.assign("orders", 2, 100) => panic!("scan finished before yielding: {result:?}"),
+            () = std::future::ready(()) => {}
+        }
+        assert_eq!(consumer.buffered_bytes, 2998);
+        consumer.assign("orders", 2, 100).await.unwrap();
+        let delivered = consumer.fetch().await.unwrap();
+        let actual: Vec<_> = delivered.iter().map(|r| (r.partition, r.offset)).collect();
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(actual, expected);
+        assert_eq!(consumer.buffered_bytes, 0);
     }
 
     #[tokio::test(flavor = "current_thread")]
