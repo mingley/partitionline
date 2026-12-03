@@ -1,0 +1,19 @@
+# Working on Partitionline
+
+This repository contains three Cargo packages. The root package is the
+asynchronous Rust Kafka client. The standalone RF1 server lives in
+`partitionline-broker/`. Schema Registry support lives in
+`partitionline-schema/`. Each companion has its own manifest and lockfile.
+
+| Find or verify | Entry point |
+| --- | --- |
+| Choose a client or broker task | [Current priorities](docs/plan/next-work.md), [task registry](docs/plan/tasks.json) and [task selection](docs/plan/README.md#find-ready-work) |
+| See what works with real peers | [Support matrix](docs/support.md), [feature registry](tests/conformance/features.json) and [current results](docs/STATUS.md) |
+| Exercise the product | [Client and broker quickstart](README.md#run-the-client-and-broker-locally) and [broker recovery](docs/broker-operations.md) |
+| Find the relevant code and tests | [Client design](docs/design.md), [broker README](partitionline-broker/README.md), [schema README](partitionline-schema/README.md) and [contributor commands](CONTRIBUTING.md) |
+| Check a speed or release claim | [Benchmark contract](docs/benchmark-contract.md), [measured client and broker runs](docs/evidence/perf/rf1-client-broker-20261203/README.md) and [release guide](docs/RELEASE.md) |
+
+The [documentation index](docs/index.md) covers installation, migration,
+operations and troubleshooting. Source-level task and evidence links work on
+the checked-out revision. Packaged guides use pinned links for repository-only
+material.

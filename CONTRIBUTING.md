@@ -2,7 +2,9 @@
 
 This project is MIT OR Apache-2.0. Patches are under the same licenses unless you say otherwise.
 
-Choose work from the [task registry](docs/plan/tasks.json). Use the
+Start with [current client and broker priorities](docs/plan/next-work.md) and
+choose work from the [task registry](docs/plan/tasks.json). The
+[documentation index](docs/index.md) maps user workflows to tested behavior. Use the
 [work plan](docs/plan/README.md) to coordinate related tasks and record
 test results. The [roadmap](docs/ROADMAP.md) defines qualification scopes.
 See the [release guide](docs/RELEASE.md) for versioning and
@@ -14,7 +16,7 @@ Use the latest stable Rust.
 cargo fmt
 cargo clippy --all-targets --all-features -- -D warnings
 cargo build --locked --example verifiable_producer --example verifiable_consumer
-cargo test --locked --all-targets
+RUST_TEST_THREADS=1 cargo test --locked --all-targets
 cargo test --doc --all-features
 RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --all-features
 ```
