@@ -26,6 +26,8 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   groups across cooperative yields.
 - Producer partition reservation yields after at most 8,192 partition visits in
   mixed-topic batches so sibling tasks stay responsive.
+- Produce acknowledgment indexing and response validation yield after 2,048
+  partitions during wide requests.
 - TLS connections use any already-installed process `CryptoProvider` or fall
   back to a per-config `ring` provider instead of installing a process-global
   default provider (`install_crypto_provider()` remains unchanged for callers
@@ -43,7 +45,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
-- Updated lockfile dependencies (`crc32c` 0.6.9 and `sha2` 0.11.1).
+- Updated lockfile dependencies (`crc32c` 0.6.9 and `sha2` 0.11.1). The
+  client, broker and schema crate archives now resolve `pin-project-lite`
+  0.2.19. The previous locked version, 0.2.17, was yanked.
 
 ### Tests
 
