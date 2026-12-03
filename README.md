@@ -2,7 +2,7 @@
 
 Partitionline is an asynchronous Rust client for Apache Kafka. It provides
 producer, consumer-group, transaction and Admin APIs. The same repository
-contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md)
+contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/partitionline-broker/README.md)
 and a [Schema Registry companion](docs/schema-companion.md).
 
 [Run a client and broker locally](#run-the-client-and-broker-locally) ·
@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/c093c9936945ec2fa1b16ac28fea9ff7937cac31/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,

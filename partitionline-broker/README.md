@@ -55,7 +55,7 @@ operator registers the files present and marks its identity. Keep a stopped
 pre-upgrade copy for rollback with an older binary.
 
 The separate admin journal has its own `backup` and `restore` commands.
-[Broker operations](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/docs/broker-operations.md)
+[Broker operations](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/docs/broker-operations.md)
 
 The embedded Raft runtime's `Handle::propose` rejects an empty or oversized
 record and also rejects a `Vec` whose allocation capacity exceeds the largest

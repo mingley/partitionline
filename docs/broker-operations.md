@@ -3,7 +3,7 @@
 The local setup workflow initializes, configures, backs up, and restores an
 admin journal. It uses a temporary directory and starts no listener. For
 single-node Kafka serving, see the
-[broker README](https://github.com/mingley/partitionline/blob/dbe876365c21185a846216787dcb663f58998e42/partitionline-broker/README.md).
+[broker README](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/partitionline-broker/README.md).
 
 ## Build
 
