@@ -9,6 +9,16 @@ single-node profile.
 
 ## Client
 
+- At `e63b8829`, the Windows caller responsiveness test measured 80.63 ms
+  against an 80 ms limit on a fixture with 500,000 successful replica log
+  directory rows. The revised Admin path keeps only errors and skips the
+  assignment scan when the response contains none. With two RF1 partitions
+  on Apache Kafka 4.3.1, Java Admin and Partitionline agreed on success for
+  the configured log directory and `LOG_DIR_NOT_FOUND` (57) for an absent
+  directory. Requesting the failed replica twice through Partitionline
+  returned codes `[57, 0, 57]` in input order. A separate regression covers
+  duplicate wire rows, missing rows, unsolicited partitions and broker isolation.
+  [Windows test result](https://github.com/mingley/partitionline/actions/runs/47173929905/job/144494816894)
 - Cancelling and retrying a manual assignment on `51853179` let the next
   Fetch return only 1,023 of 2,998 buffered records from unaffected
   partitions. With the revised scan, the same public calls returned all
@@ -56,9 +66,11 @@ single-node profile.
   original record and appends at the next offset. The public listener's seven
   advertised APIs and the current Apache baseline are in the [support matrix](support.md#what-the-standalone-broker-accepts).
   [Recovery change](https://github.com/mingley/partitionline/commit/dbe876365c21185a846216787dcb663f58998e42)
-- At `51853179`, a locked installation from the broker crate archive passed
-  the same incomplete-restore and readback check using librdkafka 2.16.0.
-  [Archive CI](https://github.com/mingley/partitionline/actions/runs/47168448511) · [Operator steps](broker-operations.md)
+- At `e63b8829`, locked default and all-feature installations from the broker
+  archive refused the incomplete restore. After restoring the directory,
+  librdkafka 2.16.0 read the original value at offset zero and received
+  offset one for the next Produce on both installed binaries.
+  [Tested source](https://github.com/mingley/partitionline/commit/e63b882975a5331daad1daedcd301e64b63c1edb) · [Operator steps](broker-operations.md)
 
 - The RF1 broker can pace Produce on an opt-in plaintext listener. Client
   labels share bounded buckets across connections. Stable Rust passed 826

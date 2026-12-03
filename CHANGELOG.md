@@ -40,6 +40,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Admin replica log directory moves keep only failed partitions in their
+  response index. An all-success response needs no error map allocation.
+  Callers still receive a result for every requested replica in input order.
 - Producer batch admission computes batch size and maximum timestamp in a
   single pass.
 - Independent-block LZ4 batch decompression decodes directly into the bounded

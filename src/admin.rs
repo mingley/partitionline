@@ -17656,12 +17656,15 @@ async fn index_alter_replica_errors_cooperative(
 ) -> HashMap<(&str, i32), i16> {
     let mut index = HashMap::new();
     let mut walked = 0usize;
-    for result in results {
-        for part in &result.partitions {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                index.entry((result.topic_name.as_str(), part.partition_index))
-            {
-                let _ = slot.insert(part.error_code);
+    // The first wire row wins on duplicates. Walking backwards lets an
+    // earlier success clear a later failure without storing successful rows.
+    for result in results.iter().rev() {
+        for part in result.partitions.iter().rev() {
+            let key = (result.topic_name.as_str(), part.partition_index);
+            if part.error_code != 0 {
+                let _ = index.insert(key, part.error_code);
+            } else if !index.is_empty() {
+                let _ = index.remove(&key);
             }
             walked = walked.saturating_add(1);
             if walked == 8 * 1024 {
@@ -17692,14 +17695,15 @@ async fn record_alter_replica_errors_cooperative(
     resp: &AlterReplicaLogDirsResponse,
 ) {
     let index = index_alter_replica_errors_cooperative(&resp.results).await;
+    if index.is_empty() {
+        return;
+    }
     let mut walked = 0usize;
     for (replica, _) in assignment {
         if replica.broker_id == broker_id {
-            let code = index
-                .get(&(replica.topic(), replica.partition))
-                .copied()
-                .unwrap_or(0);
-            let _ = errors.insert(replica.clone(), code);
+            if let Some(&code) = index.get(&(replica.topic(), replica.partition)) {
+                let _ = errors.insert(replica.clone(), code);
+            }
         }
         walked = walked.saturating_add(1);
         if walked == 8 * 1024 {
@@ -23969,6 +23973,59 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_millis(80),
             "remembering replica directories held the caller for {elapsed:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn replica_dir_errors_keep_only_requested_failures_and_honor_the_first_response() {
+        let destination = |partition, broker| {
+            (
+                TopicPartitionReplica::new("orders", partition, broker),
+                "/data".to_owned(),
+            )
+        };
+        let assignment = [
+            destination(0, 2),
+            destination(1, 2),
+            destination(1, 2),
+            destination(2, 2),
+            destination(3, 2),
+            destination(1, 1),
+        ];
+        let topic = |rows: &[(i32, i16)]| {
+            AlterReplicaLogDirsResponseTopic::new(
+                "orders",
+                rows.iter()
+                    .map(|&(partition, code)| {
+                        AlterReplicaLogDirsResponsePartition::new(partition, code)
+                    })
+                    .collect(),
+            )
+        };
+        let storage = error::KAFKA_STORAGE_ERROR;
+        let missing = error::UNKNOWN_TOPIC_OR_PARTITION;
+        let response = AlterReplicaLogDirsResponse::new(vec![
+            topic(&[(0, 0), (1, storage), (1, 0), (2, missing), (99, storage)]),
+            topic(&[(0, storage), (1, missing), (2, storage)]),
+        ]);
+        let other = TopicPartitionReplica::new("orders", 1, 1);
+        let mut errors = HashMap::from([(other.clone(), missing)]);
+        record_alter_replica_errors_cooperative(&mut errors, &assignment, 2, &response).await;
+        assert_eq!(
+            errors,
+            HashMap::from([
+                (other, missing),
+                (TopicPartitionReplica::new("orders", 1, 2), storage),
+                (TopicPartitionReplica::new("orders", 2, 2), missing),
+            ])
+        );
+
+        let success = [topic(&[(0, 0), (1, 0)])];
+        assert_eq!(
+            index_alter_replica_errors_cooperative(&success)
+                .await
+                .capacity(),
+            0
         );
     }
 

@@ -26,6 +26,7 @@ regressions and add 4.4 as a distinct qualification target.
 | Acknowledged RF1 recovery | Startup now rejects partition files without a catalog and a catalog without its partition directory. On the prior implementation, removing that directory let the next Produce reuse offset zero for different data. After restoration, the operator test and librdkafka read back the original record and the next Produce advanced to offset one. | Detect individual missing partition journals and mismatched backup generations. Compare offsets, payloads and topic IDs after abrupt exit and restore. |
 | Client group reliability | Native Windows failed during interval auto-commit on `bbc087a0`. Linux reproduced the subprocess overflow with a 768 KiB stack. The new polling future passed there and on [native Windows with default features](https://github.com/mingley/partitionline/actions/runs/47168448354/job/144474923525) at `51853179`. | Require the exact candidate’s native default and tracing runs. Keep cancellation and failed-commit offset cases. |
 | Manual consumer cancellation | Cancelling a public assignment during a queue scan and retrying returned only 1,023 of 2,998 unaffected records on `51853179`. The scan now preserves the unvisited runs and restores delivery order on cancellation. | Extend cancellation tests to the separate record-queue and accounting phases of reassignment, including broker faults and repeated retries. |
+| Admin response latency | The [native Windows check](https://github.com/mingley/partitionline/actions/runs/47173929905/job/144494816894) at `e63b8829` exceeded its 80 ms bound on 500,000 successful replica directory rows. The client now indexes only failures. Java and Rust Admin agreed on success and `LOG_DIR_NOT_FOUND` against Apache 4.3.1. | Keep the native bound. Measure responsiveness on a wide error-heavy response with a recorded error fraction. |
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
@@ -136,9 +137,10 @@ a win in every required case. Suite HOLD remains active.
 For frequent client patches, keep each independently useful fix small and
 cut from the first exact candidate that satisfies format/lint, default and
 all-feature correctness, native platforms, Apache profiles, packaged consumers
-and the release rehearsal. The 0.2.1 notes are prepared. Qualify the broker's
-first archive through an installed listener, graceful shutdown, stopped-copy
-restore and real-client readback. The schema companion separately needs its
+and the release rehearsal. The 0.2.1 notes are prepared. Both installed
+broker feature profiles passed incomplete-restore refusal and real-client
+readback at `e63b8829`. Its first crate release still needs a defined support
+scope and publication workflow. The schema companion separately needs its
 archive, registry/auth profiles and a defined publishing workflow. Track
 long-running production evidence and performance qualification beyond these
 crate milestones. [Release notes and checks](../RELEASE.md)
