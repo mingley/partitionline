@@ -11,6 +11,15 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES = ["--example", "verifiable_producer", "--example", "verifiable_consumer"]
+GATE_COMMANDS = [
+    ["fmt", "--all", "--", "--check"],
+    ["clippy", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"],
+    ["build", "--locked", *EXAMPLES],
+    ["test", "--locked", "--all-targets"],
+    ["build", "--locked", "--all-features", *EXAMPLES],
+    ["test", "--locked", "--all-targets", "--all-features"],
+]
 
 
 class PublishReadyTests(unittest.TestCase):
@@ -33,8 +42,9 @@ class PublishReadyTests(unittest.TestCase):
                 "import json, os, sys\n"
                 "with open(os.environ['PL_GATE_COMMANDS'], 'a') as log:\n"
                 "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                "if sys.argv[1:2] == ['test']:\n"
+                "if sys.argv[1] in ('test', 'build'):\n"
                 "    cell = 'all' if '--all-features' in sys.argv else 'default'\n"
+                "    if sys.argv[1] == 'build': cell += '-build'\n"
                 "    if cell == os.environ['PL_GATE_FAILED_TEST']:\n"
                 "        sys.exit(23)\n"
             )
@@ -56,27 +66,23 @@ class PublishReadyTests(unittest.TestCase):
             return result, calls
 
     def test_default_failure_stops_before_other_tests_or_publication(self):
-        result, calls = self.run_gate("default")
-        self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
-        self.assertEqual(calls[-1], ["test", "--locked", "--all-targets"])
-        self.assertEqual(len(calls), 3)
+        for failure, stop in [("default-build", 3), ("default", 4)]:
+            with self.subTest(failure=failure):
+                result, calls = self.run_gate(failure)
+                self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+                self.assertEqual(calls, GATE_COMMANDS[:stop])
 
     def test_all_feature_failure_stops_before_packaging_or_publication(self):
-        result, calls = self.run_gate("all")
-        self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
-        self.assertEqual(calls[-2:], [
-            ["test", "--locked", "--all-targets"],
-            ["test", "--locked", "--all-targets", "--all-features"],
-        ])
-        self.assertEqual(len(calls), 4)
+        for failure, stop in [("all-build", 5), ("all", 6)]:
+            with self.subTest(failure=failure):
+                result, calls = self.run_gate(failure)
+                self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+                self.assertEqual(calls, GATE_COMMANDS[:stop])
 
     def test_both_suites_pass_before_next_stage(self):
         result, calls = self.run_gate("none")
         self.assertEqual(result.returncode, 77, result.stdout + result.stderr)
-        self.assertEqual(calls[-2:], [
-            ["test", "--locked", "--all-targets"],
-            ["test", "--locked", "--all-targets", "--all-features"],
-        ])
+        self.assertEqual(calls, GATE_COMMANDS)
 
 
 if __name__ == "__main__":
