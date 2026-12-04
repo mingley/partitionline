@@ -677,6 +677,11 @@ async fn establish<H: Handler>(
     session: Session,
     flow: impl FlowControl,
 ) -> Exit {
+    // A peer cannot consume a Kafka frame until its final bytes arrive.
+    // Send short response tails even when earlier chunks are unacknowledged.
+    if socket.set_nodelay(true).is_err() {
+        return Exit::Io;
+    }
     match session {
         Session::Plaintext => {
             exchange(
