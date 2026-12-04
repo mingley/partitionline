@@ -3861,6 +3861,7 @@
       ],
       "deliverable": "A ranked profile-backed cost analysis and at most three new one-hotspot optimization tasks.",
       "acceptance": [
+        "For stable consumer delivery, compare read_committed and read_uncommitted on identical stored batches. Check first delivery and scan tails, and preserve the last stable offset, pending bytes, seeks and commits.",
         "Attribute CPU, allocations, copying, syscalls and executor/lock contention on named losing or limiting cells.",
         "Each new task identifies a function, essential invariant, reversible change, targeted test and benchmark rejection threshold.",
         "Do not preselect an unsafe/SIMD/pooling rewrite, add abstractions without evidence, or claim gains before measurement."
@@ -22021,6 +22022,9 @@
         "KL09-69"
       ],
       "files": [
+        "docs/evidence/perf/stable-fetch-20261204/summary.json",
+        "docs/evidence/perf/stable-fetch-20261204/broker.json",
+        "docs/evidence/perf/stable-fetch-20261204/transaction-receipt.json",
         "new: docs/evidence/perf/claim-audit/",
         "docs/benchmark.md",
         "README.md",

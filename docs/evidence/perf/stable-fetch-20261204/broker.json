@@ -1,0 +1,54 @@
+{
+  "additional_factor_to_target": 7.1827,
+  "candidate_over_baseline": 9.6064,
+  "candidate_over_contemporary_peer": {
+    "apache": [
+      1.4826,
+      1.1512,
+      4.7877
+    ],
+    "before": [
+      1.2005,
+      0.9232,
+      3.0541
+    ]
+  },
+  "original_rf1_baseline_records_s": 95632,
+  "rates": {
+    "apache": {
+      "first_ms_p50": 5.591,
+      "median_java_producer_ack_p99_ms": 813.0,
+      "median_records_s": 619644,
+      "scan_ms_p50_p95_p99": [
+        7.584,
+        55.945,
+        67.707
+      ],
+      "verified": 6
+    },
+    "before": {
+      "first_ms_p50": 3.857,
+      "median_java_producer_ack_p99_ms": 445.5,
+      "median_records_s": 765220,
+      "scan_ms_p50_p95_p99": [
+        5.897,
+        17.602,
+        20.136
+      ],
+      "verified": 6
+    },
+    "candidate": {
+      "first_ms_p50": 2.86,
+      "median_java_producer_ack_p99_ms": 456.5,
+      "median_records_s": 918683,
+      "scan_ms_p50_p95_p99": [
+        4.902,
+        5.965,
+        6.141
+      ],
+      "verified": 6
+    }
+  },
+  "target_records_s": 6598608,
+  "verified_records": 81000
+}

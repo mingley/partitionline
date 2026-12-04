@@ -24,7 +24,7 @@ def sha(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def measure(args):
+def measure(args, *, repeat_cases=((1, 256), (64, 8192))):
     many = args.history == "multi"
     verify = multi["verify"] if many else single["verify_stopped"]
     if json.loads(json.dumps(verify(args.results))) != json.loads((args.results / "layout.json").read_text()):
@@ -59,7 +59,7 @@ def measure(args):
         cases = [(f"catchup-b{batch}", count, cap)
                  for batch, count in single["HISTORIES"].items() for cap in (256, 8192)]
     if args.mode == "repeat" and not many:
-        cases = [("catchup-b1", single["HISTORIES"][1], 256), ("catchup-b64", single["HISTORIES"][64], 8192)]
+        cases = [(f"catchup-b{batch}", single["HISTORIES"][batch], cap) for batch, cap in repeat_cases]
     with serve_copies(args) as (addresses, brokers), contextlib.ExitStack() as workers:
         identity = {"sha256": {n: sha(path) for n, path in files.items()}, "broker_cpu": args.broker_cpu,
                     "client_cpu": args.client_cpu, "phase": args.phase, "rounds": args.rounds,

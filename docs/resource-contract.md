@@ -52,6 +52,10 @@ allocations.
 
 Pause retains pending records and framed batches. Seek, unassign, leader
 changes and close discard the applicable pending records and framed batches.
+In `read_committed`, the next broker fetch offset stays within the stable
+end of the response, including compacted batches whose original range is
+wider than their remaining records. A seek beyond the current stable end
+waits at the requested offset until the broker advances that end.
 Delivered positions and commits do not advance solely because a record was
 prefetched. Applications remain responsible for releasing their own returned
 batches and for their chosen commit policy.

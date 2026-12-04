@@ -24,32 +24,46 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
-**Current client and broker measurements.** At `e6ebb895`, Rust transferred a
-single assigned partition's decoded page into the pending queue. On the RF1
-64-record-batch, 1 MiB, 8,192-record poll case, first delivery fell from
-21.93 to 16.81 ms. Java returned its first poll in 3.87 ms.
-The full Rust scan reached 6,798,136 verified records/s. On Apache, with one record
-per batch and the same poll cap, the client reached 90.13× the prospective 0.2.0 pin
-and 39.14× concurrent 0.2.0. Four RF1 published-client pins remain incomplete. In a separate
-profile both Rust clients decoded 81,792 records before returning 8,192.
-The release code also carries a retained batch's original high watermark
-through memory-limited polls. The wire regression checks exact offsets
-before and after the broker advances that watermark.
+**Current Rust consumer candidate.** On `79221f4c`, a committed consumer checks
+a stable uncompressed batch directly when it fits the default retention budget.
+Compacted batch headers can no longer move its cursor past the last stable
+offset. A regression reproduced a cursor of 11 with an advertised stable end
+of 4 on the previous package. A live open/abort/commit sequence agreed
+across Rust, Java 4.4.0 and librdkafka on stock Apache.
 
-**Next client change.** Bound work before first delivery on large Fetch
-responses. Keep raw batch bytes and visibility metadata together when a poll
-fills, and avoid scanning the deferred tail on every subsequent poll. Verify
-the broker cursor, delivered commits, CRC errors, compacted and transactional
-batches, pause/resume, fetch count, complete scan throughput and p99. Use the
-published 0.2.0 pins and both fixed peers. Exercise group and TLS delivery
-before expanding the scope of a comparison.
+With 64 records per batch and an 8,192-record poll on RF1, committed-isolation
+throughput was 6,841,293 records/s in Rust, 5,665,714 on preceding Rust and
+5,175,715 in Java. First delivery was 16.27 ms in Rust and 3.15 ms in Java.
+Across the 16 isolation, broker, batch and poll-cap combinations, Rust had
+higher median throughput than Java in 16, with 14 paired intervals above
+equality. Four committed RF1 0.2.0 pins timed out in all 16 measured attempts.
+The Apache uncommitted one-record-batch, 8,192-poll cell was 90.06× its frozen
+0.2.0 pin and 40.62× concurrent 0.2.0. Retain both comparisons and
+leave incomplete RF1 pins open.
+The uncommitted RF1 64-record-batch, 256-record-poll guard measured
+0.947× (0.852–0.988) against previous Rust. Its independent
+48-round repeat measured 0.995× (0.978–1.012). Preserve this cell when
+changing the decoder.
+[Consumer matrices, tails, published pins and repeat controls](../evidence/perf/stable-fetch-20261204/README.md)
 
-**Current broker checkpoint.** The original 4,500-record external verifier
-measured 1,061,165 RF1 records/s versus 473,936 on Apache in six fresh
-histories per server. RF1 reached 11.10× its 95,632 pin and requires a further
-6.22× for 6,598,608 records/s. Reproduce the verifier-only and complete
-clocks on an independent machine.
-[Client and broker matrices, release pins and raw scans](../evidence/perf/first-delivery-20261204/README.md)
+**Next client acceptance.** Bound decoding before first delivery on a large
+Fetch while preserving the validated batch range and watermarks. The previous
+profile decoded 81,792 records to return 8,192. The present change improves
+eligible per-record work and still traverses the complete page. Measure
+first delivery, full-scan throughput, p99, pending bytes, CRC errors, abort
+intervals, compacted gaps, fetch count, seeks and delivered commits. Measure
+the limiting client cells independently on arm64, then add grouped reads,
+TLS/SASL and a real transactional throughput history.
+[Prior stage timings](../evidence/perf/first-delivery-20261204/README.md#where-first-delivery-spends-time)
+
+**Separate broker checkpoint.** The original 4,500-record clock now measures
+918,683 RF1 records/s and 619,644 on Apache across six fresh histories per
+server. RF1 is 9.61× its 95,632 pin, with another 7.18× needed for 6,598,608.
+The independent verifier-only control previously needed 1.610 ms on this
+host, above the 0.682 ms whole-scan budget. Repeat both clocks on independent
+hardware. Profile broker send time with a separate fixed native reader and keep
+the original end-to-end acceptance clock intact.
+[Original-reader rates and tails](../evidence/perf/stable-fetch-20261204/broker.json) · [Verifier-only control](../evidence/perf/rf1-reader-queue-20261204/README.md)
 
 **32-partition client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
 buffered partition runs when one poll is full and allocates once for the
@@ -293,6 +307,14 @@ Public single-member share delivery and clean restart are measured on stock
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
+
+On `478e4e43`, the standalone broker workflow passed. The client workflow
+failed its native macOS responsiveness tests for large feature results,
+Produce assembly and transactional offset encoding. The six open dependency
+heads still have failing workflows, including a similar offset-validation
+deadline and separate Raft admission and Windows handshake failures.
+Keep the native gate and deadlines on the exact release head.
+[Previous root CI](https://github.com/mingley/partitionline/actions/runs/47377107363) · [Previous broker CI](https://github.com/mingley/partitionline/actions/runs/47377107292) · [macOS job](https://github.com/mingley/partitionline/actions/runs/47377107363/job/145195028663)
 
 On `88b3fb4f`, all 27 client workflow jobs passed. The standalone broker
 workflow failed the three- and five-node process cases. A local six-run
