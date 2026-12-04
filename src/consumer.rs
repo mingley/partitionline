@@ -2605,9 +2605,10 @@ impl PendingRecords {
         totals: &mut FetchTotals,
     ) -> Vec<FetchedRecord> {
         zero_fetch_totals(totals).await;
-        let available = self.count_runnable(paused).await;
-        let total = available.min(cap);
-        let mut out = Vec::with_capacity(total.min(4096));
+        let total = self.count_runnable(paused, cap).await;
+        // Only admitted, runnable records contribute to this allocation. Growing
+        // the vector while polling can copy a large, already-delivered prefix.
+        let mut out = Vec::with_capacity(total);
         let mut index = 0;
         let mut walked = 0usize;
         let mut skipped = 0usize;
@@ -2632,9 +2633,6 @@ impl PendingRecords {
             let mut payload_bytes = 0u64;
             while remaining > 0 {
                 let take = remaining.min(1024 - walked);
-                if out.capacity() - out.len() < take {
-                    out.reserve(total.saturating_sub(out.len()).min(4096));
-                }
                 for record in queue.drain(..take) {
                     let payload = record_payload_bytes(&record);
                     payload_bytes =
@@ -2671,18 +2669,19 @@ impl PendingRecords {
         out
     }
 
-    /// Count records a drain can return.
-    ///
-    /// The walk pauses every 8,192 runs. Without that pause, counting
-    /// 2,000,000 paused runs held the caller for 895 milliseconds.
-    ///
-    /// A paused run is not counted.
-    async fn count_runnable(&self, paused: &PartitionMap<()>) -> usize {
+    /// Count up to one poll of runnable records, yielding on long paused prefixes.
+    async fn count_runnable(&self, paused: &PartitionMap<()>, cap: usize) -> usize {
+        if cap == 0 {
+            return 0;
+        }
         let mut sum = 0usize;
         let mut walked = 0usize;
         for run in &self.order {
             if !paused.contains(run.topic.as_str(), run.partition) {
                 sum = sum.saturating_add(run.count);
+                if sum >= cap {
+                    return cap;
+                }
             }
             walked = walked.saturating_add(1);
             if walked == 1024 {
@@ -14763,7 +14762,7 @@ mod tests {
         let started = std::time::Instant::now();
         let mut totals = FetchTotals::new();
         tokio::select! {
-            _ = pending.drain(&paused, 0, &mut bytes, &mut totals) => {}
+            _ = pending.drain(&paused, 1, &mut bytes, &mut totals) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -14784,7 +14783,31 @@ mod tests {
         });
         let mut paused_few = PartitionMap::new();
         let _ = paused_few.insert("orders", 2, ());
-        assert_eq!(few.count_runnable(&paused_few).await, 4);
+        assert_eq!(few.count_runnable(&paused_few, usize::MAX).await, 4);
+        assert_eq!(few.count_runnable(&paused_few, 2).await, 2);
+    }
+
+    #[tokio::test]
+    async fn a_capped_drain_returns_the_ready_prefix_without_walking_later_runs() {
+        let mut records = many_fetched(4096);
+        for record in &mut records {
+            record.partition = i32::from(record.offset % 2 != 0);
+        }
+        let mut pending = PendingRecords::new();
+        let _spare = pending.extend_reusing(records).await;
+        let mut bytes = 4096;
+        let mut totals = FetchTotals::new();
+        let paused = PartitionMap::new();
+        let first = tokio::select! {
+            biased;
+            records = pending.drain(&paused, 1, &mut bytes, &mut totals) => records,
+            () = std::future::ready(()) => panic!("a one-record poll scanned the queued suffix"),
+        };
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].offset, 0);
+        assert_eq!(bytes, 4095);
+        assert_eq!(totals.get("orders"), Some(&(1, 1)));
+        assert_eq!(pending.order.len(), 4095);
     }
 
     #[tokio::test]
