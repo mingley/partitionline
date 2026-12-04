@@ -24,6 +24,25 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
+**Current client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
+buffered partition runs when one poll is full and allocates once for the
+records it can deliver. On RF1 with 32 assigned partitions and eight records
+per poll, the candidate inspected 4,096 runs across a 32,768-record replay.
+The preceding client inspected 67,584. Median throughput was 1,125,876
+records/s versus 1,323,022 for preceding main and 189,584 for Java.
+The candidate completed 192/192 measured scans in twelve cells. 4 published
+0.2.0 cells lack a complete pinned series. The closest Apache client cell
+reached 62.70× its fixed published pin in the primary comparison and 74.80×
+in a two-reader confirmation. The same confirmation gave 30.13× against
+concurrent 0.2.0. Each cell remains below 69× its preceding-main pin.
+On RF1 with a cap of eight the larger repeat gave 1.01× previous main
+(0.99–1.04×). Next, qualify multi-partition tails on a second host and exercise consumer
+groups, TLS and concurrent writers. The default RF1 operator reached its 64
+store limit while seeding 128 partitions. Give operators a validated storage
+budget and exercise first writes and restarts beyond 64 stores before extending
+that matrix.
+[Verified client rates, p99, failures and reproduction](../evidence/perf/consumer-drain-20261204/README.md)
+
 **RF1 journal change.** At `ec3b0a04`, bounded reads verify each journal
 entry and keep complete visible spans together. The original clock measured
 **1,121,588 records/s on RF1 and 516,383 on Apache** in six matched rounds.

@@ -41,6 +41,15 @@ the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
 
+Applications using `ConsumerConfig::max_poll_records` can keep their existing
+settings. A poll stops inspecting buffered partition runs once it has enough
+deliverable records. Large drains allocate room for their actual result in
+one step. On the 32-partition RF1 replay with a cap of eight, median throughput
+was 1,125,876 records/s for the candidate, 1,323,022 for the preceding
+client and 189,584 for Java. The matrix includes verified offsets, pause
+and resume, poll tails and timeouts from published 0.2.0.
+[Reproduce the capped Kafka consumer comparison](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+
 The share consumer now routes long acknowledgements across fragmented
 acquisitions without allocating temporary key buffers. The inclusive final
 offset is preserved even at `i64::MAX`. Eight windows on one Apache Kafka 4.4.0 share group

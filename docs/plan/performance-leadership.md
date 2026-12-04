@@ -29,6 +29,12 @@ authenticated workloads.
 [Latest comparison and reproduction](../evidence/perf/capped-consumer-20261204/README.md) ·
 [Earlier framing study](../evidence/perf/client-fetch-pages-20261203/README.md)
 
+The 32-partition capped Rust consumer now stops counting at a full poll.
+Against RF1 with eight records per poll it measured 0.85× preceding main
+and 5.94× Java. The twelve-cell comparison separates prospective
+own pins, production API timings and the instrumented partition-run count.
+[Consumer throughput, tail latency and release scope](../evidence/perf/consumer-drain-20261204/README.md)
+
 The fixed-client long-history matrix covers single-record and 64-record
 batches with 64 KiB and 1 MiB Fetch pages. In the 64 KiB single-record
 workload, Java and native C measured 84.74× and 99.28× their respective

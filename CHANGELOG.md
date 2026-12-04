@@ -57,6 +57,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Bound the buffered Rust consumer's partition-run scan by `max_poll_records`
+  and allocate once for the records a poll can return. A 32-partition RF1
+  catch-up with the cap set to eight inspected 4,096 queued runs versus 67,584
+  on the preceding client. The public consumer verified each offset and value.
+  [Capped consumer throughput, p99 and pause/resume checks](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+
 - A long-lived `Admin` reuses its authenticated bootstrap and up to one remote
   coordinator when reading named consumer-group offsets with OffsetFetch v10.
   Each listing resolves fresh topic IDs and coordinator placement. Listing

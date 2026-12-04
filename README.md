@@ -268,6 +268,10 @@ benchmark guide records acknowledgment settings, warmup, throughput, tails
 and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
+For capped reads, see the one- and 32-partition Kafka consumer comparison.
+Each run checks offsets and values, with results for Rust and Java on the
+same Apache and Partitionline servers. [Throughput, poll p99 and reproduction](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+
 **Compare Kafka brokers.** The original Java-written, Python-verified
 4,500-record scan reached 1,018,091 records/s on Partitionline RF1 and
 448,013 on Apache Kafka 4.4.0 over six fresh histories per server. That is

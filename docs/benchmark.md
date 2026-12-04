@@ -14,6 +14,12 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
+For consumers that set `max_poll_records`, compare published 0.2.0, the
+preceding main and the candidate on the same broker. The 32-partition
+workload verifies per-partition offsets and bytes. The single-partition
+matrix includes both Java and librdkafka, every poll duration and failed
+attempts. [Reproduce capped Kafka consumer throughput and p99](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+
 For explicit share-group acknowledgements, compare Rust `ShareGroup` with
 Apache Java `KafkaShareConsumer` on the same broker. The 4.4.0 study checks
 each record, confirms acknowledgements, restarts Kafka and rejoins each

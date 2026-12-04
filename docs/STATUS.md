@@ -9,6 +9,12 @@ single-node profile.
 
 ## Client
 
+- The capped consumer at `2aa631ff` completed 192/192 verified catch-ups on
+  fixed Apache Kafka 4.4.0 and RF1 brokers. The 32-partition RF1 cell with
+  eight records per poll reached 1,125,876 records/s versus 189,584
+  for Java. The public rate, poll tails and predeclared 69× targets for each
+  workload are in the [buffered consumer comparison](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md).
+
 - The 0.2.2 archive's named Admin client reached 2.08–2.24× Apache Java's
   verified median on six group-offset workloads against Apache Kafka 4.4.0.
   With 64 partitions the local and remote coordinator rates were 72,443 and

@@ -100,3 +100,13 @@ snapshot contained.
 The operator's admin journal uses entries of up to 8,192 bytes. The table
 above describes the configured assignment, directory, and feature limits.
 Serving capacity depends on separate listener and storage settings.
+
+The ordinary `operator serve` profile admits **64 partition stores across the
+data directory**. A topic can be created with more partitions than the
+remaining store budget. In a 128-partition test with two existing stores,
+Apache Kafka wrote all partitions. RF1 opened 62 additional journals and
+returned Kafka storage error 56 on a first write. The serving CLI exposes
+sync concurrency and Produce quotas. Its aggregate disk, index and partition
+store budgets use the embedded broker defaults. Size this profile by the
+number of partitions that will receive data, including existing journals.
+[Observed write error and stopped journal counts](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md#rf1-serving-capacity)
