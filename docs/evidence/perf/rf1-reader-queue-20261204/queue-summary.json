@@ -1,0 +1,165 @@
+{
+  "whole_target_budget_ms": 0.6819620138065483,
+  "measured": 768,
+  "warmups": 96,
+  "measured_verified": 768,
+  "warmup_errors": [],
+  "all_phase_hashes": {
+    "fresh-rf1-0": "88a7e4daa856f229c993253865b1434e41602efa1fdffcc948492ac873a72661",
+    "fresh-rf1-1": "ffa4527e6e6225bbdfc48c6fc30ad32c3354fc736b9d3b7b8afa5599da4a593e",
+    "fresh-rf1-2": "51ebbd72d8993eb0f84c7b8e7bb32a3f82d8b2df6cb25ceb845cdc935792cfe1",
+    "fresh-rf1-3": "50c75c80c3c400a9a1f866f86ab06d9e40713e2b605bd40fff47ecd0ea1f0023",
+    "fresh-rf1-4": "54f912a077dd742973eb3287ee33034357f7a4184411627b223971edbdc58667",
+    "fresh-rf1-5": "01a3b04dedfdc91f5fb4191253c906dd2434a748911170dc317e3dd77c928e15"
+  },
+  "cells": {
+    "interleaved-plain": {
+      "attempts": 192,
+      "verified": 192,
+      "failures": {},
+      "drain_verify_ns": {
+        "p50_ms": 1.609779,
+        "p95_ms": 2.0757922,
+        "p99_ms": 2.7373515,
+        "min_ms": 1.473268,
+        "below_whole_target_clock": 0,
+        "process_p50_ms": [
+          1.615368,
+          1.604244
+        ]
+      },
+      "first_batch_ns": {
+        "p50_ms": 0.0978555,
+        "p95_ms": 0.19105625,
+        "p99_ms": 0.31031977,
+        "min_ms": 0.078476,
+        "below_whole_target_clock": 191,
+        "process_p50_ms": [
+          0.096949,
+          0.099127
+        ]
+      }
+    },
+    "interleaved-stats": {
+      "attempts": 192,
+      "verified": 192,
+      "failures": {},
+      "drain_verify_ns": {
+        "p50_ms": 1.622614,
+        "p95_ms": 2.03474385,
+        "p99_ms": 3.6783466600000003,
+        "min_ms": 1.49681,
+        "below_whole_target_clock": 0,
+        "process_p50_ms": [
+          1.6195035,
+          1.626996
+        ]
+      },
+      "first_batch_ns": {
+        "p50_ms": 0.1184665,
+        "p95_ms": 0.17204745000000002,
+        "p99_ms": 0.25503557,
+        "min_ms": 0.103163,
+        "below_whole_target_clock": 191,
+        "process_p50_ms": [
+          0.1187515,
+          0.1183865
+        ]
+      },
+      "snapshot_age_ns": {
+        "p50_ms": 4.27749,
+        "p95_ms": 5.12167215,
+        "p99_ms": 6.22739273,
+        "min_ms": 0.340147,
+        "below_whole_target_clock": 1,
+        "process_p50_ms": [
+          4.357561,
+          4.231419
+        ]
+      },
+      "fetchq_counter_range": [
+        4507,
+        4508
+      ],
+      "unique_fetchq_size": [
+        16890
+      ]
+    },
+    "staged-plain": {
+      "attempts": 192,
+      "verified": 192,
+      "failures": {},
+      "drain_ns": {
+        "p50_ms": 1.1882015,
+        "p95_ms": 1.7013413,
+        "p99_ms": 5.623572889999999,
+        "min_ms": 0.994405,
+        "below_whole_target_clock": 0,
+        "process_p50_ms": [
+          1.210587,
+          1.171114
+        ]
+      },
+      "verify_ns": {
+        "p50_ms": 0.6419385,
+        "p95_ms": 1.1021268999999998,
+        "p99_ms": 4.776444049999999,
+        "min_ms": 0.580062,
+        "below_whole_target_clock": 141,
+        "process_p50_ms": [
+          0.6316965,
+          0.648269
+        ]
+      }
+    },
+    "staged-stats": {
+      "attempts": 192,
+      "verified": 192,
+      "failures": {},
+      "drain_ns": {
+        "p50_ms": 1.226218,
+        "p95_ms": 5.37099115,
+        "p99_ms": 10.73925607,
+        "min_ms": 0.998642,
+        "below_whole_target_clock": 0,
+        "process_p50_ms": [
+          1.2471285,
+          1.202511
+        ]
+      },
+      "verify_ns": {
+        "p50_ms": 0.640376,
+        "p95_ms": 0.9213105,
+        "p99_ms": 2.6488307200000003,
+        "min_ms": 0.582185,
+        "below_whole_target_clock": 136,
+        "process_p50_ms": [
+          0.6309415,
+          0.6471925
+        ]
+      },
+      "snapshot_age_ns": {
+        "p50_ms": 4.2995365,
+        "p95_ms": 4.9893102,
+        "p99_ms": 6.45912597,
+        "min_ms": 0.790156,
+        "below_whole_target_clock": 0,
+        "process_p50_ms": [
+          4.285909,
+          4.3090335
+        ]
+      },
+      "fetchq_counter_range": [
+        4507,
+        4576
+      ],
+      "unique_fetchq_size": [
+        16890
+      ]
+    }
+  },
+  "raw_sha256": {
+    "queue-0": "b88c8527e780eab9984210882afad16a2f1d1847ee39b50963891783c31e6c03",
+    "queue-1": "5086efa79b533122ced7aa2fdc7a155667a8a8059d9bc195047e53da4fe9054b"
+  }
+}

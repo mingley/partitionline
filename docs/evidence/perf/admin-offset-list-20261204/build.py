@@ -79,8 +79,17 @@ def private_projection_source(build, name, library):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("before", "candidate", "published", "projection", "kafka", "output"):
+    for name in ("before", "candidate", "published", "kafka", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument(
+        "--projection", type=Path, help="include the projection-only comparison"
+    )
+    parser.add_argument(
+        "--extra-reader",
+        nargs=2,
+        metavar=("NAME", "SOURCE"),
+        help="include another Rust library built with the same public application",
+    )
     args = parser.parse_args()
     build = args.output.resolve()
     build.mkdir(parents=True, exist_ok=False)
@@ -88,9 +97,15 @@ def main():
         (build / sub).mkdir()
     target = Path(os.environ.get("CARGO_TARGET_DIR", build / "target")).resolve()
     sources = {
-        n: getattr(args, n).resolve()
-        for n in ("before", "published", "projection", "candidate")
+        n: getattr(args, n).resolve() for n in ("before", "published", "candidate")
     }
+    if args.projection:
+        sources["projection"] = args.projection.resolve()
+    if args.extra_reader:
+        name, location = args.extra_reader
+        if name in {*sources, "java", ".", ".."} or not name or Path(name).name != name:
+            parser.error("use a distinct binary name for the additional reader")
+        sources[name] = Path(location).resolve()
     hashes = {}
     for name, library in sources.items():
         exe = build_driver(
@@ -103,7 +118,7 @@ def main():
         )
         shutil.copy2(exe, build / "bin" / name)
         hashes[f"public_{name}"] = sha(exe)
-    for name in ("before", "projection"):
+    for name in ("before", "projection") if args.projection else ():
         private = private_projection_source(build, name, sources[name])
         exe = build_driver(
             build,

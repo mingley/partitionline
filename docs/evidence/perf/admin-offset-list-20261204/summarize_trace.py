@@ -15,7 +15,15 @@ def lines(path):
         return [json.loads(line) for line in src]
 
 
-events = [e for e in lines(trace) if e["kind"] == "reply"]
+events = sorted(
+    (
+        event
+        for path in [trace, *map(Path, sys.argv[3:])]
+        for event in lines(path)
+        if event["kind"] == "reply"
+    ),
+    key=lambda event: event["request_ns"],
+)
 calls = [c for c in lines(Path(sys.argv[2])) if c["round"] >= 0]
 results = collections.defaultdict(collections.Counter)
 for c in calls:

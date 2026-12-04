@@ -1,0 +1,113 @@
+{
+  "test": "Original Java producer and Python/librdkafka readback; fresh 4,500 original offsets and decimal value checks",
+  "rounds": 6,
+  "bootstrap_unit": "paired complete fresh round, six independently written topics per peer on this shared host",
+  "latency_scope": "Fresh scan latency percentiles across six runs. p95/p99 are near-maximum observations.",
+  "broker_cpu": 0,
+  "client_cpu": 1,
+  "linux_kernel": "6.18.64",
+  "hardware": "AMD EPYC 9V74, 4 vCPU quota",
+  "peer_versions": {
+    "before": "5fcc09fdd05e295a56ce4a63e551071cfeca8a20",
+    "candidate": "ec3b0a04",
+    "apache": "4.4.0",
+    "java": "21.0.12.1",
+    "librdkafka": "2.16.0",
+    "confluent-kafka": "2.16.2"
+  },
+  "source_main": "f1d2f299c89bb36ba33165bd2954e10a337f7190",
+  "archive_hashes": {
+    "before": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142",
+    "candidate": "967749b9972d493889227c1022b50a5494c00321134adcc2fde0feb3113e7c8f"
+  },
+  "historical_baseline_records_s": 95632,
+  "goal_records_s": 6598608,
+  "raw_sha256": "f32b70ffb115eb8a51abc70a69536163f9629e53e08c6eea66987847e3bc6362",
+  "peers": {
+    "before": {
+      "verified_scans": 6,
+      "verified_records": 27000,
+      "median_records_s": 372411.29569331364,
+      "minmax_records_s": [
+        87365.93454660672,
+        848679.5018439919
+      ],
+      "latency_ms": {
+        "p50": 26.9950675,
+        "p95": 51.37706025,
+        "p99": 51.481404049999995
+      },
+      "first_batch_median_ms": 24.9125335,
+      "java_steady_median_of_run_percentiles_ms": {
+        "50th": 14.0,
+        "95th": 570.5,
+        "99th": 603.5,
+        "99.9th": 613.5
+      },
+      "java_steady_median_reported_records_s": 1021.6470185000001
+    },
+    "candidate": {
+      "verified_scans": 6,
+      "verified_records": 27000,
+      "median_records_s": 1097983.705434776,
+      "minmax_records_s": [
+        757940.5643221207,
+        1189359.5140435607
+      ],
+      "latency_ms": {
+        "p50": 4.098421500000001,
+        "p95": 5.50665275,
+        "p99": 5.851043349999999
+      },
+      "first_batch_median_ms": 2.186626,
+      "java_steady_median_of_run_percentiles_ms": {
+        "50th": 2.0,
+        "95th": 579.5,
+        "99th": 610.0,
+        "99.9th": 619.0
+      },
+      "java_steady_median_reported_records_s": 1010.3602765
+    },
+    "apache": {
+      "verified_scans": 6,
+      "verified_records": 27000,
+      "median_records_s": 494680.64223211893,
+      "minmax_records_s": [
+        56946.84862087514,
+        719764.0325595656
+      ],
+      "latency_ms": {
+        "p50": 9.195969999999999,
+        "p95": 61.824450500000005,
+        "p99": 75.58173330000002
+      },
+      "first_batch_median_ms": 6.3204655,
+      "java_steady_median_of_run_percentiles_ms": {
+        "50th": 750.5,
+        "95th": 1006.5,
+        "99th": 1048.5,
+        "99.9th": 1054.0
+      },
+      "java_steady_median_reported_records_s": 990.7799560000001
+    }
+  },
+  "comparisons": {
+    "candidate_over_before": {
+      "ratio": 2.948309350796336,
+      "paired_95_percentile": [
+        1.0940826206309942,
+        12.504600321980577
+      ]
+    },
+    "candidate_over_apache": {
+      "ratio": 2.2195809006805023,
+      "paired_95_percentile": [
+        1.6715362857948601,
+        4.422065860137097
+      ]
+    }
+  },
+  "producer_scope": "One offered load of 1,000 records/s, 500 warmup then 4,000 steady records per trial. The Java medians of run-level send-to-callback percentiles do not establish saturation.",
+  "baseline_improvement": 11.481342076237828,
+  "remaining_factor": 6.009750388223754
+}
