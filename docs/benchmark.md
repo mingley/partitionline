@@ -20,14 +20,14 @@ seven-input matrix measures owned entries/s, full-call tails and Tokio
 first-poll occupancy. Real coordinator checks verify generation, ownership,
 record bytes and committed offsets. The broker control repeats the original
 4,500-record readback with the same external writer and verifier.
-[Per-input client and broker results, commands and checksums](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+[Per-input client and broker results, commands and checksums](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
 
 | Workload | Comparison available | Next evidence |
 | --- | --- | --- |
 | Client record delivery | [Rust, Java and librdkafka on fixed Apache and RF1 brokers](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) | Complete the eight missing RF1 published-client pin series and repeat Java's first-delivery wins. |
-| Client group control | [Seven subscription shapes, real joins and committed offsets](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md) | Repeat shuffled tails and measure mixed members transferring ownership. |
+| Client group control | [Seven subscription shapes, real joins and committed offsets](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md) | Repeat shuffled tails and measure mixed members transferring ownership. |
 | Client producing and transactions | [Produce comparisons](#run-a-produce-comparison) and [verified transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) | Pin sustained authenticated and transactional throughput with matched acknowledgements, replication, compression and tails. |
-| RF1 record delivery | [Java-written histories and independent reader timings](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md#original-rf1-readback) and [fixed-reader matrix](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md) | Reach 6,598,608 verified records/s and explain Apache's three 1 MiB median wins. |
+| RF1 record delivery | [Java-written histories and independent reader timings](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md#original-rf1-readback) and [fixed-reader matrix](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md) | Reach 6,598,608 verified records/s and explain Apache's three 1 MiB median wins. |
 | Broker groups, transactions, authentication and replicated durability | [Advertised APIs and operational readiness](support.md#what-the-standalone-broker-accepts) | Expose and qualify the serving paths before assigning throughput ratios. |
 
 Compare committed and uncommitted consumer throughput and time to first

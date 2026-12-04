@@ -246,7 +246,7 @@ one topic, Partitionline serialized 82.23M entries/s and Apache Kafka 4.4.0's
 Java client serialized 56.30M. Full-call p99 was 6.71 ms for Rust and 6.49 ms
 for Java. The study includes small and shuffled groups, real coordinator
 metadata and verified commits after resubscription.
-[Consumer-group throughput, latency and reproduction](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+[Consumer-group throughput, latency and reproduction](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
 
 A group-lag monitor can reuse one `Admin` for repeated committed-offset
 reads. On the same 64-partition group, the 0.2.2 candidate verified

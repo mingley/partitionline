@@ -85,7 +85,7 @@ Classic cooperative-sticky JoinGroup used subscription metadata v3 on Kafka
 preceding generation and all four owned partitions after an enforced
 rebalance. Rust and Java then subscribed to a second topic and committed
 all eight partition offsets. Coverage here is one member per group.
-[Actual subscription bytes, commits and runnable clients](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+[Actual subscription bytes, commits and runnable clients](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
 
 KL01-17 runs source `9404187`. The retained evidence is
 [KL01-17.json](https://github.com/mingley/partitionline/blob/80b4c78a4399ed5cfc68c7a3cb14046f008e9d78/docs/plan/evidence/KL01-17.json).

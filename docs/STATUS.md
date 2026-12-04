@@ -15,7 +15,7 @@ single-node profile.
   from 1.30× to 2.76× Java at the median. Shuffled input lost 1.4% against
   preceding Rust and Java had the lower one-topic p99. All seven 69×
   subscription targets remain open.
-  [Per-input rates, full tails, group ownership and commit evidence](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+  [Per-input rates, full tails, group ownership and commit evidence](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
 
 - At `09daaa3c` the capped Rust consumer verified 10,977,142 records/s
   on committed RF1 with 64 records per batch and 8,192 per poll. Median first

@@ -69,7 +69,7 @@ p99. The feature uses the existing API and configuration. Two complete
 no-default-features runs passed the new group checks but exceeded deadlines
 in other paths. All 80 isolated replays of those five tests passed. Keep
 the complete-suite failures in the release decision.
-[Source, measurements and known gaps](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+[Source, measurements and known gaps](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
 
 A capped `Consumer::fetch` on an eligible, single-partition multi-record
 page verifies all wire data before delivery and builds records for two polls
