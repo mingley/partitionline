@@ -288,6 +288,38 @@ pub(crate) struct PayloadView {
     pub len: usize,
 }
 
+/// Scratch for consecutive reads from one flat partition in a single Fetch.
+/// Only complete indexed entries that fit the caller's remaining budgets are
+/// coalesced. A single large entry goes directly into the response as usual.
+#[derive(Default)]
+pub(crate) struct FetchWindow {
+    bytes: Vec<u8>,
+    position: u64,
+    next_index: usize,
+}
+
+pub(crate) struct ReadAhead<'a> {
+    window: &'a mut FetchWindow,
+    payload_bytes: usize,
+    entries: usize,
+}
+
+impl FetchWindow {
+    pub(crate) fn bounded(&mut self, payload_bytes: usize, entries: usize) -> ReadAhead<'_> {
+        ReadAhead {
+            window: self,
+            payload_bytes,
+            entries,
+        }
+    }
+
+    fn entry(&self, index: &Index) -> Option<&[u8]> {
+        let at = usize::try_from(index.position.checked_sub(self.position)?).ok()?;
+        let len = ENTRY_HEADER + index.payload_len as usize;
+        self.bytes.get(at..at.checked_add(len)?)
+    }
+}
+
 /// Exclusive, synchronous file-backed partition journal.
 pub struct Journal {
     inner: Engine<File>,
@@ -997,26 +1029,22 @@ impl Journal {
         self.inner.fetch(first_offset, max_entries, max_bytes)
     }
 
-    /// Append the one entry containing `first_offset` onto `dest`.
-    ///
-    /// The charge and checksum rules match [`Self::fetch`] of a single entry.
-    /// On failure `dest` is restored to its incoming length. An offset at or
-    /// beyond the next offset returns [`None`] and leaves `dest` unchanged.
-    /// The next read stats the file again.
-    ///
-    /// Fetch checks the length once per request, then reuses that result for
-    /// every later entry until an append or a failed read.
+    /// The next read stats the file again. Fetch checks the length once per request.
     pub(crate) fn invalidate_length_observation(&mut self) {
         self.inner.length_ok = false;
     }
 
+    /// Append the whole containing entry, observing the single-entry fetch
+    /// budget and restoring the destination on failure.
     pub(crate) fn fetch_one_into(
         &mut self,
         first_offset: u64,
         max_bytes: usize,
         dest: &mut Vec<u8>,
+        ahead: Option<ReadAhead<'_>>,
     ) -> Result<Option<PayloadView>, Error> {
-        self.inner.fetch_one_into(first_offset, max_bytes, dest)
+        self.inner
+            .fetch_one_into(first_offset, max_bytes, dest, ahead)
     }
 
     /// Configured first logical offset.
@@ -1974,6 +2002,7 @@ impl<S: Storage> Engine<S> {
         first_offset: u64,
         max_bytes: usize,
         dest: &mut Vec<u8>,
+        ahead: Option<ReadAhead<'_>>,
     ) -> Result<Option<PayloadView>, Error> {
         if !self.staged.is_empty() {
             self.abort_staged();
@@ -1986,9 +2015,18 @@ impl<S: Storage> Engine<S> {
         if first_offset < self.base_offset {
             return Err(Error::OffsetBeforeBase);
         }
-        let start = self
-            .index
-            .partition_point(|entry| entry.next_offset <= first_offset);
+        let start = ahead
+            .as_ref()
+            .map(|a| a.window.next_index)
+            .filter(|&i| {
+                self.index
+                    .get(i)
+                    .is_some_and(|entry| entry.first_offset == first_offset)
+            })
+            .unwrap_or_else(|| {
+                self.index
+                    .partition_point(|entry| entry.next_offset <= first_offset)
+            });
         let Some(index) = self.index.get(start).copied() else {
             return Ok(None);
         };
@@ -2001,11 +2039,16 @@ impl<S: Storage> Engine<S> {
         let mark = dest.len();
         let result = (|| {
             self.ensure_length()?;
-            self.read_indexed(&index, dest)?;
-            Ok(())
+            if let Some(ahead) = ahead {
+                ahead.window.next_index = start + 1;
+                self.read_windowed(start, &index, dest, ahead)
+            } else {
+                self.read_indexed(&index, dest)
+            }
         })();
         if let Err(error) = result {
             dest.truncate(mark);
+            self.read_pos = None;
             self.length_ok = false;
             self.poisoned = true;
             return Err(error);
@@ -2017,41 +2060,80 @@ impl<S: Storage> Engine<S> {
         }))
     }
 
+    fn read_windowed(
+        &mut self,
+        start: usize,
+        index: &Index,
+        dest: &mut Vec<u8>,
+        ahead: ReadAhead<'_>,
+    ) -> Result<(), Error> {
+        if let Some(mut entry) = ahead.window.entry(index) {
+            return read_indexed_entry(&mut entry, index, self.limits, dest);
+        }
+        // Bound both the physical read (including headers) and the payload and
+        // entry counts the Fetch is still allowed to visit.
+        const WINDOW_BYTES: usize = 32 * 1024;
+        let mut len = 0;
+        let mut payload_left = ahead.payload_bytes;
+        for entry in self.index[start..].iter().take(ahead.entries) {
+            let bytes = entry.payload_len as usize;
+            if bytes > payload_left || ENTRY_HEADER + bytes > WINDOW_BYTES - len {
+                break;
+            }
+            len += ENTRY_HEADER + bytes;
+            payload_left -= bytes;
+        }
+        if len <= ENTRY_HEADER + index.payload_len as usize {
+            return self.read_indexed(index, dest);
+        }
+        self.seek_index(index.position)?;
+        ahead.window.bytes.clear();
+        read_exact_into(&mut self.storage, &mut ahead.window.bytes, len)?;
+        ahead.window.position = index.position;
+        self.read_pos = Some(index.position + len as u64);
+        let mut bytes = ahead.window.bytes.as_slice();
+        read_indexed_entry(&mut bytes, index, self.limits, dest)
+    }
+
+    fn seek_index(&mut self, position: u64) -> Result<(), Error> {
+        if self.read_pos != Some(position) {
+            self.storage.seek(SeekFrom::Start(position))?;
+        }
+        Ok(())
+    }
+
     fn read_indexed(&mut self, index: &Index, dest: &mut Vec<u8>) -> Result<(), Error> {
+        self.seek_index(index.position)?;
         let mark = dest.len();
-        let result = (|| {
-            if self.read_pos != Some(index.position) {
-                self.storage.seek(SeekFrom::Start(index.position))?;
-                self.read_pos = Some(index.position);
-            }
-            let mut header = [0; ENTRY_HEADER];
-            require_read(&mut self.storage, &mut header)?;
-            let parsed = parse_header(&header, index.first_offset, index.position, self.limits)?;
-            if parsed.payload_len != index.payload_len
-                || parsed.record_count != index.record_count
-                || parsed.checksum != index.checksum
-            {
-                return Err(corrupt(index.position, Corruption::EntryHeader));
-            }
-            read_exact_into(&mut self.storage, dest, index.payload_len as usize)?;
-            let payload = dest
-                .get(mark..)
-                .ok_or_else(|| corrupt(index.position, Corruption::PayloadChecksum))?;
-            if crc32c::crc32c(payload) != index.checksum {
-                return Err(corrupt(index.position, Corruption::PayloadChecksum));
-            }
-            self.read_pos = index
-                .position
-                .checked_add(ENTRY_HEADER as u64)
-                .and_then(|n| n.checked_add(u64::from(index.payload_len)));
-            Ok(())
-        })();
-        if result.is_err() {
+        if let Err(error) = read_indexed_entry(&mut self.storage, index, self.limits, dest) {
             dest.truncate(mark);
             self.read_pos = None;
+            return Err(error);
         }
-        result
+        self.read_pos = Some(index.position + ENTRY_HEADER as u64 + u64::from(index.payload_len));
+        Ok(())
     }
+}
+
+// A memory window and a direct file read use exactly the same integrity checks.
+fn read_indexed_entry(
+    source: &mut impl Read,
+    index: &Index,
+    limits: Limits,
+    dest: &mut Vec<u8>,
+) -> Result<(), Error> {
+    let mut header = [0; ENTRY_HEADER];
+    require_read(source, &mut header)?;
+    let parsed = parse_header(&header, index.first_offset, index.position, limits)?;
+    if parsed != *index {
+        return Err(corrupt(index.position, Corruption::EntryHeader));
+    }
+    let mark = dest.len();
+    read_exact_into(source, dest, index.payload_len as usize)?;
+    if crc32c::crc32c(&dest[mark..]) != index.checksum {
+        return Err(corrupt(index.position, Corruption::PayloadChecksum));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2611,6 +2693,81 @@ mod tests {
         journal.append(3, &vec![b'a'; 8201])?;
         journal.append(2, b"next")?;
         Ok(journal.storage.cursor.into_inner())
+    }
+
+    #[test]
+    fn fetch_window_reads_only_complete_entries_within_both_budgets() -> Result<(), Error> {
+        // The first offset is inside a two-record entry. The third entry is
+        // present on disk but outside either the byte or entry budget.
+        for (bytes, entries) in [(6, 3), (100, 2)] {
+            let mut log = engine(0)?;
+            log.append(2, b"one")?;
+            log.append(1, b"two")?;
+            log.append(1, b"end")?;
+            let mut window = FetchWindow::default();
+            let mut dest = vec![7];
+            log.storage.read_budget = Some(2 * (ENTRY_HEADER + 3));
+            let first =
+                log.fetch_one_into(1, 4096, &mut dest, Some(window.bounded(bytes, entries)))?;
+            assert_eq!(first.unwrap().first_offset, 0);
+            assert_eq!(log.storage.read_budget, Some(0));
+            let second = log.fetch_one_into(2, 4096, &mut dest, Some(window.bounded(3, 1)))?;
+            assert_eq!(second.unwrap().first_offset, 2);
+            assert_eq!(dest, b"\x07onetwo");
+            // A true short read on the following refill preserves earlier bytes.
+            assert!(matches!(
+                log.fetch_one_into(3, 4096, &mut dest, Some(window.bounded(3, 1))),
+                Err(Error::Io(_))
+            ));
+            assert_eq!(dest, b"\x07onetwo");
+            assert!(log.poisoned);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fetch_window_keeps_oversize_entries_on_the_direct_path() -> Result<(), Error> {
+        let mut log = engine(0)?;
+        let large = vec![5; 40 * 1024];
+        log.append(1, b"before")?;
+        log.append(1, &large)?;
+        log.append(1, b"after")?;
+        let mut window = FetchWindow::default();
+        let mut dest = Vec::new();
+        for offset in 0..3 {
+            log.fetch_one_into(
+                offset,
+                64 * 1024,
+                &mut dest,
+                Some(window.bounded(64 * 1024, 3)),
+            )?;
+            assert!(window.bytes.is_empty());
+        }
+        assert_eq!(&dest[..6], b"before");
+        assert_eq!(&dest[6..6 + large.len()], &large);
+        assert_eq!(&dest[6 + large.len()..], b"after");
+        Ok(())
+    }
+
+    #[test]
+    fn fetch_window_validates_each_header_and_payload_before_delivery() -> Result<(), Error> {
+        for damaged_byte in [0, ENTRY_HEADER] {
+            let mut log = engine(0)?;
+            log.append(1, b"good")?;
+            log.append(1, b"bad")?;
+            let position = log.index[1].position as usize;
+            log.storage.cursor.get_mut()[position + damaged_byte] ^= 1;
+            let mut window = FetchWindow::default();
+            let mut dest = Vec::new();
+            log.fetch_one_into(0, 4096, &mut dest, Some(window.bounded(100, 2)))?;
+            assert!(matches!(
+                log.fetch_one_into(1, 4096, &mut dest, Some(window.bounded(100, 1))),
+                Err(Error::Corrupt { .. })
+            ));
+            assert_eq!(dest, b"good");
+            assert!(log.poisoned);
+        }
+        Ok(())
     }
 
     #[test]
@@ -3232,7 +3389,7 @@ mod tests {
         assert_eq!(log.next_offset(), 3);
         let mut dest = Vec::new();
         let view = log
-            .fetch_one_into(1, 4096, &mut dest)?
+            .fetch_one_into(1, 4096, &mut dest, None)?
             .expect("second grouped entry");
         assert_eq!(view.first_offset, 1);
         assert_eq!(view.record_count, 2);
@@ -3293,9 +3450,15 @@ mod tests {
         journal.append(1, b"one").unwrap();
         journal.append(1, b"two").unwrap();
         let mut dest = Vec::new();
-        let first = journal.fetch_one_into(0, 4096, &mut dest).unwrap().unwrap();
+        let first = journal
+            .fetch_one_into(0, 4096, &mut dest, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(&dest[..first.len], b"one");
-        let second = journal.fetch_one_into(1, 4096, &mut dest).unwrap().unwrap();
+        let second = journal
+            .fetch_one_into(1, 4096, &mut dest, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(&dest[first.len..first.len + second.len], b"two");
         let mut external = std::fs::OpenOptions::new()
             .append(true)
@@ -3303,11 +3466,13 @@ mod tests {
             .unwrap();
         std::io::Write::write_all(&mut external, b"xxx").unwrap();
         external.sync_all().unwrap();
-        let cached = journal.fetch_one_into(0, 4096, &mut Vec::new()).unwrap();
+        let cached = journal
+            .fetch_one_into(0, 4096, &mut Vec::new(), None)
+            .unwrap();
         assert_eq!(cached.unwrap().len, 3);
         journal.invalidate_length_observation();
         assert!(matches!(
-            journal.fetch_one_into(0, 4096, &mut Vec::new()),
+            journal.fetch_one_into(0, 4096, &mut Vec::new(), None),
             Err(Error::ChangedFile)
         ));
         assert!(journal.is_poisoned());

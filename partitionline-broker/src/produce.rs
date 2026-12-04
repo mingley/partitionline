@@ -724,49 +724,41 @@ impl Store {
         &mut self,
         log: Option<OpenLog>,
         offset: i64,
-        remaining_bytes: usize,
-        remaining_entries: usize,
+        remaining: segments::Work,
         dest: &mut Vec<u8>,
+        ahead: Option<journal::ReadAhead<'_>>,
     ) -> Result<(Option<journal::PayloadView>, segments::Work), partition::Error> {
         let Some(log) = log else {
             return Ok((None, segments::Work::default()));
         };
-        let epoch = self.read_epoch;
-        let max_entry = self.config.journal_limits.max_entry_bytes();
-        let direct = if let Some(slot) = self.slots.get_mut(log.position) {
-            if slot.id == log.id && slot.index == log.index {
-                Some(observe_cached_read(
-                    slot,
-                    epoch,
-                    max_entry,
-                    offset,
-                    remaining_bytes,
-                    remaining_entries,
-                    dest,
-                ))
-            } else {
-                None
-            }
+        let matches = |slot: &Slot| slot.id == log.id && slot.index == log.index;
+        let position = if self.slots.get(log.position).is_some_and(matches) {
+            log.position
+        } else if let Some(&position) = self.located.get(&(log.id, log.index)) {
+            position
         } else {
-            None
-        };
-        if let Some((result, changed)) = direct {
-            self.changed |= changed;
-            return result;
-        }
-        let Some(slot) = self.located_slot_mut(log.id, log.index) else {
             return Ok((None, segments::Work::default()));
         };
-        let (result, changed) = observe_cached_read(
-            slot,
-            epoch,
-            max_entry,
-            offset,
-            remaining_bytes,
-            remaining_entries,
-            dest,
-        );
-        self.changed |= changed;
+        let Some(slot) = self.slots.get_mut(position).filter(|slot| matches(slot)) else {
+            return Ok((None, segments::Work::default()));
+        };
+        if slot.seen_epoch != self.read_epoch {
+            slot.partition.invalidate_length_observation();
+            slot.seen_epoch = self.read_epoch;
+        }
+        let maximum = self
+            .config
+            .journal_limits
+            .max_entry_bytes()
+            .min(remaining.bytes)
+            .checked_add(std::mem::size_of::<journal::Entry>())
+            .ok_or(partition::Error::InvalidLimits)?;
+        let poisoned = slot.partition.is_poisoned();
+        let result = slot
+            .partition
+            .read_into(offset, maximum, remaining, dest, ahead);
+        // Wake Fetch waiters if this read discovered a damaged partition.
+        self.changed |= poisoned != slot.partition.is_poisoned();
         result
     }
     pub(crate) fn timestamp_start(
@@ -789,38 +781,6 @@ impl Store {
         result
     }
 }
-fn observe_cached_read(
-    slot: &mut Slot,
-    epoch: u64,
-    max_entry: usize,
-    offset: i64,
-    remaining_bytes: usize,
-    remaining_entries: usize,
-    dest: &mut Vec<u8>,
-) -> (
-    Result<(Option<journal::PayloadView>, segments::Work), partition::Error>,
-    bool,
-) {
-    if slot.seen_epoch != epoch {
-        slot.partition.invalidate_length_observation();
-        slot.seen_epoch = epoch;
-    }
-    let Some(maximum) = max_entry
-        .min(remaining_bytes)
-        .checked_add(std::mem::size_of::<journal::Entry>())
-    else {
-        return (Err(partition::Error::InvalidLimits), false);
-    };
-    let poisoned = slot.partition.is_poisoned();
-    // A failed read can poison the log. Report that transition with the error
-    // so the storage actor wakes Fetch waiters before returning its reply.
-    let result =
-        slot.partition
-            .read_into(offset, maximum, remaining_bytes, remaining_entries, dest);
-    let changed = poisoned != slot.partition.is_poisoned();
-    (result, changed)
-}
-
 fn storage_filename(id: TopicId, index: i32, rolling: bool) -> String {
     let mut name = filename(id, index);
     if rolling {
@@ -2614,14 +2574,18 @@ mod tests {
                 index: 0,
             });
             let mut dest = vec![0x55];
+            let remaining = segments::Work {
+                bytes: 1 << 20,
+                entries: 8,
+            };
             store.begin_read();
             assert!(store
-                .read_entry_at(log, 0, 1 << 20, 8, &mut dest)?
+                .read_entry_at(log, 0, remaining, &mut dest, None)?
                 .0
                 .is_some());
             assert!(!store.take_changed());
             assert!(matches!(
-                store.read_entry_at(log, -1, 1 << 20, 8, &mut dest),
+                store.read_entry_at(log, -1, remaining, &mut dest, None),
                 Err(partition::Error::OffsetOverflow)
             ));
             assert!(!store.take_changed());
@@ -2633,12 +2597,16 @@ mod tests {
             bytes[end] ^= 1;
             std::io::Write::write_all(&mut File::create(&path)?, &bytes)?;
             store.begin_read();
-            assert!(store.read_entry_at(log, 0, 1 << 20, 8, &mut dest).is_err());
+            assert!(store
+                .read_entry_at(log, 0, remaining, &mut dest, None)
+                .is_err());
             assert_eq!(dest, [0x55]);
             assert!(store.take_changed());
             assert!(!store.take_changed());
             assert_eq!(store.log_bounds(id, 0), Err(56));
-            assert!(store.read_entry_at(log, 0, 1 << 20, 8, &mut dest).is_err());
+            assert!(store
+                .read_entry_at(log, 0, remaining, &mut dest, None)
+                .is_err());
             assert!(!store.take_changed());
             assert_eq!(store.log_bounds(id, 1), Ok((0, 0)));
             let mut retained = Vec::new();

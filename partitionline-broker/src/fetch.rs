@@ -448,11 +448,18 @@ impl Budget {
         log: Option<produce::OpenLog>,
         offset: i64,
         dest: &mut Vec<u8>,
+        window: Option<(&mut journal::FetchWindow, usize)>,
     ) -> Result<Result<Option<journal::PayloadView>, i16>, Error> {
         if self.entries == 0 || self.bytes == 0 {
             return Err(Error::ScanLimit);
         }
-        let (view, work) = match store.read_entry_at(log, offset, self.bytes, self.entries, dest) {
+        let remaining = crate::segments::Work {
+            bytes: self.bytes,
+            entries: self.entries,
+        };
+        let ahead =
+            window.map(|(window, bytes)| window.bounded(bytes.min(self.bytes), self.entries));
+        let (view, work) = match store.read_entry_at(log, offset, remaining, dest, ahead) {
             Ok(value) => value,
             Err(partition::Error::Storage(journal::Error::FetchBudgetExceeded)) => {
                 return Err(Error::ScanLimit)
@@ -891,18 +898,23 @@ pub(crate) fn process(
                         'scan: while cursor < watermark {
                             active()?;
                             scan_buf.clear();
-                            let loaded =
-                                match budget.read_into(store, position, cursor, &mut scan_buf)? {
-                                    Err(code) => {
-                                        error = code;
-                                        break;
-                                    }
-                                    Ok(Some(view)) => view,
-                                    Ok(None) => {
-                                        error = 56;
-                                        break;
-                                    }
-                                };
+                            let loaded = match budget.read_into(
+                                store,
+                                position,
+                                cursor,
+                                &mut scan_buf,
+                                None,
+                            )? {
+                                Err(code) => {
+                                    error = code;
+                                    break;
+                                }
+                                Ok(Some(view)) => view,
+                                Ok(None) => {
+                                    error = 56;
+                                    break;
+                                }
+                            };
                             let payload = scan_buf.get(..loaded.len).ok_or(Error::StoredRecords)?;
                             let (checked, next) =
                                 stored_records(payload, loaded.first_offset, loaded.record_count)?;
@@ -976,6 +988,8 @@ pub(crate) fn process(
                 let part_maximum =
                     usize::try_from(part.maximum).map_err(|_| Error::StoredRecords)?;
                 let mut part_bytes = 0usize;
+                // A window belongs to this partition and this snapshot only.
+                let mut window = journal::FetchWindow::default();
                 'read: while cursor < watermark {
                     active()?;
                     if record_bytes != 0 && (record_bytes >= maximum || part_bytes >= part_maximum)
@@ -984,7 +998,22 @@ pub(crate) fn process(
                     }
                     let start = cursor;
                     let payload_at = out.bytes.len();
-                    let loaded = match budget.read_into(store, position, cursor, &mut out.bytes)? {
+                    let available = maximum
+                        .saturating_sub(record_bytes)
+                        .min(part_maximum.saturating_sub(part_bytes))
+                        .min(
+                            common
+                                .max_response_bytes
+                                .saturating_sub(fixed)
+                                .saturating_sub(record_bytes),
+                        );
+                    let loaded = match budget.read_into(
+                        store,
+                        position,
+                        cursor,
+                        &mut out.bytes,
+                        Some((&mut window, available)),
+                    )? {
                         Err(code) => {
                             error = storage_code(code, key, version);
                             break;

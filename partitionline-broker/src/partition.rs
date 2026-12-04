@@ -638,16 +638,16 @@ impl Partition {
         &mut self,
         offset: i64,
         maximum: usize,
-        scan_bytes: usize,
-        scan_entries: usize,
+        remaining: segments::Work,
         dest: &mut Vec<u8>,
+        ahead: Option<journal::ReadAhead<'_>>,
     ) -> Result<(Option<journal::PayloadView>, segments::Work), Error> {
         self.check_alive()?;
         let offset = u64::try_from(offset).map_err(|_| Error::OffsetOverflow)?;
         let mark = dest.len();
         let loaded = match &mut self.journal {
             Backend::Journal(log) => {
-                let view = log.fetch_one_into(offset, maximum, dest)?;
+                let view = log.fetch_one_into(offset, maximum, dest, ahead)?;
                 let work = view.map_or(segments::Work::default(), |view| segments::Work {
                     bytes: view.len,
                     entries: 1,
@@ -655,7 +655,7 @@ impl Partition {
                 (view, work)
             }
             Backend::Segments(log) => {
-                log.read_one_into(offset, maximum, scan_bytes, scan_entries, dest)?
+                log.read_one_into(offset, maximum, remaining.bytes, remaining.entries, dest)?
             }
         };
         if let Some(view) = loaded.0 {
@@ -843,7 +843,16 @@ mod tests {
         assert_eq!(records::record_visits(), 0);
         records::reset_record_visits();
         let mut dest = Vec::new();
-        let (view, _) = part.read_into(0, 1024 * 1024, 1024 * 1024, 4, &mut dest)?;
+        let (view, _) = part.read_into(
+            0,
+            1024 * 1024,
+            segments::Work {
+                bytes: 1024 * 1024,
+                entries: 4,
+            },
+            &mut dest,
+            None,
+        )?;
         assert!(view.is_some());
         assert!(!dest.is_empty());
         assert_eq!(records::record_visits(), 0);

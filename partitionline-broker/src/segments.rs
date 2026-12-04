@@ -1799,7 +1799,7 @@ impl Log {
                 let mut payload = Vec::new();
                 let Some(view) =
                     self.active_mut()?
-                        .fetch_one_into(offset, maximum, &mut payload)?
+                        .fetch_one_into(offset, maximum, &mut payload, None)?
                 else {
                     return Ok((None, Work::default()));
                 };
@@ -1918,7 +1918,9 @@ impl Log {
         if offset >= self.manifest.active_base {
             let mark = dest.len();
             let result = (|| {
-                let view = self.active_mut()?.fetch_one_into(offset, maximum, dest)?;
+                let view = self
+                    .active_mut()?
+                    .fetch_one_into(offset, maximum, dest, None)?;
                 let work = view.map_or(Work::default(), |view| Work {
                     bytes: view.len,
                     entries: 1,
