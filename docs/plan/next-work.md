@@ -65,9 +65,23 @@ the candidate reached **2.08–2.24× Java** and **9.01–15.88×** the pinned
 0.2.0 baselines. Archive p99 was lower in all six cells. The independent
 source series had higher Rust p99 locally at 64 partitions and remotely
 at 16. Same-process clients also verified two planned coordinator moves.
-Add many-group contention, large catalogs, live authentication and forced
-disconnects, then repeat both median and tail comparisons on another host.
+Add many-group contention, large catalogs and forced disconnects. Repeat
+median and tail comparisons on another host.
 [Six-cell matrix, unachieved targets, actual wire requests and reproducer](../evidence/perf/admin-live-coordinator-20261204/README.md)
+
+**Authenticated Admin after idle.** On two Apache 4.4.0 brokers with TLS
+and SASL/PLAIN, 30 calls on the preceding main opened 60 additional
+bootstrap sockets after session expiry. The candidate reused both
+authenticated sockets for those 30 calls. Its measured medians at 1, 16
+and 64 partitions were **642, 10,032 and 39,866 verified offsets/s**.
+That is **9.97–10.32×** previous main, **2.10–2.34×** Java and
+**28.09–30.72×** the separate 0.2.0 pins. Another **2.25–2.46×**
+is needed per cell. All 2,400 measured calls succeeded. At 16 partitions
+candidate p99 was 20.97 ms versus Java's 14.06 ms. With healthy remote
+plaintext sessions the candidate had higher p99 than previous main at all
+three group sizes. Reproduce tails on independent hardware, then test
+credential rotation and abrupt coordinator loss with concurrent groups.
+[Raw authenticated calls, traces and controlled plaintext repeats](../evidence/perf/admin-sasl-renewal-20261204/README.md)
 
 On RF1 single-record batches the archive-built Rust client improved from
 **2,296,380 to 2,467,404 records/s** with 1 MiB Fetch pages in a separate
