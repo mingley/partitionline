@@ -1,0 +1,345 @@
+{
+  "measured_utc": "2026-12-04",
+  "unit": "verified committed offsets per second",
+  "clock": "public client API invocation through validation of last offset, leader epoch and metadata byte",
+  "peers": {
+    "published": {
+      "version": "0.2.0",
+      "crate_sha256": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713"
+    },
+    "before": {
+      "revision": "d1eb5d5ccaf32b2793e5dbbab94e69cd67c88b6b",
+      "version": "0.2.2 candidate",
+      "crate_sha256": "619e8e40fd9cf0eaeb9cb0041e2966e8bbb09408ab48e907ae87112679927a1b"
+    },
+    "candidate": {
+      "revision": "ce184f3e7a772582916cdadd5af1af9c768c2099",
+      "version": "0.2.2 candidate",
+      "crate_sha256": "d0e620a849ffd74c114094ffc6a3ccf1c9e308bceee329031b6040396db93ff6"
+    }
+  },
+  "host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "kernel": "Linux 6.18.64 x86_64",
+    "broker_cpu": 3,
+    "reader_cpu": 4,
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "python": "3.12.14",
+    "binding": "confluent-kafka 2.16.2",
+    "native": "librdkafka 2.16.0",
+    "jdk": "OpenJDK 21.0.12.1+1-1",
+    "protocol_peer": "Apache Kafka 4.4.0",
+    "kafka_client_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "remote_broker_cpu": 2,
+    "cpu_scope": "shared Linux VM, separate loopback TLS listeners for measured calls"
+  },
+  "configuration": {
+    "topology": "two Apache KRaft brokers, one controller; group coordinator separate from bootstrap before and after timed calls",
+    "replication_factor": 2,
+    "min_insync_replicas": 2,
+    "offsets_topic_partitions": 1,
+    "user_topic_partitions": 64,
+    "log_flush_interval_messages": 1,
+    "client_security": "SASL_SSL/PLAIN with hostname verification and private CA",
+    "internal_and_seed_transport": "PLAINTEXT loopback",
+    "session_ms": 3500,
+    "idle_ms": 5000,
+    "require_stable": false,
+    "public_api_timeout_ms": 30000,
+    "outer_deadline_ms": 15000,
+    "concurrent_writes": 0,
+    "per_client_inflight": 1,
+    "measured_rounds_per_phase": 100,
+    "warmups_per_phase": 4,
+    "pre_pause_rounds_per_phase": 1,
+    "phases": 2,
+    "quantiles": "linear interpolation; four-round paired bootstrap stratified by phase",
+    "timeout_rate": "zero"
+  },
+  "published_pins": {
+    "utc": "2026-12-04T10:48:10.116439+00:00",
+    "baseline": "published 0.2.0",
+    "workload": "RF2, TLS+SASL/PLAIN 3500 ms maximum session, quiescent offsets, rounds following five-second pause",
+    "inputs": [
+      "2b248f28da6ff635ededdb85b28bd73f9a8e6caa19e7ef97a9785f29fb722f71",
+      "57f9fb1bbe69a5cd3f661691977e5124a3c05f59ceed6a0e578f25a6dfc83514"
+    ],
+    "workloads": {
+      "1": {
+        "samples": 94,
+        "median": 21.166384962866083,
+        "target_69x": 1460.4805624377598
+      },
+      "16": {
+        "samples": 94,
+        "median": 357.13534918008514,
+        "target_69x": 24642.339093425875
+      },
+      "64": {
+        "samples": 94,
+        "median": 1297.745518883339,
+        "target_69x": 89544.44080295038
+      }
+    }
+  },
+  "measurements": [
+    {
+      "partitions": 1,
+      "candidate_offsets_s": 642.2734945866642,
+      "java_offsets_s": 305.7125372313589,
+      "candidate_vs_previous": {
+        "ratio": 10.282061658375623,
+        "paired_95": [
+          8.910788472971412,
+          11.390125888534184
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_java": {
+        "ratio": 2.100906624253361,
+        "paired_95": [
+          1.768100290879238,
+          2.4205856725181665
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_pinned": 30.344033509428137,
+      "goal_remaining_factor": 2.2739231413833347,
+      "goal_met": false
+    },
+    {
+      "partitions": 16,
+      "candidate_offsets_s": 10032.332395270918,
+      "java_offsets_s": 4555.296312260548,
+      "candidate_vs_previous": {
+        "ratio": 9.969036051263368,
+        "paired_95": [
+          7.670219477161059,
+          11.686930703769532
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_java": {
+        "ratio": 2.202344635247759,
+        "paired_95": [
+          1.7303709285998912,
+          2.5819728612929764
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_pinned": 28.091121246617693,
+      "goal_remaining_factor": 2.4562921285424997,
+      "goal_met": false
+    },
+    {
+      "partitions": 64,
+      "candidate_offsets_s": 39866.13701892266,
+      "java_offsets_s": 17016.86373769494,
+      "candidate_vs_previous": {
+        "ratio": 10.32482209156244,
+        "paired_95": [
+          9.166311367716425,
+          11.37994039139919
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_java": {
+        "ratio": 2.3427429186385917,
+        "paired_95": [
+          1.9736793853426384,
+          2.7063711484533597
+        ],
+        "paired_attempts": 200
+      },
+      "candidate_vs_pinned": 30.719533559419233,
+      "goal_remaining_factor": 2.246127854335314,
+      "goal_met": false
+    }
+  ],
+  "runs": {
+    "pin-0": {
+      "calls": 156,
+      "post_idle_or_round_one": 141,
+      "verified_offsets": 4212,
+      "coordinator": 1,
+      "processes": [
+        "published"
+      ]
+    },
+    "pin-1": {
+      "calls": 156,
+      "post_idle_or_round_one": 141,
+      "verified_offsets": 4212,
+      "coordinator": 2,
+      "processes": [
+        "published"
+      ]
+    },
+    "matched-0": {
+      "calls": 1260,
+      "post_idle_or_round_one": 1200,
+      "verified_offsets": 34020,
+      "coordinator": 2,
+      "processes": [
+        "before",
+        "candidate",
+        "java",
+        "published"
+      ]
+    },
+    "matched-1": {
+      "calls": 1260,
+      "post_idle_or_round_one": 1200,
+      "verified_offsets": 34020,
+      "coordinator": 1,
+      "processes": [
+        "before",
+        "candidate",
+        "java",
+        "published"
+      ]
+    },
+    "archive-0": {
+      "calls": 1260,
+      "post_idle_or_round_one": 1200,
+      "verified_offsets": 34020,
+      "coordinator": 1,
+      "processes": [
+        "before",
+        "candidate",
+        "java",
+        "published"
+      ]
+    },
+    "archive-1": {
+      "calls": 1260,
+      "post_idle_or_round_one": 1200,
+      "verified_offsets": 34020,
+      "coordinator": 1,
+      "processes": [
+        "before",
+        "candidate",
+        "java",
+        "published"
+      ]
+    },
+    "trace-before-expiry": {
+      "calls": 96,
+      "post_idle_or_round_one": 66,
+      "verified_offsets": 2592,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ],
+      "verified_after_planned_moves": 12,
+      "leaders": [
+        1,
+        2,
+        1
+      ]
+    },
+    "trace-renewal": {
+      "calls": 96,
+      "post_idle_or_round_one": 66,
+      "verified_offsets": 2592,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ],
+      "verified_after_planned_moves": 12,
+      "leaders": [
+        1,
+        2,
+        1
+      ]
+    },
+    "archive-trace": {
+      "calls": 96,
+      "post_idle_or_round_one": 66,
+      "verified_offsets": 2592,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ],
+      "verified_after_planned_moves": 12,
+      "leaders": [
+        1,
+        2,
+        1
+      ]
+    },
+    "secure-local": {
+      "calls": 48,
+      "post_idle_or_round_one": 18,
+      "verified_offsets": 1296,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ]
+    },
+    "secure-rf2": {
+      "calls": 48,
+      "post_idle_or_round_one": 18,
+      "verified_offsets": 1296,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ],
+      "verified_after_planned_moves": 12,
+      "leaders": [
+        1,
+        2,
+        1
+      ]
+    },
+    "secure-reauth-rf2": {
+      "calls": 48,
+      "post_idle_or_round_one": 18,
+      "verified_offsets": 1296,
+      "coordinator": 1,
+      "processes": [
+        "candidate",
+        "java"
+      ],
+      "verified_after_planned_moves": 12,
+      "leaders": [
+        1,
+        2,
+        1
+      ]
+    },
+    "healthy-local-0": {
+      "calls": 1248,
+      "measured": 1152,
+      "verified_offsets": 33696
+    },
+    "healthy-local-1": {
+      "calls": 1248,
+      "measured": 1152,
+      "verified_offsets": 33696
+    },
+    "healthy-remote-0": {
+      "calls": 1248,
+      "measured": 1152,
+      "verified_offsets": 33696
+    },
+    "healthy-remote-1": {
+      "calls": 1248,
+      "measured": 1152,
+      "verified_offsets": 33696
+    }
+  },
+  "raw_files": 109,
+  "raw_sha256": "789ffe5aac56c2d1387f0d4c620c19c5238cf9fd1ed0bd32e53b5e9a2d46831c",
+  "build_sha256": {
+    "before": "00655e60e97fe90da66c374e0eb4996caafec4fa8515a8de9132c6a822b28825",
+    "candidate": "5583ca57c1f109179e7da89b72c2c59a3a43cb44883d3f7c01bbb967ba04bc0b",
+    "published": "9ccb6f53bc03ac6de217f62f837507ccd611dffc259754c99ec91bdabc9e1a31",
+    "java_class": "7457c28692f6f0e8b90881266cd430ba3497c0d6e93d028f346c33470316c057"
+  }
+}
