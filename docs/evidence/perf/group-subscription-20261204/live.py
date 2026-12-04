@@ -11,7 +11,7 @@ import struct
 import subprocess
 import sys
 
-from confluent_kafka import ConsumerGroupTopicPartitions, Producer, TopicPartition, libversion
+from confluent_kafka import ConsumerGroupTopicPartitions, Producer, TopicPartition, libversion, version
 from confluent_kafka.admin import AdminClient, NewTopic
 
 HERE = Path(__file__).resolve().parent
@@ -197,6 +197,7 @@ def run(args):
                         dict(
                             phase=args.phase,
                             librdkafka=libversion()[0],
+                            python_binding=version(),
                             client_cpu=args.client_cpu,
                             broker_cpu=args.broker_cpu,
                             workflows=receipts,

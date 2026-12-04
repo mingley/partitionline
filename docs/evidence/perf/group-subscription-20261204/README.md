@@ -63,7 +63,7 @@ cmp "$D/summary.json" "$W/rates.json"
 cmp "$D/acceptance.json" "$W/acceptance.json"
 ```
 
-To collect fresh data, use a Linux host with the CPU placements shown below or choose available CPUs and record the change in the reporting contract. Set `KAFKA_HOME` to Kafka 4.4.0. Use Rust 1.100.1, JDK 21 and confluent-kafka Python 2.16.0. Select a fast local disk with room for Rust compilation and Kafka topic logs. These commands build isolated downstream consumers from the three source archives and lock their dependencies.
+To collect fresh data, use a Linux host with the CPU placements shown below or choose available CPUs and record the change in the reporting contract. Set `KAFKA_HOME` to Kafka 4.4.0. Use Rust 1.100.1, JDK 21 and the Python confluent-kafka 2.16.2 binding with native librdkafka 2.16.0. [Exact tool versions](environment.json) Select a fast local disk with room for Rust compilation and Kafka topic logs. These commands build isolated downstream consumers from the three source archives and lock their dependencies.
 
 ```bash
 D=$(pwd)/docs/evidence/perf/group-subscription-20261204
@@ -95,6 +95,8 @@ for build in pilot final; do
       --output "$W/$build-$phase" --phase "$phase" --cpu "$cpu" --warmups 16 --rounds 32
   done
 done
+python3 -B "$D/collect.py" --work "$W" --kafka "$KAFKA_HOME" --output "$W/comparison"
+# The per-case rates and tails from this run are in "$W/comparison/summary.json".
 for phase in 0 1; do
   python3 -B "$D/live.py" --before "$W/before/live" --candidate "$W/final/live" --java "$W/java" \
     --kafka "$KAFKA_HOME" --output "$W/live-$phase" --phase "$phase" --client-cpu 0 --broker-cpu 2
