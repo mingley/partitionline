@@ -2394,11 +2394,18 @@ fn encode_zigzag_i32(value: i32) -> Vec<u8> {
     }
 }
 
-/// Java `ConsumerRecord.timestamp` is the batch max timestamp when the batch
-/// attribute says log-append time, for both the short-key path and full decode.
+/// Verify Kafka timestamp and leader-epoch semantics both on a headerless
+/// batch and when the second record forces the first record to be decoded again.
 #[tokio::test]
-async fn log_append_time_reports_the_batch_max_timestamp() {
-    for headers in [false, true] {
+async fn fetched_records_preserve_batch_timestamps_and_leader_epochs() {
+    use partitionline::TimestampType::{CreateTime, LogAppendTime};
+
+    for (mixed_headers, timestamp_type, epoch, expected_times) in [
+        (false, CreateTime, -1, [10, 40]),
+        (true, CreateTime, 0, [10, 40]),
+        (false, LogAppendTime, 3, [40, 40]),
+        (true, LogAppendTime, 3, [40, 40]),
+    ] {
         let mut broker =
             fetch_fixture::FixtureBroker::start_with_handler("t", 1, move |_topics, _attempt| {
                 let mut batch = RecordBatch::from_records(vec![
@@ -2407,36 +2414,30 @@ async fn log_append_time_reports_the_batch_max_timestamp() {
                         timestamp: 10,
                         key: Some(Bytes::from_static(b"k0")),
                         value: Some(Bytes::from_static(b"a")),
-                        headers: if headers {
-                            vec![Header::new("h", Bytes::from_static(b"v"))]
-                        } else {
-                            Vec::new()
-                        },
+                        headers: Vec::new(),
                     },
                     Record {
                         offset: 0,
                         timestamp: 40,
                         key: Some(Bytes::from_static(b"k1")),
                         value: Some(Bytes::from_static(b"b")),
-                        headers: if headers {
+                        headers: if mixed_headers {
                             vec![Header::new("h", Bytes::from_static(b"v"))]
                         } else {
                             Vec::new()
                         },
                     },
                 ])
-                .with_timestamp_type(partitionline::TimestampType::LogAppendTime);
-                batch.partition_leader_epoch = 3;
+                .with_timestamp_type(timestamp_type);
+                batch.partition_leader_epoch = epoch;
+                let mut part = FetchedPartition::partition_response(0, 0);
+                part.high_watermark = 2;
+                part.last_stable_offset = 2;
+                part.records = vec![batch];
                 vec![FetchedTopic {
                     topic: "t".to_string(),
                     topic_id: [0u8; 16],
-                    partitions: vec![{
-                        let mut part = FetchedPartition::partition_response(0, 0);
-                        part.high_watermark = 2;
-                        part.last_stable_offset = 2;
-                        part.records = vec![batch];
-                        part
-                    }],
+                    partitions: vec![part],
                 }]
             })
             .await;
@@ -2445,17 +2446,14 @@ async fn log_append_time_reports_the_batch_max_timestamp() {
             .expect("consumer starts");
         consumer.assign("t", 0, 0).await.expect("assign");
         let records = consumer.fetch().await.expect("fetch");
-        assert_eq!(
-            records
-                .iter()
-                .map(|record| (record.offset, record.timestamp, record.timestamp_type))
-                .collect::<Vec<_>>(),
-            vec![
-                (0, 40, partitionline::TimestampType::LogAppendTime),
-                (1, 40, partitionline::TimestampType::LogAppendTime),
-            ],
-            "headers={headers}"
-        );
+        assert_eq!(records.len(), 2);
+        for (i, (record, expected_time)) in records.iter().zip(expected_times).enumerate() {
+            assert_eq!(record.offset, i64::try_from(i).unwrap());
+            assert_eq!(record.timestamp, expected_time);
+            assert_eq!(record.timestamp_type, timestamp_type);
+            assert_eq!(record.leader_epoch(), (epoch >= 0).then_some(epoch));
+            assert_eq!(record.headers.len(), usize::from(mixed_headers && i == 1));
+        }
         consumer.close().await.expect("close");
         broker.shutdown().await;
     }

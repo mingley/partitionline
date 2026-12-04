@@ -9026,7 +9026,7 @@ impl Consumer {
                 let mut has_txn_headers = aborted
                     .as_ref()
                     .is_some_and(|state| !state.active.is_empty());
-                if !has_txn_headers {
+                if aborted.is_some() && !has_txn_headers {
                     let mut walked_txn = 0usize;
                     for batch in &part_batches {
                         if batch.is_transactional() || batch.is_control_batch() {
@@ -9097,7 +9097,7 @@ impl Consumer {
                         let mut cursor_overflow = false;
                         let mut reserve_error = None;
                         let visited = match encoded
-                            .try_visit_short_keys_cooperative(|rec| {
+                            .try_visit_short_keys_cooperative(|rec, batch| {
                                 last_record_off = Some(rec.offset);
                                 if rec.offset < req_offset
                                     || !record_is_visible(rec.offset, part.high_watermark)
@@ -9128,12 +9128,19 @@ impl Consumer {
                                     topic: topic_name.clone(),
                                     partition: part.partition,
                                     offset: rec.offset,
-                                    timestamp: rec.timestamp,
-                                    timestamp_type: TimestampType::CreateTime,
+                                    timestamp: if batch.timestamp_type
+                                        == TimestampType::LogAppendTime
+                                    {
+                                        batch.max_timestamp
+                                    } else {
+                                        rec.timestamp
+                                    },
+                                    timestamp_type: batch.timestamp_type,
                                     key: rec.key.map(|(bytes, len)| RecordBytes::Short(bytes, len)),
                                     value: rec.value,
                                     headers: Vec::new(),
-                                    leader_epoch: None,
+                                    leader_epoch: (batch.partition_leader_epoch >= 0)
+                                        .then_some(batch.partition_leader_epoch),
                                 });
                             })
                             .await
@@ -9172,13 +9179,6 @@ impl Consumer {
                                 );
                                 *budget_reached = true;
                                 break;
-                            }
-                            let timestamp_type = TimestampType::from_attributes(meta.attributes);
-                            let epoch = (meta.partition_leader_epoch >= 0)
-                                .then_some(meta.partition_leader_epoch);
-                            if let Some(tail) = out.get_mut(mark..) {
-                                stamp_fetched_tail(tail, timestamp_type, epoch, meta.max_timestamp)
-                                    .await;
                             }
                             *out_bytes = mark_bytes.saturating_add(added);
                             if added_records > 0 {
@@ -11907,32 +11907,6 @@ fn grow_fetch_records(
         metadata.reserve(out, target)?;
     }
     Ok(())
-}
-
-/// Fill timestamp type and leader epoch on records already copied from one batch.
-///
-/// A short-key visit copies the records in bounded slices. Stamping the whole
-/// tail afterwards pauses so that copy does not hold the caller for the rest
-/// of the batch.
-async fn stamp_fetched_tail(
-    tail: &mut [FetchedRecord],
-    timestamp_type: TimestampType,
-    epoch: Option<i32>,
-    max_timestamp: i64,
-) {
-    let mut walked = 0usize;
-    for record in tail {
-        record.timestamp_type = timestamp_type;
-        if timestamp_type == TimestampType::LogAppendTime {
-            record.timestamp = max_timestamp;
-        }
-        record.leader_epoch = epoch;
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
 }
 
 /// Topic stored on an assignment.
@@ -15132,41 +15106,6 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_millis(80),
             "prepending fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn stamping_many_fetched_records_does_not_hold_the_caller() {
-        // 6_000_000 records: stamping the fetched tail held the caller 188ms.
-        let topic = TopicName::from("orders");
-        let mut records = Vec::with_capacity(6_000_000);
-        for offset in 0..6_000_000 {
-            records.push(FetchedRecord {
-                topic: topic.clone(),
-                partition: 0,
-                offset,
-                timestamp: 1,
-                timestamp_type: TimestampType::CreateTime,
-                key: None,
-                value: None,
-                headers: Vec::new(),
-                leader_epoch: None,
-            });
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = stamp_fetched_tail(
-                &mut records,
-                TimestampType::LogAppendTime,
-                Some(4),
-                9,
-            ) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "stamping fetched records held the caller for {elapsed:?}"
         );
     }
 

@@ -3935,9 +3935,9 @@ impl EncodedBatch {
     #[cfg(test)]
     pub(crate) fn try_visit_short_keys(
         &self,
-        mut on_record: impl FnMut(ShortKeyRecord),
+        mut on_record: impl FnMut(ShortKeyRecord, &ShortKeyBatch),
     ) -> Result<Option<ShortKeyBatch>> {
-        let Some(mut visit) = self.start_short_visit()? else {
+        let Some(mut visit) = self.start_short_visit() else {
             return Ok(None);
         };
         match pull_short_visit(&mut visit, usize::MAX, &mut on_record)? {
@@ -3946,12 +3946,13 @@ impl EncodedBatch {
         }
     }
 
-    /// [`Self::try_visit_short_keys`], yielding so a long batch does not hold the caller.
+    /// Visit short-key records with their batch metadata, yielding on long batches.
+    /// A mismatch after a partial visit requires the caller to discard those records.
     pub(crate) async fn try_visit_short_keys_cooperative(
         &self,
-        mut on_record: impl FnMut(ShortKeyRecord),
+        mut on_record: impl FnMut(ShortKeyRecord, &ShortKeyBatch),
     ) -> Result<Option<ShortKeyBatch>> {
-        let Some(mut visit) = self.start_short_visit()? else {
+        let Some(mut visit) = self.start_short_visit() else {
             return Ok(None);
         };
         loop {
@@ -3963,65 +3964,28 @@ impl EncodedBatch {
         }
     }
 
-    fn start_short_visit(&self) -> Result<Option<ShortVisit>> {
-        let mut body = self.body.clone();
-        if body.remaining() < 49 {
-            return Ok(None);
+    fn start_short_visit(&self) -> Option<ShortVisit<'_>> {
+        let mut records = self.body.as_ref();
+        if i8::from_be_bytes([*records.get(4)?]) != MAGIC_V2 {
+            return None;
         }
-        let Ok(partition_leader_epoch) = buf::get_i32(&mut body) else {
-            return Ok(None);
-        };
-        let Ok(magic) = buf::get_i8(&mut body) else {
-            return Ok(None);
-        };
-        if magic != MAGIC_V2 {
-            return Ok(None);
+        let prefix = read_batch_prefix(&mut records).ok()?;
+        let count = usize::try_from(prefix.count).ok()?;
+        if prefix.compression != Compression::None || count > records.len() {
+            return None;
         }
-        if buf::get_u32(&mut body).is_err() {
-            return Ok(None);
-        }
-        let Ok(attributes) = buf::get_i16(&mut body) else {
-            return Ok(None);
-        };
-        if Compression::from_attributes(attributes).ok() != Some(Compression::None) {
-            return Ok(None);
-        }
-        if buf::get_i32(&mut body).is_err() {
-            return Ok(None);
-        }
-        let Ok(base_timestamp) = buf::get_i64(&mut body) else {
-            return Ok(None);
-        };
-        let Ok(max_timestamp) = buf::get_i64(&mut body) else {
-            return Ok(None);
-        };
-        if buf::get_i64(&mut body).is_err()
-            || buf::get_i16(&mut body).is_err()
-            || buf::get_i32(&mut body).is_err()
-        {
-            return Ok(None);
-        }
-        let Ok(count) = buf::get_i32(&mut body) else {
-            return Ok(None);
-        };
-        if count < 0 {
-            return Ok(None);
-        }
-        let count_usize = usize::try_from(count).unwrap_or(usize::MAX);
-        if count_usize > body.remaining() {
-            return Ok(None);
-        }
-        Ok(Some(ShortVisit {
-            body,
+        Some(ShortVisit {
+            source: &self.body,
+            at: self.body.len().checked_sub(records.len())?,
             base_offset: self.base_offset,
-            base_timestamp,
-            left: count_usize,
+            base_timestamp: prefix.base_timestamp,
+            left: count,
             meta: ShortKeyBatch {
-                partition_leader_epoch,
-                attributes,
-                max_timestamp,
+                partition_leader_epoch: prefix.partition_leader_epoch,
+                timestamp_type: TimestampType::from_attributes(prefix.attributes),
+                max_timestamp: prefix.max_timestamp,
             },
-        }))
+        })
     }
 
     /// Offset after this batch, from the header `lastOffsetDelta`.
@@ -4673,7 +4637,7 @@ struct BatchPrefix {
     count: i32,
 }
 
-fn read_batch_prefix(body: &mut Bytes) -> Result<BatchPrefix> {
+fn read_batch_prefix<B: Buf>(body: &mut B) -> Result<BatchPrefix> {
     let partition_leader_epoch = buf::get_i32(body)?;
     let magic = buf::get_i8(body)?;
     let _crc = buf::get_u32(body)?;
@@ -5061,12 +5025,13 @@ pub(crate) struct ShortKeyRecord {
 
 pub(crate) struct ShortKeyBatch {
     pub(crate) partition_leader_epoch: i32,
-    pub(crate) attributes: i16,
+    pub(crate) timestamp_type: TimestampType,
     pub(crate) max_timestamp: i64,
 }
 
-struct ShortVisit {
-    body: Bytes,
+struct ShortVisit<'a> {
+    source: &'a Bytes,
+    at: usize,
     base_offset: i64,
     base_timestamp: i64,
     left: usize,
@@ -5080,36 +5045,40 @@ enum ShortPull {
 }
 
 fn pull_short_visit(
-    visit: &mut ShortVisit,
+    visit: &mut ShortVisit<'_>,
     limit: usize,
-    on_record: &mut impl FnMut(ShortKeyRecord),
+    on_record: &mut impl FnMut(ShortKeyRecord, &ShortKeyBatch),
 ) -> Result<ShortPull> {
     let mut left = limit.max(1);
     while visit.left > 0 && left > 0 {
-        let Some(record) =
-            try_plain_short_key(&mut visit.body, visit.base_offset, visit.base_timestamp)
-        else {
+        let Some(record) = try_plain_short_key(
+            visit.source,
+            &mut visit.at,
+            visit.base_offset,
+            visit.base_timestamp,
+        ) else {
             return Ok(ShortPull::Mismatch);
         };
-        on_record(record);
+        on_record(record, &visit.meta);
         visit.left = visit.left.saturating_sub(1);
         left = left.saturating_sub(1);
     }
     if visit.left > 0 {
         return Ok(ShortPull::More);
     }
-    if visit.body.has_remaining() {
+    if visit.at != visit.source.len() {
         return Ok(ShortPull::Mismatch);
     }
     Ok(ShortPull::Done)
 }
 
 fn try_plain_short_key(
-    buf: &mut Bytes,
+    source: &Bytes,
+    at: &mut usize,
     base_offset: i64,
     base_timestamp: i64,
 ) -> Option<ShortKeyRecord> {
-    let chunk = buf.chunk();
+    let chunk = source.get(*at..)?;
     let (body_len, mut index) = read_short_zigzag_i32(chunk, 0)?;
     if body_len < 0 {
         return None;
@@ -5177,8 +5146,11 @@ fn try_plain_short_key(
     }
     let offset = record_offset(base_offset, offset_delta)?;
     let timestamp = record_timestamp(base_timestamp, timestamp_delta)?;
-    let value = value_range.map(|(start, end)| buf.slice(start..end));
-    buf.advance(body_end);
+    // All three offsets are within the checked suffix of the original frame.
+    let base = *at;
+    let value = value_range
+        .map(|(start, end)| source.slice(base.saturating_add(start)..base.saturating_add(end)));
+    *at = base.saturating_add(body_end);
     Some(ShortKeyRecord {
         offset,
         timestamp,
@@ -5453,9 +5425,21 @@ mod tests {
             attributes: 0,
             body: Bytes::copy_from_slice(&frame[prefix..]),
         };
+        // Materialization now applies this metadata during the visit. A single
+        // poll must yield with part of the batch still available to decode.
+        let mut visited = 0usize;
+        tokio::select! {
+            biased;
+            _ = batch.try_visit_short_keys_cooperative(|_, header| {
+                assert_eq!(header.timestamp_type, TimestampType::CreateTime);
+                visited += 1;
+            }) => panic!("visited the entire batch without yielding"),
+            () = std::future::ready(()) => {}
+        }
+        assert!((1..count).contains(&visited));
         let started = std::time::Instant::now();
         tokio::select! {
-            _ = batch.try_visit_short_keys_cooperative(|_| {}) => {}
+            _ = batch.try_visit_short_keys_cooperative(|_, _| {}) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -7442,7 +7426,7 @@ mod tests {
             attributes: 0,
             body,
         };
-        let visited = framed.try_visit_short_keys(|_| {});
+        let visited = framed.try_visit_short_keys(|_, _| {});
         assert!(visited.is_ok());
         if let Ok(visited) = visited {
             assert!(visited.is_none());
@@ -7475,7 +7459,10 @@ mod tests {
         }
         let mut bad = Bytes::from(flipped.clone());
         assert!(decode_record_from_bytes(&mut bad, 0, 0).is_err());
-        assert!(try_plain_short_key(&mut Bytes::from(flipped), 0, 0).is_none());
+        let source = Bytes::from(flipped);
+        let mut at = 0;
+        assert!(try_plain_short_key(&source, &mut at, 0, 0).is_none());
+        assert_eq!(at, 0);
     }
 
     #[test]

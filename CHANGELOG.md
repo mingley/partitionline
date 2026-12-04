@@ -50,6 +50,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
+  epoch as it delivers short-key records. It reads the checked batch in place
+  and retains shared values. Header-bearing and compressed batches continue
+  through the full decoder. No application configuration changes are needed.
+
 - Consumers with `max.poll.records` move consecutive records from a
   partition together. Buffered polls account for delivered payload bytes by
   topic as they drain the queue. Poll limits, arrival order, paused
