@@ -1,9 +1,10 @@
 # KL09: performance leadership program
 
-**Goal:** make `partitionline` the fastest Kafka client, then prove it with
-evidence strong enough for a named, reproducible claim. This page holds the
-strategy, the measurement cells and the worker protocol for the **KL09**
-lane. [tasks.json](tasks.json) holds KL09 status and dependencies, like
+Partitionline aims to be the fastest fully featured, production-ready Kafka
+client and broker. KL09 measures the client on a fixed server. KL11-50
+measures the broker with fixed external clients. Each performance claim
+names its workload, correctness checks and tail latencies.
+[tasks.json](tasks.json) holds KL09 status and dependencies, like
 every other lane. The current work plan is in [next-work.md](next-work.md).
 
 Nothing here is a performance claim. The numbers in section 2 are dated
@@ -16,13 +17,17 @@ clarified on 8 November 2026.
 The [69× engineering goal](next-work.md#the-69-performance-goal) tracks gains
 over pinned Partitionline baselines and compares Java on each matched
 workload. The broker has a separate fixed-client comparison under KL11-50.
-The first native-reader crossover covers two Fetch limits and two batch
-layouts on each of Apache 4.4.0 and RF1. It includes the published and
-candidate Rust clients, Apache Java and native librdkafka, with byte-level
-checks, timeouts, scan tails and paired intervals. Remaining client work
-includes batched delivery, sustained loads, group assignment and secure
-connections.
-[Measured reader matrix and reproduction](../evidence/perf/client-fetch-pages-20261203/README.md)
+The 0.2.2 capped-readback comparison covers two Fetch limits and two stored
+batch layouts on each of Apache 4.4.0 and RF1. Rust completed 240/240
+measured scans, exceeding Java's median in all eight cases by 1.61–3.00×.
+A 3,200-scan Rust follow-up checked the tails. RF1 single-record batches
+at 64 KiB retained a higher candidate p99. Fixed-client, fixed-version
+Fetch replay and the complete consumer clock give different results on the
+1 MiB single-record history. The next measurements separate metadata,
+negotiation and first delivery, then extend to sustained, grouped and
+authenticated workloads.
+[Latest comparison and reproduction](../evidence/perf/capped-consumer-20261204/README.md) ·
+[Earlier framing study](../evidence/perf/client-fetch-pages-20261203/README.md)
 
 ## 0. Scope and claim definitions
 

@@ -46,14 +46,30 @@ the previous main to 1,248,791 records/s. Scan p99 fell from 1,046 to
 paired intervals excluded a tie. Native librdkafka led in seven of eight.
 [Five readers, two brokers, verified bytes and latency tails](../evidence/perf/client-fetch-pages-20261203/README.md)
 
-Two gaps now have repeatable inputs. First, profile Rust's delivery of
-decoded records. With 64-record batches and 1 MiB pages on RF1, the Rust
-client took 0.503 ms after its first delivery and native librdkafka took
-0.228 ms. Second, profile the RF1 server's single-record-batch Fetch at
-1 MiB. The same patched Rust reader achieved 1,471,596 records/s on RF1
-and 1,720,694 on Apache. Keep the original Python/librdkafka broker target
-and these native-client measurements as separate series.
-[Per-client and per-server comparisons](../evidence/perf/client-fetch-pages-20261203/README.md#where-the-remaining-gap-is-measurable)
+The packaged 0.2.2 candidate now delivers capped consumer polls by partition
+run. On RF1 with 64-record batches and 1 MiB pages, tagged 0.2.1 delivered
+2,216,063 verified records/s and 0.2.2 delivered 3,741,329. Subsequent
+polls took 0.081 ms inside Fetch, down from 0.468 ms. The candidate's
+median exceeded Java's and native C's in all eight matched cases on one VM.
+All eight paired intervals against Java and six against native C excluded
+a tie. A further 3,200 Rust scans found one remaining higher candidate
+p99, on RF1 single-record batches at 64 KiB (6.582 vs 5.649 ms).
+[Rates, tails, raw attempts and reproduction](../evidence/perf/capped-consumer-20261204/README.md)
+
+The RF1 batched 1 MiB client cell measured 89.24× the concurrently tested
+0.2.0 median (7.35–92.45×), or 18.28× its earlier numerical baseline.
+Read the two series separately when qualifying the 69× objective. The
+broker target remains 6,598,608 on the original fixed external reader.
+
+1. Trace first Fetch on single-record batches at 1 MiB. With 0.2.2 fixed,
+   RF1 reached 1,792,463 records/s against Apache's 2,230,125. The
+   established Fetch v6 control delivered the full verified response in
+   a median 0.941 ms on RF1 and 1.081 ms on Apache. Capture negotiated
+   versions, Metadata, first request and first delivery on both brokers.
+2. Repeat the RF1 64 KiB single-record tail on an independent host and run
+   sustained multi-partition and grouped workloads. Match limits, codecs,
+   security and sampling clocks before expanding the comparative claim.
+   [Fixed-reader control and scope](../evidence/perf/capped-consumer-20261204/README.md#compare-brokers-with-the-reader-fixed)
 
 | Next measurements | Keep equal and report |
 | --- | --- |
