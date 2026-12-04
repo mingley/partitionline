@@ -16,6 +16,7 @@ categories = ["network-programming", "asynchronous"]
 include = [
     "/src/**",
     "/tests/**",
+    "!/tests/**/__pycache__/**",
     "!/tests/conformance/broker/**",
     "/examples/**",
     "/docs/*.md",
