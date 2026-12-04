@@ -21,6 +21,14 @@ librdkafka. Each report includes settings, raw measurements and commands.
 [Fixed-Apache client study](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md) ·
 [Fixed-Java broker study](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
 
+The RF1 Fetch follow-up repeats the original four Java-producer pairs. The
+installed broker delivered 1,155,494 verified records/s and Apache 4.4.0
+delivered 632,033. On 32 short replays, the previous and new RF1 builds
+delivered 97,314 and 1,413,787 records/s. Four-partition scans measured a
+2.57× lead over Apache with 64 KiB pages and a tie with 1 MiB pages.
+The 69× target for the original readback is 6,598,608 records/s.
+[Fetch results, raw trials and reproduction](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
+
 For client runtime scheduling, a separate probe times producer queue selection
 and destruction of the returned records. It retains all six observations.
 [Queue selection and cleanup](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/evidence/client/producer-queue-split-20261203/README.md)

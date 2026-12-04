@@ -9,6 +9,43 @@ broker. Track client interoperability, broker recovery and comparative
 performance independently. Published client baseline: 0.2.0. Main contains
 0.2.1 preparation. Qualify each small crate update on its exact candidate.
 
+## The 69× performance goal
+
+Increase verified throughput to 69× each pinned Partitionline baseline. Compare
+the broker with Apache Kafka using the same external clients. Compare the Rust
+client with the Apache Java client and librdkafka on the same broker. Record a
+ratio for each peer and workload. Aim for a large lead over Java in every
+supported scenario, with matched durability, security, tail latency and errors.
+
+The first target is the complete 4,500-record RF1 scan that measured 95,632
+records/s. Reaching 69× requires **6,598,608 verified records/s**, or 0.682 ms
+from assignment through the last byte and offset check for that history. The
+historical Apache median was 488,934 records/s. Track the contemporary Apache
+ratio independently each time the comparison runs.
+[Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
+
+The archive-installed broker at `ac90a1b9` reached **1,155,494 records/s**
+against Apache’s **632,033** on the original four pairs. On 32 matched
+replays of the same stored RF1 logs, the previous build, candidate and Apache
+delivered 97,314, 1,413,787 and 1,190,724 records/s respectively. For 1 KiB
+values across four partitions, the candidate was 2.57× Apache with 64 KiB
+Fetch pages. At 1 MiB they were tied within the observed variation. With
+the broker suspended after first delivery, the reader and verifier drained
+the remaining 4,499 records at a median 2,920,360 records/s. Prioritize
+delivery and verification alongside broker work. Keep the existing end-to-end
+clock, and report an independent native reader as a separate series.
+[Per-workload results, raw data and reproduction](../evidence/perf/rf1-fetch-readback-20261203/README.md)
+
+| Next measurements | Keep equal and report |
+| --- | --- |
+| RF1 Fetch and readback | Published short scan, fresh consumer versus established connection, small and large Fetch pages, one versus many partitions and payload sizes. Record first delivery, complete verified throughput, p50/p95/p99/p99.9 RPC latency, server CPU, I/O and RSS. |
+| Client Produce and Fetch | Hold Apache fixed. Compare Rust, Java and librdkafka across batch size, count, codec, concurrency and offered load to saturation. Count acknowledged or independently consumed records. |
+| Broker Produce and mixed traffic | Hold producer and reader fixed. Measure acknowledged throughput and open-loop tail latency during concurrent catch-up, tail reads, restart and backlog. Match fsync, acks, ISR and hardware. |
+| Production profiles | Measure replicated, transactional, grouped and authenticated workloads as server support lands. Publish gaps, losses and inconclusive cells alongside wins. Repeat on independent hardware with paired confidence intervals before a profile claim. |
+
+[Client claim contract](../benchmark-contract.md) ·
+[Broker and client qualification tasks](tasks.json)
+
 ## Wire and recovery priorities
 
 Fresh Apache Kafka 4.4.0 advertised 77 API keys on a live plaintext listener.

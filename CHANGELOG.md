@@ -23,6 +23,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   digest. This detects mixed generations and a journal lost along with its
   registration.
 
+### Performance
+
+- The broker sends short Kafka response tails immediately on accepted TCP
+  connections. Ordinary RF1 Fetch coalesces small, adjacent flat-journal
+  entries into reads of up to 32 KiB. Each returned entry still passes its
+  on-disk header, checksum and Kafka offset checks. The plaintext TCP
+  listener writes large responses in bounded 64 KiB chunks.
+
 ## [0.2.1] - 2026-11-20
 
 ### Fixed

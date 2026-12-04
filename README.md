@@ -253,6 +253,8 @@ This local sample uses seeded 100-byte payloads, 16-byte ID keys, and no
 warmup. The benchmark guide links to a client comparison on a fixed Apache
 broker and a broker comparison with a fixed Java producer. Both reports include
 settings, tail latencies, independent readback and reproduction commands.
+The RF1 readback follow-up covers the reported scan slowdown, two larger
+four-partition workloads and the remaining 69× throughput target.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
 ## Documentation

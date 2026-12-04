@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-19",
+  "updated": "2026-12-03",
   "audited_source": "cb7e97d3b92a8555aea34d59266a2990c206395f",
   "guide": "docs/plan/README.md",
   "audit": "docs/audits/2026-09-21.md",
@@ -22029,6 +22029,7 @@
       "deliverable": "A per-cell verdict (win/loss/tie/unsupported with CIs) against the best peer on the named x86_64 hardware, and the strongest scoped claim the evidence supports.",
       "acceptance": [
         "Every required cell appears with raw artifact links; losing cells are listed by name and each becomes a KL04-13-style card.",
+        "For the 69× engineering goal, report the candidate-to-pinned-Partitionline ratio and the candidate-to-Java ratio per supported workload against the same broker. Include uncertainty, guardrails and incomplete cells.",
         "Claim wording uses only the section 0 claim types whose thresholds are met, names the tested hardware, and cites the KL04-14 separate reproduction and independent record checks.",
         "README/benchmark.md/STATUS edits and any Suite HOLD change require explicit maintainer authorization recorded in evidence; without it, publish the verdict only under docs/evidence/perf/claim-audit/."
       ],
@@ -38545,6 +38546,7 @@
       "deliverable": "Equal-hardware/durability/security server workload matrix against relevant pinned peers.",
       "acceptance": [
         "Measure verified useful records/bytes, CPU/RSS/disk and p50/p99/p99.9 at matched offered loads.",
+        "Track the 69× RF1 readback goal from 95,632 to 6,598,608 verified records/s, the concurrent Apache ratio and each remaining producer/consumer workload independently. Use matching external clients and preserve the original scan clock and verification.",
         "Keep all failures and losing cells with paired confidence intervals. Qualify on named controlled x86_64 hardware and repeat with independent record checks on the same host or an equivalent one.",
         "Record exact tested source, commands, case counts, failures and limitations; do not infer production qualification from a unit test or scaffold."
       ],

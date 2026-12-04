@@ -13,6 +13,10 @@ original KL09-01 contract is version 1.1.0, with the current x86-only scope
 clarified on 8 November 2026.
 **Suite HOLD remains** until the existing signoff process lifts it.
 
+The [69× engineering goal](next-work.md#the-69-performance-goal) tracks gains
+over pinned Partitionline baselines and compares Java on each matched
+workload. The broker has a separate fixed-client comparison under KL11-50.
+
 ## 0. Scope and claim definitions
 
 This page covers the Kafka client: producer, consumer, groups, share groups,

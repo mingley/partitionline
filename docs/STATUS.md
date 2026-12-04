@@ -159,6 +159,14 @@ throughput was 488,934 and 95,632 records/s respectively. The measurement
 covers local plaintext RF1 at one offered load.
 [Java tool output, settings and readback](https://github.com/mingley/partitionline/blob/e1f4177e34159f299a2697d8afc3c1f27d9bec35/docs/evidence/perf/fixed-java-rf1-20261203/README.md)
 
+At `ac90a1b9`, the packaged RF1 operator coalesces checked journal reads and
+sends bounded, larger TCP writes. The original fixed-Java comparison now
+measured 1,155,494 verified records/s on RF1 versus 632,033 on Apache.
+The four-partition 1 MiB-page comparison remained tied. A stopped-broker
+control timed consumer delivery and payload verification at 2,920,360 records/s.
+The engineering target for the original scan remains 6,598,608 records/s.
+[Per-cell results, confidence intervals and controls](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
+
 The producer queue selection test preserves four million records and its 80 ms
 timer. Six opt-level 1 runs took 4.6–7.6 ms to split the queue. Synchronous
 cleanup of the returned records on the worker took 82–346 ms and delayed the
