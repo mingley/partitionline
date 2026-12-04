@@ -2343,6 +2343,32 @@ impl PendingRecords {
         block_on_pending(self.drain(paused, cap, buffered_bytes, &mut FetchTotals::new()))
     }
 
+    /// All records belong to the sole assigned partition. An empty queue can
+    /// take their vector allocation directly and give its spare buffer back.
+    fn adopt_single_partition(&mut self, records: &mut Vec<FetchedRecord>) -> bool {
+        let Some(first) = records.first() else {
+            return false;
+        };
+        let queue = self
+            .partitions
+            .topics
+            .entry(first.topic.clone())
+            .or_default()
+            .entry(first.partition)
+            .or_default();
+        if !queue.is_empty() {
+            return false;
+        }
+        self.order.push_back(PendingRun {
+            topic: first.topic.clone(),
+            partition: first.partition,
+            count: records.len(),
+        });
+        let previous = std::mem::replace(queue, std::mem::take(records).into());
+        *records = previous.into();
+        true
+    }
+
     /// Move `records` into the queues and return the emptied buffer.
     ///
     /// A long batch pauses between slices so queueing does not hold the caller.
@@ -7590,7 +7616,7 @@ impl Consumer {
                     )
                     .await?;
                 if budget_reached {
-                    return Ok(self.finish_fetch(out).await);
+                    return Ok(self.finish_fetch(out, out_bytes).await);
                 }
             }
             let metadata_stale = assignment_metadata_stale(
@@ -7611,7 +7637,9 @@ impl Consumer {
                 .await;
                 if Instant::now() >= deadline {
                     self.restore_metadata_topics(topics);
-                    return self.fetched_or_timeout(out, Error::Timeout).await;
+                    return self
+                        .fetched_or_timeout(out, out_bytes, Error::Timeout)
+                        .await;
                 }
                 let cached = self.cached_fetch_nodes(completed).await;
                 let nodes = self.fetch_redial_nodes(cached);
@@ -7623,7 +7651,7 @@ impl Consumer {
                 self.restore_metadata_topics(topics);
                 if let Err(error) = refreshed {
                     // A later metadata refresh must not drop records already read.
-                    return self.fetched_or_timeout(out, error).await;
+                    return self.fetched_or_timeout(out, out_bytes, error).await;
                 }
             }
             let mut by_leader = std::mem::take(&mut self.fetch_plan);
@@ -7634,7 +7662,7 @@ impl Consumer {
                 if Instant::now() >= deadline {
                     self.fetch_plan = by_leader;
                     return if !out.is_empty() {
-                        Ok(self.finish_fetch(out).await)
+                        Ok(self.finish_fetch(out, out_bytes).await)
                     } else {
                         self.park_fetch_records(out);
                         Err(Error::Timeout)
@@ -7649,7 +7677,7 @@ impl Consumer {
                 if Instant::now() >= deadline {
                     self.fetch_plan = by_leader;
                     return if !out.is_empty() {
-                        Ok(self.finish_fetch(out).await)
+                        Ok(self.finish_fetch(out, out_bytes).await)
                     } else {
                         self.park_fetch_records(out);
                         Err(Error::Timeout)
@@ -7672,7 +7700,7 @@ impl Consumer {
                 self.restore_metadata_topics(topics);
                 if let Err(error) = refreshed {
                     self.fetch_plan = by_leader;
-                    return self.fetched_or_timeout(out, error).await;
+                    return self.fetched_or_timeout(out, out_bytes, error).await;
                 }
                 self.fetch_plan = by_leader;
                 continue;
@@ -7693,7 +7721,7 @@ impl Consumer {
             }
             if by_leader.is_empty() {
                 self.fetch_plan = by_leader;
-                return Ok(self.finish_fetch(out).await);
+                return Ok(self.finish_fetch(out, out_bytes).await);
             }
             if !self.fetch_throttles.is_empty() {
                 let now = Instant::now();
@@ -7715,7 +7743,7 @@ impl Consumer {
                     // any muted peer; no fetch/position advance for that peer.
                     if !out.is_empty() {
                         self.fetch_plan = by_leader;
-                        return Ok(self.finish_fetch(out).await);
+                        return Ok(self.finish_fetch(out, out_bytes).await);
                     }
                     if now >= deadline {
                         self.fetch_plan = by_leader;
@@ -7724,7 +7752,7 @@ impl Consumer {
                     }
                     if now >= poll_deadline {
                         self.fetch_plan = by_leader;
-                        return Ok(self.finish_fetch(out).await);
+                        return Ok(self.finish_fetch(out, out_bytes).await);
                     }
                     if let Some((_, until)) = earliest {
                         let wake = until.min(deadline).min(poll_deadline);
@@ -7759,7 +7787,7 @@ impl Consumer {
                 Ok(bodies) => bodies,
                 // Dialing or waiting out the deadline must not roll back records
                 // this poll already took from an earlier leader.
-                Err(error) => return self.fetched_or_timeout(out, error).await,
+                Err(error) => return self.fetched_or_timeout(out, out_bytes, error).await,
             };
             // ThrottleTimeMs is the first INT32 on every negotiated Fetch
             // version. Observe every completed response's header before the
@@ -7867,7 +7895,7 @@ impl Consumer {
                     // Records already fetched stay delivered. Partitions
                     // still out of range are placed on the next poll.
                     if matches!(error, Error::Timeout) && !out.is_empty() {
-                        return Ok(self.finish_fetch(out).await);
+                        return Ok(self.finish_fetch(out, out_bytes).await);
                     }
                     self.park_fetch_records(out);
                     return Err(error);
@@ -7890,7 +7918,7 @@ impl Consumer {
                     // Keep records that are still below the recovered cursor.
                     // A timeout must not roll the successful fetches back.
                     Err(Error::Timeout) if !out.is_empty() => {
-                        return Ok(self.finish_fetch(out).await);
+                        return Ok(self.finish_fetch(out, out_bytes).await);
                     }
                     Err(error) => {
                         self.park_fetch_records(out);
@@ -7899,14 +7927,14 @@ impl Consumer {
                 }
             }
             if budget_reached {
-                return Ok(self.finish_fetch(out).await);
+                return Ok(self.finish_fetch(out, out_bytes).await);
             }
             let all_done =
                 Self::assigned_fetches_finished(&self.assigned, &self.paused, completed).await;
             if !all_done && retry.should_retry() {
                 if Instant::now() >= deadline {
                     return if !out.is_empty() {
-                        Ok(self.finish_fetch(out).await)
+                        Ok(self.finish_fetch(out, out_bytes).await)
                     } else {
                         self.park_fetch_records(out);
                         Err(Error::Timeout)
@@ -7917,7 +7945,7 @@ impl Consumer {
                     attempt = attempt.saturating_add(1);
                     if Instant::now() >= deadline {
                         return if !out.is_empty() {
-                            Ok(self.finish_fetch(out).await)
+                            Ok(self.finish_fetch(out, out_bytes).await)
                         } else {
                             self.park_fetch_records(out);
                             Err(Error::Timeout)
@@ -7936,13 +7964,13 @@ impl Consumer {
                             .await;
                         self.restore_metadata_topics(topics);
                         if let Err(error) = refreshed {
-                            return self.fetched_or_timeout(out, error).await;
+                            return self.fetched_or_timeout(out, out_bytes, error).await;
                         }
                     }
                 }
                 continue;
             }
-            return Ok(self.finish_fetch(out).await);
+            return Ok(self.finish_fetch(out, out_bytes).await);
         }
     }
 
@@ -7953,10 +7981,11 @@ impl Consumer {
     async fn fetched_or_timeout(
         &mut self,
         out: Vec<FetchedRecord>,
+        out_bytes: usize,
         error: Error,
     ) -> Result<Vec<FetchedRecord>> {
         if matches!(error, Error::Timeout) && !out.is_empty() {
-            Ok(self.finish_fetch(out).await)
+            Ok(self.finish_fetch(out, out_bytes).await)
         } else {
             self.park_fetch_records(out);
             Err(error)
@@ -11344,7 +11373,11 @@ impl Consumer {
         park_spare(&mut self.spare_connected, nodes);
     }
 
-    async fn finish_fetch(&mut self, recs: Vec<FetchedRecord>) -> Vec<FetchedRecord> {
+    async fn finish_fetch(
+        &mut self,
+        mut recs: Vec<FetchedRecord>,
+        out_bytes: usize,
+    ) -> Vec<FetchedRecord> {
         note_fetch_records(&mut self.last_fetch_records, recs.len());
         if self.pending.is_empty()
             && self.paused.is_empty()
@@ -11355,10 +11388,15 @@ impl Consumer {
         {
             return recs;
         }
-        for rec in &recs {
-            self.buffered_bytes = self.buffered_bytes.saturating_add(record_bytes(rec));
-        }
-        let emptied = self.pending.extend_reusing(recs).await;
+        // Applying the fetch already counted keys, values and headers, including
+        // adjustments for records discarded during epoch recovery.
+        self.buffered_bytes = self.buffered_bytes.saturating_add(out_bytes);
+        let emptied = if self.assigned.len() == 1 && self.pending.adopt_single_partition(&mut recs)
+        {
+            recs
+        } else {
+            self.pending.extend_reusing(recs).await
+        };
         self.park_fetch_records(emptied);
         self.drain_pending().await
     }
@@ -17298,6 +17336,32 @@ mod tests {
         assert_eq!(bytes, 0);
         assert_eq!(totals.get("a"), Some(&(1, 3)));
         assert_eq!(totals.get("b"), Some(&(1, 3)));
+    }
+
+    #[test]
+    fn single_partition_fetch_adopts_and_recycles_the_record_allocation() {
+        let mut pending = PendingRecords::new();
+        let mut records = vec![fetched_at("t", 0, 0), fetched_at("t", 0, 1)];
+        let original = records.as_ptr();
+        assert!(pending.adopt_single_partition(&mut records));
+        assert!(records.is_empty());
+        let queue = pending.partitions.get("t", 0).expect("staged queue");
+        assert_eq!(queue.as_slices().0.as_ptr(), original);
+
+        let mut next = vec![fetched_at("t", 0, 2)];
+        assert!(!pending.adopt_single_partition(&mut next));
+        assert_eq!(next.len(), 1);
+        let mut bytes = 0;
+        let first = pending.drain_now(&PartitionMap::new(), 2, &mut bytes);
+        assert_eq!(
+            first.iter().map(|rec| rec.offset).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert!(pending.adopt_single_partition(&mut next));
+        assert!(next.is_empty());
+        assert_eq!(next.as_ptr(), original);
+        let last = pending.drain_now(&PartitionMap::new(), 1, &mut bytes);
+        assert_eq!(last[0].offset, 2);
     }
 
     #[test]

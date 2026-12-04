@@ -3274,6 +3274,59 @@ async fn out_of_range_preferred_replica_resets_if_leader_also_out_of_range() {
     cluster.shutdown().await;
 }
 
+#[tokio::test]
+async fn capped_partition_charges_retained_headers_and_drains_each_offset_once() {
+    for isolation in [
+        IsolationLevel::ReadUncommitted,
+        IsolationLevel::ReadCommitted,
+    ] {
+        let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |_, _| {
+            let mut part = FetchedPartition::partition_response(0, 0);
+            part.high_watermark = 6;
+            part.last_stable_offset = 6;
+            for base in [0, 3] {
+                let mut batch = fetch_fixture::data_batch(base, &[b"aa", b"bb", b"cc"], None);
+                for record in &mut batch.records {
+                    record.key = Some(Bytes::from_static(b"k"));
+                    record.headers.push(Header::new("trace", "xy"));
+                }
+                part.records.push(batch);
+            }
+            vec![FetchedTopic {
+                topic: "t".into(),
+                topic_id: [0; 16],
+                partitions: vec![part],
+            }]
+        })
+        .await;
+        let mut consumer = Consumer::new(broker.config().isolation(isolation).max_poll_records(2))
+            .await
+            .unwrap();
+        consumer.assign("t", 0, 0).await.unwrap();
+        for first in [0, 2, 4] {
+            let records = consumer.fetch().await.unwrap();
+            assert_eq!(
+                records.iter().map(|rec| rec.offset).collect::<Vec<_>>(),
+                [first, first + 1]
+            );
+            assert!(records
+                .iter()
+                .all(|rec| rec.headers == [Header::new("trace", "xy")]));
+            assert_eq!(
+                consumer.buffered_bytes(),
+                usize::try_from(4 - first).unwrap() * 10
+            );
+            assert_eq!(consumer.position("t", 0).unwrap(), first + 2);
+            assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 6);
+        }
+        let metrics = consumer.metrics();
+        assert_eq!((metrics.records_fetched, metrics.bytes_fetched), (6, 18));
+        assert_eq!(broker.attempt_count(), 1);
+        consumer.close().await.unwrap();
+        broker.shutdown().await;
+    }
+}
+
 /// Verify that with max_poll_records, consumer.position() reports the delivered position
 /// (the next consumable record offset), while consumer.fetch_cursor() reports the
 /// ahead-of-delivery broker fetch cursor.
