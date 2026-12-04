@@ -2165,8 +2165,17 @@ impl<S: Storage> Engine<S> {
             return self.read_indexed(index, dest);
         }
         self.seek_index(index.position)?;
-        ahead.window.bytes.clear();
-        read_exact_into(&mut self.storage, &mut ahead.window.bytes, len)?;
+        // The index gives the exact size. Read the full window in one call
+        // when storage allows it, reusing initialized bytes across refills.
+        let bytes = &mut ahead.window.bytes;
+        bytes
+            .try_reserve_exact(len.saturating_sub(bytes.len()))
+            .map_err(|_| Error::AllocationFailed)?;
+        bytes.resize(len, 0);
+        if let Err(error) = require_read(&mut self.storage, bytes) {
+            bytes.clear();
+            return Err(error.into());
+        }
         ahead.window.position = index.position;
         self.read_pos = Some(index.position + len as u64);
         let entry = ahead
@@ -2714,6 +2723,7 @@ mod tests {
 
     struct Faults {
         cursor: Cursor<Vec<u8>>,
+        read_calls: usize,
         read_chunk: usize,
         interruptions: usize,
         read_budget: Option<usize>,
@@ -2729,6 +2739,7 @@ mod tests {
         fn new(bytes: Vec<u8>) -> Self {
             Self {
                 cursor: Cursor::new(bytes),
+                read_calls: 0,
                 read_chunk: usize::MAX,
                 interruptions: 0,
                 read_budget: None,
@@ -2744,6 +2755,7 @@ mod tests {
     }
     impl Read for Faults {
         fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+            self.read_calls += 1;
             if self.interruptions > 0 {
                 self.interruptions -= 1;
                 return Err(io::Error::from(io::ErrorKind::Interrupted));
@@ -2812,6 +2824,41 @@ mod tests {
         journal.append(3, &vec![b'a'; 8201])?;
         journal.append(2, b"next")?;
         Ok(journal.storage.cursor.into_inner())
+    }
+
+    #[test]
+    fn sized_window_reads_once_and_retries_partial_refills() -> Result<(), Error> {
+        let mut log = engine(0)?;
+        for value in 0..6 {
+            log.append(1, &vec![value; 10_000])?;
+        }
+        let mut window = FetchWindow::default();
+        let mut dest = Vec::new();
+        let calls = log.storage.read_calls;
+        log.fetch_one_into(0, 32768, &mut dest, Some(window.bounded(20_000, 2)))?;
+        assert_eq!(log.storage.read_calls - calls, 1);
+        log.fetch_one_into(1, 32768, &mut dest, Some(window.bounded(10_000, 1)))?;
+        assert_eq!(log.storage.read_calls - calls, 1);
+
+        log.storage.read_chunk = 4096;
+        log.storage.interruptions = 1;
+        log.fetch_one_into(2, 32768, &mut dest, Some(window.bounded(20_000, 2)))?;
+        log.fetch_one_into(3, 32768, &mut dest, Some(window.bounded(10_000, 1)))?;
+        let calls_per_refill = (2 * (10_000 + ENTRY_HEADER)).div_ceil(4096);
+        assert_eq!(log.storage.read_calls - calls, 2 + calls_per_refill);
+        assert_eq!(dest.len(), 40_000);
+        for (offset, payload) in dest.as_chunks::<10_000>().0.iter().enumerate() {
+            assert!(payload.iter().all(|&value| usize::from(value) == offset));
+        }
+
+        log.storage.read_budget = Some(10_030);
+        assert!(matches!(
+            log.fetch_one_into(4, 32768, &mut dest, Some(window.bounded(20_000, 2))),
+            Err(Error::Io(_))
+        ));
+        assert!(window.bytes.is_empty() && log.poisoned);
+        assert_eq!(dest.len(), 40_000);
+        Ok(())
     }
 
     #[test]
