@@ -15,6 +15,11 @@ def rate(row):
     return 1e9 * row["records"] / row["scan_ns"]
 
 
+def later_poll_ms(row):
+    first = next(i for i, count in enumerate(row["poll_records"]) if count)
+    return sum(row["poll_ns"][first + 1:]) / 1e6
+
+
 def percentile(values, fraction):
     return sorted(values)[math.ceil(len(values) * fraction) - 1]
 
@@ -87,6 +92,7 @@ def summarize(path):
                     verified_rate_mad=round(statistics.median(abs(value - median_rate) for value in completed_rates)),
                     median_first_ms=round(statistics.median(first), 3),
                     median_after_first_ms=round(statistics.median((r["scan_ns"] - r["first_ns"]) / 1e6 for r in verified), 3),
+                    median_in_polls_after_first_ms=round(statistics.median(map(later_poll_ms, verified)), 4),
                     median_assignment_us=round(statistics.median(r["assign_ns"] / 1e3 for r in verified), 2),
                     verified_scan_ms={key:round(percentile(durations, p), 3) for key, p in
                                       (("p50", .5), ("p95", .95), ("p99", .99), ("p99.9", .999))},

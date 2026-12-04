@@ -1,0 +1,26 @@
+{
+  "apache": {
+    "scan-b1": {
+      "verified": 4500,
+      "first": 0,
+      "last": 4499
+    },
+    "scan-b64": {
+      "verified": 4500,
+      "first": 0,
+      "last": 4499
+    }
+  },
+  "rf1": {
+    "scan-b1": {
+      "verified": 4500,
+      "first": 0,
+      "last": 4499
+    },
+    "scan-b64": {
+      "verified": 4500,
+      "first": 0,
+      "last": 4499
+    }
+  }
+}

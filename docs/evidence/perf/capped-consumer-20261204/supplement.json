@@ -1,0 +1,414 @@
+{
+  "client_tails": [
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 65536,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1247745,
+      "verified_scan_ms": {
+        "p50": 3.589,
+        "p95": 10.324,
+        "p99": 15.51,
+        "p99.9": 21.067
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 65536,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1683852,
+      "verified_scan_ms": {
+        "p50": 2.672,
+        "p95": 7.078,
+        "p99": 9.905,
+        "p99.9": 10.753
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 1048576,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1776218,
+      "verified_scan_ms": {
+        "p50": 2.532,
+        "p95": 3.9,
+        "p99": 9.434,
+        "p99.9": 37.059
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 1048576,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 2500295,
+      "verified_scan_ms": {
+        "p50": 1.797,
+        "p95": 3.135,
+        "p99": 6.375,
+        "p99.9": 25.133
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 65536,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 2500446,
+      "verified_scan_ms": {
+        "p50": 1.8,
+        "p95": 3.56,
+        "p99": 8.796,
+        "p99.9": 10.843
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 65536,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 4180880,
+      "verified_scan_ms": {
+        "p50": 1.076,
+        "p95": 1.762,
+        "p99": 4.598,
+        "p99.9": 5.923
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 1048576,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 2112951,
+      "verified_scan_ms": {
+        "p50": 2.128,
+        "p95": 3.211,
+        "p99": 5.419,
+        "p99.9": 7.891
+      }
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 1048576,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 3433680,
+      "verified_scan_ms": {
+        "p50": 1.307,
+        "p95": 1.902,
+        "p99": 2.812,
+        "p99.9": 2.877
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 65536,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1405949,
+      "verified_scan_ms": {
+        "p50": 3.2,
+        "p95": 4.073,
+        "p99": 5.649,
+        "p99.9": 8.223
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 65536,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1821107,
+      "verified_scan_ms": {
+        "p50": 2.47,
+        "p95": 3.682,
+        "p99": 6.582,
+        "p99.9": 11.432
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 1048576,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1454402,
+      "verified_scan_ms": {
+        "p50": 3.092,
+        "p95": 4.168,
+        "p99": 6.186,
+        "p99.9": 7.274
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 1048576,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 1925487,
+      "verified_scan_ms": {
+        "p50": 2.335,
+        "p95": 3.327,
+        "p99": 6.06,
+        "p99.9": 37.103
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 65536,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 2892768,
+      "verified_scan_ms": {
+        "p50": 1.552,
+        "p95": 2.152,
+        "p99": 3.19,
+        "p99.9": 6.42
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 65536,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 5436408,
+      "verified_scan_ms": {
+        "p50": 0.826,
+        "p95": 1.182,
+        "p99": 1.469,
+        "p99.9": 4.926
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 1048576,
+      "client": "before",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 2370171,
+      "verified_scan_ms": {
+        "p50": 1.898,
+        "p95": 2.245,
+        "p99": 2.705,
+        "p99.9": 2.876
+      }
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 1048576,
+      "client": "candidate",
+      "verified": 200,
+      "attempted": 200,
+      "median_records_s": 4098133,
+      "verified_scan_ms": {
+        "p50": 1.097,
+        "p95": 1.446,
+        "p99": 2.366,
+        "p99.9": 3.675
+      }
+    }
+  ],
+  "wire": [
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 65536,
+      "verified_scans": 30,
+      "rpcs": 150,
+      "rpc_ms": {
+        "p50": 0.892,
+        "p95": 4.761,
+        "p99": 7.011,
+        "p99.9": 9.132
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 6.347,
+        "p95": 12.691,
+        "p99": 14.405,
+        "p99.9": 14.405
+      },
+      "median_total_rpc_ms": 6.441,
+      "median_records_s_in_rpc_time": 698837
+    },
+    {
+      "server": "apache",
+      "batch": 1,
+      "page": 1048576,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 1.061,
+        "p95": 5.063,
+        "p99": 5.935,
+        "p99.9": 5.935
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 1.061,
+        "p95": 5.063,
+        "p99": 5.935,
+        "p99.9": 5.935
+      },
+      "median_total_rpc_ms": 1.081,
+      "median_records_s_in_rpc_time": 4163401
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 65536,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 1.035,
+        "p95": 4.343,
+        "p99": 7.365,
+        "p99.9": 7.365
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 1.035,
+        "p95": 4.343,
+        "p99": 7.365,
+        "p99.9": 7.365
+      },
+      "median_total_rpc_ms": 1.057,
+      "median_records_s_in_rpc_time": 4258038
+    },
+    {
+      "server": "apache",
+      "batch": 64,
+      "page": 1048576,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 1.216,
+        "p95": 4.723,
+        "p99": 4.864,
+        "p99.9": 4.864
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 1.216,
+        "p95": 4.723,
+        "p99": 4.864,
+        "p99.9": 4.864
+      },
+      "median_total_rpc_ms": 1.235,
+      "median_records_s_in_rpc_time": 3643698
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 65536,
+      "verified_scans": 30,
+      "rpcs": 150,
+      "rpc_ms": {
+        "p50": 0.239,
+        "p95": 0.503,
+        "p99": 1.047,
+        "p99.9": 1.128
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 1.336,
+        "p95": 1.985,
+        "p99": 2.057,
+        "p99.9": 2.057
+      },
+      "median_total_rpc_ms": 1.346,
+      "median_records_s_in_rpc_time": 3343879
+    },
+    {
+      "server": "rf1",
+      "batch": 1,
+      "page": 1048576,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 0.927,
+        "p95": 3.964,
+        "p99": 4.379,
+        "p99.9": 4.379
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 0.927,
+        "p95": 3.964,
+        "p99": 4.379,
+        "p99.9": 4.379
+      },
+      "median_total_rpc_ms": 0.941,
+      "median_records_s_in_rpc_time": 4784532
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 65536,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 0.161,
+        "p95": 0.885,
+        "p99": 4.326,
+        "p99.9": 4.326
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 0.161,
+        "p95": 0.885,
+        "p99": 4.326,
+        "p99.9": 4.326
+      },
+      "median_total_rpc_ms": 0.185,
+      "median_records_s_in_rpc_time": 24747961
+    },
+    {
+      "server": "rf1",
+      "batch": 64,
+      "page": 1048576,
+      "verified_scans": 30,
+      "rpcs": 30,
+      "rpc_ms": {
+        "p50": 0.224,
+        "p95": 1.063,
+        "p99": 2.11,
+        "p99.9": 2.11
+      },
+      "total_rpc_ms_per_scan": {
+        "p50": 0.224,
+        "p95": 1.063,
+        "p99": 2.11,
+        "p99.9": 2.11
+      },
+      "median_total_rpc_ms": 0.226,
+      "median_records_s_in_rpc_time": 19883464
+    }
+  ]
+}

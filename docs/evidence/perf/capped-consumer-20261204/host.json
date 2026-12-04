@@ -1,0 +1,21 @@
+{
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "cpu_quota": "400000 100000",
+  "clock_ticks_per_second": 100,
+  "client_cpu": 4,
+  "broker_cpu": 3,
+  "reader_processes": [
+    "published",
+    "before",
+    "candidate",
+    "java",
+    "librdkafka"
+  ],
+  "python_binding": "2.16.2",
+  "librdkafka": "2.16.0",
+  "rounds": 30,
+  "warmup_rounds": 10,
+  "lifecycle_timeout_seconds": 5
+}

@@ -1,0 +1,28 @@
+{
+  "apache": {
+    "scan-b1": {
+      "records_per_batch": {
+        "1": 4500
+      },
+      "log_sha256": "d4e407934dff83b7f5de468dd3ed663b8651473c1e9bddb41c7c737b9a8ad043",
+      "log_bytes": 322890
+    },
+    "scan-b64": {
+      "records_per_batch": {
+        "20": 1,
+        "64": 70
+      },
+      "log_sha256": "886b259ef339b56c7cc1582695c37561b77a01d28d17ffbd8be7a08a3e11eb05",
+      "log_bytes": 52721
+    }
+  },
+  "rf1": {
+    "754b60dcc7b24f9a8d15a08fa820b306-0.journal": {
+      "1": 4500
+    },
+    "e1335f478e7347f284a40bad56c8cb8f-0.journal": {
+      "20": 1,
+      "64": 70
+    }
+  }
+}

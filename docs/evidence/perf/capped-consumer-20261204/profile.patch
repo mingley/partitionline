@@ -1,0 +1,23 @@
+--- a/src/consumer.rs
++++ b/src/consumer.rs
+@@ -6616,5 +6616,5 @@
+         }
+         let started = Instant::now();
+-        let result = self.fetch_assigned(max_wait_ms).await;
++        let pending = !self.pending.is_empty(); let result = self.fetch_assigned(max_wait_ms).await;
+         match result {
+             Ok(recs) => {
+@@ -6636,5 +6636,5 @@
+                     account_fetched_delivery(&mut self.topic_metrics, &recs, elapsed).await
+                 };
+-                let _ = self.m_bytes.fetch_add(bytes, Ordering::Relaxed);
++                eprintln!("fetch poll pending={pending} n={} fetch_ns={} metrics_ns={}",recs.len(),elapsed.as_nanos(),started.elapsed().saturating_sub(elapsed).as_nanos()); let _ = self.m_bytes.fetch_add(bytes, Ordering::Relaxed);
+                 let recs = if intercept {
+                     self.cfg.interceptors.on_consume(recs)
+@@ -11331,5 +11331,5 @@
+             self.buffered_bytes = self.buffered_bytes.saturating_add(record_bytes(rec));
+         }
+-        let emptied = self.pending.extend_reusing(recs).await;
++        let count = recs.len(); let t = Instant::now(); let emptied = self.pending.extend_reusing(recs).await; eprintln!("extend n={count} ns={}",t.elapsed().as_nanos());
+         self.park_fetch_records(emptied);
+         self.drain_pending().await

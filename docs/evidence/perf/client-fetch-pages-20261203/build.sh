@@ -12,7 +12,7 @@ candidate=$(realpath "$3")
 kafka=$(realpath "$4")
 rd_include=$(realpath "$5")
 rd_library=$(realpath "$6")
-before=8e807843e407ab04f057d5d623c8f2ae4f2a1912
+before=$(git rev-parse --verify --end-of-options "${BEFORE_REV:-8e807843e407ab04f057d5d623c8f2ae4f2a1912}^{commit}")
 mkdir "$out"
 mkdir "$out/bin" "$out/java"
 printf '%s  %s\n' 64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713 "$published" | sha256sum -c -

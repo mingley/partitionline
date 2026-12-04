@@ -1,0 +1,370 @@
+{
+  "source": "75986193a002b16a74e4a1a31fd83dfbaa30f50a",
+  "broker": "archive-installed RF1",
+  "fetch_bytes": 1048576,
+  "series_by_records_per_batch_and_poll_limit": {
+    "1-256": {
+      "scans": [
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 598908,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 338843,
+          "buffered_metrics_ns": 217695
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 566461,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 373955,
+          "buffered_metrics_ns": 104236
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 480994,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 356478,
+          "buffered_metrics_ns": 109695
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 492611,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 544956,
+          "buffered_metrics_ns": 100919
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 2420259,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 527362,
+          "buffered_metrics_ns": 134819
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 673889,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 590156,
+          "buffered_metrics_ns": 210263
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 737584,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 445060,
+          "buffered_metrics_ns": 122842
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 619198,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 498511,
+          "buffered_metrics_ns": 127590
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 702492,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 465239,
+          "buffered_metrics_ns": 136133
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 582975,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 358060,
+          "buffered_metrics_ns": 105066
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 514643,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 335327,
+          "buffered_metrics_ns": 100088
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 431920,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 349819,
+          "buffered_metrics_ns": 100719
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 427344,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 328914,
+          "buffered_metrics_ns": 99690
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 422206,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 330060,
+          "buffered_metrics_ns": 99935
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 428425,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 419241,
+          "buffered_metrics_ns": 107008
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 483817,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 330030,
+          "buffered_metrics_ns": 106489
+        }
+      ],
+      "median_ns": {
+        "enqueue_ns": 540552.0,
+        "buffered_fetch_ns": 366007.5,
+        "buffered_metrics_ns": 106748.5
+      }
+    },
+    "64-256": {
+      "scans": [
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 1035406,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 337993,
+          "buffered_metrics_ns": 145618
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 548624,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 350517,
+          "buffered_metrics_ns": 109866
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 435566,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 374727,
+          "buffered_metrics_ns": 104882
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 439081,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 347615,
+          "buffered_metrics_ns": 105267
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 434986,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 377772,
+          "buffered_metrics_ns": 107610
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 606299,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 355646,
+          "buffered_metrics_ns": 109396
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 435957,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 354307,
+          "buffered_metrics_ns": 104846
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 437188,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 344682,
+          "buffered_metrics_ns": 104676
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 452331,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 431551,
+          "buffered_metrics_ns": 104804
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 804794,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 384180,
+          "buffered_metrics_ns": 254389
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 432732,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 469649,
+          "buffered_metrics_ns": 106233
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 537336,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 352443,
+          "buffered_metrics_ns": 108951
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 481314,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 385057,
+          "buffered_metrics_ns": 214510
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 438531,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 390628,
+          "buffered_metrics_ns": 110645
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 438801,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 369239,
+          "buffered_metrics_ns": 105423
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 479090,
+          "buffered_polls": 17,
+          "buffered_fetch_ns": 343259,
+          "buffered_metrics_ns": 115744
+        }
+      ],
+      "median_ns": {
+        "enqueue_ns": 445706.0,
+        "buffered_fetch_ns": 362442.5,
+        "buffered_metrics_ns": 108280.5
+      }
+    },
+    "64-4096": {
+      "scans": [
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 554833,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 34391,
+          "buffered_metrics_ns": 10115
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 516536,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 37225,
+          "buffered_metrics_ns": 12739
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 531128,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 39699,
+          "buffered_metrics_ns": 67931
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 432231,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 33399,
+          "buffered_metrics_ns": 10075
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 503487,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 34872,
+          "buffered_metrics_ns": 10065
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 459682,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 37746,
+          "buffered_metrics_ns": 10416
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 468965,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 34151,
+          "buffered_metrics_ns": 10015
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 760649,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 32859,
+          "buffered_metrics_ns": 10055
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 462816,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 33009,
+          "buffered_metrics_ns": 10025
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 456247,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 32368,
+          "buffered_metrics_ns": 10165
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 615803,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 32358,
+          "buffered_metrics_ns": 10025
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 500923,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 33680,
+          "buffered_metrics_ns": 10085
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 450128,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 34100,
+          "buffered_metrics_ns": 10015
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 508404,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 32648,
+          "buffered_metrics_ns": 10035
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 492511,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 256060,
+          "buffered_metrics_ns": 20640
+        },
+        {
+          "verified_records": 4500,
+          "enqueue_ns": 527622,
+          "buffered_polls": 1,
+          "buffered_fetch_ns": 32488,
+          "buffered_metrics_ns": 10085
+        }
+      ],
+      "median_ns": {
+        "enqueue_ns": 502205.0,
+        "buffered_fetch_ns": 33890.0,
+        "buffered_metrics_ns": 10080.0
+      }
+    }
+  }
+}
