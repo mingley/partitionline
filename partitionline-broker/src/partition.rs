@@ -137,12 +137,6 @@ impl Backend {
             Self::Segments(log) => Ok(log.fetch(offset, entries, bytes)?),
         }
     }
-    fn next_offset(&self) -> u64 {
-        match self {
-            Self::Journal(log) => log.next_offset(),
-            Self::Segments(log) => log.next_offset(),
-        }
-    }
     fn entry_count(&self) -> usize {
         match self {
             Self::Journal(log) => log.entry_count(),
@@ -235,23 +229,19 @@ impl Partition {
         let (journal, recovery) = journal::Journal::open(path, base_offset, journal_limits)?;
         let next_offset =
             i64::try_from(journal.next_offset()).map_err(|_| Error::OffsetOverflow)?;
-        let mut result = Self {
-            journal: Backend::Journal(journal),
-            record_limits,
-            journal_limits,
-            poisoned: false,
-            next_offset,
-        };
-        let mut cursor = base_offset;
-        while cursor < result.journal.next_offset() {
-            let entries = result.journal.fetch(cursor, 1, recovery_bytes)?;
-            let entry = entries.first().ok_or(Error::CorruptPayload)?;
-            if entry.first_offset != cursor {
-                return Err(Error::CorruptPayload);
-            }
-            cursor = result.check_entry(entry)?;
-        }
-        Ok((result, recovery))
+        let journal = journal.validate_recovered_entries(|entry| {
+            Self::check_recovered_entry(record_limits, entry)
+        })?;
+        Ok((
+            Self {
+                journal: Backend::Journal(journal),
+                record_limits,
+                journal_limits,
+                poisoned: false,
+                next_offset,
+            },
+            recovery,
+        ))
     }
 
     /// Select genuine rolling storage with bounded verified seek checkpoints.
@@ -772,11 +762,7 @@ impl Partition {
     }
 
     fn check_for_read(&self, entry: &journal::Entry) -> Result<u64, Error> {
-        if matches!(&self.journal, Backend::Segments(log) if log.sparse_at(entry.first_offset)) {
-            self.check_entry(entry)
-        } else {
-            self.check_fetched_entry(entry)
-        }
+        self.check_view(entry.first_offset, entry.record_count, &entry.payload)
     }
     pub(crate) fn invalidate_length_observation(&mut self) {
         self.journal.invalidate_length_observation();
@@ -797,15 +783,6 @@ impl Partition {
     ///
     /// Append and recovery already walked the records. A later fetch only
     /// checks that the declared bases still form that assigned range.
-    fn check_fetched_entry(&self, entry: &journal::Entry) -> Result<u64, Error> {
-        Self::check_fetched_slice(
-            self.record_limits,
-            entry.first_offset,
-            entry.record_count,
-            &entry.payload,
-        )
-    }
-
     fn check_fetched_slice(
         limits: records::Limits,
         first_offset: u64,
@@ -828,33 +805,9 @@ impl Partition {
         Ok(next)
     }
 
-    fn check_entry(&self, entry: &journal::Entry) -> Result<u64, Error> {
-        if matches!(&self.journal,Backend::Segments(log) if log.sparse_at(entry.first_offset)) {
-            let checked = records::validate_read(&entry.payload, self.record_limits)
-                .map_err(|_| Error::CorruptPayload)?;
-            let next = entry
-                .first_offset
-                .checked_add(u64::from(entry.record_count))
-                .ok_or(Error::CorruptPayload)?;
-            if entry.record_count == 0 {
-                return Err(Error::CorruptPayload);
-            }
-            for batch in checked.batches() {
-                let batch = batch.map_err(|_| Error::CorruptPayload)?;
-                if u64::try_from(batch.base_offset)
-                    .ok()
-                    .is_none_or(|n| n < entry.first_offset)
-                    || u64::try_from(batch.next_offset)
-                        .ok()
-                        .is_none_or(|n| n > next)
-                {
-                    return Err(Error::CorruptPayload);
-                }
-            }
-            return Ok(next);
-        }
-        let checked = records::validate(&entry.payload, self.record_limits)
-            .map_err(|_| Error::CorruptPayload)?;
+    fn check_recovered_entry(limits: records::Limits, entry: &journal::Entry) -> Result<(), Error> {
+        let checked =
+            records::validate(&entry.payload, limits).map_err(|_| Error::CorruptPayload)?;
         if checked.record_count() != entry.record_count as usize {
             return Err(Error::CorruptPayload);
         }
@@ -873,7 +826,7 @@ impl Partition {
         if u64::try_from(offset).ok() != Some(next) {
             return Err(Error::CorruptPayload);
         }
-        Ok(next)
+        Ok(())
     }
 }
 

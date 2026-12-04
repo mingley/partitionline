@@ -227,6 +227,43 @@ fn outer_checksummed_forged_counts_offsets_crc_and_batch_gaps_fail_recovery() ->
 }
 
 #[test]
+fn recovery_checks_late_batches_and_repairs_only_the_incomplete_tail() -> Result {
+    let temp = Temp::new()?;
+    let path = temp.path("long-recovery");
+    let mut log = open(path.clone(), 0)?;
+    for _ in 0..385 {
+        log.append(BASIC)?;
+    }
+    let group = log.append(MULTIPLE)?;
+    drop(log);
+
+    let mut reopened = open(path.clone(), 0)?;
+    let last = reopened.fetch(group.base_offset, 1, 4096)?;
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].first_offset, group.base_offset as u64);
+    assert_eq!(last[0].payload.len(), MULTIPLE.len());
+    assert_eq!(reopened.append(BASIC)?.base_offset, group.next_offset);
+    drop(reopened);
+
+    // The last complete journal entry has a valid outer checksum but its
+    // Kafka batch repeats offset zero. An incomplete entry follows it.
+    let (mut journal, _) = journal::Journal::open(&path, 0, journal::Limits::default())?;
+    journal.append(1, BASIC)?;
+    drop(journal);
+    let complete = read_file(&path)?;
+    OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(b"PLEN")?;
+    assert!(matches!(
+        open(path.clone(), 0),
+        Err(partition::Error::CorruptPayload)
+    ));
+    assert_eq!(read_file(path)?, complete);
+    Ok(())
+}
+
+#[test]
 fn every_incomplete_final_entry_prefix_repairs_to_the_previous_whole_input() -> Result {
     let temp = Temp::new()?;
     let path = temp.path("whole");

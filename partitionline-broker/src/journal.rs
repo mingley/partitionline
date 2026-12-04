@@ -23,7 +23,7 @@
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
-use std::io::{self, IoSlice, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, IoSlice, Read, Seek, SeekFrom, Write};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 
@@ -537,6 +537,41 @@ impl Journal {
             },
             recovery,
         ))
+    }
+
+    /// Re-read the synchronized journal in file order with a single payload buffer.
+    /// Returning the handle only after the caller accepts every entry keeps a
+    /// partially validated partition from being opened for append or Fetch.
+    pub(crate) fn validate_recovered_entries<E: From<Error>>(
+        mut self,
+        mut validate: impl FnMut(&Entry) -> Result<(), E>,
+    ) -> Result<Self, E> {
+        let log = &mut self.inner;
+        if log.index.is_empty() {
+            return Ok(self);
+        }
+        if log.storage.byte_len().map_err(Error::from)? != log.file_bytes {
+            return Err(Error::ChangedFile.into());
+        }
+        log.seek_index(FILE_HEADER as u64)?;
+        let mut reader = BufReader::new(&mut log.storage);
+        let mut entry = Entry {
+            first_offset: 0,
+            record_count: 0,
+            payload: Vec::new(),
+        };
+        for index in &log.index {
+            entry.payload.clear();
+            read_indexed_entry(&mut reader, index, log.limits, &mut entry.payload)?;
+            entry.first_offset = index.first_offset;
+            entry.record_count = index.record_count;
+            validate(&entry)?;
+        }
+        if log.storage.byte_len().map_err(Error::from)? != log.file_bytes {
+            return Err(Error::ChangedFile.into());
+        }
+        log.read_pos = Some(log.file_bytes);
+        Ok(self)
     }
 
     pub(crate) fn replica_epoch(&self) -> Option<i32> {
@@ -1709,12 +1744,16 @@ impl<S: Storage> Engine<S> {
             length_ok: false,
         };
         let mut truncated = 0;
+        // Recovery consumes consecutive complete entries. Buffer the file reads
+        // once across their small headers and payloads.
+        let mut reader = BufReader::new(&mut engine.storage);
+        let mut scratch = [0; 4096];
         while engine.file_bytes < observed {
             let position = engine.file_bytes;
             let available = observed - position;
             let mut header = [0; ENTRY_HEADER];
             let header_bytes = available.min(ENTRY_HEADER as u64) as usize;
-            require_read(&mut engine.storage, &mut header[..header_bytes])?;
+            require_read(&mut reader, &mut header[..header_bytes])?;
             if header_bytes < ENTRY_HEADER {
                 validate_prefix(
                     &header[..header_bytes],
@@ -1730,7 +1769,7 @@ impl<S: Storage> Engine<S> {
             if available < total {
                 let tail_len = (available - ENTRY_HEADER as u64) as usize;
                 let mut tail = Vec::new();
-                read_exact_into(&mut engine.storage, &mut tail, tail_len)?;
+                read_exact_into(&mut reader, &mut tail, tail_len)?;
                 if has_later_header(&tail, index.next_offset, limits) {
                     return Err(corrupt(position, Corruption::InteriorTail));
                 }
@@ -1740,12 +1779,11 @@ impl<S: Storage> Engine<S> {
             if engine.index.len() >= limits.max_index_entries {
                 return Err(Error::IndexBudgetExceeded);
             }
-            let mut scratch = [0; 4096];
             let mut remaining = index.payload_len as usize;
             let mut checksum = 0;
             while remaining > 0 {
                 let length = remaining.min(scratch.len());
-                require_read(&mut engine.storage, &mut scratch[..length])?;
+                require_read(&mut reader, &mut scratch[..length])?;
                 checksum = crc32c::crc32c_append(checksum, &scratch[..length]);
                 remaining -= length;
             }
