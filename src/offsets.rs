@@ -1,5 +1,6 @@
 //! Caller-driven offset operations with explicit topic names or UUIDs.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -55,6 +56,35 @@ pub struct OffsetClient {
     stats: Option<std::sync::Arc<crate::metrics::AdminTracker>>,
     /// ApiVersions learned by broker address. A redial skips the handshake.
     known_versions: HashMap<String, Vec<ApiVersion>>,
+}
+
+/// An authenticated Admin socket and the capabilities learned on that connection.
+pub(crate) struct AdminOffsetBootstrap<'a> {
+    pub(crate) conn: &'a mut BrokerConn,
+    pub(crate) versions: ApiVersionsResponse,
+}
+
+// The fetch already stores up to two owned sockets inline. Borrowing Admin's
+// connection should not add a heap allocation to ordinary OffsetClient dials.
+#[allow(clippy::large_enum_variant)]
+enum FetchSocket<'a> {
+    Owned(BrokerConn),
+    Admin(&'a mut BrokerConn),
+}
+
+impl FetchSocket<'_> {
+    fn connection(&mut self) -> &mut BrokerConn {
+        match self {
+            Self::Owned(conn) => conn,
+            Self::Admin(conn) => conn,
+        }
+    }
+
+    async fn retire(self) {
+        if let Self::Owned(conn) = self {
+            retire_offset_conn(conn).await;
+        }
+    }
 }
 
 type OffsetDial = (String, Result<(BrokerConn, Vec<ApiVersion>, i16)>);
@@ -139,11 +169,11 @@ async fn retire_offset_conn(mut conn: BrokerConn) {
     conn.release_if_closed().await;
 }
 
-async fn retire_ready_offsets(ready: &mut HashMap<String, Result<(BrokerConn, i16)>>) {
+async fn retire_ready_offsets(ready: &mut HashMap<String, Result<(FetchSocket<'_>, i16)>>) {
     let addresses = ready.keys().cloned().collect::<Vec<_>>();
     for address in addresses {
         if let Some(Ok((conn, _))) = ready.remove(&address) {
-            retire_offset_conn(conn).await;
+            conn.retire().await;
         }
     }
 }
@@ -170,21 +200,26 @@ impl OffsetClient {
         api: i16,
         deadline: Deadline,
         limits: OffsetLimits,
+        mut admin: Option<&mut AdminOffsetBootstrap<'_>>,
     ) -> Result<HashMap<String, [u8; 16]>> {
         // Preflight the borrowed names before any discovery or metadata I/O.
         validate_offset_metadata_names(names, 10, limits)?;
         let mut last = Error::Timeout;
         let mut bytes = 0;
         for attempt in 0..3 {
+            let tried_admin = admin.is_some();
             let result = async {
-                let (mut conn, versions, _) = self.bootstrap(api, true, false, deadline).await?;
+                let (mut socket, versions, _) = self
+                    .lookup_bootstrap(api, true, false, deadline, admin.take())
+                    .await?;
                 let version = versions
                     .api_version(METADATA)
                     .and_then(|range| pick_version(range.min_version, range.max_version, 10, 13))
                     .ok_or_else(|| {
                         Error::Unsupported("offset UUID resolution requires Metadata v10-13".into())
                     })?;
-                let body = conn
+                let body = socket
+                    .connection()
                     .roundtrip_deadline(
                         METADATA,
                         version,
@@ -211,6 +246,7 @@ impl OffsetClient {
             .await;
             match result {
                 Ok(bindings) => return Ok(bindings),
+                Err(Error::Closed) if tried_admin => last = Error::Closed,
                 Err(err) if retryable(&err) => last = err,
                 Err(err) => return Err(err),
             }
@@ -358,6 +394,15 @@ impl OffsetClient {
         request: &OffsetFetchRequestData,
         options: &OffsetOptions,
     ) -> Result<OffsetFetchResponseData> {
+        self.fetch_with_bootstrap(request, options, None).await
+    }
+
+    pub(crate) async fn fetch_with_bootstrap(
+        &mut self,
+        request: &OffsetFetchRequestData,
+        options: &OffsetOptions,
+        admin: Option<&mut AdminOffsetBootstrap<'_>>,
+    ) -> Result<OffsetFetchResponseData> {
         let deadline = self.deadline(options)?;
         let version = if options.topic_ids { 10 } else { 9 };
         validate_offset_fetch_request_data(request, version, options.limits)?;
@@ -366,7 +411,7 @@ impl OffsetClient {
         if request.groups.is_empty() {
             return Ok(OffsetFetchResponseData::default());
         }
-        self.fetch_until(request, options, deadline).await
+        self.fetch_until(request, options, deadline, admin).await
     }
 
     async fn backoff(&self, err: &Error, attempt: u32, deadline: Deadline) -> Result<()> {
@@ -420,12 +465,14 @@ impl OffsetClient {
         request: &OffsetFetchRequestData,
         options: &OffsetOptions,
         deadline: Deadline,
+        mut admin: Option<&mut AdminOffsetBootstrap<'_>>,
     ) -> Result<OffsetFetchResponseData> {
         let finished = async {
             let mut control_bytes = 0;
             let mut response_bytes = 0;
             let mut last = Error::Timeout;
             for attempt in 0..MAX_ATTEMPTS {
+                let tried_admin = admin.is_some();
                 match self
                     .fetch_once(
                         request,
@@ -433,10 +480,12 @@ impl OffsetClient {
                         deadline,
                         &mut control_bytes,
                         &mut response_bytes,
+                        admin.take(),
                     )
                     .await
                 {
                     Ok(response) => return Ok(response),
+                    Err(Error::Closed) if tried_admin => last = Error::Closed,
                     Err(err) if retryable(&err) => last = err,
                     Err(err) => return Err(err),
                 }
@@ -508,6 +557,31 @@ impl OffsetClient {
         .await?;
         self.remember_versions(address, &opened.1.api_keys);
         Ok(opened)
+    }
+
+    async fn lookup_bootstrap<'a>(
+        &mut self,
+        api: i16,
+        ids: bool,
+        member: bool,
+        deadline: Deadline,
+        admin: Option<&'a mut AdminOffsetBootstrap<'_>>,
+    ) -> Result<(FetchSocket<'a>, Cow<'a, ApiVersionsResponse>, i16)> {
+        deadline.check_expired()?;
+        if let Some(peer) = admin.filter(|peer| {
+            !peer.conn.is_closed()
+                && !peer.conn.needs_reauth()
+                && !peer.conn.idle_expired(self.cfg.connections_max_idle)
+        }) {
+            let version = Self::version(&peer.versions, api, ids, member)?;
+            return Ok((
+                FetchSocket::Admin(peer.conn),
+                Cow::Borrowed(&peer.versions),
+                version,
+            ));
+        }
+        let (conn, versions, version) = self.bootstrap(api, ids, member, deadline).await?;
+        Ok((FetchSocket::Owned(conn), Cow::Owned(versions), version))
     }
 
     async fn bootstrap(
@@ -825,16 +899,17 @@ impl OffsetClient {
         deadline: Deadline,
         control_bytes: &mut usize,
         response_bytes: &mut usize,
+        admin: Option<&mut AdminOffsetBootstrap<'_>>,
     ) -> Result<OffsetFetchResponseData> {
         let member = request
             .groups
             .iter()
             .any(|group| group.member_id.is_some() || group.member_epoch != -1);
-        let (mut bootstrap, versions, _) = self
-            .bootstrap(OFFSET_FETCH, options.topic_ids, member, deadline)
+        let (mut bootstrap, versions, bootstrap_version) = self
+            .lookup_bootstrap(OFFSET_FETCH, options.topic_ids, member, deadline, admin)
             .await?;
         let routes = match Self::route_groups(
-            &mut bootstrap,
+            bootstrap.connection(),
             &versions,
             &request.groups,
             deadline,
@@ -844,27 +919,19 @@ impl OffsetClient {
         {
             Ok(routes) => routes,
             Err(error) => {
-                retire_offset_conn(bootstrap).await;
+                bootstrap.retire().await;
                 return Err(error);
             }
         };
         let order: Vec<(String, Vec<usize>)> = routes.into_iter().collect();
-        let bootstrap_addr = bootstrap.addr().to_string();
-        let bootstrap_version =
-            match Self::version(&versions, OFFSET_FETCH, options.topic_ids, member) {
-                Ok(version) => version,
-                Err(error) => {
-                    retire_offset_conn(bootstrap).await;
-                    return Err(error);
-                }
-            };
+        let bootstrap_addr = bootstrap.connection().addr().to_owned();
         let mut next_dial = 0usize;
         let mut dialing = tokio::task::JoinSet::<OffsetDial>::new();
-        let mut ready: HashMap<String, Result<(BrokerConn, i16)>> = HashMap::new();
+        let mut ready = HashMap::new();
         if order.iter().any(|(address, _)| address == &bootstrap_addr) {
             let _prev = ready.insert(bootstrap_addr, Ok((bootstrap, bootstrap_version)));
         } else {
-            retire_offset_conn(bootstrap).await;
+            bootstrap.retire().await;
         }
         let mut in_use = 0usize;
         let cfg = self.cfg.clone();
@@ -931,7 +998,7 @@ impl OffsetClient {
                     let result = match result {
                         Ok((conn, keys, version)) => {
                             self.remember_versions(&dialed, &keys);
-                            Ok((conn, version))
+                            Ok((FetchSocket::Owned(conn), version))
                         }
                         Err(error) => Err(error),
                     };
@@ -980,6 +1047,7 @@ impl OffsetClient {
                     };
                     deadline.check_expired()?;
                     let body = match conn
+                        .connection()
                         .roundtrip_deadline(
                             OFFSET_FETCH,
                             version,
@@ -1059,7 +1127,7 @@ impl OffsetClient {
                     Ok(())
                 }
                 .await;
-                retire_offset_conn(conn).await;
+                conn.retire().await;
                 if let Err(error) = fetched {
                     retire_ready_offsets(&mut ready).await;
                     retire_dialing_offsets(&mut dialing).await;
@@ -1114,6 +1182,7 @@ impl OffsetClient {
             deadline,
             &mut control_bytes,
             &mut response_bytes,
+            None,
         )
         .await
     }
@@ -2010,6 +2079,7 @@ mod tests {
                 Deadline::from_timeout(Duration::from_secs(2)),
                 &mut control,
                 &mut response_bytes,
+                None,
             )
             .await;
         assert_eq!(
@@ -2213,6 +2283,7 @@ mod tests {
                 Deadline::from_timeout(Duration::from_secs(2)),
                 &mut control,
                 &mut response_bytes,
+                None,
             )
             .await;
         assert_eq!(
@@ -2335,6 +2406,7 @@ mod tests {
                 Deadline::from_timeout(Duration::from_secs(2)),
                 &mut control,
                 &mut response_bytes,
+                None,
             )
             .await;
         assert_eq!(
@@ -2428,6 +2500,7 @@ mod tests {
                 Deadline::from_timeout(Duration::from_secs(2)),
                 &mut control,
                 &mut response_bytes,
+                None,
             )
             .await;
         assert_eq!(

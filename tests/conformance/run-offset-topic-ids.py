@@ -87,7 +87,10 @@ def run_case(args, release, profile, driver, fixtures, classes, cp):
                            env, directory, 'parse-runtime', 8).read_text()
     counts = json.loads(parsed.splitlines()[-1])
     counts.update(release=release, profile=profile, driver=driver, public_outcome=outcome)
-    unsupported = driver.startswith('java') and profile == 'v10' or driver == 'rust-typed' and profile in ['v8', 'v9']
+    group_identity_unsupported = driver == 'rust-group' and profile == 'v8'
+    unsupported = (driver.startswith('java') and profile == 'v10'
+                   or driver == 'rust-typed' and profile in ['v8', 'v9']
+                   or group_identity_unsupported)
     if unsupported:
         if outcome['successful_public_calls'] != 0 or counts['actual_commit_frames'] != 0 or counts['actual_fetch_frames'] != 0:
             raise ValueError('unsupported intent dispatched an offset operation')
@@ -99,6 +102,8 @@ def run_case(args, release, profile, driver, fixtures, classes, cp):
         counts['status'] = 'pass'
     with (directory / 'frames.tsv').open() as file:
         rows = list(csv.DictReader(file, delimiter='\t'))
+    if group_identity_unsupported and not any(row['kind'] == 'request' and row['api'] == '68' for row in rows):
+        raise ValueError('member-bound refusal did not reach group heartbeat')
     app = [row for row in rows if row['kind'] == 'request' and row['api'] in ['8', '9']]
     if any(row['slot'] == '0' for row in app):
         raise ValueError('offset operation went to bootstrap')

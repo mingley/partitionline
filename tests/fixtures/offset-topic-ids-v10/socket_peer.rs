@@ -37,6 +37,7 @@ pub(crate) struct State {
     pub(crate) metadata_id: [u8; 16],
     pub(crate) metadata_ids: VecDeque<[u8; 16]>,
     pub(crate) require_bootstrap_find: bool,
+    pub(crate) bootstrap_is_coordinator: bool,
     pub(crate) metadata_version: i16,
     pub(crate) metadata_replies: VecDeque<Vec<u8>>,
     pub(crate) find_version: i16,
@@ -315,7 +316,10 @@ async fn worker(
                     Reply::Body(empty_fetch())
                 }
                 8 | 9 => {
-                    assert_ne!(slot, 0, "offsets must go to GROUP coordinator");
+                    assert!(
+                        slot != 0 || s.bootstrap_is_coordinator,
+                        "offsets must go to GROUP coordinator"
+                    );
                     s.replies[slot].pop_front().unwrap()
                 }
                 _ => panic!("unrelated API{api}"),
@@ -401,6 +405,7 @@ impl Peer {
             metadata_id: [1; 16],
             metadata_ids: VecDeque::new(),
             require_bootstrap_find: true,
+            bootstrap_is_coordinator: false,
             metadata_version: 10,
             metadata_replies: VecDeque::new(),
             find_version: 6,

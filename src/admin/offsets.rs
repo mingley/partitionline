@@ -1,7 +1,7 @@
 use super::Admin;
 use crate::error::{Error, Result};
 use crate::net::Deadline;
-use crate::offsets::{OffsetClient, OffsetOptions};
+use crate::offsets::{AdminOffsetBootstrap, OffsetClient, OffsetOptions};
 use crate::protocol::api_keys::{OFFSET_COMMIT, OFFSET_FETCH};
 use crate::protocol::group::{
     OffsetCommitRequestData, OffsetCommitResponseData, OffsetFetchRequestData,
@@ -168,6 +168,7 @@ impl Admin {
                 OFFSET_FETCH,
                 deadline,
                 limits,
+                None,
             )
             .await?;
         let reverse = bindings
@@ -297,7 +298,7 @@ impl Admin {
         let mut client = OffsetClient::new(self.cfg.clone())?;
         client.set_stats(std::sync::Arc::clone(&self.stats));
         let bindings = client
-            .resolve_names(Some(&names), OFFSET_COMMIT, deadline, limits)
+            .resolve_names(Some(&names), OFFSET_COMMIT, deadline, limits, None)
             .await?;
         for topic in &mut request.topics {
             let crate::protocol::group::OffsetTopicIdentity::Name(name) = &topic.identity else {
@@ -332,7 +333,7 @@ impl Admin {
     }
 
     pub(super) async fn fetch_named_offsets_v10(
-        &self,
+        &mut self,
         group_id: &str,
         topics: Option<&[crate::protocol::group::OffsetFetchTopic]>,
         require_stable: bool,
@@ -365,8 +366,29 @@ impl Admin {
         });
         let mut client = OffsetClient::new(self.cfg.clone())?;
         client.set_stats(std::sync::Arc::clone(&self.stats));
+        // Keep UUID bindings scoped to this call. Only a live bootstrap that
+        // can perform both discovery steps can replace a newly dialed peer.
+        let mut bootstrap = (self
+            .negotiated(crate::protocol::api_keys::METADATA, 10, 13)
+            .is_some()
+            && self
+                .negotiated(crate::protocol::api_keys::FIND_COORDINATOR, 1, 6)
+                .is_some())
+        .then(|| AdminOffsetBootstrap {
+            conn: &mut self.conn,
+            versions: crate::protocol::api::ApiVersionsResponse {
+                api_keys: self.versions.values().cloned().collect(),
+                ..Default::default()
+            },
+        });
         let bindings = client
-            .resolve_names(names.as_deref(), OFFSET_FETCH, deadline, limits)
+            .resolve_names(
+                names.as_deref(),
+                OFFSET_FETCH,
+                deadline,
+                limits,
+                bootstrap.as_mut(),
+            )
             .await?;
         let reverse = bindings
             .iter()
@@ -389,13 +411,14 @@ impl Admin {
             }
         }
         let result = client
-            .fetch(
+            .fetch_with_bootstrap(
                 &request,
                 &OffsetOptions {
                     topic_ids: true,
                     timeout: Some(deadline.remaining()?),
                     limits,
                 },
+                bootstrap.as_mut(),
             )
             .await?;
         let group = result

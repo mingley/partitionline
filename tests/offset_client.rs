@@ -759,6 +759,154 @@ async fn existing_admin_name_methods_capture_uuid_metadata_before_commit_and_pro
 }
 
 #[tokio::test]
+async fn named_admin_reuses_its_live_socket_and_checks_topic_identity_on_every_call() {
+    let peer = Peer::start().await;
+    {
+        let mut state = peer.state.lock().await;
+        state.bootstrap_is_coordinator = true;
+        state.routes.extend([0, 0, 0]);
+    }
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let handshakes = peer.state.lock().await.frames.len();
+    let first = fetched(&["group"], 0);
+    let mut recreated =
+        decode_offset_fetch_response_data(&first, 10, OffsetLimits::default()).unwrap();
+    recreated.groups[0].topics[0].identity = id(2);
+    let recreated =
+        encode_offset_fetch_response_data(&recreated, 10, OffsetLimits::default()).unwrap();
+    peer.script(
+        0,
+        [
+            Reply::Body(first.clone()),
+            Reply::Body(first),
+            Reply::Body(recreated),
+        ],
+    )
+    .await;
+
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].1.offset, 123);
+    peer.state.lock().await.metadata_id = [2; 16];
+    let error = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("absent from the captured metadata"),
+        "{error}"
+    );
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].0.topic, "topic");
+    assert_eq!(offsets[0].1.offset, 123);
+    drop(admin);
+    let frames = peer.close().await;
+    let sequence: Vec<_> = frames[handshakes..]
+        .iter()
+        .map(|f| (f.slot, f.api))
+        .collect();
+    assert_eq!(sequence, [(0, 3), (0, 10), (0, 9)].repeat(3));
+}
+
+#[tokio::test]
+async fn named_admin_rediscovers_a_moved_coordinator_and_checks_its_actual_version() {
+    let peer = Peer::start().await;
+    {
+        let mut state = peer.state.lock().await;
+        state.bootstrap_is_coordinator = true;
+        state.routes.extend([0, 1, 2]);
+        state.ranges[2] = Some((8, 9));
+    }
+    peer.script(0, [Reply::Body(fetched(&["group"], 16))]).await;
+    peer.script(1, [Reply::Body(fetched(&["group"], 0))]).await;
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].1.offset, 123);
+    let error = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::Unsupported(_)), "{error}");
+    drop(admin);
+    let frames = peer.close().await;
+    let owners: Vec<_> = frames
+        .iter()
+        .filter(|f| f.api == 9)
+        .map(|f| (f.slot, f.version))
+        .collect();
+    assert_eq!(owners, [(0, 10), (1, 10)]);
+    assert!(frames.iter().any(|f| f.slot == 2 && f.api == 18));
+    assert_eq!(frames.iter().filter(|f| f.api == 3).count(), 2);
+}
+
+#[tokio::test]
+async fn cancelling_a_borrowed_admin_fetch_allows_a_fresh_lookup() {
+    let peer = Peer::start().await;
+    {
+        let mut state = peer.state.lock().await;
+        state.bootstrap_is_coordinator = true;
+        state.routes.extend([0, 1]);
+    }
+    peer.script(0, [Reply::Stall]).await;
+    peer.script(1, [Reply::Body(fetched(&["group"], 0))]).await;
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let mut pending = Box::pin(admin.list_all_consumer_group_offsets("group"));
+    tokio::select! {
+        result = &mut pending => panic!("stalled fetch finished: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(3), async {
+            while !peer.state.lock().await.frames.iter().any(|f| f.api == 9) {
+                tokio::task::yield_now().await;
+            }
+        }) => result.unwrap(),
+    }
+    drop(pending);
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].1.offset, 123);
+    drop(admin);
+    let frames = peer.close().await;
+    let first_fetch = frames.iter().position(|f| f.api == 9).unwrap();
+    assert!(frames[first_fetch + 1..]
+        .iter()
+        .any(|f| f.slot == 0 && f.api == 18));
+    assert!(frames.iter().any(|f| f.slot == 1 && f.api == 9));
+}
+
+#[tokio::test]
+async fn idle_admin_offset_lookup_negotiates_a_fresh_socket() {
+    let peer = Peer::start().await;
+    let mut config = peer.config();
+    config.connections_max_idle = Duration::from_millis(1);
+    let mut admin = Admin::new(config).await.unwrap();
+    let handshake = peer.state.lock().await.frames.len();
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    peer.script(1, [Reply::Body(fetched(&["group"], 0))]).await;
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].1.offset, 123);
+    drop(admin);
+    let frames = peer.close().await;
+    assert!(frames[handshake..]
+        .iter()
+        .any(|f| f.slot == 0 && f.api == 18));
+    assert_eq!(frames.iter().filter(|f| f.api == 9).count(), 1);
+}
+
+#[tokio::test]
 async fn named_admin_batches_use_one_uuid_snapshot_and_restore_group_order() {
     let peer = Peer::start().await;
     peer.script(1, [Reply::Body(fetched(&["group", "other"], 0))])
@@ -1108,16 +1256,20 @@ async fn serve_offset_id_probe() {
         } else if driver == "rust-group" {
             let mut cfg = ConsumerConfig::bootstrap([peer.addresses[0].to_string()]);
             cfg.request_timeout = Duration::from_secs(1);
-            let mut group = ConsumerGroup::join_consumer(cfg, "group", "topic")
-                .await
-                .unwrap();
-            group.commit().await.unwrap();
-            success += 1;
-            let result = group.committed().await.unwrap();
-            assert_eq!(result[0].1.offset, 123);
-            assert_eq!(result[0].1.leader_epoch, Some(4));
-            success += 1;
-            group.close().await.unwrap();
+            let joined = ConsumerGroup::join_consumer(cfg, "group", "topic").await;
+            if profile == "v8" {
+                assert!(matches!(joined, Err(Error::Unsupported(reason))
+                    if reason.contains("cannot carry member identity and epoch")));
+            } else {
+                let mut group = joined.unwrap();
+                group.commit().await.unwrap();
+                success += 1;
+                let result = group.committed().await.unwrap();
+                assert_eq!(result[0].1.offset, 123);
+                assert_eq!(result[0].1.leader_epoch, Some(4));
+                success += 1;
+                group.close().await.unwrap();
+            }
         } else if driver == "rust-typed" {
             let mut client = OffsetClient::new(peer.config()).unwrap();
             let result = client.commit(&commit(), &options()).await;
