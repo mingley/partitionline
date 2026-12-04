@@ -45,6 +45,14 @@ application clock the fixed Rust reader rose from 1.71M to 2.00M and Apache
 measured 1.98M. The original fresh-clock 69× goal remains open.
 [Current throughput, pinned baselines and tail intervals](../evidence/perf/rf1-journal-readback-20261204/README.md)
 
+Across 960 verified replays the first RF1 wire round trip took 0.374 ms
+at the median. The fixed Python reader then took 1.611 ms to return its
+first batch. The original target allows 0.682 ms for the complete scan.
+Prioritize native consumer delivery and binding costs alongside broker
+work. The Rust client now applies record metadata during its short-key
+decode and has its own comparisons on fixed servers.
+[Fetch phase timings and client evidence](../evidence/perf/fetch-delivery-20261204/README.md)
+
 ## 0. Scope and claim definitions
 
 This page covers the Kafka client: producer, consumer, groups, share groups,

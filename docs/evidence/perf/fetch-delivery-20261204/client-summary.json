@@ -1,0 +1,266 @@
+[
+  {
+    "server": "apache",
+    "batch": 1,
+    "page": 65536,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 1616583,
+        "first_ms": 0.5897,
+        "p95_ms": 7.51,
+        "p99_ms": 12.7021
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 1673491,
+        "first_ms": 0.5746,
+        "p95_ms": 8.1952,
+        "p99_ms": 15.3805
+      }
+    },
+    "median_rate_ratio": 1.0352,
+    "p99_latency_ratio": 1.2109,
+    "median_rate_ci95": [
+      1.0086,
+      1.0903
+    ],
+    "p99_latency_ci95": [
+      0.4559,
+      3.7404
+    ]
+  },
+  {
+    "server": "apache",
+    "batch": 1,
+    "page": 1048576,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2397247,
+        "first_ms": 1.7419,
+        "p95_ms": 3.843,
+        "p99_ms": 5.7472
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2584936,
+        "first_ms": 1.6022,
+        "p95_ms": 3.1839,
+        "p99_ms": 6.2902
+      }
+    },
+    "median_rate_ratio": 1.0783,
+    "p99_latency_ratio": 1.0945,
+    "median_rate_ci95": [
+      1.0531,
+      1.1047
+    ],
+    "p99_latency_ci95": [
+      0.8005,
+      2.156
+    ]
+  },
+  {
+    "server": "apache",
+    "batch": 64,
+    "page": 65536,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 4068411,
+        "first_ms": 0.9663,
+        "p95_ms": 1.9841,
+        "p99_ms": 5.3631
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 4091069,
+        "first_ms": 0.9647,
+        "p95_ms": 2.3316,
+        "p99_ms": 7.1465
+      }
+    },
+    "median_rate_ratio": 1.0056,
+    "p99_latency_ratio": 1.3325,
+    "median_rate_ci95": [
+      0.9764,
+      1.0433
+    ],
+    "p99_latency_ci95": [
+      0.7751,
+      2.1469
+    ]
+  },
+  {
+    "server": "apache",
+    "batch": 64,
+    "page": 1048576,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 3213827,
+        "first_ms": 1.2656,
+        "p95_ms": 2.3495,
+        "p99_ms": 4.0973
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 3332725,
+        "first_ms": 1.2179,
+        "p95_ms": 2.2608,
+        "p99_ms": 5.0356
+      }
+    },
+    "median_rate_ratio": 1.037,
+    "p99_latency_ratio": 1.229,
+    "median_rate_ci95": [
+      1.0143,
+      1.0682
+    ],
+    "p99_latency_ci95": [
+      0.6922,
+      1.7517
+    ]
+  },
+  {
+    "server": "rf1",
+    "batch": 1,
+    "page": 65536,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2242860,
+        "first_ms": 0.4382,
+        "p95_ms": 2.7687,
+        "p99_ms": 4.6426
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2441394,
+        "first_ms": 0.4137,
+        "p95_ms": 2.822,
+        "p99_ms": 4.3542
+      }
+    },
+    "median_rate_ratio": 1.0885,
+    "p99_latency_ratio": 0.9379,
+    "median_rate_ci95": [
+      1.0605,
+      1.1089
+    ],
+    "p99_latency_ci95": [
+      0.6361,
+      1.5089
+    ]
+  },
+  {
+    "server": "rf1",
+    "batch": 1,
+    "page": 1048576,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2360129,
+        "first_ms": 1.7705,
+        "p95_ms": 2.6287,
+        "p99_ms": 4.8556
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 2473223,
+        "first_ms": 1.6838,
+        "p95_ms": 2.5789,
+        "p99_ms": 4.9498
+      }
+    },
+    "median_rate_ratio": 1.0479,
+    "p99_latency_ratio": 1.0194,
+    "median_rate_ci95": [
+      1.0352,
+      1.0637
+    ],
+    "p99_latency_ci95": [
+      0.7313,
+      1.4755
+    ]
+  },
+  {
+    "server": "rf1",
+    "batch": 64,
+    "page": 65536,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 5519664,
+        "first_ms": 0.6788,
+        "p95_ms": 1.3026,
+        "p99_ms": 2.9033
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 5649236,
+        "first_ms": 0.665,
+        "p95_ms": 1.2902,
+        "p99_ms": 2.1698
+      }
+    },
+    "median_rate_ratio": 1.0235,
+    "p99_latency_ratio": 0.7473,
+    "median_rate_ci95": [
+      0.9983,
+      1.0452
+    ],
+    "p99_latency_ci95": [
+      0.4755,
+      1.4162
+    ]
+  },
+  {
+    "server": "rf1",
+    "batch": 64,
+    "page": 1048576,
+    "clients": {
+      "before": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 3828225,
+        "first_ms": 1.0391,
+        "p95_ms": 1.5766,
+        "p99_ms": 3.8349
+      },
+      "candidate": {
+        "attempts": 400,
+        "verified": 400,
+        "records_s": 3930236,
+        "first_ms": 1.0109,
+        "p95_ms": 1.5983,
+        "p99_ms": 2.2468
+      }
+    },
+    "median_rate_ratio": 1.0266,
+    "p99_latency_ratio": 0.5859,
+    "median_rate_ci95": [
+      1.0106,
+      1.0417
+    ],
+    "p99_latency_ci95": [
+      0.3774,
+      1.7087
+    ]
+  }
+]

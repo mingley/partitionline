@@ -1,0 +1,178 @@
+{
+  "measured_scans": 960,
+  "verified_values_and_offsets": 4320000,
+  "profiles": {
+    "rf1": {
+      "probed": {
+        "attempts": 240,
+        "verified": 240,
+        "median_verified_records_s": 1218107,
+        "milliseconds": {
+          "first_delivery": {
+            "p50": 2.0854,
+            "p95": 2.6475,
+            "p99": 4.1931
+          },
+          "complete": {
+            "p50": 3.6943,
+            "p95": 4.4463,
+            "p99": 7.2505
+          },
+          "after_first_delivery": {
+            "p50": 1.5787,
+            "p95": 1.866,
+            "p99": 2.4562
+          },
+          "assign_to_fetch_sent": {
+            "p50": 0.0829,
+            "p95": 0.1307,
+            "p99": 0.1806
+          },
+          "fetch_sent_to_reply": {
+            "p50": 0.3737,
+            "p95": 0.581,
+            "p99": 1.1335
+          },
+          "reply_to_first_delivery": {
+            "p50": 1.6105,
+            "p95": 1.9538,
+            "p99": 2.8846
+          },
+          "native_rtt": {
+            "p50": 0.373,
+            "p95": 0.58,
+            "p99": 1.132
+          }
+        },
+        "fetch_versions": [
+          6
+        ],
+        "full_reply_bytes": {
+          "min": 192535,
+          "max": 202783
+        },
+        "median_fraction_of_total": {
+          "assign_to_fetch_sent": 0.0225,
+          "fetch_sent_to_reply": 0.1002,
+          "reply_to_first_delivery": 0.4398,
+          "after_first_delivery": 0.4315
+        }
+      },
+      "plain": {
+        "attempts": 240,
+        "verified": 240,
+        "median_verified_records_s": 1251918,
+        "milliseconds": {
+          "first_delivery": {
+            "p50": 2.0823,
+            "p95": 2.887,
+            "p99": 5.2795
+          },
+          "complete": {
+            "p50": 3.5945,
+            "p95": 4.4338,
+            "p99": 7.7973
+          },
+          "after_first_delivery": {
+            "p50": 1.4803,
+            "p95": 1.8485,
+            "p99": 2.1887
+          }
+        }
+      },
+      "probed_over_plain_complete_latency": {
+        "ratio": 1.0278,
+        "paired_block_ci95": [
+          1.0175,
+          1.0454
+        ]
+      }
+    },
+    "apache": {
+      "probed": {
+        "attempts": 240,
+        "verified": 240,
+        "median_verified_records_s": 960857,
+        "milliseconds": {
+          "first_delivery": {
+            "p50": 3.0066,
+            "p95": 6.4131,
+            "p99": 17.3302
+          },
+          "complete": {
+            "p50": 4.6833,
+            "p95": 8.8183,
+            "p99": 19.1953
+          },
+          "after_first_delivery": {
+            "p50": 1.605,
+            "p95": 2.4477,
+            "p99": 3.547
+          },
+          "assign_to_fetch_sent": {
+            "p50": 0.094,
+            "p95": 0.239,
+            "p99": 0.5411
+          },
+          "fetch_sent_to_reply": {
+            "p50": 1.1506,
+            "p95": 4.2351,
+            "p99": 10.2317
+          },
+          "reply_to_first_delivery": {
+            "p50": 1.5992,
+            "p95": 2.5755,
+            "p99": 6.8692
+          },
+          "native_rtt": {
+            "p50": 1.1485,
+            "p95": 4.234,
+            "p99": 10.23
+          }
+        },
+        "fetch_versions": [
+          16
+        ],
+        "full_reply_bytes": {
+          "min": 185650,
+          "max": 199069
+        },
+        "median_fraction_of_total": {
+          "assign_to_fetch_sent": 0.0201,
+          "fetch_sent_to_reply": 0.2555,
+          "reply_to_first_delivery": 0.3595,
+          "after_first_delivery": 0.355
+        }
+      },
+      "plain": {
+        "attempts": 240,
+        "verified": 240,
+        "median_verified_records_s": 959907,
+        "milliseconds": {
+          "first_delivery": {
+            "p50": 3.0856,
+            "p95": 6.0557,
+            "p99": 7.2939
+          },
+          "complete": {
+            "p50": 4.688,
+            "p95": 7.9646,
+            "p99": 9.2068
+          },
+          "after_first_delivery": {
+            "p50": 1.5143,
+            "p95": 2.2956,
+            "p99": 2.6774
+          }
+        }
+      },
+      "probed_over_plain_complete_latency": {
+        "ratio": 0.999,
+        "paired_block_ci95": [
+          0.9661,
+          1.0346
+        ]
+      }
+    }
+  }
+}

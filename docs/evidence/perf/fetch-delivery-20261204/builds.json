@@ -1,0 +1,28 @@
+{
+  "published_git": {
+    "sha1": "87eb1b824c97943207d3de36c6683402fe52d316"
+  },
+  "before_git": "52a93d30442cab362258e96c8c1670de581bb08d",
+  "candidate_git": {
+    "sha1": "3c10f71fe3a46c0a314dddbb47ebf9418424e0b4"
+  },
+  "archive_sha256": {
+    "published": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+    "candidate": "c7cd65b7c812b8245ba728e917507f60b477e1a9837138ab44969fcb080d4fa2",
+    "before": "6304fb40706d64e2ce5c7dc47be2b8f5dfa8130c396e721916460e7aa5cf0259"
+  },
+  "binary_sha256": {
+    "librdkafka": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+    "published": "55c90eb58c0e34d16d527ad81e5b2dae014ddb2e70c17d03fd9bc965632f61fb",
+    "before": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c",
+    "candidate": "61e4f92e7eaa680eedb994d53a64cdba8e033e8e4a4a037a2e5151c6731a23e2"
+  },
+  "java_class_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+  "kafka_clients_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+  "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "java": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)",
+  "cc": "cc (Debian 14.2.0-19) 14.2.0",
+  "screened_candidate_binary_sha256": "61e4f92e7eaa680eedb994d53a64cdba8e033e8e4a4a037a2e5151c6731a23e2",
+  "release_profile": "Cargo default --release, original locked manifest and comparison_reader example"
+}

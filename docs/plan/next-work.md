@@ -34,12 +34,33 @@ On single-record 1 MiB pages, the fixed Rust reader rose from 1,708,719 to
 five-client comparison include throughput, p95, p99 and failing attempts.
 [Latest fixed-reader and fixed-broker measurements](../evidence/perf/rf1-journal-readback-20261204/README.md)
 
-In the fixed-broker client runs, 0.2.2 verified 240/240 scans and delivered
-1.83–3.60× the Apache Java client’s median. Published 0.2.0 completed 208/240.
-Two RF1 cases exceeded 69× their pinned 0.2.0 rates. Five measured cases
-with positive baselines remain below target, and timeouts made the eighth
-baseline zero. Keep failures and absolute rates visible for that case.
-[Client rates, pinned targets and timeout counts](../evidence/perf/rf1-journal-readback-20261204/README.md#compare-clients-with-the-broker-fixed)
+The unchanged external reader then replayed those six histories in 960
+verified scans. On RF1 the median first Fetch round trip took **0.374 ms**.
+A further **1.611 ms** elapsed before Python returned its first batch and
+**1.579 ms** from that delivery to final verification. The instrumented
+RF1 scan was 2.8% slower than its unmodified control. On Apache the
+corresponding three stages took 1.151, 1.599 and 1.605 ms. Use the fresh
+series above for the 69× broker target. Track the Rust client's own
+single-pass decoding at `3c10f71f` on both fixed brokers.
+[Socket timing, controls and native Rust reader comparisons](../evidence/perf/fetch-delivery-20261204/README.md)
+
+On RF1 single-record batches the archive-built Rust client improved from
+**2,296,380 to 2,467,404 records/s** with 1 MiB Fetch pages in a separate
+repeat (+7.45%, paired 95% interval +5.95–9.10%). At 64 KiB its median
+rose 5.04%, while p99 increased from 5.55 to 6.00 ms and its interval
+included a tie. Across eight server/workload combinations, four intervals
+excluded a throughput tie. Apache batched 1 MiB reads measured 0.5% lower;
+repeat that cell and RF1's 64 KiB tail on independent hardware.
+[All eight client results and reproducible commands](../evidence/perf/fetch-delivery-20261204/README.md#rust-consumer-on-a-fixed-broker)
+
+The independent five-client run at `3c10f71f` verified 240/240 scans on
+the candidate, previous main, Java and native C. Published 0.2.0 completed
+214/240. The candidate reached 1.64–3.96× the Java client's median.
+Two pinned RF1 client baselines exceeded 69×, five positive baselines
+remain below target and one pinned median is zero. The smaller five-client
+study gave lower candidate medians on both Apache single-record histories,
+with both intervals including a tie.
+[Five-client rates, tails, failures and pinned targets](../evidence/perf/fetch-delivery-20261204/README.md#rust-java-and-librdkafka-on-the-same-server)
 
 The archive-installed broker at `ac90a1b9` reached **1,155,494 records/s**
 against Apache’s **632,033** on the original four pairs. On 32 matched
@@ -92,16 +113,14 @@ The RF1 batched 1 MiB client cell measured 89.24× the concurrently tested
 Read the two series separately when qualifying the 69× objective. The
 broker target remains 6,598,608 on the original fixed external reader.
 
-1. Reduce time to first delivery on the original assignment-to-verification
-   clock. Median first delivery was 2.529 ms on RF1. Verifying the remaining
-   records took 1.588 ms. Track both against the 0.682 ms complete-scan
-   budget. An earlier in-memory control spent 0.607 ms checking already-delivered
-   Python objects. Trace assignment, the first Fetch and delivery into Python
-   separately. Preserve the independent decimal-value and offset checks and keep
-   the native and raw-wire timings separate. On the previously losing Rust
-   1 MiB cell, RF1/Apache is now 0.97–1.05× at 95% confidence. The analogous
-   Java interval also includes a tie.
-   [Per-clock and per-client results](../evidence/perf/rf1-journal-readback-20261204/README.md)
+1. Profile the interval from the complete Fetch reply to native consumer
+   queueing, the Python binding return and verification under the original
+   256-record poll cap. Match an untouched control, six stored histories,
+   fresh consumers and both process orders. Preserve the decimal-value
+   and exact offset assertions. Repeat on independent hardware, then test
+   sustained reads with the same producer history and different fixed
+   readers. Keep the fresh 4,500-record scan as its own acceptance test.
+   [Per-stage latencies and probe overhead](../evidence/perf/fetch-delivery-20261204/README.md)
 2. Repeat single-record Java and batched raw Fetch at 1 MiB on independent
    hardware. Their p99 point estimates stayed higher in 10,800 follow-up
    scans and all nine repeat intervals crossed 1. Measure sustained
@@ -148,6 +167,20 @@ profile for groups, share delivery and the full transaction suite.
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
+
+The preceding main revision passed the root CI matrix, but its all-feature
+broker job failed the five-peer observer test. The expected multi-chunk
+image was only 41,469 bytes. The captured committed prefix showed a leader
+barrier at the second proposal's index with a later term. Confirm the
+committed term, index and payload before preparing the checkpoint, retain
+the image-size and reopen assertions, and requalify the TCP process test.
+The older Tokio dependency PR also failed this five-peer test. The latest
+ctutils PR failed different checks for Raft write admission and Windows
+producer handshakes. [Tokio PR broker job](https://github.com/mingley/partitionline/actions/runs/43683856882/job/132731978311) ·
+[ctutils PR broker job](https://github.com/mingley/partitionline/actions/runs/47257861200/job/144789626227) ·
+[ctutils PR Windows job](https://github.com/mingley/partitionline/actions/runs/47257861223/job/144789626294) ·
+[Previous root CI](https://github.com/mingley/partitionline/actions/runs/47278828435) ·
+[Broker failure and captured prefix](https://github.com/mingley/partitionline/actions/runs/47278828592/job/144859122444)
 
 [Independent RF1 recovery probe](../evidence/broker/rf1-snapshot-20261203/README.md) ·
 [Operator process test](../../partitionline-broker/tests/operator_server.rs) ·
