@@ -9428,6 +9428,11 @@ async fn capped_pending_order_survives_pause_and_later_fetch_rounds() {
     }
     assert_eq!(consumer.position("t", 1).unwrap(), 3);
     assert_eq!(consumer.position("t", 0).unwrap(), 4);
+    let metrics = consumer.metrics();
+    assert_eq!((metrics.records_fetched, metrics.bytes_fetched), (7, 7));
+    assert_eq!(metrics.topics.len(), 1);
+    let topic = &metrics.topics[0];
+    assert_eq!((topic.records_fetched, topic.bytes_fetched), (7, 7));
     assert_eq!(broker.attempt_count(), 2);
     consumer.close().await.unwrap();
     broker.shutdown().await;

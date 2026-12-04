@@ -65,6 +65,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Consumers with `max.poll.records` move consecutive records from a
+  partition together. Buffered polls account for delivered payload bytes by
+  topic as they drain the queue. Poll limits, arrival order, paused
+  partitions and header-inclusive buffer charges are preserved.
 - Admin replica log directory moves keep only failed partitions in their
   response index. An all-success response needs no error map allocation.
   Callers still receive a result for every requested replica in input order.

@@ -2340,7 +2340,7 @@ impl PendingRecords {
         cap: usize,
         buffered_bytes: &mut usize,
     ) -> Vec<FetchedRecord> {
-        block_on_pending(self.drain(paused, cap, buffered_bytes))
+        block_on_pending(self.drain(paused, cap, buffered_bytes, &mut FetchTotals::new()))
     }
 
     /// Move `records` into the queues and return the emptied buffer.
@@ -2360,34 +2360,51 @@ impl PendingRecords {
         };
         self.order.reserve(added);
         let mut walked = 0usize;
-        for rec in records.drain(..) {
+        let mut incoming = records.drain(..);
+        while let Some(first) = incoming.next() {
+            // A Fetch response commonly contains many records from the same
+            // partition. Resolve its queue once for this slice of the run.
+            let limit = (1023 - walked).min(incoming.len());
+            let extra = if runs == 1 {
+                limit
+            } else {
+                incoming
+                    .as_slice()
+                    .iter()
+                    .take(limit)
+                    .take_while(|rec| rec.partition == first.partition && rec.topic == first.topic)
+                    .count()
+            };
+            let count = 1 + extra;
             if let Some(run) = self
                 .order
                 .back_mut()
-                .filter(|run| run.topic == rec.topic && run.partition == rec.partition)
+                .filter(|run| run.partition == first.partition && run.topic == first.topic)
             {
-                run.count += 1;
+                run.count += count;
             } else {
                 self.order.push_back(PendingRun {
-                    topic: rec.topic.clone(),
-                    partition: rec.partition,
-                    count: 1,
+                    topic: first.topic.clone(),
+                    partition: first.partition,
+                    count,
                 });
             }
-            if let Some(queue) = self.partitions.get_mut(&rec.topic, rec.partition) {
-                queue.push_back(rec);
-            } else {
-                let topic = rec.topic.clone();
-                let _previous =
-                    self.partitions
-                        .insert_owned(topic, rec.partition, VecDeque::from([rec]));
-            }
-            walked = walked.saturating_add(1);
+            let queue = self
+                .partitions
+                .topics
+                .entry(first.topic.clone())
+                .or_default()
+                .entry(first.partition)
+                .or_default();
+            queue.push_back(first);
+            queue.extend(incoming.by_ref().take(extra));
+            walked += count;
             if walked == 1024 {
                 walked = 0;
                 tokio::task::yield_now().await;
             }
         }
+        drop(incoming);
         records
     }
 
@@ -2585,7 +2602,9 @@ impl PendingRecords {
         paused: &PartitionMap<()>,
         cap: usize,
         buffered_bytes: &mut usize,
+        totals: &mut FetchTotals,
     ) -> Vec<FetchedRecord> {
+        zero_fetch_totals(totals).await;
         let available = self.count_runnable(paused).await;
         let total = available.min(cap);
         let mut out = Vec::with_capacity(total.min(4096));
@@ -2593,7 +2612,7 @@ impl PendingRecords {
         let mut walked = 0usize;
         let mut skipped = 0usize;
         while out.len() < cap {
-            let Some(run) = self.order.get(index) else {
+            let Some(run) = self.order.get_mut(index) else {
                 break;
             };
             if paused.contains(&run.topic, run.partition) {
@@ -2605,38 +2624,44 @@ impl PendingRecords {
                 }
                 continue;
             }
-            let topic = run.topic.clone();
-            let partition = run.partition;
-            let count = run.count.min(cap - out.len());
-            let mut taken = 0usize;
-            for _ in 0..count {
-                let Some(rec) = self
-                    .partitions
-                    .get_mut(&topic, partition)
-                    .and_then(|queue| queue.pop_front())
-                else {
-                    break;
-                };
-                *buffered_bytes = buffered_bytes.saturating_sub(record_bytes(&rec));
-                if out.len() == out.capacity() {
+            let Some(queue) = self.partitions.get_mut(&run.topic, run.partition) else {
+                break;
+            };
+            let count = run.count.min(cap - out.len()).min(queue.len());
+            let mut remaining = count;
+            let mut payload_bytes = 0u64;
+            while remaining > 0 {
+                let take = remaining.min(1024 - walked);
+                if out.capacity() - out.len() < take {
                     out.reserve(total.saturating_sub(out.len()).min(4096));
                 }
-                out.push(rec);
-                taken = taken.saturating_add(1);
-                walked = walked.saturating_add(1);
+                for record in queue.drain(..take) {
+                    let payload = record_payload_bytes(&record);
+                    payload_bytes =
+                        payload_bytes.saturating_add(u64::try_from(payload).unwrap_or(u64::MAX));
+                    *buffered_bytes = buffered_bytes
+                        .saturating_sub(payload.saturating_add(record_header_bytes(&record)));
+                    out.push(record);
+                }
+                // Finish the slice and update the run before yielding. A
+                // cancelled drain leaves the rest of the queue reachable.
+                run.count -= take;
+                remaining -= take;
+                walked += take;
                 if walked == 1024 {
                     walked = 0;
-                    if let Some(run) = self.order.get_mut(index) {
-                        run.count = run.count.saturating_sub(taken);
-                    }
-                    taken = 0;
                     tokio::task::yield_now().await;
                 }
             }
-            let Some(run) = self.order.get_mut(index) else {
-                break;
-            };
-            run.count = run.count.saturating_sub(taken);
+            if count > 0 {
+                let n = u64::try_from(count).unwrap_or(u64::MAX);
+                if let Some(total) = totals.get_mut(run.topic.as_str()) {
+                    total.0 = total.0.saturating_add(n);
+                    total.1 = total.1.saturating_add(payload_bytes);
+                } else {
+                    let _ = totals.insert(Arc::from(run.topic.as_str()), (n, payload_bytes));
+                }
+            }
             if run.count == 0 {
                 let _removed = self.order.remove(index);
             } else {
@@ -7266,7 +7291,6 @@ impl Consumer {
 
     async fn fetch_assigned(&mut self, max_wait_ms: i32) -> Result<Vec<FetchedRecord>> {
         if let Some(ready) = self.take_ready().await {
-            reset_fetch_totals(&mut self.fetch_return_totals);
             return Ok(ready);
         }
         if self.assigned.is_empty() {
@@ -11323,7 +11347,12 @@ impl Consumer {
 
     async fn finish_fetch(&mut self, recs: Vec<FetchedRecord>) -> Vec<FetchedRecord> {
         note_fetch_records(&mut self.last_fetch_records, recs.len());
-        if self.pending.is_empty() && self.cfg.max_poll_records.is_none() && self.paused.is_empty()
+        if self.pending.is_empty()
+            && self.paused.is_empty()
+            && self
+                .cfg
+                .max_poll_records
+                .is_none_or(|cap| recs.len() <= cap)
         {
             return recs;
         }
@@ -11350,7 +11379,12 @@ impl Consumer {
     async fn drain_pending(&mut self) -> Vec<FetchedRecord> {
         let cap = self.cfg.max_poll_records.unwrap_or(usize::MAX);
         self.pending
-            .drain(&self.paused, cap, &mut self.buffered_bytes)
+            .drain(
+                &self.paused,
+                cap,
+                &mut self.buffered_bytes,
+                &mut self.fetch_return_totals,
+            )
             .await
     }
 }
@@ -13180,19 +13214,25 @@ async fn offset_for_leader_epoch_topics<'a>(
     groups
 }
 
-fn record_bytes(rec: &FetchedRecord) -> usize {
+fn record_payload_bytes(rec: &FetchedRecord) -> usize {
     let k = rec.key.as_ref().map_or(0, |key| key.len());
     let v = rec.value.as_ref().map_or(0, Bytes::len);
-    let h: usize = rec
-        .headers
+    k.saturating_add(v)
+}
+
+fn record_header_bytes(rec: &FetchedRecord) -> usize {
+    rec.headers
         .iter()
         .map(|h| {
             h.key
                 .len()
                 .saturating_add(h.value.as_ref().map_or(0, Bytes::len))
         })
-        .fold(0, usize::saturating_add);
-    k.saturating_add(v).saturating_add(h)
+        .fold(0, usize::saturating_add)
+}
+
+fn record_bytes(rec: &FetchedRecord) -> usize {
+    record_payload_bytes(rec).saturating_add(record_header_bytes(rec))
 }
 
 fn single_record_bytes(rec: &crate::protocol::records::Record) -> usize {
@@ -13259,9 +13299,7 @@ async fn account_fetched_delivery(
 }
 
 fn fetched_bytes(rec: &FetchedRecord) -> u64 {
-    let k = rec.key.as_ref().map(|key| key.len()).unwrap_or(0);
-    let v = rec.value.as_ref().map(Bytes::len).unwrap_or(0);
-    u64::try_from(k.saturating_add(v)).unwrap_or(u64::MAX)
+    u64::try_from(record_payload_bytes(rec)).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]
@@ -14749,8 +14787,9 @@ mod tests {
         }
         let mut bytes = 0usize;
         let started = std::time::Instant::now();
+        let mut totals = FetchTotals::new();
         tokio::select! {
-            _ = pending.drain(&paused, 0, &mut bytes) => {}
+            _ = pending.drain(&paused, 0, &mut bytes, &mut totals) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -15055,7 +15094,12 @@ mod tests {
         let worker = tokio::spawn(async move {
             let mut bytes = 0usize;
             pending
-                .drain(&PartitionMap::new(), usize::MAX, &mut bytes)
+                .drain(
+                    &PartitionMap::new(),
+                    usize::MAX,
+                    &mut bytes,
+                    &mut FetchTotals::new(),
+                )
                 .await
                 .len()
         });
@@ -17252,6 +17296,46 @@ mod tests {
             Some(payments)
         );
         assert_eq!(pending.order.capacity(), order_capacity);
+    }
+
+    #[tokio::test]
+    async fn capped_drain_counts_payload_by_topic_and_releases_header_bytes() {
+        let record = |topic, offset| {
+            let mut rec = fetched_at(topic, 0, offset);
+            rec.key = Some(RecordBytes::from(&b"k"[..]));
+            rec.value = Some(Bytes::from_static(b"ab"));
+            rec.headers.push(Header::new("h", "xyz"));
+            rec
+        };
+        let records = vec![
+            record("a", 0),
+            record("b", 0),
+            record("a", 1),
+            record("a", 2),
+        ];
+        let mut pending = PendingRecords::new();
+        let _spare = pending.extend_reusing(records).await;
+        let mut bytes = 28;
+        let mut totals = FetchTotals::from([(Arc::from("a"), (99, 999))]);
+        let mut paused = PartitionMap::new();
+        let _ = paused.insert("b", 0, ());
+        let first = pending.drain(&paused, 2, &mut bytes, &mut totals).await;
+        assert_eq!(first.iter().map(|r| r.offset).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(bytes, 14);
+        assert_eq!(totals.get("a"), Some(&(2, 6)));
+        assert!(!totals.contains_key("b"));
+
+        paused.clear();
+        let last = pending.drain(&paused, 2, &mut bytes, &mut totals).await;
+        assert_eq!(
+            last.iter()
+                .map(|r| (r.topic.as_str(), r.offset))
+                .collect::<Vec<_>>(),
+            [("b", 0), ("a", 2)]
+        );
+        assert_eq!(bytes, 0);
+        assert_eq!(totals.get("a"), Some(&(1, 3)));
+        assert_eq!(totals.get("b"), Some(&(1, 3)));
     }
 
     #[test]
