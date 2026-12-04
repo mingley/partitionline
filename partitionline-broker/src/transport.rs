@@ -684,7 +684,7 @@ async fn establish<H: Handler>(
     }
     match session {
         Session::Plaintext => {
-            exchange(
+            exchange::<TCP_WRITE_CHUNK, _, _>(
                 socket,
                 config,
                 handler,
@@ -698,7 +698,16 @@ async fn establish<H: Handler>(
         }
         #[cfg(feature = "sasl")]
         Session::SaslPlaintext(auth) => {
-            exchange(socket, config, handler, handlers, peer, (), Some(auth)).await
+            exchange::<TCP_WRITE_CHUNK, _, _>(
+                socket,
+                config,
+                handler,
+                handlers,
+                peer,
+                (),
+                Some(auth),
+            )
+            .await
         }
         #[cfg(all(feature = "sasl", feature = "tls"))]
         Session::SaslTls {
@@ -724,7 +733,16 @@ async fn establish<H: Handler>(
                 Ok(verified) => Some(verified),
                 Err(_) => return Exit::TlsError,
             };
-            exchange(stream, config, handler, handlers, peer, (), Some(auth)).await
+            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+                stream,
+                config,
+                handler,
+                handlers,
+                peer,
+                (),
+                Some(auth),
+            )
+            .await
         }
         #[cfg(feature = "tls")]
         Session::Tls { snapshot, deadline } => {
@@ -746,7 +764,7 @@ async fn establish<H: Handler>(
                 Ok(verified) => Some(verified),
                 Err(_) => return Exit::TlsError,
             };
-            exchange(
+            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
                 stream,
                 config,
                 handler,
@@ -1232,24 +1250,31 @@ async fn read_frame_buffered<S: AsyncRead + Unpin>(
     .map_err(|_| Exit::ReadDeadline)?
 }
 
+// Tokio TCP writes go straight to a nonblocking socket. Buffered streams
+// (including TLS) can perform additional synchronous work per offered byte.
+const TCP_WRITE_CHUNK: usize = 64 * 1024;
+#[cfg(any(test, feature = "tls"))]
+const BUFFERED_WRITE_CHUNK: usize = 8 * 1024;
+
 /// Offer at most one chunk. A socket that accepts every byte would otherwise
 /// copy the whole response before the write deadline is polled.
 fn poll_write_chunk<S: AsyncWrite + Unpin>(
     socket: &mut S,
     cx: &mut Context<'_>,
     bufs: &[IoSlice<'_>],
+    max_chunk: usize,
 ) -> Poll<io::Result<usize>> {
     let Some(first) = bufs.first() else {
         return Poll::Ready(Ok(0));
     };
-    let take = first.len().min(8 * 1024);
+    let take = first.len().min(max_chunk);
     if take == 0 {
         return Poll::Ready(Ok(0));
     }
     // The first slice is the four-byte prefix until it is fully written. Offer
     // body bytes in the same bounded write when space remains. Writers that do
     // not support vectored I/O may still accept only the first slice.
-    let remaining = 8 * 1024 - take;
+    let remaining = max_chunk - take;
     let second = bufs
         .get(1)
         .filter(|slice| take == first.len() && remaining != 0 && !slice.is_empty());
@@ -1262,7 +1287,7 @@ fn poll_write_chunk<S: AsyncWrite + Unpin>(
     Pin::new(&mut *socket).poll_write_vectored(cx, &head)
 }
 
-async fn write_and_prefetch<S: AsyncRead + AsyncWrite + Unpin>(
+async fn write_and_prefetch<const WRITE_CHUNK: usize, S: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut S,
     response: &[u8],
     deadline: Instant,
@@ -1310,7 +1335,7 @@ async fn write_and_prefetch<S: AsyncRead + AsyncWrite + Unpin>(
                     }
                 }
             }
-            match poll_write_chunk(socket, cx, bufs) {
+            match poll_write_chunk(socket, cx, bufs, WRITE_CHUNK) {
                 Poll::Ready(Ok(0)) => Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::WriteZero,
                     "response write returned 0",
@@ -1375,7 +1400,7 @@ async fn write_and_prefetch<S: AsyncRead + AsyncWrite + Unpin>(
                     if stop_read
                         || !matches!(classify_ahead(ahead.pending(), max_request), Ahead::Need(_))
                     {
-                        match poll_write_chunk(socket, cx, bufs) {
+                        match poll_write_chunk(socket, cx, bufs, WRITE_CHUNK) {
                             Poll::Ready(Ok(0)) => {
                                 return Poll::Ready(Err(io::Error::new(
                                     io::ErrorKind::WriteZero,
@@ -1580,7 +1605,7 @@ async fn wait_for_resume<S: AsyncRead + Unpin>(
     Ok(())
 }
 
-async fn exchange<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
+async fn exchange<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
     mut socket: S,
     config: Config,
     handler: Arc<H>,
@@ -1766,7 +1791,7 @@ async fn exchange<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
             // peer to detect the incomplete frame. Prefetch only when the
             // connection will stay open for another handler.
             let prefetch = !close && throttle_ms == 0;
-            let write = write_and_prefetch(
+            let write = write_and_prefetch::<WRITE_CHUNK, _>(
                 &mut socket,
                 &response,
                 deadline,
@@ -2547,6 +2572,7 @@ mod reject_connection_tests {
 
 #[cfg(test)]
 mod read_deadline_tests {
+    use super::BUFFERED_WRITE_CHUNK;
     use super::{exchange, Config, Exit, Handler, Peer};
     use std::future::Future;
     use std::net::SocketAddr;
@@ -2611,7 +2637,7 @@ mod read_deadline_tests {
             Duration::from_secs(1),
         )
         .unwrap_or_else(|error| panic!("{error}"));
-        let result = exchange(
+        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _>(
             server,
             config,
             Arc::new(Nop),
@@ -2645,6 +2671,7 @@ mod read_deadline_tests {
 
 #[cfg(test)]
 mod write_prefetch_tests {
+    use super::BUFFERED_WRITE_CHUNK;
     use super::{frame_mut, write_and_prefetch, Exit, ReadAhead};
     use std::pin::Pin;
     use std::task::{Context, Poll};
@@ -2727,9 +2754,14 @@ mod write_prefetch_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn vectored_write_offers_prefix_and_body_within_budget() {
-        let response = vec![7; 12_000];
+        check_chunk_bound::<BUFFERED_WRITE_CHUNK>().await;
+        check_chunk_bound::<{ super::TCP_WRITE_CHUNK }>().await;
+    }
+
+    async fn check_chunk_bound<const CHUNK: usize>() {
+        let response = vec![7; CHUNK + 4_000];
         let mut socket = WriteSpy::default();
-        write_and_prefetch(
+        write_and_prefetch::<CHUNK, _>(
             &mut socket,
             &response,
             Instant::now() + Duration::from_secs(1),
@@ -2741,11 +2773,11 @@ mod write_prefetch_tests {
         .unwrap_or_else(|_| panic!("complete response"));
         assert_eq!(socket.bytes, framed_bytes(&response));
         assert_eq!(socket.offers.len(), 2);
-        assert_eq!(socket.offers.first(), Some(&vec![4, 8 * 1024 - 4]));
+        assert_eq!(socket.offers.first(), Some(&vec![4, CHUNK - 4]));
         assert!(socket
             .offers
             .iter()
-            .all(|offer| offer.iter().sum::<usize>() <= 8 * 1024));
+            .all(|offer| offer.iter().sum::<usize>() <= CHUNK));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -2756,7 +2788,7 @@ mod write_prefetch_tests {
                 first_limit: Some(limit),
                 ..WriteSpy::default()
             };
-            write_and_prefetch(
+            write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
                 &mut socket,
                 &response,
                 Instant::now() + Duration::from_secs(1),
@@ -2782,7 +2814,7 @@ mod write_prefetch_tests {
     #[tokio::test(flavor = "current_thread")]
     async fn vectored_write_supports_empty_body_and_single_slice_writers() {
         let mut empty = WriteSpy::default();
-        write_and_prefetch(
+        write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut empty,
             &[],
             Instant::now() + Duration::from_secs(1),
@@ -2801,7 +2833,7 @@ mod write_prefetch_tests {
             first_slice_only: true,
             ..WriteSpy::default()
         };
-        write_and_prefetch(
+        write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             b"body",
             Instant::now() + Duration::from_secs(1),
@@ -2820,7 +2852,7 @@ mod write_prefetch_tests {
         use tokio::io::AsyncReadExt;
         let (mut writer, mut reader) = tokio::io::duplex(4);
         let response = b"body";
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut writer,
             response,
             Instant::now() + Duration::from_millis(30),
@@ -2911,7 +2943,7 @@ mod write_prefetch_tests {
         // teardown, so measure that cleanup separately from the write deadline.
         let mut ahead = ReadAhead::new();
         let started = Instant::now();
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             b"response-bytes",
             Instant::now() + Duration::from_millis(30),
@@ -2993,7 +3025,7 @@ mod write_prefetch_tests {
             .extend_from_slice(&i32::try_from(body_len).unwrap_or(i32::MAX).to_be_bytes());
         let mut socket = GreedyPrefetch { left: body_len };
         let started = Instant::now();
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             b"response-bytes",
             Instant::now() + Duration::from_millis(40),
@@ -3052,7 +3084,7 @@ mod write_prefetch_tests {
         let mut socket = GreedyAccept;
         let body = vec![7u8; 64 * 1024];
         let started = Instant::now();
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             &body,
             Instant::now() + Duration::from_millis(40),
@@ -3109,7 +3141,7 @@ mod write_prefetch_tests {
         let mut socket = SlowAccept;
         let response = vec![9u8; 40];
         let started = Instant::now();
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             &response,
             Instant::now() + Duration::from_millis(30),
@@ -3201,7 +3233,7 @@ mod write_prefetch_tests {
         let started = Instant::now();
         let result = tokio::time::timeout(
             Duration::from_millis(200),
-            write_and_prefetch(
+            write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
                 &mut socket,
                 b"response",
                 Instant::now() + Duration::from_secs(5),
@@ -3242,7 +3274,7 @@ mod write_prefetch_tests {
         let started = Instant::now();
         let result = tokio::time::timeout(
             Duration::from_millis(200),
-            write_and_prefetch(
+            write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
                 &mut socket,
                 b"response",
                 Instant::now() + Duration::from_secs(5),
@@ -3297,7 +3329,7 @@ mod write_prefetch_tests {
     async fn a_failed_prefetch_does_not_wait_out_the_write() {
         let result = tokio::time::timeout(
             Duration::from_millis(200),
-            write_and_prefetch(
+            write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
                 &mut FailedPrefetch,
                 b"response",
                 Instant::now() + Duration::from_secs(5),
@@ -3316,6 +3348,7 @@ mod write_prefetch_tests {
 
 #[cfg(test)]
 mod handler_deadline_tests {
+    use super::BUFFERED_WRITE_CHUNK;
     use super::{exchange, Config, Exit, Handler, Peer};
     use std::future::Future;
     use std::net::SocketAddr;
@@ -3429,7 +3462,7 @@ mod handler_deadline_tests {
             left: 1024 * 1024,
         };
         let started = Instant::now();
-        let result = exchange(
+        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _>(
             socket,
             config,
             Arc::new(Stuck),
@@ -3527,7 +3560,7 @@ mod handler_deadline_tests {
         .unwrap_or_else(|error| panic!("{error}"));
         let result = tokio::time::timeout(
             Duration::from_millis(200),
-            exchange(
+            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
                 IllegalAfterFrame { phase: 0 },
                 config,
                 Arc::new(Stuck),
@@ -4357,6 +4390,7 @@ mod buffered_read_fairness_control {
 
 #[cfg(test)]
 mod bounded_backpressure_tests {
+    use super::BUFFERED_WRITE_CHUNK;
     use super::{
         frame_mut, new_frame, read_frame_buffered, watch_disconnect, write_and_prefetch, Config,
         Exit, ReadAhead,
@@ -4503,7 +4537,7 @@ mod bounded_backpressure_tests {
         let mut socket = fragmented_prefix_input();
         let mut ahead = ReadAhead::new();
         frame_mut(&mut ahead.bytes).extend_from_slice(&[0, 0]);
-        let result = write_and_prefetch(
+        let result = write_and_prefetch::<BUFFERED_WRITE_CHUNK, _>(
             &mut socket,
             b"reply",
             Instant::now() + Duration::from_millis(50),
