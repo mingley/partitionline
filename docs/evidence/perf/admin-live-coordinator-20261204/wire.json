@@ -1,0 +1,63 @@
+{
+  "bootstrap-local": {
+    "requests_per_call": {
+      "before": {
+        "18v4 3v13 10v6 9v10": 36
+      },
+      "candidate": {
+        "3v13 10v6 9v10": 36
+      },
+      "java": {
+        "10v6 9v9": 36
+      },
+      "published": {
+        "18v4 3v13 10v6 9v10": 36
+      }
+    },
+    "verified_calls": {
+      "before": 36,
+      "candidate": 36,
+      "java": 36,
+      "published": 36
+    },
+    "distinct_offset_fetch_connections": {
+      "before": 36,
+      "candidate": 1,
+      "java": 1,
+      "published": 36
+    }
+  },
+  "source-remote": {
+    "requests_per_call": {
+      "before": {
+        "18v4 3v13 10v6 18v4 9v10": 36
+      },
+      "bootstrap-only": {
+        "3v13 10v6 18v4 9v10": 36
+      },
+      "candidate": {
+        "3v13 10v6 9v10": 36
+      },
+      "java": {
+        "10v6 9v9": 36
+      },
+      "published": {
+        "18v4 3v13 10v6 18v4 9v10": 36
+      }
+    },
+    "verified_calls": {
+      "before": 36,
+      "bootstrap-only": 36,
+      "candidate": 36,
+      "java": 36,
+      "published": 36
+    },
+    "distinct_offset_fetch_connections": {
+      "before": 36,
+      "bootstrap-only": 36,
+      "candidate": 1,
+      "java": 1,
+      "published": 36
+    }
+  }
+}
