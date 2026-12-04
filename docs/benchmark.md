@@ -29,7 +29,15 @@ delivered 97,314 and 1,413,787 records/s. Four-partition scans measured a
 The 69× target for the original readback is 6,598,608 records/s.
 [Fetch results, raw trials and reproduction](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
 
-The consumer readback study compares published Rust 0.2.0, main before
+The 0.2.2 capped consumer comparison measures published 0.2.0, tagged
+0.2.1, the packaged 0.2.2 candidate, Apache Java and native librdkafka.
+On RF1 with 64-record batches and 1 MiB pages the candidate delivered
+3,741,329 verified records/s, versus 2,216,063 for 0.2.1. The report
+includes all eight cells, timeouts, a separate 3,200-scan tail check
+and a fixed-Fetch-version broker comparison on the same histories.
+[Capped consumer rates, broker RPCs, raw data and commands](https://github.com/mingley/partitionline/blob/32bc95ecdb3cb531541d61370a1895f5f37da410/docs/evidence/perf/capped-consumer-20261204/README.md)
+
+The earlier fragmentation study compares published Rust 0.2.0, main before
 the framing fix, the packaged 0.2.1 candidate, Apache Java 4.4.0 and
 native librdkafka 2.16.0. It holds each broker and stored history fixed,
 then holds each reader fixed to compare brokers. On Apache at 64 KiB with

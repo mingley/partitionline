@@ -1,9 +1,11 @@
 # Releases
 
 The next root client candidate is **0.2.2**. The `v0.2.1` tag points to
-`75986193`. Its release workflow passed checks on that revision, then
-crates.io returned HTTP 403 during upload on 4 December 2026. The tag fixes
-the source of that attempt. The capped consumer delivery change is in 0.2.2.
+`75986193`. Its release workflow passed source checks on 4 December 2026.
+The registry reported that it had no Trusted Publishing configuration for
+`mingley/partitionline`. Upload with the workflow's fallback credential then
+returned HTTP 403. Publication requires a working registry authorization.
+The capped consumer delivery change is in 0.2.2.
 [0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
 
 Version 0.2.0 is published. The signed `v0.2.0` tag points to
@@ -46,6 +48,13 @@ topic metrics for the records delivered in that poll. Existing offsets,
 record ordering, pause/resume behavior and buffer limits apply. The upgrade
 requires no API, configuration, broker or protocol-version changes.
 [Changelog](../CHANGELOG.md#022---unreleased)
+
+The 0.2.2 archive completed 240/240 matched scans on Apache and RF1.
+On the RF1 batched 1 MiB history its median reached 3,741,329 verified
+records/s. The independent 200-round comparison still found a higher
+single-record 64 KiB p99 on RF1. The archived measurement includes
+the full Java and native librdkafka comparisons and reproduction commands.
+[0.2.2 performance evidence](https://github.com/mingley/partitionline/blob/32bc95ecdb3cb531541d61370a1895f5f37da410/docs/evidence/perf/capped-consumer-20261204/README.md)
 
 ## 0.2.1 release notes
 

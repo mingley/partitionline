@@ -3,11 +3,19 @@
 Updated 4 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
 The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
-[Patch notes and registry status](RELEASE.md#022-release-notes). The broker and Schema
+[Patch notes and registry status](RELEASE.md) The broker and Schema
 Registry companion are unpublished. The standalone broker serves a plaintext,
 single-node profile.
 
 ## Client
+
+- The 0.2.2 candidate verified all 240 scans in the five-reader comparison
+  and all 1,600 candidate scans in a separate two-reader tail run. On RF1
+  with 64-record batches and 1 MiB pages, it delivered 3,741,329 records/s.
+  Java delivered 2,181,691 and native librdkafka 3,468,017. On RF1 with
+  single-record batches and 64 KiB pages the 200-round candidate p99 was
+  higher than tagged 0.2.1 (6.582 vs 5.649 ms).
+  [Consumer and broker measurements, raw trials and scope](https://github.com/mingley/partitionline/blob/32bc95ecdb3cb531541d61370a1895f5f37da410/docs/evidence/perf/capped-consumer-20261204/README.md)
 
 - The packaged 0.2.1 consumer candidate completed 240/240 verified reads
   on Apache 4.4.0 and Partitionline RF1 after a fragmented-response fix.
