@@ -14,17 +14,20 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
-For consumer group monitoring, the Admin benchmark compares four Rust
-builds with Java on a fixed Apache coordinator. It checks offsets, epochs
-and exact metadata bytes and records API versions independently. For
-64 partitions the candidate delivered 17,098 offsets/s, compared with
-8,165 on the prior main and 30,059 on Java.
-[Group-offset benchmark, raw trials, tails and reproduction](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+To benchmark a Kafka consumer group monitor, use the public Admin
+offset-listing comparison. It fixes Apache Kafka 4.4.0, varies group size
+and coordinator placement, and checks the exact committed data before
+stopping each clock. With 64 partitions, the packaged Rust client and
+Java reached 72,443 and 32,286 offsets/s against a local coordinator, or
+58,416 and 27,065 against a remote RF2 coordinator.
+[Six-cell matrix, p50/p95/p99, wire counts, builds and raw calls](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
-The original RF1 broker goal includes 4,500 external Python assertions.
-On already-delivered Kafka messages those assertions alone took 0.645 ms
-at the median, with 0.682 ms available for the entire target scan.
-[External verifier controls and fresh-history reproduction](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/fetch-delivery-20261204/verifier/README.md)
+The original broker readback now measures 1,097,984 records/s on RF1 and
+494,681 on Apache with fresh, independently verified histories. The goal of
+6,598,608 records/s allows 0.682 ms per scan. Stopping the broker after
+all 4,500 records reached librdkafka's queue left a measured 1.610 ms in
+the external reader. Retain that full clock when comparing broker results.
+[Fresh medians, uncertainty and 768 queued-reader controls](https://github.com/mingley/partitionline/blob/05dcdcbbc335b07bb502e1351e7dd091e6cf8c29/docs/evidence/perf/rf1-reader-queue-20261204/README.md)
 
 For Rust consumer selection, the current 0.2.2 archive adds single-pass
 decoding of ordinary short-key Fetch records. Its independent 6,400-scan

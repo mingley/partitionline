@@ -9,11 +9,13 @@ single-node profile.
 
 ## Client
 
-- On Apache 4.4.0, the packaged `57fd482d` client verified all 720 of
-  its measured group-offset listings across 1, 16 and 64 partitions.
-  The median rate rose 2.09–2.10× over previous main. Java still led by
-  1.76–1.97×. Rust sent two additional requests per healthy listing.
-  [Complete client comparison and wire versions](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+- The 0.2.2 archive's named Admin client reached 2.08–2.24× Apache Java's
+  verified median on six group-offset workloads against Apache Kafka 4.4.0.
+  With 64 partitions the local and remote coordinator rates were 72,443 and
+  58,416 offsets/s. Five clients verified 7,200 timed calls and followed
+  two planned leader moves. The archive had lower p99 in all six cases.
+  A separate source comparison had two higher Rust p99 measurements.
+  [Per-topology rates, tails, wire versions and the six outstanding 69× targets](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
 - At `3c10f71f`, the archive-built Rust client verified all 6,400 attempts
   in an independent comparison with its previous build. Single-record
@@ -102,6 +104,13 @@ single-node profile.
   declares support through v12. [Metadata checks](https://github.com/mingley/partitionline/actions/runs/44648227549)
 
 ## Broker
+
+- In six fresh Java-written histories on each server, RF1 read back
+  1,097,984 verified records/s and Apache 4.4.0 read back 494,681. The
+  paired rate ratio was 2.22× (95% interval 1.67–4.42×). The original
+  external reader took 1.610 ms to return and verify 4,500 already-queued
+  records. The full scan's 69× target allows 0.682 ms.
+  [Fresh comparisons, raw evidence and remaining broker goal](https://github.com/mingley/partitionline/blob/05dcdcbbc335b07bb502e1351e7dd091e6cf8c29/docs/evidence/perf/rf1-reader-queue-20261204/README.md)
 
 - With only one partition journal missing on `e5f31225`, librdkafka 2.16.0
   received offset 0 for a replacement value. The revised operator refused

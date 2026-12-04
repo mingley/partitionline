@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/c6e80dfac2461be7328bcb73ee37dd83c327fbb1/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/3a613b9beabe022d34dd8029d71a32b38586dd76/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -240,11 +240,13 @@ those APIs. To verify a stopped broker backup before restarting it, use
 
 ## Performance
 
-For tools that inspect consumer group lag, the 0.2.2 candidate's
-`Admin::list_all_consumer_group_offsets` verified 17,098 offsets/s on a
-64-partition group. Prior main reached 8,165 and Apache's Java Admin client
-reached 30,059 on the same Kafka 4.4.0 coordinator.
-[Group Admin throughput, latency and wire requests](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+A group-lag monitor can reuse one `Admin` for repeated committed-offset
+reads. On the same 64-partition group, the 0.2.2 candidate verified
+72,443 offsets/s against Java Admin's 32,286 when the Kafka bootstrap
+broker coordinated the group. On two Kafka brokers with a remote group
+coordinator the medians were 58,416 and 27,065. Every call checked the
+offset, leader epoch and complete metadata.
+[Apache 4.4.0 Admin comparison, latency and reproducible workload](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
 The repository includes produce, fetch, and latency benchmarks. For a local
 produce run:
@@ -260,12 +262,11 @@ benchmark guide records acknowledgment settings, warmup, throughput, tails
 and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
-**Compare Kafka brokers.** With the same Java producer and Python verifier,
-the fresh 4,500-record scan measured 1,121,588 records/s on Partitionline RF1
-and 516,383 on Apache Kafka 4.4.0. That is 11.73× the original RF1 rate.
-The 69× target is 6,598,608. The broker matrix also covers other readers,
-Fetch sizes and four-partition catch-up.
-[Broker workloads, API versions and raw results](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+**Compare Kafka brokers.** The original Java-written, Python-verified
+4,500-record workload reached 1,097,984 records/s on Partitionline RF1 and
+494,681 on Apache Kafka 4.4.0 in six fresh rounds. That is 11.48× the
+95,632 records/s Partitionline baseline. The 69× target is 6,598,608.
+[Fresh broker rates, scan latency, reader controls and raw trials](https://github.com/mingley/partitionline/blob/05dcdcbbc335b07bb502e1351e7dd091e6cf8c29/docs/evidence/perf/rf1-reader-queue-20261204/README.md)
 
 **Compare Kafka clients.** On RF1 with single-record batches and 1 MiB pages,
 the 0.2.2 candidate delivered 2,467,404 records/s against the preceding

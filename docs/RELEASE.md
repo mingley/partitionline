@@ -41,14 +41,21 @@ the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
 
-The client now returns successful group offset fetches as soon as their
-coordinator socket cleanup finishes. Listing all offsets moves decoded
-metadata into the result and preserves duplicate, epoch and error
-handling. Applications can use the existing
-`Admin::list_all_consumer_group_offsets` entry point. In 3,600 matched
-calls on Apache 4.4.0, including four Rust builds and Java, the candidate
-achieved 2.09–2.10× the preceding Rust release candidate's median.
-[OffsetFetch versions, exact byte checks, tail latency and native release gate](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+Applications that monitor lag by group can keep one `Admin` and use
+`list_all_consumer_group_offsets` or `list_consumer_group_offsets`.
+For Kafka OffsetFetch v10 the client reuses its authenticated bootstrap
+and at most one remote coordinator, resolving the current topic UUID
+and coordinator for each listing. `Admin::close` closes both. The client
+also avoids copying selected decoded metadata and preserves duplicate,
+epoch and partition-error handling.
+
+On Apache 4.4.0 with 64 committed offsets, the candidate reached 72,443
+verified offsets/s locally and 58,416 with a remote RF2 coordinator.
+Previous main reached 16,752 and 9,407. Java reached 32,286 and 27,065.
+The candidate passed 1,440 measured listings across six workloads. All five
+client processes followed two planned coordinator moves. A separate source
+run had higher Rust p99 than Java in two cells. Both runs used plaintext.
+[Package identity, all five clients, tail latency and protocol qualification](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
 Applications using `Consumer::fetch` or group polling with
 `max.poll.records` receive buffered records more efficiently. The client

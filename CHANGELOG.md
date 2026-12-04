@@ -50,16 +50,15 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
-- Listing all committed offsets for a consumer group indexes references to
-  decoded partitions and moves the selected metadata strings into the result.
-  Repeated topic and partition entries retain the last offset and epoch.
-  Errors on any returned partition still fail the listing.
-  Successful OffsetFetch requests also finish as soon as their coordinator
-  connections have closed and their outstanding dials have been drained.
-  With 64 committed partitions on Apache Kafka 4.4.0, throughput rose
-  from 8,165 to 17,098 verified offsets/s on one Linux host. Apache's
-  Java client reached 30,059.
-  [All group sizes, peer results and tail latencies](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+- A long-lived `Admin` reuses its authenticated bootstrap and up to one remote
+  coordinator when reading named consumer-group offsets with OffsetFetch v10.
+  Each listing resolves fresh topic IDs and coordinator placement. Listing
+  all offsets moves selected decoded metadata into the result and preserves
+  partition errors, last-entry handling and leader epochs. On a 64-partition
+  Apache Kafka 4.4.0 group the packaged client rose from 16,752 to 72,443
+  verified offsets/s locally and from 9,407 to 58,416 on a remote RF2
+  coordinator. Java reached 32,286 and 27,065 in the same comparisons.
+  [Public API throughput, p99, coordinator moves and actual wire requests](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place
