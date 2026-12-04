@@ -726,7 +726,7 @@ impl Store {
         offset: i64,
         remaining: segments::Work,
         dest: &mut Vec<u8>,
-        ahead: Option<journal::ReadAhead<'_>>,
+        ahead: Option<partition::FetchRead<'_>>,
     ) -> Result<(Option<journal::PayloadView>, segments::Work), partition::Error> {
         let Some(log) = log else {
             return Ok((None, segments::Work::default()));

@@ -1047,6 +1047,41 @@ impl Journal {
             .fetch_one_into(first_offset, max_bytes, dest, ahead)
     }
 
+    /// Append the next complete entry already in this Fetch window. A miss
+    /// leaves the cursor and output alone, so normal Fetch can handle an
+    /// interior offset, a partial page, or the next disk window.
+    pub(crate) fn fetch_cached_into(
+        &mut self,
+        window: &mut FetchWindow,
+        offset: u64,
+        end_offset: u64,
+        available: usize,
+        dest: &mut Vec<u8>,
+    ) -> Result<Option<PayloadView>, Error> {
+        let Some(index) = self.inner.index.get(window.next_index) else {
+            return Ok(None);
+        };
+        let len = index.payload_len as usize;
+        if index.first_offset != offset || index.next_offset > end_offset || len > available {
+            return Ok(None);
+        }
+        let Some(bytes) = window.entry(index) else {
+            return Ok(None);
+        };
+        if let Err(error) = append_window_entry(bytes, index, self.inner.limits, dest) {
+            self.inner.read_pos = None;
+            self.inner.length_ok = false;
+            self.inner.poisoned = true;
+            return Err(error);
+        }
+        window.next_index += 1;
+        Ok(Some(PayloadView {
+            first_offset: offset,
+            record_count: index.record_count,
+            len,
+        }))
+    }
+
     /// Configured first logical offset.
     pub fn base_offset(&self) -> u64 {
         self.inner.base_offset
@@ -1099,6 +1134,8 @@ struct Index {
     payload_len: u32,
     record_count: u32,
     checksum: u32,
+    // Set by write_planned before publication, or read from a verified header.
+    header_checksum: u32,
 }
 struct Staged {
     index: Index,
@@ -1373,6 +1410,7 @@ fn parse_header(
         payload_len: u32_at(header, 8),
         record_count: count,
         checksum: u32_at(header, 24),
+        header_checksum: u32_at(header, 28),
     })
 }
 fn has_later_header(bytes: &[u8], expected_next: u64, limits: Limits) -> bool {
@@ -1798,6 +1836,7 @@ impl<S: Storage> Engine<S> {
             payload_len: payload.len() as u32,
             record_count,
             checksum,
+            header_checksum: 0,
         };
         Ok((index, file_bytes))
     }
@@ -1811,7 +1850,7 @@ impl<S: Storage> Engine<S> {
         self.length_ok = true;
         Ok(())
     }
-    fn write_planned(&mut self, index: Index, payload: &[u8]) -> Result<(), Error> {
+    fn write_planned(&mut self, index: &mut Index, payload: &[u8]) -> Result<(), Error> {
         // `index.position` is the committed end, or the end of an earlier
         // grouped write that is not published yet. Either way it is the
         // length this handle last left on disk.
@@ -1821,7 +1860,8 @@ impl<S: Storage> Engine<S> {
         self.read_pos = None;
         self.length_ok = false;
         self.storage.seek(SeekFrom::Start(index.position))?;
-        let header = entry_header(index);
+        let header = entry_header(*index);
+        index.header_checksum = u32_at(&header, 28);
         write_two(&mut self.storage, &header, payload)?;
         // `file_bytes` stays at the last commit while grouped writes extend
         // the staged tail. The cursor has to follow this write, or the next
@@ -1850,9 +1890,9 @@ impl<S: Storage> Engine<S> {
         payload: &[u8],
         checksum: u32,
     ) -> Result<Append, Error> {
-        let (index, file_bytes) = self.plan(record_count, payload, checksum, false)?;
+        let (mut index, file_bytes) = self.plan(record_count, payload, checksum, false)?;
         let result = (|| {
-            self.write_planned(index, payload)?;
+            self.write_planned(&mut index, payload)?;
             self.storage.synchronize()?;
             Ok(())
         })();
@@ -1872,7 +1912,7 @@ impl<S: Storage> Engine<S> {
         checksum: u32,
         extend: bool,
     ) -> Result<(), Error> {
-        let (index, file_bytes) = self.plan(record_count, payload, checksum, extend)?;
+        let (mut index, file_bytes) = self.plan(record_count, payload, checksum, extend)?;
         #[cfg(test)]
         if self.staged.len() == self.staged.capacity()
             && STAGED_RESERVE_TEST_ERROR.with(|failure| failure.replace(false))
@@ -1891,7 +1931,7 @@ impl<S: Storage> Engine<S> {
                 self.staged.capacity(),
             )));
         });
-        if let Err(error) = self.write_planned(index, payload) {
+        if let Err(error) = self.write_planned(&mut index, payload) {
             self.poisoned = true;
             return Err(error);
         }
@@ -2067,8 +2107,8 @@ impl<S: Storage> Engine<S> {
         dest: &mut Vec<u8>,
         ahead: ReadAhead<'_>,
     ) -> Result<(), Error> {
-        if let Some(mut entry) = ahead.window.entry(index) {
-            return read_indexed_entry(&mut entry, index, self.limits, dest);
+        if let Some(entry) = ahead.window.entry(index) {
+            return append_window_entry(entry, index, self.limits, dest);
         }
         // Bound both the physical read (including headers) and the payload and
         // entry counts the Fetch is still allowed to visit.
@@ -2091,8 +2131,11 @@ impl<S: Storage> Engine<S> {
         read_exact_into(&mut self.storage, &mut ahead.window.bytes, len)?;
         ahead.window.position = index.position;
         self.read_pos = Some(index.position + len as u64);
-        let mut bytes = ahead.window.bytes.as_slice();
-        read_indexed_entry(&mut bytes, index, self.limits, dest)
+        let entry = ahead
+            .window
+            .entry(index)
+            .ok_or_else(|| corrupt(index.position, Corruption::Length))?;
+        append_window_entry(entry, index, self.limits, dest)
     }
 
     fn seek_index(&mut self, position: u64) -> Result<(), Error> {
@@ -2115,7 +2158,7 @@ impl<S: Storage> Engine<S> {
     }
 }
 
-// A memory window and a direct file read use exactly the same integrity checks.
+// Direct disk reads and memory windows share the header and payload checks.
 fn read_indexed_entry(
     source: &mut impl Read,
     index: &Index,
@@ -2124,15 +2167,53 @@ fn read_indexed_entry(
 ) -> Result<(), Error> {
     let mut header = [0; ENTRY_HEADER];
     require_read(source, &mut header)?;
-    let parsed = parse_header(&header, index.first_offset, index.position, limits)?;
-    if parsed != *index {
-        return Err(corrupt(index.position, Corruption::EntryHeader));
-    }
+    check_indexed_header(&header, index, limits)?;
     let mark = dest.len();
     read_exact_into(source, dest, index.payload_len as usize)?;
-    if crc32c::crc32c(&dest[mark..]) != index.checksum {
+    check_indexed_payload(&dest[mark..], index)
+}
+
+fn check_indexed_header(
+    header: &[u8; ENTRY_HEADER],
+    index: &Index,
+    limits: Limits,
+) -> Result<(), Error> {
+    // The complete header, including its CRC, was verified during recovery
+    // or generated by this writer. Match every on-disk byte to that index.
+    if header[..8] != ENTRY_MAGIC[..]
+        || u32_at(header, 8) != index.payload_len
+        || u64_at(header, 12) != index.first_offset
+        || u32_at(header, 20) != index.record_count
+        || u32_at(header, 24) != index.checksum
+        || u32_at(header, 28) != index.header_checksum
+    {
+        parse_header(header, index.first_offset, index.position, limits)?;
+        return Err(corrupt(index.position, Corruption::EntryHeader));
+    }
+    Ok(())
+}
+
+fn check_indexed_payload(payload: &[u8], index: &Index) -> Result<(), Error> {
+    if crc32c::crc32c(payload) != index.checksum {
         return Err(corrupt(index.position, Corruption::PayloadChecksum));
     }
+    Ok(())
+}
+
+fn append_window_entry(
+    bytes: &[u8],
+    index: &Index,
+    limits: Limits,
+    dest: &mut Vec<u8>,
+) -> Result<(), Error> {
+    let (header, payload) = bytes
+        .split_first_chunk::<ENTRY_HEADER>()
+        .ok_or_else(|| corrupt(index.position, Corruption::Length))?;
+    check_indexed_header(header, index, limits)?;
+    check_indexed_payload(payload, index)?;
+    dest.try_reserve(payload.len())
+        .map_err(|_| Error::AllocationFailed)?;
+    dest.extend_from_slice(payload);
     Ok(())
 }
 
@@ -2750,6 +2831,29 @@ mod tests {
     }
 
     #[test]
+    fn indexed_header_matches_all_bytes_written_and_recovered() -> Result<(), Error> {
+        let mut written = engine(11)?;
+        written.append(2, b"records")?;
+        let index = written.index[0];
+        let (reopened, _) = Engine::recover(written.storage, 11, Limits::default())?;
+        let header = entry_header(index);
+        for expected in [index, reopened.index[0]] {
+            check_indexed_header(&header, &expected, Limits::default())?;
+            for i in 0..header.len() {
+                let mut changed = header;
+                changed[i] ^= 1;
+                assert!(check_indexed_header(&changed, &expected, Limits::default()).is_err());
+                if i < 28 {
+                    let crc = crc32c::crc32c(&changed[..28]);
+                    changed[28..].copy_from_slice(&crc.to_be_bytes());
+                    assert!(check_indexed_header(&changed, &expected, Limits::default()).is_err());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn fetch_window_validates_each_header_and_payload_before_delivery() -> Result<(), Error> {
         for damaged_byte in [0, ENTRY_HEADER] {
             let mut log = engine(0)?;
@@ -3082,6 +3186,7 @@ mod tests {
             payload_len: u32::MAX,
             record_count: 1,
             checksum: 0,
+            header_checksum: 0,
         }));
         let storage = Faults::new(bytes);
         let truncations = storage.truncations.clone();
@@ -3133,6 +3238,7 @@ mod tests {
             payload_len: 1,
             record_count: 1,
             checksum: crc32c::crc32c(b"x"),
+            header_checksum: 0,
         }));
         bytes.push(b'x');
         assert!(matches!(

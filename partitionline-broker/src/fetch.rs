@@ -448,7 +448,8 @@ impl Budget {
         log: Option<produce::OpenLog>,
         offset: i64,
         dest: &mut Vec<u8>,
-        window: Option<(&mut journal::FetchWindow, usize)>,
+        window: Option<(&mut journal::FetchWindow, usize, i64)>,
+        active: &impl Fn() -> Result<(), Error>,
     ) -> Result<Result<Option<journal::PayloadView>, i16>, Error> {
         if self.entries == 0 || self.bytes == 0 {
             return Err(Error::ScanLimit);
@@ -457,9 +458,22 @@ impl Budget {
             bytes: self.bytes,
             entries: self.entries,
         };
-        let ahead =
-            window.map(|(window, bytes)| window.bounded(bytes.min(self.bytes), self.entries));
-        let (view, work) = match store.read_entry_at(log, offset, remaining, dest, ahead) {
+        let mut stopped = None;
+        let mut keep_reading = || {
+            stopped = active().err();
+            stopped.is_none()
+        };
+        let ahead = window.map(|(window, maximum, watermark)| partition::FetchRead {
+            window,
+            maximum,
+            watermark,
+            keep_reading: &mut keep_reading,
+        });
+        let result = store.read_entry_at(log, offset, remaining, dest, ahead);
+        if let Some(error) = stopped {
+            return Err(error);
+        }
+        let (view, work) = match result {
             Ok(value) => value,
             Err(partition::Error::Storage(journal::Error::FetchBudgetExceeded)) => {
                 return Err(Error::ScanLimit)
@@ -904,6 +918,7 @@ pub(crate) fn process(
                                 cursor,
                                 &mut scan_buf,
                                 None,
+                                &active,
                             )? {
                                 Err(code) => {
                                     error = code;
@@ -1012,7 +1027,8 @@ pub(crate) fn process(
                         position,
                         cursor,
                         &mut out.bytes,
-                        Some((&mut window, available)),
+                        Some((&mut window, available, watermark)),
+                        &active,
                     )? {
                         Err(code) => {
                             error = storage_code(code, key, version);
@@ -1038,6 +1054,18 @@ pub(crate) fn process(
                         let (checked, next) =
                             stored_records(payload, loaded.first_offset, loaded.record_count)?;
                         entry_next = next;
+                        // Storage checked the range of every batch. With both ends
+                        // visible and all bytes inside the page, keep the whole span.
+                        if checked.first_offset() == Some(cursor)
+                            && entry_next <= watermark
+                            && payload.len() <= available
+                        {
+                            active()?;
+                            part_bytes += payload.len();
+                            record_bytes += payload.len();
+                            cursor = entry_next;
+                            continue;
+                        }
                         let mut at = 0usize;
                         for batch in checked.batches() {
                             active()?;

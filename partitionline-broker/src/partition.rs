@@ -186,6 +186,14 @@ pub struct Append {
     pub batch_count: usize,
 }
 
+/// Bounds for visiting adjacent journal entries already present in one Fetch.
+pub(crate) struct FetchRead<'a> {
+    pub(crate) window: &'a mut journal::FetchWindow,
+    pub(crate) maximum: usize,
+    pub(crate) watermark: i64,
+    pub(crate) keep_reading: &'a mut dyn FnMut() -> bool,
+}
+
 /// An exclusively owned journal whose complete payloads are validated batches.
 pub struct Partition {
     journal: Backend,
@@ -630,24 +638,27 @@ impl Partition {
         };
         i64::try_from(offset).map_err(|_| Error::OffsetOverflow)
     }
-    /// Append one kept payload onto `dest`.
-    ///
-    /// Monolithic logs and rolling generations read into `dest`. On failure
-    /// `dest` is restored.
+    /// Append the containing entry. Ordinary Fetch may also take complete,
+    /// contiguous entries from the same disk window. Report the physical work
+    /// for every entry and restore the original destination on failure.
     pub(crate) fn read_into(
         &mut self,
         offset: i64,
         maximum: usize,
         remaining: segments::Work,
         dest: &mut Vec<u8>,
-        ahead: Option<journal::ReadAhead<'_>>,
+        mut ahead: Option<FetchRead<'_>>,
     ) -> Result<(Option<journal::PayloadView>, segments::Work), Error> {
         self.check_alive()?;
         let offset = u64::try_from(offset).map_err(|_| Error::OffsetOverflow)?;
         let mark = dest.len();
-        let loaded = match &mut self.journal {
+        let (first, mut work) = match &mut self.journal {
             Backend::Journal(log) => {
-                let view = log.fetch_one_into(offset, maximum, dest, ahead)?;
+                let read = ahead.as_mut().map(|read| {
+                    read.window
+                        .bounded(read.maximum.min(remaining.bytes), remaining.entries)
+                });
+                let view = log.fetch_one_into(offset, maximum, dest, read)?;
                 let work = view.map_or(segments::Work::default(), |view| segments::Work {
                     bytes: view.len,
                     entries: 1,
@@ -658,22 +669,64 @@ impl Partition {
                 log.read_one_into(offset, maximum, remaining.bytes, remaining.entries, dest)?
             }
         };
-        if let Some(view) = loaded.0 {
-            let payload = match dest.get(mark..) {
-                Some(payload) if payload.len() == view.len => payload,
-                _ => {
-                    dest.truncate(mark);
-                    self.poisoned = true;
-                    return Err(Error::CorruptPayload);
-                }
-            };
-            if let Err(error) = self.check_view(view.first_offset, view.record_count, payload) {
+        let Some(mut view) = first else {
+            return Ok((None, work));
+        };
+        let checked = dest
+            .get(mark..)
+            .filter(|payload| payload.len() == view.len)
+            .ok_or(Error::CorruptPayload)
+            .and_then(|payload| self.check_view(view.first_offset, view.record_count, payload));
+        let mut next = match checked {
+            Ok(next) => next,
+            Err(error) => {
                 dest.truncate(mark);
                 self.poisoned = true;
                 return Err(error);
             }
+        };
+        let (Backend::Journal(log), Some(read)) = (&mut self.journal, ahead) else {
+            return Ok((Some(view), work));
+        };
+        // An interior first offset requires batch selection by the caller.
+        if view.first_offset != offset {
+            return Ok((Some(view), work));
         }
-        Ok(loaded)
+        let available = read.maximum.min(remaining.bytes);
+        let end = u64::try_from(read.watermark)
+            .unwrap_or(0)
+            .min(offset.saturating_add(u64::from(u32::MAX)));
+        let entry_limit = maximum.saturating_sub(std::mem::size_of::<journal::Entry>());
+        let result = (|| -> Result<(), Error> {
+            while next < end && view.len < available && work.entries < remaining.entries {
+                if !(read.keep_reading)() {
+                    break;
+                }
+                let from = dest.len();
+                let space = (available - view.len).min(entry_limit);
+                let Some(entry) = log.fetch_cached_into(read.window, next, end, space, dest)?
+                else {
+                    break;
+                };
+                next = Self::check_fetched_slice(
+                    self.record_limits,
+                    entry.first_offset,
+                    entry.record_count,
+                    &dest[from..],
+                )?;
+                view.record_count += entry.record_count;
+                view.len += entry.len;
+                work.entries += 1;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            dest.truncate(mark);
+            self.poisoned = true;
+            return Err(error);
+        }
+        work.bytes = view.len;
+        Ok((Some(view), work))
     }
 
     fn check_view(
@@ -685,7 +738,7 @@ impl Partition {
         if matches!(&self.journal, Backend::Segments(log) if log.sparse_at(first_offset)) {
             self.check_sparse_slice(first_offset, record_count, payload)
         } else {
-            self.check_fetched_slice(first_offset, record_count, payload)
+            Self::check_fetched_slice(self.record_limits, first_offset, record_count, payload)
         }
     }
 
@@ -745,17 +798,22 @@ impl Partition {
     /// Append and recovery already walked the records. A later fetch only
     /// checks that the declared bases still form that assigned range.
     fn check_fetched_entry(&self, entry: &journal::Entry) -> Result<u64, Error> {
-        self.check_fetched_slice(entry.first_offset, entry.record_count, &entry.payload)
+        Self::check_fetched_slice(
+            self.record_limits,
+            entry.first_offset,
+            entry.record_count,
+            &entry.payload,
+        )
     }
 
     fn check_fetched_slice(
-        &self,
+        limits: records::Limits,
         first_offset: u64,
         record_count: u32,
         payload: &[u8],
     ) -> Result<u64, Error> {
-        let framed = records::framed_assignment(payload, self.record_limits)
-            .map_err(|_| Error::CorruptPayload)?;
+        let framed =
+            records::framed_assignment(payload, limits).map_err(|_| Error::CorruptPayload)?;
         if framed.record_count() != record_count as usize {
             return Err(Error::CorruptPayload);
         }
@@ -858,6 +916,166 @@ mod tests {
         assert_eq!(records::record_visits(), 0);
         drop(part);
         let _ = std::fs::remove_file(path);
+        Ok(())
+    }
+
+    #[test]
+    fn flat_fetch_window_respects_each_entry_and_restores_output_on_failure(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let path = std::env::temp_dir().join(format!(
+            "pl-fetch-span-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let (mut part, _) = Partition::open(
+            &path,
+            0,
+            journal::Limits::default(),
+            records::Limits::default(),
+        )?;
+        let one = include_bytes!("../tests/fixtures/records/valid-basic.bin");
+        let multi = include_bytes!("../tests/fixtures/records/valid-multiple-batches.bin");
+        part.append(one)?;
+        part.append(multi)?;
+        let second_end = path.metadata()?.len();
+        part.append(one)?;
+        let maximum = 64 * 1024;
+        let expected = part.fetch(0, 3, maximum)?;
+        let first_two = one.len() + multi.len();
+        for (start, page, bytes, entries, watermark, active, kept) in [
+            (0, maximum, maximum, 3, 6, true, 0..3),
+            (0, maximum, maximum, 2, 6, true, 0..2),
+            (0, maximum, first_two - 1, 3, 6, true, 0..1),
+            (0, first_two, maximum, 3, 6, true, 0..2),
+            (0, 0, maximum, 3, 6, true, 0..1),
+            (0, maximum, maximum, 3, 3, true, 0..1),
+            (0, maximum, maximum, 3, 6, false, 0..1),
+            (2, maximum, maximum, 3, 6, true, 1..2),
+        ] {
+            let mut dest = vec![7];
+            let mut window = journal::FetchWindow::default();
+            let (view, work) = part.read_into(
+                start,
+                maximum,
+                segments::Work { bytes, entries },
+                &mut dest,
+                Some(FetchRead {
+                    window: &mut window,
+                    maximum: page,
+                    watermark,
+                    keep_reading: &mut || active,
+                }),
+            )?;
+            let view = view.ok_or("missing Fetch data")?;
+            let selected = &expected[kept];
+            let payload = selected
+                .iter()
+                .flat_map(|entry| entry.payload.iter().copied())
+                .collect::<Vec<_>>();
+            assert_eq!(dest[0], 7);
+            assert_eq!(&dest[1..], payload);
+            assert_eq!(view.first_offset, selected[0].first_offset);
+            assert_eq!(
+                view.record_count,
+                selected.iter().map(|entry| entry.record_count).sum::<u32>()
+            );
+            assert_eq!(view.len, payload.len());
+            assert_eq!(
+                work,
+                segments::Work {
+                    entries: selected.len(),
+                    bytes: payload.len()
+                }
+            );
+        }
+
+        // Damage the second entry after open. Its header and logical range
+        // still match. A failed multi-entry read must discard the first entry.
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path)?;
+        file.seek(SeekFrom::Start(second_end - 1))?;
+        let last = expected[1].payload.last().ok_or("empty second entry")?;
+        file.write_all(&[last ^ 1])?;
+        drop(file);
+        let mut dest = vec![7];
+        let mut window = journal::FetchWindow::default();
+        assert!(matches!(
+            part.read_into(
+                0,
+                maximum,
+                segments::Work {
+                    bytes: maximum,
+                    entries: 3
+                },
+                &mut dest,
+                Some(FetchRead {
+                    window: &mut window,
+                    maximum,
+                    watermark: 6,
+                    keep_reading: &mut || true
+                })
+            ),
+            Err(Error::Storage(journal::Error::Corrupt {
+                kind: journal::Corruption::PayloadChecksum,
+                ..
+            }))
+        ));
+        assert_eq!(dest, [7]);
+        assert!(part.is_poisoned());
+        drop(part);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn flat_fetch_window_checks_the_assignment_of_each_checksummed_entry(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let path = std::env::temp_dir().join(format!(
+            "pl-fetch-span-offset-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let (mut part, _) = Partition::open(
+            &path,
+            0,
+            journal::Limits::default(),
+            records::Limits::default(),
+        )?;
+        let mut payload = include_bytes!("../tests/fixtures/records/valid-basic.bin").to_vec();
+        part.append(&payload)?;
+        payload[..8].copy_from_slice(&9i64.to_be_bytes());
+        let Backend::Journal(log) = &mut part.journal else {
+            return Err("expected flat journal".into());
+        };
+        log.append(1, &payload)?;
+        let maximum = 4096;
+        let mut dest = vec![7];
+        let mut window = journal::FetchWindow::default();
+        let result = part.read_into(
+            0,
+            maximum,
+            segments::Work {
+                entries: 2,
+                bytes: maximum,
+            },
+            &mut dest,
+            Some(FetchRead {
+                window: &mut window,
+                maximum,
+                watermark: 2,
+                keep_reading: &mut || true,
+            }),
+        );
+        assert!(matches!(result, Err(Error::CorruptPayload)));
+        assert_eq!(dest, [7]);
+        assert!(part.is_poisoned());
+        drop(part);
+        std::fs::remove_file(path)?;
         Ok(())
     }
 
