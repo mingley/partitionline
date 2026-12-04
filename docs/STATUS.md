@@ -16,6 +16,10 @@ single-node profile.
   two planned leader moves. The archive had lower p99 in all six cases.
   A separate source comparison had two higher Rust p99 measurements.
   [Per-topology rates, tails, wire versions and the six outstanding 69× targets](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
+- Over Kafka SASL_SSL/PLAIN, the renewed client reached 2.10–2.34× Java
+  at the median after idle and 28.09–30.72× the separate 0.2.0 pins.
+  At 16 partitions Rust took 20.97 ms at p99 and Java took 14.06 ms.
+  [Session renewal, matched rates and remaining targets](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
 
 - At `3c10f71f`, the archive-built Rust client verified all 6,400 attempts
   in an independent comparison with its previous build. Single-record

@@ -22,6 +22,12 @@ Java reached 72,443 and 32,286 offsets/s against a local coordinator, or
 58,416 and 27,065 against a remote RF2 coordinator.
 [Six-cell matrix, p50/p95/p99, wire counts, builds and raw calls](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
+The authenticated comparison expires the Kafka SASL session after 3.5
+seconds and resumes a lag monitor after five seconds idle. Rust reached
+39,866 vs Java's 17,017 offsets/s at 64 partitions. The matrix includes
+the three predeclared 69× goals, tail losses and plaintext controls.
+[Reproduce Kafka SASL_SSL Admin latency and connection counts](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
+
 The original broker readback now measures 1,097,984 records/s on RF1 and
 494,681 on Apache with fresh, independently verified histories. The goal of
 6,598,608 records/s allows 0.682 ms per scan. Stopping the broker after

@@ -57,6 +57,15 @@ client processes followed two planned coordinator moves. A separate source
 run had higher Rust p99 than Java in two cells. Both runs used plaintext.
 [Package identity, all five clients, tail latency and protocol qualification](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
+Idle and authenticated group monitors keep the newly negotiated bootstrap
+connection after renewal. A five-second idle period on Kafka SASL_SSL with
+a 3.5-second SASL session previously led to 60 bootstrap connections over
+30 later calls. The candidate made zero additional connections during
+those calls. At 64 partitions it verified 39,866 offsets/s versus 3,861
+on the preceding main and 17,017 on Java. Java had lower p99 at 16
+partitions. Remote plaintext p99 still warrants a larger repeat.
+[Reproduce the archive, expired-session workload and socket counts](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
+
 Applications using `Consumer::fetch` or group polling with
 `max.poll.records` receive buffered records more efficiently. The client
 moves consecutive records from the same partition together and charges

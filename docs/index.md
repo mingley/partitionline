@@ -4,7 +4,7 @@ Partitionline is a Rust client for Apache Kafka. This repository also contains
 an experimental Kafka server and a Schema Registry companion. Start with
 the [working local example](../README.md#run-the-client-and-broker-locally),
 the [client and broker support matrix](support.md) or the
-[current work plan](https://github.com/mingley/partitionline/blob/3a613b9beabe022d34dd8029d71a32b38586dd76/docs/plan/next-work.md).
+[current work plan](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md).
 
 ## Use the Rust Kafka client
 
@@ -12,6 +12,7 @@ the [client and broker support matrix](support.md) or the
 | --- | --- |
 | Produce, fetch or join a consumer group | [Examples](../README.md#produce) and [published API reference](https://docs.rs/partitionline) |
 | Inspect committed group offsets and benchmark a lag monitor | [Public Admin methods, measured throughput and latency](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md) |
+| Benchmark a Kafka Admin lag monitor after SASL or TLS reconnect | [Authenticated offset listing, TCP connections, p99 and raw attempts](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md) |
 | Configure batching, commits, transactions or retries | [Configuration and troubleshooting](guide.md) |
 | Port an existing application | [rust-rdkafka migration](migrate-from-rdkafka.md) or [Java client API crosswalk](https://github.com/mingley/partitionline/blob/518531792adc25a909727f7d08c036f0c6cf8460/src/lib.rs#L165) |
 | Understand delivery, memory and cancellation | [Resource contract](resource-contract.md), [error categories](api-stability.md) and [client design](design.md) |
@@ -35,7 +36,7 @@ acceptance criteria. `tests/conformance/features.json` records behavior by
 feature. Follow an evidence link for the source, version, peer and test
 profile behind a result. Readers using a published crate can find newer work
 through `AGENTS.md` on the [repository's default branch](https://github.com/mingley/partitionline).
-[Work plan](https://github.com/mingley/partitionline/blob/3a613b9beabe022d34dd8029d71a32b38586dd76/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/3a613b9beabe022d34dd8029d71a32b38586dd76/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
+[Work plan](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
 
 - **Current results and open production gates.** [Status](STATUS.md) and [roadmap](ROADMAP.md)
 - **Compare Kafka performance.** Find Rust 0.2.2, Java and librdkafka consumer throughput on Apache and RF1, repeated scan tails, verified RF1 readback, group-offset Admin calls and acknowledged producer comparisons. [Client and broker benchmarks](benchmark.md#reproduce-the-client-and-broker-comparisons) · [Measurement rules](benchmark-contract.md)

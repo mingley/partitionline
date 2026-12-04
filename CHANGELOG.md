@@ -59,6 +59,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   verified offsets/s locally and from 9,407 to 58,416 on a remote RF2
   coordinator. Java reached 32,286 and 27,065 in the same comparisons.
   [Public API throughput, p99, coordinator moves and actual wire requests](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
+- Keep the freshly authenticated bootstrap connection and its negotiated API
+  versions after an idle or SASL session expires during a named v10 offset
+  listing. Later calls reuse it while continuing to resolve current metadata.
+  On Apache 4.4.0 RF2 the 64-partition median rose from 3,861 to 39,866
+  verified offsets/s. Java reached 17,017.
+  [SASL_SSL reproduction, throughput and tails](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
 
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place

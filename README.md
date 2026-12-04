@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/3a613b9beabe022d34dd8029d71a32b38586dd76/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -247,6 +247,12 @@ broker coordinated the group. On two Kafka brokers with a remote group
 coordinator the medians were 58,416 and 27,065. Every call checked the
 offset, leader epoch and complete metadata.
 [Apache 4.4.0 Admin comparison, latency and reproducible workload](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
+
+For a monitor using SASL/PLAIN over TLS, the client reconnects after an idle
+period and reuses the newly authenticated sockets. With 64 committed
+offsets on two Apache brokers, the candidate verified 39,866 offsets/s
+and Java verified 17,017. Java had lower p99 at 16 partitions.
+[Kafka Admin over TLS, tail latency and reproduction commands](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
 
 The repository includes produce, fetch, and latency benchmarks. For a local
 produce run:
