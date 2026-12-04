@@ -57,6 +57,10 @@ tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "rt-multi-
 [dev-dependencies]
 tokio = { version = "1.53.3", features = ["fs", "test-util"] }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
