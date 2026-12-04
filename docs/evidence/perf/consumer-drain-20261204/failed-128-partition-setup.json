@@ -1,0 +1,13 @@
+{
+  "operator_sha256": "0114d1bd882addd82d11fbed1e420454461f6715d7a1b7710d33d1dbd0f8ea19",
+  "requested_partitions": 128,
+  "requested_records_per_partition": 256,
+  "records_per_batch": 64,
+  "preexisting_partition_stores": 2,
+  "rf1_journals_after_stop": 64,
+  "rf1_new_journals": 62,
+  "apache_partition_directories": 128,
+  "producer_error": "KafkaError{code=KAFKA_STORAGE_ERROR,val=56,str=\"Broker: Disk error when trying to access log file on disk\"}",
+  "first_reported_partition": 108,
+  "rf1_exited_normally": true
+}

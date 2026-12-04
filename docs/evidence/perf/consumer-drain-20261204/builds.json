@@ -1,0 +1,48 @@
+{
+  "crate_version": {
+    "published": "0.2.0",
+    "before": "0.2.2 candidate",
+    "candidate": "0.2.2 candidate"
+  },
+  "git": {
+    "published": {
+      "sha1": "87eb1b824c97943207d3de36c6683402fe52d316"
+    },
+    "before": {
+      "sha1": "cf8995b5d3ac75bb9c2c4b325ed308dbc6b80d9d"
+    },
+    "candidate": {
+      "sha1": "2aa631ff2f92a46b8703a0ac34f538d598494a6b"
+    }
+  },
+  "archive_sha256": {
+    "published": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+    "before": "db46925b35152ce511c088f864700ad06b30187c4ea4acbe9400fedae5792511",
+    "candidate": "cf2ffacf658ce616d4a24b68f2a89aa66cde9914cfd1ce171a1856958cf62c49"
+  },
+  "artifact_sha256": {
+    "published": "55c90eb58c0e34d16d527ad81e5b2dae014ddb2e70c17d03fd9bc965632f61fb",
+    "before": "61e4f92e7eaa680eedb994d53a64cdba8e033e8e4a4a037a2e5151c6731a23e2",
+    "candidate": "61e4f92e7eaa680eedb994d53a64cdba8e033e8e4a4a037a2e5151c6731a23e2",
+    "multi-published": "fac0b64c7d89b4c048b2702825e0206613feb32f99c8cf4e38e8e309728e03b1",
+    "multi-before": "9b8b85649d59dd0c6f9395969a31f949bc92c9755866de2698f5a6b1dbafe92d",
+    "multi-candidate": "9b8b85649d59dd0c6f9395969a31f949bc92c9755866de2698f5a6b1dbafe92d",
+    "pause": "d89f413c8cc68598e5a92987e69326b90fb4f004d4555867c3c021fc04bf4f18"
+  },
+  "java_multipart_class_sha256": "ad7fce41ef13a8568c2df857d1504124f44531f24a81d457c6047cd8a8295dbb",
+  "java_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+  "java": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+  "machine": "x86_64",
+  "kernel": "6.18.64",
+  "rust_profile": "Each locked crate built as a release example using its packaged manifest and Cargo.lock. Same public Rust source per history.",
+  "untimed_counting_readers": {
+    "before": "1e1da1f7a9c2f7749aaa5e03fe11c8c89aa19c4d2b1398c28b5b78ff9ce72e05",
+    "candidate": "60a6b6e0f34907ddf9809cc32c6ecec3fdb0a9f1d803faf6a9ba6913ffa3bdd1"
+  },
+  "release_settings": {
+    "lto": "thin",
+    "codegen-units": 1
+  }
+}
