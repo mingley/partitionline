@@ -9185,6 +9185,8 @@ async fn stable_sorted_indexes(
     let chunk = 8 * 1024;
     let mut order = Vec::with_capacity(len);
     let mut ordered_runs = true;
+    let mut reversed_runs = true;
+    let mut previous_first = None;
     for start in (0..len).step_by(chunk) {
         let end = start.saturating_add(chunk).min(len);
         let previous = order.last().copied();
@@ -9194,6 +9196,11 @@ async fn stable_sorted_indexes(
             if let (Some(left), Some(&right)) = (previous, part.first()) {
                 ordered_runs = ordered_runs && !cmp(right, left).is_lt();
             }
+            if let (Some(left), Some(&right)) = (previous_first, part.last()) {
+                // A tie across runs must retain the original run order.
+                reversed_runs = reversed_runs && cmp(right, left).is_lt();
+            }
+            previous_first = part.first().copied();
         }
         if end - start == chunk {
             tokio::task::yield_now().await;
@@ -9201,6 +9208,16 @@ async fn stable_sorted_indexes(
     }
     if ordered_runs {
         return order;
+    }
+    if reversed_runs {
+        let mut sorted = Vec::with_capacity(len);
+        for run in order.chunks(chunk).rev() {
+            sorted.extend_from_slice(run);
+            if run.len() == chunk {
+                tokio::task::yield_now().await;
+            }
+        }
+        return sorted;
     }
     let mut width = chunk;
     while width < order.len() {
@@ -9312,9 +9329,14 @@ async fn write_subscription_cooperative(
         for (topic, parts) in &by_topic {
             buf::put_classic_nullable_string(buf, Some(*topic))?;
             buf::put_array_len(buf, false, Some(parts.len()))?;
-            for partition in parts {
-                buf.put_i32(*partition);
-                walked += 1;
+            let mut remaining = parts.as_slice();
+            while !remaining.is_empty() {
+                let (batch, rest) = remaining.split_at(remaining.len().min(8 * 1024 - walked));
+                for partition in batch {
+                    buf.put_i32(*partition);
+                }
+                remaining = rest;
+                walked += batch.len();
                 if walked == 8 * 1024 {
                     walked = 0;
                     tokio::task::yield_now().await;
@@ -10011,14 +10033,13 @@ mod tests {
     #[tokio::test]
     async fn cooperative_index_order_preserves_ties_across_runs() {
         let len = 2 * 8192 + 3;
-        for reverse_middle in [false, true] {
-            let key = |index: usize| {
-                let block = index / 8192;
-                if reverse_middle && block == 1 {
-                    0
-                } else {
-                    index / 3
-                }
+        for shape in 0..4 {
+            let key = |index: usize| match shape {
+                0 => index / 3,
+                1 if index / 8192 == 1 => 0,
+                1 => index / 3,
+                2 => len - index,
+                _ => (len - index) / 3,
             };
             let mut expected: Vec<_> = (0..len).collect();
             expected.sort_by_key(|&i| key(i));
