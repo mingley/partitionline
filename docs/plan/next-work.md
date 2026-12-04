@@ -1,13 +1,13 @@
 # Next work
 
-Updated 3 December 2026. Use the latest stable Rust. The
+Updated 4 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
 The goal is the fastest fully featured, production-ready Kafka client **and**
 broker. Track client interoperability, broker recovery and comparative
-performance independently. Published client baseline: 0.2.0. Main contains
-0.2.1 preparation. Qualify each small crate update on its exact candidate.
+performance independently. Published client baseline: 0.2.0. The 0.2.1 tag pins `75986193`. Main
+prepares 0.2.2. Qualify each small crate update on its exact candidate.
 
 ## The 69× performance goal
 
@@ -248,7 +248,7 @@ a win in every required case. Suite HOLD remains active.
 For frequent client patches, keep each independently useful fix small and
 cut from the first exact candidate that satisfies format/lint, default and
 all-feature correctness, native platforms, Apache profiles, packaged consumers
-and the release rehearsal. The 0.2.1 notes are prepared. Both installed
+and the release rehearsal. The 0.2.2 notes are prepared. Both installed
 broker feature profiles passed incomplete-restore refusal, mixed-snapshot
 verification and real-client readback at `9ddf4057`. Its first crate release still needs a defined support
 scope and publication workflow. The schema companion separately needs its

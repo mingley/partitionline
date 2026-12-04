@@ -31,6 +31,15 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   on-disk header, checksum and Kafka offset checks. The plaintext TCP
   listener writes large responses in bounded 64 KiB chunks.
 
+## [0.2.2] - Unreleased
+
+### Performance
+
+- Consumers with `max.poll.records` move consecutive records from a
+  partition together. Buffered polls account for delivered payload bytes by
+  topic as they drain the queue. Poll limits, arrival order, paused
+  partitions and header-inclusive buffer charges are preserved.
+
 ## [0.2.1] - 2026-11-20
 
 ### Fixed
@@ -65,10 +74,6 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
-- Consumers with `max.poll.records` move consecutive records from a
-  partition together. Buffered polls account for delivered payload bytes by
-  topic as they drain the queue. Poll limits, arrival order, paused
-  partitions and header-inclusive buffer charges are preserved.
 - Admin replica log directory moves keep only failed partitions in their
   response index. An all-success response needs no error map allocation.
   Callers still receive a result for every requested replica in input order.

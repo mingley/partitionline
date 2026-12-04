@@ -1,9 +1,9 @@
 # Status
 
-Updated 3 December 2026. The published client is
+Updated 4 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
-Client 0.2.1 is a release candidate. Its [release notes](../CHANGELOG.md#021---2026-11-20)
-and [release checks](RELEASE.md) describe the upgrade. The broker and Schema
+The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
+[Patch notes and registry status](RELEASE.md#022-release-notes). The broker and Schema
 Registry companion are unpublished. The standalone broker serves a plaintext,
 single-node profile.
 

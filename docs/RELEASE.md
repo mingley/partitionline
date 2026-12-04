@@ -1,8 +1,10 @@
 # Releases
 
-Version `0.2.1` is prepared in `Cargo.toml`, `Cargo.lock`, and
-[`CHANGELOG.md`](../CHANGELOG.md#021---2026-11-20) for cutting `v0.2.1` once
-exact-SHA `main` CI passes.
+The next root client candidate is **0.2.2**. The `v0.2.1` tag points to
+`75986193`. Its release workflow passed checks on that revision, then
+crates.io returned HTTP 403 during upload on 4 December 2026. The tag fixes
+the source of that attempt. The capped consumer delivery change is in 0.2.2.
+[0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
 
 Version 0.2.0 is published. The signed `v0.2.0` tag points to
 `87eb1b824c97943207d3de36c6683402fe52d316`. CI passed on that commit and
@@ -18,7 +20,7 @@ on Rust 1.100.0.
 
 | Crate | Current publication state |
 | --- | --- |
-| `partitionline` | [0.2.0 on crates.io](https://crates.io/crates/partitionline/0.2.0); `0.2.1` prepared in manifest and changelog |
+| `partitionline` | [0.2.0 on crates.io](https://crates.io/crates/partitionline/0.2.0). Tagged 0.2.1, next candidate 0.2.2 |
 | `partitionline-broker` | Experimental, `publish = false` |
 | `partitionline-schema` | Companion under development, `publish = false` |
 
@@ -33,8 +35,17 @@ Tested broker and platform combinations are listed in [support](support.md).
 While the API is 0.x, breaking changes to stable public items and increases to
 `rust-version` require a minor release. Additions and fixes can use a patch
 release. Changes to [protocol helpers](api-stability.md) may use a patch if
-the changelog describes them. Release notes for `0.2.1` and upgrade notes for
-`0.2.0` are in the [changelog](../CHANGELOG.md#021---2026-11-20).
+the changelog describes them. [Client release history](../CHANGELOG.md)
+
+## 0.2.2 release notes
+
+Applications using `Consumer::fetch` or group polling with
+`max.poll.records` receive buffered records more efficiently. The client
+moves consecutive records from the same partition together and charges
+topic metrics for the records delivered in that poll. Existing offsets,
+record ordering, pause/resume behavior and buffer limits apply. The upgrade
+requires no API, configuration, broker or protocol-version changes.
+[Changelog](../CHANGELOG.md#022---unreleased)
 
 ## 0.2.1 release notes
 
