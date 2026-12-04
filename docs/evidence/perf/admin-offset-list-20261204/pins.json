@@ -1,0 +1,24 @@
+{
+  "package": "partitionline 0.2.0",
+  "evidence": "projection-live-summary.json",
+  "sha256": "5e84586a2724b1bfba02230ef76e4118011f2e3611f2e3d99f9406d857f0f4a0",
+  "unit": "verified committed offsets/s",
+  "scope": "warm public list-all on Apache Kafka 4.4.0, with exact topic, partition, offset, epoch and metadata checks",
+  "workloads": {
+    "1": {
+      "published_median": 124.66609416585142,
+      "goal_69x": 8601.960497443748,
+      "measured_attempts": 192
+    },
+    "16": {
+      "published_median": 2031.0816374662031,
+      "goal_69x": 140144.63298516802,
+      "measured_attempts": 192
+    },
+    "64": {
+      "published_median": 8040.926304687698,
+      "goal_69x": 554823.9150234511,
+      "measured_attempts": 192
+    }
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "kernel": "Linux 6.18.64 x86_64",
+    "broker_cpu": 3,
+    "reader_cpu": 4,
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "python": "3.12.14",
+    "binding": "confluent-kafka 2.16.2",
+    "native": "librdkafka 2.16.0",
+    "jdk": "OpenJDK 21.0.12.1+1-1",
+    "protocol_peer": "Apache Kafka 4.4.0",
+    "kafka_client_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+  },
+  "builds": {
+    "published": {
+      "version": "0.2.0",
+      "archive_sha256": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+      "reader_sha256": "e415692fec43392183a06482a3c4979703941ebc8d7f34b190b2eefc61353cff"
+    },
+    "before": {
+      "commit": "6d8c04fd255a92b9566725219741e8205fd2a6f4",
+      "archive_sha256": "b805023fc5fdb43ae718f83a1905481d7823d4261b9edfcaed920b5076077600",
+      "reader_sha256": "1971f0be1d5bda2bb592eebcfb430540bd581d9d1c0ed3c29398c7b6a31247fd",
+      "instrumented_reader_sha256": "7991ea0015849afe01d35f9e2034cb9e2059331ba279b795468e27b6bfda9541"
+    },
+    "projection": {
+      "commit": "dfd63a6077c70f72d36aa3c2fe6469ff971aabd6",
+      "archive_sha256": "8d36cf182400562912854b856ae4c10b8dad562049edc81aa6e7c9f958e3eb19",
+      "reader_sha256": "7e258b960ab8365a1aa7e2abd8379fc034f9cd805976ad9ebd32320c62ed4a3c",
+      "instrumented_reader_sha256": "c0bedc1d250b5f16deb8d9ad5f5f6403c26d4ff8467ff9ceb60e0abe9208b2ea"
+    },
+    "candidate": {
+      "commit": "57fd482d02198a0b2e6c08a732f5dbb1e436c1e6",
+      "archive_sha256": "d2345974de6819d6119332dbdde5a4ded15272d7950be63183d201f1cfc54010",
+      "archive_reader_sha256": "10a08d2d492a823655f39bca61ad4d0e5db906379ffcb14546c6844d44d96e02",
+      "source_reader_sha256": "ca029d9c6dd0a806c60d84ae06282d776669fa1b56a03a7dec9f941663994136"
+    }
+  },
+  "java_reader_sha256": {
+    "early": "c63556e3a544f76f2b4eeedb9042d4bcd5da07d011ba75a05d8d86adc0b10d9d",
+    "matched": "450c9a949900eafe026a26b783f269849bae9c0c745f7e601c29b44d7df0810f"
+  },
+  "wire_receipts_sha256": "578c9184f7b2427514644fcdf4af9f5a5d61390738544a7f187b4a59defb7f4b",
+  "runs": {
+    "projection-live-0": {
+      "sha256": "6e224e64216a1159a06decc0c7c09aca49b8c4cfd0fcdc77b74fab9625bb924d",
+      "measured_verified": 1152,
+      "warmup_verified": 144
+    },
+    "projection-live-1": {
+      "sha256": "91eaf0f7140c46ff8942dc04fae45bef9c893e77e20f6d0a79ba6192b70945a1",
+      "measured_verified": 1152,
+      "warmup_verified": 144
+    },
+    "live-0": {
+      "sha256": "62f4be5fd9cd8e562241eccc7fdfa12622f5d67556946cc95e99f8cacc577bb2",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    },
+    "live-1": {
+      "sha256": "f8a78f438f72ba2a403da0ba8aa408d7a95ee45f5adc08fb88fab781d0bee312",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    },
+    "archive-0": {
+      "sha256": "afa0f562df7190aded7f84e28523402609a7890c7253adcf07f2ce1bf1206b5c",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    },
+    "archive-1": {
+      "sha256": "2c4452e8193321ffcad781d35c63d327152b0ef10dd8faf691ea7ddf9d5a90ea",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    },
+    "matched-0": {
+      "sha256": "dd7de50b8c8061840dad1461d8b38526122218a7d61ddfab44b26a46f8026705",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    },
+    "matched-1": {
+      "sha256": "043e1077ecefd57339e32ad31840a7e0d1a74666605d327978a7221400cad8ed",
+      "measured_verified": 1800,
+      "warmup_verified": 225
+    }
+  }
+}

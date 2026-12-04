@@ -59,6 +59,10 @@ The published 0.2.0 crate, preceding main, candidate archive, Apache Java 4.4.0 
 
 The candidate, prior main, Java and native C each verified 240/240 scans. Published 0.2.0 verified 214/240. Candidate median throughput was **1.64–3.96× Java** across these eight cells. On Apache single-record scans the smaller five-client study measured lower candidate medians than prior main, at 0.90× (64 KiB) and 0.92× (1 MiB). Both paired intervals included a tie. The 400-attempt repeat above measured 1.01× and 1.05× respectively. These runs used different process mixes and fresh controlled histories. Two positive pinned baselines exceeded 69×, five remain below target and one workload has a zero pinned median. [Per-cell outcomes and intervals](five-summary.json)
 
+## Time spent verifying delivered records
+
+The original 69× broker goal allows **0.682 ms** to read and verify 4,500 records. On this host, the original Python offset and value assertions took **0.645 ms** at the median when every message was already in memory. The p95 was 0.969 ms and the p99 was 1.496 ms. Of 2,880 warm scans, 1,864 completed the assertions inside the entire target budget. These timings depend on the binding, hardware, and cache state. The broker acceptance measurement still runs from assignment through the last verified byte. [Per-process observations and raw controls](verifier/README.md)
+
 ## Reproduce the readback and timings
 
 Python 3 regenerates the phase, release-repeat and five-client tables from the retained measurements.

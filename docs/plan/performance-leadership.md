@@ -53,6 +53,21 @@ work. The Rust client now applies record metadata during its short-key
 decode and has its own comparisons on fixed servers.
 [Fetch phase timings and client evidence](../evidence/perf/fetch-delivery-20261204/README.md)
 
+The same external reader's per-record assertions took 0.645 ms at the
+median after genuine messages were already delivered. The complete RF1
+target permits 0.682 ms. Keep the original clock and check the native
+delivery path and independent-host result before drawing a broker conclusion.
+[In-memory verifier controls and four process repeats](../evidence/perf/fetch-delivery-20261204/verifier/README.md)
+
+The client matrix now includes Kafka Admin listing all committed offsets.
+On Apache 4.4.0 the packaged candidate delivered 2.09–2.10× the previous
+Rust client's median on groups of 1, 16 and 64 partitions. Java still
+delivered 1.76–1.97× the candidate's throughput. The wire trace shows two
+additional Rust requests on every measured listing. Next qualify
+capability reuse against reconnects and topic recreation, and repeat with
+large live groups, remote coordinators, TLS and SASL.
+[Public calls, throughput, tails, wire trace and per-workload 69× targets](../evidence/perf/admin-offset-list-20261204/README.md)
+
 ## 0. Scope and claim definitions
 
 This page covers the Kafka client: producer, consumer, groups, share groups,

@@ -1,0 +1,36 @@
+{
+  "records_per_scan": 4500,
+  "total_target_budget_ms": 0.6819620138065483,
+  "measured_scans": 5760,
+  "warmup_scans": 576,
+  "mode": {
+    "replay": {
+      "median_ms": 0.643079,
+      "p95_ms": 0.97331405,
+      "p99_ms": 1.86713933,
+      "min_ms": 0.577247,
+      "below_target_clock": 1833,
+      "attempts": 2880,
+      "run_medians_ms": [
+        0.7097985,
+        0.631842,
+        0.638258,
+        0.63066
+      ]
+    },
+    "checks": {
+      "median_ms": 0.6453875,
+      "p95_ms": 0.9693375,
+      "p99_ms": 1.49572437,
+      "min_ms": 0.572891,
+      "below_target_clock": 1864,
+      "attempts": 2880,
+      "run_medians_ms": [
+        0.7121475,
+        0.6364935,
+        0.6336705,
+        0.631191
+      ]
+    }
+  }
+}

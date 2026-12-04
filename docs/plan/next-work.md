@@ -44,6 +44,23 @@ series above for the 69× broker target. Track the Rust client's own
 single-pass decoding at `3c10f71f` on both fixed brokers.
 [Socket timing, controls and native Rust reader comparisons](../evidence/perf/fetch-delivery-20261204/README.md)
 
+The original Python assertions alone took **0.645 ms** at the median across
+2,880 scans of already-delivered messages. The p95 was 0.969 ms and the
+complete goal allows 0.682 ms. Keep the externally verified broker clock.
+Next measure native delivery into Python alongside the warm-object control,
+then run the same histories on independent hardware.
+[Verifier controls and reproduction](../evidence/perf/fetch-delivery-20261204/verifier/README.md)
+
+**Consumer group Admin.** On fixed Apache 4.4.0, listing offsets for groups
+of 1, 16 and 64 partitions reached **268, 4,281 and 17,098 verified
+offsets/s** at `57fd482d`. All 3,600 measured calls passed. The candidate
+delivered 2.09–2.10× the prior main. Java still led by 1.76–1.97×. The
+three targets derived from published 0.2.0 are 8,602, 140,145 and
+554,824 offsets/s. Trace a warm Rust call through capability discovery and
+UUID mapping, then test reuse against changed topic IDs, expired channels
+and coordinator moves. Preserve errors, cancellation and exact identity.
+[Admin rates, Java comparisons, wire versions and remaining targets](../evidence/perf/admin-offset-list-20261204/README.md)
+
 On RF1 single-record batches the archive-built Rust client improved from
 **2,296,380 to 2,467,404 records/s** with 1 MiB Fetch pages in a separate
 repeat (+7.45%, paired 95% interval +5.95–9.10%). At 64 KiB its median
@@ -134,6 +151,7 @@ broker target remains 6,598,608 on the original fixed external reader.
 | --- | --- |
 | RF1 Fetch and readback | Published short scan, fresh consumer versus established connection, small and large Fetch pages, one versus many partitions and payload sizes. Record first delivery, complete verified throughput, p50/p95/p99/p99.9 RPC latency, server CPU, I/O and RSS. |
 | Client Produce and Fetch | Hold Apache fixed. Compare Rust, Java and librdkafka across batch size, count, codec, concurrency and offered load to saturation. Count acknowledged or independently consumed records. |
+| Client group Admin | Keep Apache, warm clients, timeouts and exact offset/epoch/metadata checks fixed. Next cover large live groups, absent commits, topic recreation, remote coordinators, repeated requests, cold starts and authenticated connections. |
 | Broker Produce and mixed traffic | Hold producer and reader fixed. Measure acknowledged throughput and open-loop tail latency during concurrent catch-up, tail reads, restart and backlog. Match fsync, acks, ISR and hardware. |
 | Production profiles | Measure replicated, transactional, grouped and authenticated workloads as server support lands. Publish gaps, losses and inconclusive cells alongside wins. Repeat on independent hardware with paired confidence intervals before a profile claim. |
 
@@ -164,11 +182,20 @@ profile for groups, share delivery and the full transaction suite.
 | Client group reliability | Native Windows failed during interval auto-commit on `bbc087a0`. Linux reproduced the subprocess overflow with a 768 KiB stack. The new polling future passed there and on [native Windows with default features](https://github.com/mingley/partitionline/actions/runs/47168448354/job/144474923525) at `51853179`. | Require the exact candidate’s native default and tracing runs. Keep cancellation and failed-commit offset cases. |
 | Manual consumer cancellation | A 4,096-record reassignment on `e5f31225` charged 4,096 bytes after only 2,048 remained. Repeated cancellation now preserves record order and live byte charges. Retained frames survive interrupted pruning, and a bulk Metadata wait preserves the old position and topic identity. | Exercise cancellation with broker disconnects, coordinator failover and ambiguous offset commits against Apache. Verify delivered positions, group epochs and read-committed visibility after restart. |
 | Admin response latency | The [native Windows check](https://github.com/mingley/partitionline/actions/runs/47173929905/job/144494816894) at `e63b8829` exceeded its 80 ms bound on 500,000 successful replica directory rows. The client now indexes only failures. Java and Rust Admin agreed on success and `LOG_DIR_NOT_FOUND` against Apache 4.3.1. | Keep the native bound. Measure responsiveness on a wide error-heavy response with a recorded error fraction. |
+| Committed offsets | The prior main exceeded 80 ms on a 1.5-million-row macOS cancellation test. The new borrowed index cut the Linux median for indexing and dropping that response from 315 to 157 ms. One of 128 release-mode candidate cancellations still took 134 ms. | Retain the native bound. Profile hash-table growth and scheduling in the long poll, repeat on arm64, and exercise late errors and duplicates on real coordinators. |
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
 
-The preceding main revision passed the root CI matrix, but its all-feature
+At `6d8c04fd` the broker workflow passed. The root workflow's sole failed
+job was macOS arm64, on the committed-offset cancellation test described
+above. The six open dependency PRs also had red tests. Compare each
+failure's exact test and revision before attributing it to an upgrade.
+[Main CI](https://github.com/mingley/partitionline/actions/runs/47289753353) ·
+[Native failure](https://github.com/mingley/partitionline/actions/runs/47289753353/job/144895032614) ·
+[Broker CI](https://github.com/mingley/partitionline/actions/runs/47289753300)
+
+An earlier revision passed the root CI matrix, but its all-feature
 broker job failed the five-peer observer test. The expected multi-chunk
 image was only 41,469 bytes. The captured committed prefix showed a leader
 barrier at the second proposal's index with a later term. Confirm the

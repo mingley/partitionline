@@ -1,0 +1,146 @@
+[
+  {
+    "iteration": 0,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 129.266182
+  },
+  {
+    "iteration": 0,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 125.663292
+  },
+  {
+    "iteration": 1,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 115.040225
+  },
+  {
+    "iteration": 1,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 770.982116
+  },
+  {
+    "iteration": 2,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 649.6266
+  },
+  {
+    "iteration": 2,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 143.477584
+  },
+  {
+    "iteration": 3,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 124.403792
+  },
+  {
+    "iteration": 3,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 134.885368
+  },
+  {
+    "iteration": 4,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 125.68262
+  },
+  {
+    "iteration": 4,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 122.131389
+  },
+  {
+    "iteration": 5,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 110.845185
+  },
+  {
+    "iteration": 5,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 112.013586
+  },
+  {
+    "iteration": 6,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 122.07674
+  },
+  {
+    "iteration": 6,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 113.579122
+  },
+  {
+    "iteration": 7,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 111.867233
+  },
+  {
+    "iteration": 7,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 112.729894
+  },
+  {
+    "iteration": 8,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 110.157989
+  },
+  {
+    "iteration": 8,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 112.399047
+  },
+  {
+    "iteration": 9,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 121.407144
+  },
+  {
+    "iteration": 9,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 933.109876
+  },
+  {
+    "iteration": 10,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 392.37601
+  },
+  {
+    "iteration": 10,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 124.699656
+  },
+  {
+    "iteration": 11,
+    "features": "all",
+    "returncode": 0,
+    "process_ms": 116.992102
+  },
+  {
+    "iteration": 11,
+    "features": "default",
+    "returncode": 0,
+    "process_ms": 176.894368
+  }
+]
