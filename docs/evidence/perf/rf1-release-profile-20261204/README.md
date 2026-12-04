@@ -92,6 +92,8 @@ Median throughput is the median of individual verified scan rates. Failed attemp
 
 ## Reproduce on Linux
 
+For fresh Java-written readbacks, run all three order phases to balance the first measured peer across process starts. Phase 0 preserves this study’s schedule. [First-history effects, verified tails and commands](../rf1-readback-order-20261204/README.md)
+
 To recompute the tables from the retained trials, run the following from the repository root. This step uses Python's standard library.
 
 ```sh

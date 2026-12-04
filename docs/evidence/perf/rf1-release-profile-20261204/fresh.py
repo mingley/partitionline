@@ -21,6 +21,13 @@ ORDERS = (("apache", "before", "candidate"), ("before", "candidate", "apache"), 
           ("candidate", "before", "apache"), ("before", "apache", "candidate"), ("apache", "candidate", "before"))
 
 
+def orders_for_phase(phase):
+    """Keep six distinct orders and rotate each peer's position across three fresh starts."""
+    if phase not in range(3):
+        raise ValueError("order phase must be 0, 1 or 2")
+    return tuple(order[phase:] + order[:phase] for order in ORDERS)
+
+
 def run(args):
     work = args.output.resolve()
     work.mkdir(parents=True, exist_ok=False)
@@ -46,7 +53,7 @@ def run(args):
             processes[name] = stack.enter_context(broker(binary.resolve(), work / f"{name}-data", addresses[name],
                                                         args.broker_cpu, work / f"{name}.log"))
             wait_ready(addresses[name], processes[name])
-        for repeat, order in enumerate(ORDERS):
+        for repeat, order in enumerate(orders_for_phase(args.order_phase)):
             for position, peer in enumerate(order):
                 address, topic = addresses[peer], f"fresh-rf1-{repeat}"
                 admin = AdminClient({"bootstrap.servers": address})
@@ -68,6 +75,7 @@ def run(args):
                 result.check_returncode()
                 scan = original.readback(address, topic, 4500)
                 rows.append(dict(scan, repeat=repeat, position=position, peer=peer, topic=topic,
+                                 order_phase=args.order_phase,
                                  tool_output=result.stdout.splitlines(), librdkafka=libversion()[0],
                                  producer_process_s=round(elapsed, 3),
                                  broker_produce_cpu_s=(after[0] - before[0]) / os.sysconf("SC_CLK_TCK"),
@@ -88,6 +96,8 @@ if __name__ == "__main__":
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--broker-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
+    parser.add_argument("--order-phase", type=int, choices=range(3), default=0,
+                        help="rotate the first measured peer across fresh starts (0 preserves the historical order)")
     args = parser.parse_args()
     if not __debug__ or args.client_cpu == args.broker_cpu or not {args.client_cpu, args.broker_cpu}.issubset(os.sched_getaffinity(0)):
         parser.error("enable assertions and select two available CPUs")

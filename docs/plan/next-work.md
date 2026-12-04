@@ -62,11 +62,21 @@ Python/librdkafka verifier, RF1 reached **1,221,761 records/s** and Apache
 That is 12.78× the RF1 pin, with **5.40×** left to the target. The identical
 second RF1 process measured 1,173,544. A separate native librdkafka reader
 verified all 384 scans of the same histories. RF1 / Apache was 1.77×
-(1.58–2.06). Both clocks include client work. Next, time socket writes and
-Fetch queueing in the broker, repeat on independent hardware, and retain
-the original clock. A previous verifier-only control took 1.610 ms at the
+(1.58–2.06). Both clocks include client work. Profile the RF1 path from
+request read through the first socket write and repeat on independent hardware. A previous verifier-only control took 1.610 ms at the
 median against a 0.682 ms budget for the full original scan.
 [External-reader results and tails](../evidence/perf/poll-window-20261204/README.md#broker-readback) · [Original verifier-only control](../evidence/perf/rf1-reader-queue-20261204/README.md)
+
+Three same-binary campaigns provide 18 matched RF1/Apache pairs on the original
+clock. RF1 reached **1,150,560 records/s** and Apache reached **532,599**.
+Apache ran first in the opening round of every campaign. Across the 15 later
+pairs RF1 still led each time, with a median paired rate ratio of **1.72×**.
+The identical RF1 process slots differed by 1.10× across all rounds. The fresh
+benchmark now rotates the first peer with `--order-phase 0/1/2`. Run all three
+phases for identical-binary controls and for the next broker change. Preserve
+each original-clock result, the first-history breakdown, and each stored layout.
+No rotated live series has been qualified yet.
+[Raw inputs, first and subsequent latency tails, and reproduction](../evidence/perf/rf1-readback-order-20261204/README.md)
 
 **32-partition client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
 buffered partition runs when one poll is full and allocates once for the

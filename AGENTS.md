@@ -12,7 +12,7 @@ asynchronous Rust Kafka client. The standalone RF1 server lives in
 | Exercise the product | [Client and broker quickstart](README.md#run-the-client-and-broker-locally) and [RF1 snapshot checksums, recovery and rollback](docs/broker-operations.md#back-up-and-verify-a-stopped-kafka-server) |
 | Find the relevant code and tests | [Client design](docs/design.md), [broker README](partitionline-broker/README.md), [schema README](partitionline-schema/README.md) and [contributor commands](CONTRIBUTING.md) |
 | Compare read isolation with Java and librdkafka | [Per-workload throughput, first delivery, p99 and broker readback](docs/evidence/perf/poll-window-20261204/README.md), [transaction visibility receipts](docs/evidence/perf/stable-fetch-20261204/transaction-receipt.json) |
-| Check a speed or release claim | [Benchmark contract](docs/benchmark-contract.md), [separate client and broker comparisons](docs/benchmark.md#reproduce-the-client-and-broker-comparisons) and [release guide](docs/RELEASE.md) |
+| Check a speed or release claim | [Benchmark contract](docs/benchmark-contract.md), [separate client and broker comparisons](docs/benchmark.md#reproduce-the-client-and-broker-comparisons), [RF1 readback across fresh broker starts](docs/evidence/perf/rf1-readback-order-20261204/README.md) and [release guide](docs/RELEASE.md) |
 
 The [documentation index](docs/index.md) covers installation, migration,
 operations and troubleshooting. Source-level task and evidence links work on
