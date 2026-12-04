@@ -1039,3 +1039,46 @@ async fn capped_pending_large_paused_partition_releases_only_sought_buffers() {
     consumer.close().await.unwrap();
     broker.shutdown().await;
 }
+
+#[tokio::test]
+async fn retained_fetch_applies_its_original_high_watermark() {
+    // Kafka Fetch can carry a complete batch that straddles the visible end.
+    // The last two offsets become visible only in a later broker response.
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |_, attempt| {
+        let mut part = FetchedPartition::partition_response(0, 0);
+        part.high_watermark = if attempt == 0 { 3 } else { 5 };
+        part.last_stable_offset = part.high_watermark;
+        if attempt == 0 {
+            part.records
+                .push(fetch_fixture::data_batch(0, &[b"a", b"b"], None));
+        }
+        part.records
+            .push(fetch_fixture::data_batch(2, &[b"c", b"d", b"e"], None));
+        vec![FetchedTopic {
+            topic: "t".into(),
+            topic_id: [0; 16],
+            partitions: vec![part],
+        }]
+    })
+    .await;
+    let mut consumer = Consumer::new(broker.config().buffer_memory(1))
+        .await
+        .unwrap();
+    consumer.assign("t", 0, 0).await.unwrap();
+    for (expected, cursor, requests) in [(&[0, 1][..], 2, 1), (&[2][..], 3, 1), (&[3, 4][..], 5, 2)]
+    {
+        let records = consumer.fetch().await.unwrap();
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| record.offset)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), cursor);
+        assert_eq!(consumer.position("t", 0).unwrap(), cursor);
+        assert_eq!(broker.attempt_count(), requests);
+    }
+    consumer.close().await.unwrap();
+    broker.shutdown().await;
+}

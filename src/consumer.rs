@@ -2202,6 +2202,7 @@ struct OpenedLeaderDial {
 }
 
 struct HeldFetch {
+    high_watermark: i64,
     last_stable_offset: i64,
     batches: VecDeque<EncodedBatch>,
 }
@@ -8872,12 +8873,7 @@ impl Consumer {
                         }
                     }
                     if part.error_code == 0 {
-                        self.retain_held(
-                            &name,
-                            part.partition,
-                            part.last_stable_offset,
-                            part_batches,
-                        );
+                        self.retain_held(&name, part, part_batches);
                     }
                 }
                 self.add_fetch_totals(&name, topic_records, topic_bytes);
@@ -8913,12 +8909,7 @@ impl Consumer {
                 }
                 if *budget_reached {
                     if part.error_code == 0 {
-                        self.retain_held(
-                            &name,
-                            part.partition,
-                            part.last_stable_offset,
-                            part_batches,
-                        );
+                        self.retain_held(&name, part, part_batches);
                     }
                     continue;
                 }
@@ -9099,12 +9090,7 @@ impl Consumer {
                         && !is_control
                         && self.buffered_bytes.saturating_add(*out_bytes) > budget
                     {
-                        self.retain_held(
-                            &name,
-                            part.partition,
-                            part.last_stable_offset,
-                            std::iter::once(encoded).chain(encoded_iter),
-                        );
+                        self.retain_held(&name, part, std::iter::once(encoded).chain(encoded_iter));
                         *budget_reached = true;
                         break;
                     }
@@ -9201,8 +9187,7 @@ impl Consumer {
                                 *out_bytes = mark_bytes;
                                 self.retain_held(
                                     &name,
-                                    part.partition,
-                                    part.last_stable_offset,
+                                    part,
                                     std::iter::once(encoded).chain(encoded_iter),
                                 );
                                 *budget_reached = true;
@@ -9259,8 +9244,7 @@ impl Consumer {
                         if current_total.saturating_add(batch_bytes) > budget {
                             self.retain_held(
                                 &name,
-                                part.partition,
-                                part.last_stable_offset,
+                                part,
                                 std::iter::once(encoded).chain(encoded_iter),
                             );
                             *budget_reached = true;
@@ -11214,10 +11198,10 @@ impl Consumer {
     fn retain_held(
         &mut self,
         topic: &str,
-        partition: i32,
-        last_stable_offset: i64,
+        part: &crate::protocol::fetch::FetchedPartition,
         batches: impl IntoIterator<Item = EncodedBatch>,
     ) {
+        let partition = part.partition;
         let mut incoming = batches.into_iter();
         let Some(first) = incoming.next() else {
             return;
@@ -11227,7 +11211,8 @@ impl Consumer {
                 topic,
                 partition,
                 HeldFetch {
-                    last_stable_offset,
+                    high_watermark: part.high_watermark,
+                    last_stable_offset: part.last_stable_offset,
                     batches: VecDeque::new(),
                 },
             );
@@ -11235,7 +11220,8 @@ impl Consumer {
         let Some(held) = self.retained.get_mut(topic, partition) else {
             return;
         };
-        held.last_stable_offset = last_stable_offset;
+        held.high_watermark = part.high_watermark;
+        held.last_stable_offset = part.last_stable_offset;
         // Decoded records stay within buffer_memory. Framed batches already
         // fetched are kept up to the larger of that budget and max_bytes,
         // which is the response the broker was asked to send.
@@ -11300,6 +11286,7 @@ impl Consumer {
                 self.retained_bytes = self.retained_bytes.saturating_sub(bytes);
                 let mut part =
                     crate::protocol::fetch::FetchedPartition::partition_response(partition, 0);
+                part.high_watermark = held.high_watermark;
                 part.last_stable_offset = held.last_stable_offset;
                 parts.push(part);
                 topic_batches.push(held.batches.into_iter().collect());
@@ -11750,6 +11737,7 @@ async fn retained_topics_share_a_long_name() {
     };
     let stored = Arc::as_ptr(stored);
     let held = || HeldFetch {
+        high_watermark: -1,
         last_stable_offset: 1,
         batches: std::collections::VecDeque::new(),
     };
@@ -14344,6 +14332,7 @@ mod tests {
             TopicName::from("orders"),
             0,
             HeldFetch {
+                high_watermark: -1,
                 last_stable_offset: 1,
                 batches,
             },
@@ -14362,6 +14351,7 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
+                high_watermark: -1,
                 last_stable_offset: 2,
                 batches: std::collections::VecDeque::from([
                     crate::protocol::records::EncodedBatch::test_tiny(),
@@ -14645,6 +14635,7 @@ mod tests {
                 name.clone(),
                 partition,
                 HeldFetch {
+                    high_watermark: -1,
                     last_stable_offset: 1,
                     batches: std::collections::VecDeque::new(),
                 },
@@ -14671,6 +14662,7 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
+                high_watermark: -1,
                 last_stable_offset: 1,
                 batches: std::collections::VecDeque::new(),
             },
@@ -14679,6 +14671,7 @@ mod tests {
             TopicName::from("orders"),
             2,
             HeldFetch {
+                high_watermark: -1,
                 last_stable_offset: 1,
                 batches: std::collections::VecDeque::new(),
             },
@@ -14704,6 +14697,7 @@ mod tests {
                 "orders",
                 partition,
                 HeldFetch {
+                    high_watermark: -1,
                     last_stable_offset: 1,
                     batches,
                 },
