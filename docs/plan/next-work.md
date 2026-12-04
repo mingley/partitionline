@@ -44,22 +44,30 @@ series above for the 69× broker target. Track the Rust client's own
 single-pass decoding at `3c10f71f` on both fixed brokers.
 [Socket timing, controls and native Rust reader comparisons](../evidence/perf/fetch-delivery-20261204/README.md)
 
-The original Python assertions alone took **0.645 ms** at the median across
-2,880 scans of already-delivered messages. The p95 was 0.969 ms and the
-complete goal allows 0.682 ms. Keep the externally verified broker clock.
-Next measure native delivery into Python alongside the warm-object control,
-then run the same histories on independent hardware.
-[Verifier controls and reproduction](../evidence/perf/fetch-delivery-20261204/verifier/README.md)
+Six fresh histories per server on another CPU pair yielded **1,097,984
+verified records/s on RF1 and 494,681 on Apache 4.4.0**. That is **2.22×
+Apache**, **11.48×** the 95,632 pin and **6.01×** short of the 69× target.
+Every offset and payload matched across 81,000 records. With the broker
+stopped and all 4,500 records already queued, the original Python reader
+still took **1.610 ms** at the median to deliver and verify them. The budget
+for the full scan is 0.682 ms. Keep the external acceptance clock. Repeat
+the complete scan and queued control on independent hardware, and measure
+sustained catch-up separately with fixed native and Java readers.
+[Fresh broker rates, tails and 768 queued-reader trials](../evidence/perf/rf1-reader-queue-20261204/README.md)
 
-**Consumer group Admin.** On fixed Apache 4.4.0, listing offsets for groups
-of 1, 16 and 64 partitions reached **268, 4,281 and 17,098 verified
-offsets/s** at `57fd482d`. All 3,600 measured calls passed. The candidate
-delivered 2.09–2.10× the prior main. Java still led by 1.76–1.97×. The
-three targets derived from published 0.2.0 are 8,602, 140,145 and
-554,824 offsets/s. Trace a warm Rust call through capability discovery and
-UUID mapping, then test reuse against changed topic IDs, expired channels
-and coordinator moves. Preserve errors, cancellation and exact identity.
-[Admin rates, Java comparisons, wire versions and remaining targets](../evidence/perf/admin-offset-list-20261204/README.md)
+**Consumer group Admin.** With a 64-partition group on Apache 4.4.0,
+the packaged 0.2.2 client verified **72,443 offsets/s** on its bootstrap
+coordinator and **58,416** with a remote RF2 coordinator. Java measured
+**32,286** and **27,065**. Each warm Rust listing now resolves the current
+topic UUID and coordinator over authenticated connections that can be reused.
+All 7,200 measured public calls from five clients passed. Across six cells,
+the candidate reached **2.08–2.24× Java** and **9.01–15.88×** the pinned
+0.2.0 baselines. Archive p99 was lower in all six cells. The independent
+source series had higher Rust p99 locally at 64 partitions and remotely
+at 16. Same-process clients also verified two planned coordinator moves.
+Add many-group contention, large catalogs, live authentication and forced
+disconnects, then repeat both median and tail comparisons on another host.
+[Six-cell matrix, unachieved targets, actual wire requests and reproducer](../evidence/perf/admin-live-coordinator-20261204/README.md)
 
 On RF1 single-record batches the archive-built Rust client improved from
 **2,296,380 to 2,467,404 records/s** with 1 MiB Fetch pages in a separate
@@ -130,14 +138,13 @@ The RF1 batched 1 MiB client cell measured 89.24× the concurrently tested
 Read the two series separately when qualifying the 69× objective. The
 broker target remains 6,598,608 on the original fixed external reader.
 
-1. Profile the interval from the complete Fetch reply to native consumer
-   queueing, the Python binding return and verification under the original
-   256-record poll cap. Match an untouched control, six stored histories,
-   fresh consumers and both process orders. Preserve the decimal-value
-   and exact offset assertions. Repeat on independent hardware, then test
-   sustained reads with the same producer history and different fixed
-   readers. Keep the fresh 4,500-record scan as its own acceptance test.
-   [Per-stage latencies and probe overhead](../evidence/perf/fetch-delivery-20261204/README.md)
+1. Repeat the six fresh histories and the queued-reader control on another
+   host. Time socket delivery, native queueing, Python delivery and the
+   original offset/payload assertions with the 256-record poll cap. Use
+   the same machine and clocks for each broker. Profile server CPU and I/O
+   during sustained replay of a larger fixed history with Java and native
+   consumers. Keep cold assignment, sustained catch-up and tailing as
+   separate workloads. [Original readback and prequeued controls](../evidence/perf/rf1-reader-queue-20261204/README.md)
 2. Repeat single-record Java and batched raw Fetch at 1 MiB on independent
    hardware. Their p99 point estimates stayed higher in 10,800 follow-up
    scans and all nine repeat intervals crossed 1. Measure sustained
@@ -151,7 +158,7 @@ broker target remains 6,598,608 on the original fixed external reader.
 | --- | --- |
 | RF1 Fetch and readback | Published short scan, fresh consumer versus established connection, small and large Fetch pages, one versus many partitions and payload sizes. Record first delivery, complete verified throughput, p50/p95/p99/p99.9 RPC latency, server CPU, I/O and RSS. |
 | Client Produce and Fetch | Hold Apache fixed. Compare Rust, Java and librdkafka across batch size, count, codec, concurrency and offered load to saturation. Count acknowledged or independently consumed records. |
-| Client group Admin | Keep Apache, warm clients, timeouts and exact offset/epoch/metadata checks fixed. Next cover large live groups, absent commits, topic recreation, remote coordinators, repeated requests, cold starts and authenticated connections. |
+| Client group Admin | Keep Apache, warm clients, timeouts and exact offset/epoch/metadata checks fixed. Local RF1 and remote RF2 are measured with warm clients and planned elections. Next compare filtered offsets, concurrent groups on distinct coordinators, large catalogs, absent commits, cold starts, forced failover and authenticated connections. |
 | Broker Produce and mixed traffic | Hold producer and reader fixed. Measure acknowledged throughput and open-loop tail latency during concurrent catch-up, tail reads, restart and backlog. Match fsync, acks, ISR and hardware. |
 | Production profiles | Measure replicated, transactional, grouped and authenticated workloads as server support lands. Publish gaps, losses and inconclusive cells alongside wins. Repeat on independent hardware with paired confidence intervals before a profile claim. |
 
@@ -186,6 +193,16 @@ profile for groups, share delivery and the full transaction suite.
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
+
+The previous main at `f1d2f299` passed the root client workflow. Its
+unchanged broker failed the five-node test when the node receiving a
+proposal had lost leadership. Both the three- and five-node tests later
+passed 12/12 local repetitions. PR 115 showed a similar rejection in the
+five-node test. Qualify the client and broker on their own exact source
+and reproduce the proposal/election boundary before closing this gate.
+[Previous client CI](https://github.com/mingley/partitionline/actions/runs/47301950417) ·
+[Broker failure](https://github.com/mingley/partitionline/actions/runs/47301950441/job/144935409757) ·
+[Related dependency PR](https://github.com/mingley/partitionline/actions/runs/43683823871/job/132731957002)
 
 At `6d8c04fd` the broker workflow passed. The root workflow's sole failed
 job was macOS arm64, on the committed-offset cancellation test described
