@@ -3964,6 +3964,41 @@ impl EncodedBatch {
         }
     }
 
+    /// Verify a contiguous, ordinary batch without allocating record objects
+    /// or sharing payload slices. A different layout takes the full decoder.
+    pub(crate) async fn checked_plain_end(&self, start: i64, visible_end: i64) -> Option<i64> {
+        let end = self.header_exclusive_end()?;
+        if self.base_offset != start
+            || end <= start
+            || end > visible_end
+            || self.is_control_batch()
+            || self.is_transactional()
+        {
+            return None;
+        }
+        let mut visit = self.start_short_visit()?;
+        if i64::try_from(visit.left).ok()? != end.checked_sub(start)? {
+            return None;
+        }
+        let mut next = start;
+        for i in 0..visit.left {
+            let record = try_plain_short_key::<false>(
+                visit.source,
+                &mut visit.at,
+                start,
+                visit.base_timestamp,
+            )?;
+            if record.offset != next {
+                return None;
+            }
+            next = next.checked_add(1)?;
+            if i % (8 * 1024) == 8 * 1024 - 1 {
+                tokio::task::yield_now().await;
+            }
+        }
+        (visit.at == visit.source.len()).then_some(end)
+    }
+
     fn start_short_visit(&self) -> Option<ShortVisit<'_>> {
         let mut records = self.body.as_ref();
         if i8::from_be_bytes([*records.get(4)?]) != MAGIC_V2 {
@@ -5056,7 +5091,7 @@ fn pull_short_visit(
 ) -> Result<ShortPull> {
     let mut left = limit.max(1);
     while visit.left > 0 && left > 0 {
-        let Some(record) = try_plain_short_key(
+        let Some(record) = try_plain_short_key::<true>(
             visit.source,
             &mut visit.at,
             visit.base_offset,
@@ -5077,7 +5112,7 @@ fn pull_short_visit(
     Ok(ShortPull::Done)
 }
 
-fn try_plain_short_key(
+fn try_plain_short_key<const MATERIALIZE: bool>(
     source: &Bytes,
     at: &mut usize,
     base_offset: i64,
@@ -5118,11 +5153,17 @@ fn try_plain_short_key(
         if end > body_end {
             return None;
         }
-        let bytes = chunk.get(index..end)?;
-        let mut copied = [0u8; 24];
-        copied.get_mut(..len)?.copy_from_slice(bytes);
+        let key = if MATERIALIZE {
+            let mut copied = [0u8; 24];
+            copied
+                .get_mut(..len)?
+                .copy_from_slice(chunk.get(index..end)?);
+            Some((copied, u8::try_from(len).ok()?))
+        } else {
+            None
+        };
         index = end;
-        Some((copied, u8::try_from(len).ok()?))
+        key
     };
     let (value_len, next) = read_short_zigzag_i32(chunk, index)?;
     index = next;
@@ -5153,8 +5194,12 @@ fn try_plain_short_key(
     let timestamp = record_timestamp(base_timestamp, timestamp_delta)?;
     // All three offsets are within the checked suffix of the original frame.
     let base = *at;
-    let value = value_range
-        .map(|(start, end)| source.slice(base.saturating_add(start)..base.saturating_add(end)));
+    let value = if MATERIALIZE {
+        value_range
+            .map(|(start, end)| source.slice(base.saturating_add(start)..base.saturating_add(end)))
+    } else {
+        None
+    };
     *at = base.saturating_add(body_end);
     Some(ShortKeyRecord {
         offset,
@@ -7466,7 +7511,7 @@ mod tests {
         assert!(decode_record_from_bytes(&mut bad, 0, 0).is_err());
         let source = Bytes::from(flipped);
         let mut at = 0;
-        assert!(try_plain_short_key(&source, &mut at, 0, 0).is_none());
+        assert!(try_plain_short_key::<true>(&source, &mut at, 0, 0).is_none());
         assert_eq!(at, 0);
     }
 

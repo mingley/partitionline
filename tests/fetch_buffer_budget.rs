@@ -1135,3 +1135,190 @@ async fn retained_fetch_applies_its_original_high_watermark() {
     consumer.close().await.unwrap();
     broker.shutdown().await;
 }
+
+fn window_fixture(topics: &[FetchTopic], records_per_batch: usize, end: i64) -> Vec<FetchedTopic> {
+    let mut part = FetchedPartition::partition_response(0, 0);
+    part.high_watermark = end;
+    part.last_stable_offset = end;
+    let offset = topics
+        .iter()
+        .flat_map(|t| &t.partitions)
+        .next()
+        .unwrap()
+        .fetch_offset;
+    let batch_size = i64::try_from(records_per_batch).unwrap();
+    let base = offset / batch_size * batch_size;
+    for batch_base in (base..end).step_by(records_per_batch) {
+        let values: Vec<_> = (batch_base..batch_base + batch_size)
+            .map(i64::to_be_bytes)
+            .collect();
+        let refs: Vec<_> = values.iter().map(<[u8; 8]>::as_slice).collect();
+        part.records
+            .push(fetch_fixture::data_batch(batch_base, &refs, None));
+    }
+    vec![FetchedTopic {
+        topic: "t".into(),
+        topic_id: [0; 16],
+        partitions: vec![part],
+    }]
+}
+
+#[tokio::test]
+async fn capped_large_fetch_drains_checked_batches_without_refetching() {
+    for isolation in [
+        partitionline::IsolationLevel::ReadUncommitted,
+        partitionline::IsolationLevel::ReadCommitted,
+    ] {
+        let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
+            window_fixture(topics, 64, 4096)
+        })
+        .await;
+        let mut reader = Consumer::new(broker.config().max_poll_records(256).isolation(isolation))
+            .await
+            .unwrap();
+        reader.assign("t", 0, 0).await.unwrap();
+        for poll in 0..16_i64 {
+            let records = reader.fetch().await.unwrap();
+            assert_eq!(records.len(), 256);
+            for (index, record) in records.iter().enumerate() {
+                let offset = poll * 256 + i64::try_from(index).unwrap();
+                assert_eq!(record.offset, offset);
+                assert_eq!(record.value(), Some(offset.to_be_bytes().as_slice()));
+            }
+            let position = (poll + 1) * 256;
+            let cursor = (poll / 4 + 1) * 1024;
+            assert_eq!(reader.position("t", 0).unwrap(), position);
+            assert_eq!(reader.fetch_cursor("t", 0).unwrap(), cursor);
+            assert_eq!(
+                reader.buffered_bytes(),
+                usize::try_from(cursor - position).unwrap() * 8
+            );
+            if poll == 0 || poll == 3 {
+                let bytes = reader.buffered_bytes();
+                reader.pause([("t", 0)]);
+                assert!(reader.fetch().await.unwrap().is_empty());
+                assert_eq!(reader.buffered_bytes(), bytes);
+                reader.resume([("t", 0)]);
+            }
+            assert_eq!(broker.attempt_count(), 1);
+        }
+        reader.seek("t", 0, 0).unwrap();
+        assert_eq!(reader.fetch().await.unwrap().len(), 256);
+        reader.seek("t", 0, 4040).unwrap();
+        let tail = reader.fetch().await.unwrap();
+        assert_eq!(tail.len(), 56);
+        assert_eq!(tail.first().unwrap().offset, 4040);
+        assert_eq!(tail.last().unwrap().offset, 4095);
+        assert_eq!(reader.buffered_bytes(), 0);
+        reader.close().await.unwrap();
+        broker.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn cancelling_a_retained_window_refetches_from_the_delivered_offset() {
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
+        window_fixture(topics, 2, 8192)
+    })
+    .await;
+    let mut reader = Consumer::new(broker.config().max_poll_records(1024))
+        .await
+        .unwrap();
+    reader.assign("t", 0, 0).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(reader.fetch().await.unwrap().len(), 1024);
+    }
+    assert_eq!(reader.fetch_cursor("t", 0).unwrap(), 2048);
+    tokio::select! {
+        biased;
+        result = reader.fetch() => panic!("large retained windows must yield during replay: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    assert_eq!(reader.position("t", 0).unwrap(), 2048);
+    let records = reader.fetch().await.unwrap();
+    assert_eq!(records.first().unwrap().offset, 2048);
+    assert_eq!(records.last().unwrap().offset, 3071);
+    assert_eq!(broker.attempt_count(), 2);
+    reader.close().await.unwrap();
+    broker.shutdown().await;
+}
+
+#[tokio::test]
+async fn capped_fetch_keeps_the_stable_boundary_for_a_late_unstable_batch() {
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
+        let mut response = window_fixture(topics, 64, 4096);
+        response[0].partitions[0].last_stable_offset = 2115;
+        response
+    })
+    .await;
+    let mut reader = Consumer::new(
+        broker
+            .config()
+            .max_poll_records(256)
+            .isolation(partitionline::IsolationLevel::ReadCommitted),
+    )
+    .await
+    .unwrap();
+    reader.assign("t", 0, 0).await.unwrap();
+    let mut next = 0;
+    while next < 2115 {
+        let records = reader.fetch().await.unwrap();
+        assert!(!records.is_empty());
+        for record in records.as_ref() {
+            assert_eq!(record.offset, next);
+            assert_eq!(record.value(), Some(next.to_be_bytes().as_slice()));
+            next += 1;
+        }
+        assert_eq!(reader.fetch_cursor("t", 0).unwrap(), 2115);
+        assert_eq!(reader.position("t", 0).unwrap(), next);
+        assert_eq!(broker.attempt_count(), 1);
+    }
+    assert_eq!(next, 2115);
+    reader.close().await.unwrap();
+    broker.shutdown().await;
+}
+
+#[tokio::test]
+async fn capped_fetch_validates_the_last_batch_before_delivering_the_first_poll() {
+    use partitionline::protocol::records::encode_record_batch;
+    let values: Vec<_> = (4032..4096_i64).map(i64::to_be_bytes).collect();
+    let refs: Vec<_> = values.iter().map(<[u8; 8]>::as_slice).collect();
+    let last = fetch_fixture::data_batch(4032, &refs, None);
+    let mut encoded = BytesMut::new();
+    encode_record_batch(&mut encoded, &last).unwrap();
+    for update_checksum in [false, true] {
+        let mut changed = encoded.to_vec();
+        changed[57..61].copy_from_slice(&63_i32.to_be_bytes());
+        if update_checksum {
+            let crc = crc32c::crc32c(&changed[21..]);
+            changed[17..21].copy_from_slice(&crc.to_be_bytes());
+        }
+        let expected = encoded.clone();
+        let mut broker = fetch_fixture::FixtureBroker::start_with_handler_patch(
+            "t",
+            1,
+            |topics, _| window_fixture(topics, 64, 4096),
+            move |reply| {
+                let at = reply
+                    .windows(expected.len())
+                    .position(|span| span == expected.as_ref())
+                    .unwrap();
+                reply[at..at + changed.len()].copy_from_slice(&changed);
+            },
+        )
+        .await;
+        let mut reader = Consumer::new(broker.config().max_poll_records(256))
+            .await
+            .unwrap();
+        reader.assign("t", 0, 0).await.unwrap();
+        assert!(matches!(
+            reader.fetch().await,
+            Err(partitionline::Error::Protocol(_))
+        ));
+        assert_eq!(reader.position("t", 0).unwrap(), 0);
+        assert_eq!(reader.fetch_cursor("t", 0).unwrap(), 0);
+        assert_eq!(reader.buffered_bytes(), 0);
+        reader.close().await.unwrap();
+        broker.shutdown().await;
+    }
+}

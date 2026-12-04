@@ -2201,7 +2201,16 @@ struct OpenedLeaderDial {
     versions: ApiVersionsResponse,
 }
 
+struct PollWindow {
+    records: usize,
+    next_offset: i64,
+}
+
 struct HeldFetch {
+    // Only a fully checked, contiguous single-partition response can be
+    // replayed in windows. Its next offset protects a cancelled replay.
+    poll_window: Option<PollWindow>,
+    log_start_offset: i64,
     high_watermark: i64,
     last_stable_offset: i64,
     batches: VecDeque<EncodedBatch>,
@@ -9084,6 +9093,35 @@ impl Consumer {
                 let mut last_epoch = crate::RecordBatch::NO_PARTITION_LEADER_EPOCH;
                 let mut reached_lso = false;
 
+                let mut part_batches = part_batches;
+                let window = self
+                    .cfg
+                    .max_poll_records
+                    .map(|cap| cap.saturating_mul(2).max(1024));
+                let mut deferred = None;
+                if let Some(window) = window {
+                    if node >= 0
+                        && self.assigned.len() == 1
+                        && sole_partition
+                        && out.is_empty()
+                        && self.pending.is_empty()
+                        && self.retained.is_empty()
+                        && !has_aborts
+                        && (isolation == crate::IsolationLevel::ReadUncommitted || plain_committed)
+                        && declared > window
+                    {
+                        deferred = checked_poll_tail(
+                            &mut part_batches,
+                            window,
+                            req_offset,
+                            visible_end,
+                            self.cfg.buffer_memory,
+                            part,
+                            &mut metadata,
+                        )
+                        .await;
+                    }
+                }
                 let mut encoded_iter = part_batches.into_iter();
                 // 250,000 one-record batches held the caller for 289 milliseconds.
                 // The record pause restarts on every batch, so one record never
@@ -9430,6 +9468,10 @@ impl Consumer {
                         next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                         last_epoch = batch.partition_leader_epoch;
                     }
+                }
+                if let Some((held, bytes)) = deferred {
+                    self.retained_bytes = self.retained_bytes.saturating_add(bytes);
+                    let _previous = self.retained.insert_shared(&name, part.partition, held);
                 }
                 if let Some(n) = next {
                     // A compacted batch can end beyond the stable offset even
@@ -11227,6 +11269,8 @@ impl Consumer {
                 topic,
                 partition,
                 HeldFetch {
+                    poll_window: None,
+                    log_start_offset: part.log_start_offset,
                     high_watermark: part.high_watermark,
                     last_stable_offset: part.last_stable_offset,
                     batches: VecDeque::new(),
@@ -11236,6 +11280,7 @@ impl Consumer {
         let Some(held) = self.retained.get_mut(topic, partition) else {
             return;
         };
+        held.log_start_offset = part.log_start_offset;
         held.high_watermark = part.high_watermark;
         held.last_stable_offset = part.last_stable_offset;
         // Decoded records stay within buffer_memory. Framed batches already
@@ -11286,7 +11331,7 @@ impl Consumer {
             let mut parts = Vec::new();
             let mut topic_batches = SlotList::with_capacity(partitions.len());
             let mut keep = HashMap::new();
-            for (partition, held) in partitions {
+            for (partition, mut held) in partitions {
                 if self.paused.contains(&topic, partition) {
                     let _ = keep.insert(partition, held);
                     continue;
@@ -11294,18 +11339,49 @@ impl Consumer {
                 if held.batches.is_empty() {
                     continue;
                 }
-                let bytes = held
-                    .batches
-                    .iter()
-                    .map(EncodedBatch::framed_len)
-                    .fold(0usize, usize::saturating_add);
-                self.retained_bytes = self.retained_bytes.saturating_sub(bytes);
+                let mut take = held.batches.len();
+                if let Some(window) = held.poll_window.as_mut() {
+                    if self.cursor_at(&topic, partition) != Some(window.next_offset) {
+                        // A previous poll was cancelled before its cursor moved.
+                        // Refetch at the last applied offset, including that window.
+                        for batch in held.batches {
+                            self.retained_bytes =
+                                self.retained_bytes.saturating_sub(batch.framed_len());
+                        }
+                        continue;
+                    }
+                    if self.assigned.len() == 1 {
+                        let mut count = 0usize;
+                        for (index, batch) in held.batches.iter().enumerate() {
+                            count = count.saturating_add(batch.declared_count());
+                            if count >= window.records {
+                                take = index.saturating_add(1);
+                                if let Some(end) = batch.header_exclusive_end() {
+                                    window.next_offset = end;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
                 let mut part =
                     crate::protocol::fetch::FetchedPartition::partition_response(partition, 0);
+                part.log_start_offset = held.log_start_offset;
                 part.high_watermark = held.high_watermark;
                 part.last_stable_offset = held.last_stable_offset;
                 parts.push(part);
-                topic_batches.push(held.batches.into_iter().collect());
+                let batches = held
+                    .batches
+                    .drain(..take)
+                    .inspect(|batch| {
+                        self.retained_bytes =
+                            self.retained_bytes.saturating_sub(batch.framed_len());
+                    })
+                    .collect();
+                topic_batches.push(batches);
+                if !held.batches.is_empty() {
+                    let _ = keep.insert(partition, held);
+                }
             }
             if !parts.is_empty() {
                 topics.push(crate::protocol::fetch::FetchedTopic {
@@ -11753,6 +11829,8 @@ async fn retained_topics_share_a_long_name() {
     };
     let stored = Arc::as_ptr(stored);
     let held = || HeldFetch {
+        poll_window: None,
+        log_start_offset: -1,
         high_watermark: -1,
         last_stable_offset: 1,
         batches: std::collections::VecDeque::new(),
@@ -11908,6 +11986,64 @@ fn park_spare<T>(spare: &mut Vec<T>, mut values: Vec<T>) {
     if values.capacity() > spare.capacity() {
         *spare = values;
     }
+}
+
+/// Separate complete batches for later polls only after validating the entire
+/// page. The ordinary decoder handles compacted, transactional and mixed data.
+async fn checked_poll_tail(
+    batches: &mut BatchList,
+    window: usize,
+    start: i64,
+    visible_end: i64,
+    buffer_memory: usize,
+    part: &crate::protocol::fetch::FetchedPartition,
+    metadata: &mut DecodeMetadataBudget,
+) -> Option<(HeldFetch, usize)> {
+    let BatchList::Many(frames) = batches else {
+        return None;
+    };
+    let mut next = start;
+    let mut prefix = None;
+    let mut bytes = 0usize;
+    let window_end = start.checked_add(i64::try_from(window).ok()?)?;
+    for (i, batch) in frames.iter().enumerate() {
+        // Single-record batches pay more to traverse the batch list twice
+        // than they save on deferring record construction.
+        if batch.declared_count() <= 1 && i.saturating_add(1) < frames.len() {
+            return None;
+        }
+        bytes = bytes.checked_add(batch.framed_len())?;
+        if buffer_memory > 0 && bytes > buffer_memory {
+            return None;
+        }
+        next = batch.checked_plain_end(next, visible_end).await?;
+        if prefix.is_none() && next >= window_end {
+            prefix = Some((i.saturating_add(1), next, bytes));
+        }
+        if i % 1024 == 1023 {
+            tokio::task::yield_now().await;
+        }
+    }
+    let (count, next_offset, prefix_bytes) = prefix.filter(|(n, _, _)| *n < frames.len())?;
+    // The prefix allocation and original frame vector coexist.
+    let mut front = Vec::new();
+    metadata.reserve(&mut front, count).ok()?;
+    let mut tail = VecDeque::from(std::mem::take(frames));
+    front.extend(tail.drain(..count));
+    *frames = front;
+    Some((
+        HeldFetch {
+            poll_window: Some(PollWindow {
+                records: window,
+                next_offset,
+            }),
+            log_start_offset: part.log_start_offset,
+            high_watermark: part.high_watermark,
+            last_stable_offset: part.last_stable_offset,
+            batches: tail,
+        },
+        bytes.saturating_sub(prefix_bytes),
+    ))
 }
 
 /// Reserve a bounded initial hint; declared counts are controlled by the peer.
@@ -14348,6 +14484,8 @@ mod tests {
             TopicName::from("orders"),
             0,
             HeldFetch {
+                poll_window: None,
+                log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
                 batches,
@@ -14367,6 +14505,8 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
+                poll_window: None,
+                log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 2,
                 batches: std::collections::VecDeque::from([
@@ -14651,6 +14791,8 @@ mod tests {
                 name.clone(),
                 partition,
                 HeldFetch {
+                    poll_window: None,
+                    log_start_offset: -1,
                     high_watermark: -1,
                     last_stable_offset: 1,
                     batches: std::collections::VecDeque::new(),
@@ -14678,6 +14820,8 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
+                poll_window: None,
+                log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
                 batches: std::collections::VecDeque::new(),
@@ -14687,6 +14831,8 @@ mod tests {
             TopicName::from("orders"),
             2,
             HeldFetch {
+                poll_window: None,
+                log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
                 batches: std::collections::VecDeque::new(),
@@ -14713,6 +14859,8 @@ mod tests {
                 "orders",
                 partition,
                 HeldFetch {
+                    poll_window: None,
+                    log_start_offset: -1,
                     high_watermark: -1,
                     last_stable_offset: 1,
                     batches,
