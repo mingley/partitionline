@@ -1,0 +1,206 @@
+{
+  "broker": {
+    "apache_advertised_keys": 77,
+    "before_binary_source": "ec3b0a0441b062c4d00922d1ce605b50cb271c83",
+    "before_sha": "cb3253b31a982c15d755ec15550e9abc434fc2a6",
+    "candidate_archive_sha256": "6886ddb0f0f0c016406a3bc543ed092bccdf3f2dbcc5240a21170af2cad58938",
+    "candidate_operator_sha256": "0114d1bd882addd82d11fbed1e420454461f6715d7a1b7710d33d1dbd0f8ea19",
+    "candidate_sha": "96b3e6d62c78025d2227094ae9fb356216b585ab",
+    "cold_process_warm_os_cache": true,
+    "features": "default",
+    "historical_operator_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142",
+    "historical_sha": "5fcc09fdd05e295a56ce4a63e551071cfeca8a20",
+    "previous_operator_sha256": "967749b9972d493889227c1022b50a5494c00321134adcc2fde0feb3113e7c8f",
+    "profile": "release, ThinLTO, one codegen unit",
+    "standalone_api_versions": [
+      [
+        0,
+        3,
+        13
+      ],
+      [
+        1,
+        4,
+        6
+      ],
+      [
+        2,
+        1,
+        3
+      ],
+      [
+        3,
+        0,
+        13
+      ],
+      [
+        18,
+        0,
+        4
+      ],
+      [
+        19,
+        2,
+        4
+      ],
+      [
+        20,
+        1,
+        6
+      ]
+    ]
+  },
+  "coverage": [
+    "Eight long-history broker cells, same external Java and C consumption across brokers; full RPC and reader delivery clocks reported separately.",
+    "Single host, two CPU pairs, page cache warm after copying stopped files. All rates include exact offset and payload checks if labelled application readback.",
+    "Independent hardware, streaming concurrent producers/readers, cold media, RF greater than 1, transport security and transaction isolation require separate qualification."
+  ],
+  "cpu_pairs_same_host": [
+    [
+      3,
+      4
+    ],
+    [
+      0,
+      1
+    ]
+  ],
+  "files_sha256": {
+    "fresh.json": "b002cf176191b4ce3ac251dff3f59b62805e93295ac3216c42f41722fad50a69",
+    "pins.json": "573ff4584d59ffd6802c2a1b47d29f5db31d168559e62f53d2ce1eae6a4322b7",
+    "raw.tar.gz": "7c904b01e8e878bbf994fee8b983982eda9b6b8a3dc01cedfeff1087c23a6642",
+    "repeat.json": "e8aef5af02f074f4694672e9ae105b0e37b36cb1a60ca5d6a2a72190073849a5",
+    "stopped-partitions.tar.gz": "75f9f5aa3e14a481275f6b1f431896cccf6ebecbc19af8e15577a7a3b849a25b",
+    "summary.json": "ed450e22d5cfa269ea072f55e9738dfaf573e47f0a53e992ef4885b6fc8c3aa2",
+    "wire.json": "6ec7bcfe613b3a9f507a934e1d65b6c2b90e1427c5fd6b20862387b170ff5b1a"
+  },
+  "fixed_acceptance": {
+    "contemporary_apache_in_original_series": 488934,
+    "pinned_partitionline_records_s": 95632,
+    "records": 4500,
+    "target_records_s": 6598608
+  },
+  "frozen_pins_sha256": "573ff4584d59ffd6802c2a1b47d29f5db31d168559e62f53d2ce1eae6a4322b7",
+  "host": {
+    "clock_ticks_per_second": 100,
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_quota": "400000 100000",
+    "kernel": "6.18.64"
+  },
+  "negative_and_recovery_controls": {
+    "acknowledged_process_kill": {
+      "confirmed_fence_offsets": {
+        "catchup-b1": 49152,
+        "catchup-b64": 262144
+      },
+      "java_verified": {
+        "1": 49153,
+        "64": 262145
+      },
+      "terminated_by": "SIGKILL"
+    },
+    "damaged_payload": {
+      "complete_file_sha256": "7335cf5cc486316ebbbfebb637042f26fd392c929e976b4af40cf6650f88acf0",
+      "error": "PayloadChecksum",
+      "exit_code": 1
+    },
+    "torn_final_header": {
+      "complete_file_sha256": "f791849fbe3b8fdc3a3830d57a2be6716ace21ece4a680621c27ac101e95618f",
+      "java_verified": {
+        "1": 49152,
+        "64": 262144
+      },
+      "removed_tail_bytes": 4
+    },
+    "wrong_base_and_torn_tail": {
+      "complete_file_sha256": "b5b390bd14999a79dd160705b08a8ad0c92db03304a2297d54161ef913814b97",
+      "error": "CorruptPayload",
+      "exit_code": 1
+    }
+  },
+  "peers": {
+    "apache": "4.4.0",
+    "apache_distribution_sha256": "5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d",
+    "cc": "cc (Debian 14.2.0-19) 14.2.0",
+    "java": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)",
+    "java_consumer_class_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+    "kafka_clients_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "librdkafka": "2.16.0",
+    "librdkafka_library_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+    "native_reader_sha256": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+    "python_binding": "2.16.2",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "seed_layout": {
+    "apache": {
+      "catchup-b1": {
+        "batch_sizes": {
+          "1": 49152
+        },
+        "bytes": 3576986,
+        "epoch_normalized_sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4",
+        "leader_epochs": {
+          "0": 49152
+        },
+        "records": 49152,
+        "sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4"
+      },
+      "catchup-b64": {
+        "batch_sizes": {
+          "64": 4096
+        },
+        "bytes": 3546618,
+        "epoch_normalized_sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f",
+        "leader_epochs": {
+          "0": 4096
+        },
+        "records": 262144,
+        "sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f"
+      }
+    },
+    "rf1": {
+      "catchup-b1": {
+        "batch_sizes": {
+          "1": 49152
+        },
+        "bytes": 3576986,
+        "epoch_normalized_sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4",
+        "leader_epochs": {
+          "0": 49152
+        },
+        "records": 49152,
+        "sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4"
+      },
+      "catchup-b64": {
+        "batch_sizes": {
+          "64": 4096
+        },
+        "bytes": 3546618,
+        "epoch_normalized_sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f",
+        "leader_epochs": {
+          "0": 4096
+        },
+        "records": 262144,
+        "sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f"
+      }
+    }
+  },
+  "settings": {
+    "apache_log_flush_interval_messages": 1,
+    "batch_to_records": {
+      "1": 49152,
+      "64": 262144
+    },
+    "min_insync_replicas": 1,
+    "pages": [
+      65536,
+      1048576
+    ],
+    "partitions_per_topic": 1,
+    "reader": "plaintext, read_uncommitted, manual assignment/seek, no auto-commit, CRC enabled, max poll records=256, min bytes=1, max wait=10 ms",
+    "replication_factor": 1,
+    "rf1_sync": "fdatasync before acknowledged append",
+    "seeder": "librdkafka, plaintext, acks=1, retries=0, idempotence=false, one in-flight, no compression"
+  },
+  "study": "Verified single-node Kafka recovery and longer catch-up"
+}

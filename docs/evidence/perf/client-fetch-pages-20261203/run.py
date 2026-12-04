@@ -141,16 +141,16 @@ def workers(build, kafka, address, cpu, work):
             raise RuntimeError(f"worker exits: {codes}")
 
 
-def scan(reader, broker_pid, topic, page):
+def scan(reader, broker_pid, topic, page, *, count=COUNT, limit=POLL, lifecycle_timeout=5):
     proc = reader.process
     log_at = reader.log_path.stat().st_size
     before = process_ticks(proc.pid), process_ticks(broker_pid)
     start = time.monotonic_ns()
-    proc.stdin.write(f"{topic} {COUNT} {page} {POLL}\n")
+    proc.stdin.write(f"{topic} {count} {page} {limit}\n")
     proc.stdin.flush()
     # Identical lifecycle watchdog includes watermarks and close in addition to the scan.
     # Keep every failed round at its original position. The next round uses a fresh process.
-    if not select.select([proc.stdout], [], [], 5)[0]:
+    if not select.select([proc.stdout], [], [], lifecycle_timeout)[0]:
         elapsed = time.monotonic_ns() - start
         reader.restart()
         return {"outcome": "lifecycle_timeout", "lifecycle_ns": elapsed, "verified_scans": 0}
@@ -166,8 +166,8 @@ def scan(reader, broker_pid, topic, page):
         return {"outcome": "client_timeout", "lifecycle_ns": elapsed, "verified_scans": 0, "detail": error.strip()}
     after = process_ticks(proc.pid), process_ticks(broker_pid)
     row = json.loads(line)
-    if (row["records"] != COUNT or sum(row["poll_records"]) != COUNT
-            or max(row["poll_records"]) > POLL or min(row["poll_records"]) < 0
+    if (row["records"] != count or sum(row["poll_records"]) != count
+            or max(row["poll_records"]) > limit or min(row["poll_records"]) < 0
             or len(row["poll_ns"]) != len(row["poll_records"])
             or not 0 < row["first_ns"] <= row["scan_ns"] or not 0 <= row["assign_ns"] <= row["first_ns"]):
         raise ValueError(f"inconsistent reader result for {topic}")

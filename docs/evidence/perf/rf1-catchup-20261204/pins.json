@@ -1,0 +1,85 @@
+{
+  "broker_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142",
+  "layout_sha256": "715cf3bb0f75693d11e467e87fe81d953990456d234a7716845c3d3f52d8fda9",
+  "restart": {
+    "baseline_records_s": 540331,
+    "ready_p50_ms": 117.17,
+    "target_records_s": 37282839,
+    "verified": 24
+  },
+  "restart_broker_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142",
+  "warm": [
+    {
+      "attempts": 36,
+      "baseline_records_s": 20445,
+      "batch": 1,
+      "client": "java",
+      "page": 65536,
+      "target_records_s": 1410705,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 20588,
+      "batch": 1,
+      "client": "native",
+      "page": 65536,
+      "target_records_s": 1420572,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 379252,
+      "batch": 1,
+      "client": "java",
+      "page": 1048576,
+      "target_records_s": 26168388,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 309607,
+      "batch": 1,
+      "client": "native",
+      "page": 1048576,
+      "target_records_s": 21362883,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 109079,
+      "batch": 64,
+      "client": "java",
+      "page": 65536,
+      "target_records_s": 7526451,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 110239,
+      "batch": 64,
+      "client": "native",
+      "page": 65536,
+      "target_records_s": 7606491,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 2026527,
+      "batch": 64,
+      "client": "java",
+      "page": 1048576,
+      "target_records_s": 139830363,
+      "verified": 36
+    },
+    {
+      "attempts": 36,
+      "baseline_records_s": 1490811,
+      "batch": 64,
+      "client": "native",
+      "page": 1048576,
+      "target_records_s": 102865959,
+      "verified": 36
+    }
+  ]
+}

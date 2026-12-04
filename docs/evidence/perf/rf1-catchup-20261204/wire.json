@@ -1,0 +1,118 @@
+[
+  {
+    "batch": 1,
+    "candidate_over_apache": [
+      2.3873,
+      1.996,
+      2.8238
+    ],
+    "page": 65536,
+    "peers": {
+      "apache": {
+        "records_per_s_in_rpc": 2092833,
+        "rpc_count_p50": 55.0,
+        "scan_rpc_ms_p95_p99": [
+          85.213,
+          269.137
+        ],
+        "verified": 48
+      },
+      "rf1": {
+        "records_per_s_in_rpc": 4996202,
+        "rpc_count_p50": 55.0,
+        "scan_rpc_ms_p95_p99": [
+          23.196,
+          34.891
+        ],
+        "verified": 48
+      }
+    }
+  },
+  {
+    "batch": 1,
+    "candidate_over_apache": [
+      0.9095,
+      0.7698,
+      1.2592
+    ],
+    "page": 1048576,
+    "peers": {
+      "apache": {
+        "records_per_s_in_rpc": 11695213,
+        "rpc_count_p50": 4.0,
+        "scan_rpc_ms_p95_p99": [
+          12.78,
+          28.978
+        ],
+        "verified": 48
+      },
+      "rf1": {
+        "records_per_s_in_rpc": 10637361,
+        "rpc_count_p50": 4.0,
+        "scan_rpc_ms_p95_p99": [
+          9.507,
+          133.576
+        ],
+        "verified": 48
+      }
+    }
+  },
+  {
+    "batch": 64,
+    "candidate_over_apache": [
+      4.3896,
+      3.6759,
+      4.8352
+    ],
+    "page": 65536,
+    "peers": {
+      "apache": {
+        "records_per_s_in_rpc": 11437885,
+        "rpc_count_p50": 55.0,
+        "scan_rpc_ms_p95_p99": [
+          49.986,
+          71.831
+        ],
+        "verified": 48
+      },
+      "rf1": {
+        "records_per_s_in_rpc": 50207380,
+        "rpc_count_p50": 55.0,
+        "scan_rpc_ms_p95_p99": [
+          17.125,
+          22.112
+        ],
+        "verified": 48
+      }
+    }
+  },
+  {
+    "batch": 64,
+    "candidate_over_apache": [
+      1.0816,
+      0.9416,
+      1.3784
+    ],
+    "page": 1048576,
+    "peers": {
+      "apache": {
+        "records_per_s_in_rpc": 79484708,
+        "rpc_count_p50": 4.0,
+        "scan_rpc_ms_p95_p99": [
+          10.387,
+          75.998
+        ],
+        "verified": 48
+      },
+      "rf1": {
+        "records_per_s_in_rpc": 85969064,
+        "rpc_count_p50": 4.0,
+        "scan_rpc_ms_p95_p99": [
+          7.758,
+          9.835
+        ],
+        "verified": 48
+      }
+    }
+  }
+]
