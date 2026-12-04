@@ -1,0 +1,132 @@
+{
+  "1024": {
+    "peers": {
+      "published": {
+        "attempts": 512,
+        "successes": 512,
+        "verified_records": 524288,
+        "poll_batches": 512,
+        "median_records_s": 276753,
+        "poll_verify_ack_ns": {
+          "p50": 3700060,
+          "p95": 8947125,
+          "p99": 11156316
+        },
+        "confirmed_ack_ns": {
+          "p50": 2240184,
+          "p95": 5887011,
+          "p99": 8247596
+        },
+        "phase_medians_records_s": [
+          290864,
+          265288
+        ]
+      },
+      "before": {
+        "attempts": 512,
+        "successes": 512,
+        "verified_records": 524288,
+        "poll_batches": 512,
+        "median_records_s": 285054,
+        "poll_verify_ack_ns": {
+          "p50": 3592310,
+          "p95": 8541136,
+          "p99": 13222943
+        },
+        "confirmed_ack_ns": {
+          "p50": 2258508,
+          "p95": 5816967,
+          "p99": 9002061
+        },
+        "phase_medians_records_s": [
+          298791,
+          266341
+        ]
+      },
+      "candidate": {
+        "attempts": 512,
+        "successes": 512,
+        "verified_records": 524288,
+        "poll_batches": 512,
+        "median_records_s": 285897,
+        "poll_verify_ack_ns": {
+          "p50": 3581719,
+          "p95": 9327657,
+          "p99": 11498147
+        },
+        "confirmed_ack_ns": {
+          "p50": 2250360,
+          "p95": 6124051,
+          "p99": 8210786
+        },
+        "phase_medians_records_s": [
+          296862,
+          262978
+        ]
+      },
+      "java": {
+        "attempts": 512,
+        "successes": 512,
+        "verified_records": 524288,
+        "poll_batches": 512,
+        "median_records_s": 160221,
+        "poll_verify_ack_ns": {
+          "p50": 6391184,
+          "p95": 15810285,
+          "p99": 23325579
+        },
+        "confirmed_ack_ns": {
+          "p50": 3545925,
+          "p95": 9436532,
+          "p99": 15022646
+        },
+        "phase_medians_records_s": [
+          166704,
+          151285
+        ]
+      }
+    },
+    "candidate_over_peer": {
+      "before": {
+        "records_s_ratio": 1.003,
+        "paired_95_interval": [
+          0.9464,
+          1.0469
+        ],
+        "p99_latency_ratio": 0.8696,
+        "paired_p99_95_interval": [
+          0.3207,
+          1.0749
+        ]
+      },
+      "published": {
+        "records_s_ratio": 1.033,
+        "paired_95_interval": [
+          0.9703,
+          1.0845
+        ],
+        "p99_latency_ratio": 1.0306,
+        "paired_p99_95_interval": [
+          0.8149,
+          1.1942
+        ]
+      },
+      "java": {
+        "records_s_ratio": 1.7844,
+        "paired_95_interval": [
+          1.6735,
+          1.8967
+        ],
+        "p99_latency_ratio": 0.4929,
+        "paired_p99_95_interval": [
+          0.4069,
+          0.6091
+        ]
+      }
+    },
+    "pin_records_s": 227453,
+    "target_records_s": 15694257,
+    "candidate_over_pin": 1.2569,
+    "remaining_factor": 54.895
+  }
+}

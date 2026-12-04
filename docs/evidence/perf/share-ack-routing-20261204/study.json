@@ -1,0 +1,68 @@
+{
+  "measured_date_utc": "2026-12-04",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "kernel": "Linux 6.18.64 x86_64 GNU/Linux",
+  "logical_cpus": {
+    "reader": 4,
+    "broker": [
+      2,
+      3
+    ],
+    "cgroup_cpu_max": "400000 100000"
+  },
+  "runtime": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "java": "openjdk version \"21.0.12.1\" 2026-08-18",
+    "apache_kafka": "4.4.0",
+    "python_confluent_kafka": "2.16.2",
+    "librdkafka": "2.16.0"
+  },
+  "crates": {
+    "published": {
+      "vcs": "87eb1b824c97943207d3de36c6683402fe52d316",
+      "crate_sha256": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+      "share_rs_sha256": "c8ac94f444066fa796510426808742d1fc39c5c2263b1d27251ae8b0c4f69e32"
+    },
+    "before": {
+      "vcs": "df3de643f765fe4422cefb24c46c06ea924f8e03",
+      "crate_sha256": "9458113e6c4ce3997d63f563f2926360a3a9168cbd19f635c23efa65ba5ca158",
+      "share_rs_sha256": "c8ac94f444066fa796510426808742d1fc39c5c2263b1d27251ae8b0c4f69e32"
+    },
+    "candidate": {
+      "vcs": "f73f32ba9d72ade51adb84d7c84299e535d319e1",
+      "crate_sha256": "ec4f42a02917a7e356f32cd311c4b92c1805d8caf8029becc01caae3543939b1",
+      "share_rs_sha256": "fc558d8d84c1c5b968aa3770ffb758b0840c278393ddc6d6decc8b0efbf17d97"
+    }
+  },
+  "builds": {
+    "public_baselines": {
+      "published": "9a1056012fc2936690e722bed5d1e6574e40382de6c5b283f59619a3b68d9e70",
+      "before": "a36a0976858df051877668b33d6cd4144b663dbc7ab42ee63666062623a94ded",
+      "java_class": "37d3ca4f3712a7ee8eef091dc789942aa3ca0526989027cfbfb54ca6f6af7f77",
+      "java_jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+    },
+    "public_candidate": {
+      "candidate": "0618babb888f442a00bffd7c93e40461d76712fae4970db59169de4f7e8bdfb2",
+      "java_class": "37d3ca4f3712a7ee8eef091dc789942aa3ca0526989027cfbfb54ca6f6af7f77",
+      "java_jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+    },
+    "fragmented": {
+      "candidate": "0618babb888f442a00bffd7c93e40461d76712fae4970db59169de4f7e8bdfb2",
+      "fragment": "7f1fc557fb2c1157529c2c7a08b6f9c228cafae38d8620423d032d5177969453",
+      "java_class": "37d3ca4f3712a7ee8eef091dc789942aa3ca0526989027cfbfb54ca6f6af7f77",
+      "java_jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+    },
+    "instrumented": {
+      "before": {
+        "input_share_sha256": "c8ac94f444066fa796510426808742d1fc39c5c2263b1d27251ae8b0c4f69e32",
+        "executable_sha256": "b4a30244637a8ef4c26cd9969d0ecbc10a11dfc31eb568229aaeeb5a30736df2"
+      },
+      "candidate": {
+        "input_share_sha256": "fc558d8d84c1c5b968aa3770ffb758b0840c278393ddc6d6decc8b0efbf17d97",
+        "executable_sha256": "155d44d3938b2553647a5f13ca2d5ad1a5313f1437816b5d06472c455616d51b"
+      }
+    }
+  },
+  "prospective_pins_sha256": "db0e447989fc68b031cad31978b1158b002b55bb8036305195811dcdd20ff14d",
+  "raw_sha256": "f83c239f1dbe93a0d3f5d7de6754125c2db9aed79dd208f0757818aaec59793d"
+}

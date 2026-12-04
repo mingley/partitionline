@@ -1,0 +1,498 @@
+[
+  {
+    "peer": "before",
+    "runs": 1,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "requested_bytes": {
+      "p50": 64,
+      "p95": 64,
+      "p99": 64
+    },
+    "elapsed_ns": {
+      "p50": 310,
+      "p95": 1261,
+      "p99": 1883
+    },
+    "max_poll_ns": {
+      "p50": 250,
+      "p95": 1201,
+      "p99": 1813
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 1,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "requested_bytes": {
+      "p50": 64,
+      "p95": 64,
+      "p99": 64
+    },
+    "elapsed_ns": {
+      "p50": 321,
+      "p95": 1301,
+      "p99": 1642
+    },
+    "max_poll_ns": {
+      "p50": 265,
+      "p95": 1232,
+      "p99": 1582
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 1025,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 10,
+      "p95": 10,
+      "p99": 10
+    },
+    "requested_bytes": {
+      "p50": 32768,
+      "p95": 32768,
+      "p99": 32768
+    },
+    "elapsed_ns": {
+      "p50": 4617,
+      "p95": 14832,
+      "p99": 22012
+    },
+    "max_poll_ns": {
+      "p50": 4562,
+      "p95": 14762,
+      "p99": 21952
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 1025,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 10,
+      "p95": 10,
+      "p99": 10
+    },
+    "requested_bytes": {
+      "p50": 32768,
+      "p95": 32768,
+      "p99": 32768
+    },
+    "elapsed_ns": {
+      "p50": 4202,
+      "p95": 13240,
+      "p99": 18608
+    },
+    "max_poll_ns": {
+      "p50": 4146,
+      "p95": 13180,
+      "p99": 18558
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 32768,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 288,
+      "p95": 288,
+      "p99": 288
+    },
+    "requested_bytes": {
+      "p50": 1046528,
+      "p95": 1046528,
+      "p99": 1046528
+    },
+    "elapsed_ns": {
+      "p50": 129507,
+      "p95": 335018,
+      "p99": 565861
+    },
+    "max_poll_ns": {
+      "p50": 129422,
+      "p95": 334878,
+      "p99": 565690
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 32768,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 288,
+      "p95": 288,
+      "p99": 288
+    },
+    "requested_bytes": {
+      "p50": 1046528,
+      "p95": 1046528,
+      "p99": 1046528
+    },
+    "elapsed_ns": {
+      "p50": 126428,
+      "p95": 317762,
+      "p99": 513003
+    },
+    "max_poll_ns": {
+      "p50": 126362,
+      "p95": 317642,
+      "p99": 512893
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 200000,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 1763,
+      "p95": 1763,
+      "p99": 1763
+    },
+    "requested_bytes": {
+      "p50": 6393600,
+      "p95": 6393600,
+      "p99": 6393600
+    },
+    "elapsed_ns": {
+      "p50": 913431,
+      "p95": 1825951,
+      "p99": 2987736
+    },
+    "max_poll_ns": {
+      "p50": 913331,
+      "p95": 1825791,
+      "p99": 2987445
+    }
+  },
+  {
+    "peer": "before",
+    "runs": 200000,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 1763,
+      "p95": 1763,
+      "p99": 1763
+    },
+    "requested_bytes": {
+      "p50": 6393600,
+      "p95": 6393600,
+      "p99": 6393600
+    },
+    "elapsed_ns": {
+      "p50": 916372,
+      "p95": 2002760,
+      "p99": 3027736
+    },
+    "max_poll_ns": {
+      "p50": 916246,
+      "p95": 2002640,
+      "p99": 3027585
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 1,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 250,
+      "p95": 991,
+      "p99": 1362
+    },
+    "max_poll_ns": {
+      "p50": 196,
+      "p95": 931,
+      "p99": 1312
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 1,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 250,
+      "p95": 1021,
+      "p99": 1342
+    },
+    "max_poll_ns": {
+      "p50": 195,
+      "p95": 962,
+      "p99": 1292
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 1025,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 2,
+      "p95": 2,
+      "p99": 2
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 4767,
+      "p95": 15212,
+      "p99": 17987
+    },
+    "max_poll_ns": {
+      "p50": 4341,
+      "p95": 14401,
+      "p99": 17576
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 1025,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 2,
+      "p95": 2,
+      "p99": 2
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 4822,
+      "p95": 14351,
+      "p99": 17436
+    },
+    "max_poll_ns": {
+      "p50": 4366,
+      "p95": 13710,
+      "p99": 16956
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 32768,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 32,
+      "p95": 32,
+      "p99": 32
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 163068,
+      "p95": 275259,
+      "p99": 401737
+    },
+    "max_poll_ns": {
+      "p50": 6765,
+      "p95": 41151,
+      "p99": 84886
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 32768,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 32,
+      "p95": 32,
+      "p99": 32
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 158956,
+      "p95": 291763,
+      "p99": 453674
+    },
+    "max_poll_ns": {
+      "p50": 6504,
+      "p95": 59188,
+      "p99": 187738
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 200000,
+    "missing_final_offset": false,
+    "samples": 256,
+    "polls": {
+      "p50": 196,
+      "p95": 196,
+      "p99": 196
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 1001788,
+      "p95": 1505996,
+      "p99": 1789347
+    },
+    "max_poll_ns": {
+      "p50": 26439,
+      "p95": 135952,
+      "p99": 206507
+    }
+  },
+  {
+    "peer": "candidate",
+    "runs": 200000,
+    "missing_final_offset": true,
+    "samples": 256,
+    "polls": {
+      "p50": 196,
+      "p95": 196,
+      "p99": 196
+    },
+    "allocations": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "requested_bytes": {
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "elapsed_ns": {
+      "p50": 1015057,
+      "p95": 1450174,
+      "p99": 1719814
+    },
+    "max_poll_ns": {
+      "p50": 26684,
+      "p95": 145206,
+      "p99": 221689
+    }
+  }
+]

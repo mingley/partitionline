@@ -1,0 +1,56 @@
+{
+  "1": {
+    "attempts": 192,
+    "successes": 192,
+    "verified_records": 192,
+    "poll_batches": 192,
+    "median_records_s": 268,
+    "poll_verify_ack_ns": {
+      "p50": 3736738,
+      "p95": 8900888,
+      "p99": 12756033
+    },
+    "confirmed_ack_ns": {
+      "p50": 2667296,
+      "p95": 7098361,
+      "p99": 8959905
+    },
+    "target_69x_records_s": 18492
+  },
+  "64": {
+    "attempts": 192,
+    "successes": 192,
+    "verified_records": 12288,
+    "poll_batches": 192,
+    "median_records_s": 15688,
+    "poll_verify_ack_ns": {
+      "p50": 4079674,
+      "p95": 8982079,
+      "p99": 22548660
+    },
+    "confirmed_ack_ns": {
+      "p50": 2844761,
+      "p95": 6524037,
+      "p99": 15057126
+    },
+    "target_69x_records_s": 1082472
+  },
+  "1024": {
+    "attempts": 192,
+    "successes": 192,
+    "verified_records": 196608,
+    "poll_batches": 192,
+    "median_records_s": 227453,
+    "poll_verify_ack_ns": {
+      "p50": 4502036,
+      "p95": 11693268,
+      "p99": 22790455
+    },
+    "confirmed_ack_ns": {
+      "p50": 2909902,
+      "p95": 7306981,
+      "p99": 19901875
+    },
+    "target_69x_records_s": 15694257
+  }
+}
