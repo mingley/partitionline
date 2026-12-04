@@ -1,0 +1,111 @@
+{
+  "historic": {
+    "source": "5fcc09fdd05e295a56ce4a63e551071cfeca8a20",
+    "operator_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142"
+  },
+  "previous": {
+    "source": "1515722ffb3c08138feb72d38d3f48bc95bce8ac",
+    "operator_sha256": "c51183f8e7985a829a9d4d897b2fc47acab727dc9c4fdcfa289b7fa0f97503df",
+    "size_bytes": 3664304,
+    "features": "default",
+    "previous_archive_operator_source": "ac90a1b9855874161caa7ac977234a8ab1863f7d"
+  },
+  "candidate": {
+    "source": "e1f5db14dd64af4e5fe438135f3891a001f82bb4",
+    "archive_sha256": "5d09b970b2336e10e348dd8511de3f6e92358621c8c9b6ee770d3d3a44ddf05c",
+    "operator_sha256": "efed24a3fba6eb20c0ffaa61c2b25c5e99b1567ca541b06c0c01a93305997196",
+    "size_bytes": 2648184,
+    "features": "default",
+    "profile": {
+      "lto": "thin",
+      "codegen-units": 1
+    },
+    "package_checks": {
+      "default": {
+        "operator_sha256": "efed24a3fba6eb20c0ffaa61c2b25c5e99b1567ca541b06c0c01a93305997196",
+        "clippy": "locked lib, bins and examples with -D warnings",
+        "operations": [
+          "init",
+          "register-dir",
+          "assign",
+          "feature levels 2 and 3",
+          "backup",
+          "reject feature downgrade",
+          "restore",
+          "compare recovered journal and status"
+        ]
+      },
+      "all-features": {
+        "operator_sha256": "d54b07cc520cc8e1774065c7c03cb7aec578d6bd9df039dcc4f60a5b0f18b700",
+        "clippy": "locked lib, bins and examples with -D warnings",
+        "operations": [
+          "init",
+          "register-dir",
+          "assign",
+          "feature levels 2 and 3",
+          "backup",
+          "reject feature downgrade",
+          "restore",
+          "compare recovered journal and status"
+        ]
+      }
+    }
+  },
+  "readers": {
+    "rust_source": "709369cbe768c20f685e25269cf6d19cc33895c7",
+    "rust_version": "0.2.2 candidate",
+    "rust_binary_sha256": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c",
+    "java": "4.4.0",
+    "java_class_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+    "kafka_clients_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "native": "librdkafka 2.16.0",
+    "native_binary_sha256": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+    "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+    "python_binding": "confluent-kafka 2.16.2"
+  },
+  "compiler": [
+    "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "binary: rustc",
+    "commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "commit-date: 2026-11-25",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.100.1",
+    "LLVM version: 23.1.5",
+    "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  ],
+  "local_checks": {
+    "cargo_fmt": "passed",
+    "locked_broker_tests": {
+      "default-tests": {
+        "passed": 829,
+        "failed": 0,
+        "ignored": 4
+      },
+      "all-tests": {
+        "passed": 977,
+        "failed": 0,
+        "ignored": 4
+      },
+      "default-doctests": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "all-doctests": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "all_targets_all_features_clippy": "passed",
+    "all_features_broker_rustdoc": "passed",
+    "pinned_api_inventory": "passed scripts/check-broker-api-matrix.py",
+    "compiled_registry_and_apache_goldens": "passed in the locked broker behavioral suites"
+  },
+  "apache": {
+    "release": "4.4.0",
+    "archive_sha256": "5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d",
+    "server_config": "../rf1-client-broker-20261203/server.properties",
+    "jdk": "21.0.12.1"
+  }
+}

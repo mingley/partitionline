@@ -1,0 +1,1092 @@
+{
+  "source": "1515722ffb3c08138feb72d38d3f48bc95bce8ac",
+  "server_prototypes": {
+    "rounds_per_cell": 40,
+    "warmups_per_cell": 8,
+    "measured_scans": 960,
+    "description": {
+      "rf1": "shipping default broker",
+      "entry": "keep a full validated journal payload when every assigned offset and byte fits",
+      "window": "check cached header and payload in place and append the cached bytes to the response"
+    },
+    "hashes": {
+      "rf1": "c51183f8e7985a829a9d4d897b2fc47acab727dc9c4fdcfa289b7fa0f97503df",
+      "window": "1e171a5e57536397ab6e584703074175f30011f169edf1b112beaa99fb49f655",
+      "entry": "bdc718eabe6cd763fe52394a8172a171a5af2598cb70a88b44457ffc835c662e",
+      "reader": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c"
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "librdkafka",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 875865,
+            "latency_ms": [
+              5.1272,
+              10.2267,
+              14.4944
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1144150,
+            "latency_ms": [
+              3.9306,
+              6.7307,
+              8.1832
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1123481,
+            "latency_ms": [
+              3.9975,
+              6.7142,
+              10.8746
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1120036,
+            "latency_ms": [
+              4.0068,
+              8.6253,
+              12.8106
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 1.018,
+            "ci95": [
+              0.994,
+              1.059
+            ]
+          },
+          "entry/apache": {
+            "point": 1.306,
+            "ci95": [
+              1.212,
+              1.515
+            ]
+          },
+          "window/rf1": {
+            "point": 0.997,
+            "ci95": [
+              0.979,
+              1.022
+            ]
+          },
+          "window/apache": {
+            "point": 1.279,
+            "ci95": [
+              1.191,
+              1.479
+            ]
+          }
+        }
+      },
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "rust",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1736651,
+            "latency_ms": [
+              2.5821,
+              4.3478,
+              5.0009
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1749448,
+            "latency_ms": [
+              2.5678,
+              3.1481,
+              4.8
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1688877,
+            "latency_ms": [
+              2.6625,
+              4.9799,
+              5.6933
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1736898,
+            "latency_ms": [
+              2.5694,
+              3.2983,
+              3.6258
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 1.036,
+            "ci95": [
+              0.989,
+              1.064
+            ]
+          },
+          "entry/apache": {
+            "point": 1.007,
+            "ci95": [
+              0.956,
+              1.186
+            ]
+          },
+          "window/rf1": {
+            "point": 1.028,
+            "ci95": [
+              0.979,
+              1.062
+            ]
+          },
+          "window/apache": {
+            "point": 1.0,
+            "ci95": [
+              0.932,
+              1.154
+            ]
+          }
+        }
+      },
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "wire",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 4026395,
+            "latency_ms": [
+              1.0744,
+              4.0437,
+              12.3943
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 4884246,
+            "latency_ms": [
+              0.8964,
+              3.8847,
+              10.9943
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 4756565,
+            "latency_ms": [
+              0.9442,
+              3.6531,
+              5.4448
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 5044723,
+            "latency_ms": [
+              0.8871,
+              2.204,
+              6.5972
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 1.027,
+            "ci95": [
+              0.973,
+              1.104
+            ]
+          },
+          "entry/apache": {
+            "point": 1.213,
+            "ci95": [
+              0.915,
+              1.547
+            ]
+          },
+          "window/rf1": {
+            "point": 1.061,
+            "ci95": [
+              0.871,
+              1.136
+            ]
+          },
+          "window/apache": {
+            "point": 1.253,
+            "ci95": [
+              0.905,
+              1.578
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "librdkafka",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1006876,
+            "latency_ms": [
+              4.4109,
+              9.5606,
+              10.1627
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1789311,
+            "latency_ms": [
+              2.5006,
+              2.9891,
+              7.3286
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1862309,
+            "latency_ms": [
+              2.4058,
+              3.4473,
+              5.1244
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 1843670,
+            "latency_ms": [
+              2.4154,
+              3.5995,
+              34.607
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 0.961,
+            "ci95": [
+              0.922,
+              1.016
+            ]
+          },
+          "entry/apache": {
+            "point": 1.777,
+            "ci95": [
+              1.599,
+              1.989
+            ]
+          },
+          "window/rf1": {
+            "point": 0.99,
+            "ci95": [
+              0.945,
+              1.049
+            ]
+          },
+          "window/apache": {
+            "point": 1.831,
+            "ci95": [
+              1.674,
+              2.097
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "rust",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 2403441,
+            "latency_ms": [
+              1.8488,
+              2.9129,
+              10.1575
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 3897534,
+            "latency_ms": [
+              1.1517,
+              1.5588,
+              3.5264
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 3925757,
+            "latency_ms": [
+              1.1373,
+              2.4126,
+              4.1369
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 3983582,
+            "latency_ms": [
+              1.1272,
+              1.4068,
+              3.4258
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 0.993,
+            "ci95": [
+              0.932,
+              1.052
+            ]
+          },
+          "entry/apache": {
+            "point": 1.622,
+            "ci95": [
+              1.503,
+              1.731
+            ]
+          },
+          "window/rf1": {
+            "point": 1.015,
+            "ci95": [
+              0.959,
+              1.081
+            ]
+          },
+          "window/apache": {
+            "point": 1.657,
+            "ci95": [
+              1.524,
+              1.771
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "wire",
+        "cells": {
+          "apache": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 4973891,
+            "latency_ms": [
+              0.8933,
+              2.5994,
+              6.706
+            ]
+          },
+          "entry": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 25571745,
+            "latency_ms": [
+              0.1717,
+              1.9279,
+              4.0293
+            ]
+          },
+          "rf1": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 22958744,
+            "latency_ms": [
+              0.1948,
+              0.6954,
+              2.8316
+            ]
+          },
+          "window": {
+            "measured": 40,
+            "verified": 40,
+            "rate": 21034549,
+            "latency_ms": [
+              0.1944,
+              1.5842,
+              3.7492
+            ]
+          }
+        },
+        "ratios": {
+          "entry/rf1": {
+            "point": 1.114,
+            "ci95": [
+              0.907,
+              1.355
+            ]
+          },
+          "entry/apache": {
+            "point": 5.141,
+            "ci95": [
+              3.92,
+              7.308
+            ]
+          },
+          "window/rf1": {
+            "point": 0.916,
+            "ci95": [
+              0.56,
+              1.256
+            ]
+          },
+          "window/apache": {
+            "point": 4.229,
+            "ci95": [
+              2.626,
+              7.103
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "initial_release_screen": {
+    "rounds_per_cell": 90,
+    "warmups_per_cell": 8,
+    "measured_scans": 1620,
+    "cells": [
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "librdkafka",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1008645,
+            "latency_ms": [
+              4.4434,
+              9.509,
+              19.1557
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1159907,
+            "latency_ms": [
+              3.8772,
+              5.8403,
+              7.2521
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1114109,
+            "latency_ms": [
+              4.039,
+              6.027,
+              24.126
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.041,
+            "ci95": [
+              1.016,
+              1.059
+            ]
+          },
+          "lto/apache": {
+            "point": 1.15,
+            "ci95": [
+              1.078,
+              1.242
+            ]
+          }
+        }
+      },
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "rust",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1818839,
+            "latency_ms": [
+              2.4666,
+              5.6137,
+              7.6432
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1775178,
+            "latency_ms": [
+              2.5332,
+              3.3965,
+              5.6675
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1712544,
+            "latency_ms": [
+              2.6261,
+              4.5948,
+              5.6898
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.037,
+            "ci95": [
+              1.019,
+              1.069
+            ]
+          },
+          "lto/apache": {
+            "point": 0.976,
+            "ci95": [
+              0.915,
+              1.025
+            ]
+          }
+        }
+      },
+      {
+        "batch": 1,
+        "page": 1048576,
+        "profile": "wire",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 5694764,
+            "latency_ms": [
+              0.788,
+              4.4676,
+              37.9414
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 5319434,
+            "latency_ms": [
+              0.8397,
+              2.2508,
+              5.7532
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 4402059,
+            "latency_ms": [
+              1.0203,
+              3.0642,
+              7.7166
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.208,
+            "ci95": [
+              1.135,
+              1.296
+            ]
+          },
+          "lto/apache": {
+            "point": 0.934,
+            "ci95": [
+              0.794,
+              1.211
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "librdkafka",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1374538,
+            "latency_ms": [
+              3.2704,
+              6.5788,
+              49.5589
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1840404,
+            "latency_ms": [
+              2.4441,
+              2.8369,
+              3.3913
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 1836101,
+            "latency_ms": [
+              2.4482,
+              3.004,
+              4.536
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.002,
+            "ci95": [
+              0.979,
+              1.028
+            ]
+          },
+          "lto/apache": {
+            "point": 1.339,
+            "ci95": [
+              1.276,
+              1.453
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "rust",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 2664550,
+            "latency_ms": [
+              1.6822,
+              5.2563,
+              10.0936
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 4031541,
+            "latency_ms": [
+              1.1141,
+              1.544,
+              2.4523
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 3955457,
+            "latency_ms": [
+              1.1372,
+              1.4053,
+              1.8245
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.019,
+            "ci95": [
+              0.978,
+              1.053
+            ]
+          },
+          "lto/apache": {
+            "point": 1.513,
+            "ci95": [
+              1.355,
+              1.651
+            ]
+          }
+        }
+      },
+      {
+        "batch": 64,
+        "page": 1048576,
+        "profile": "wire",
+        "cells": {
+          "apache": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 8411932,
+            "latency_ms": [
+              0.5347,
+              2.8594,
+              6.1929
+            ]
+          },
+          "lto": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 27095213,
+            "latency_ms": [
+              0.1661,
+              0.7667,
+              3.0335
+            ]
+          },
+          "rf1": {
+            "measured": 90,
+            "verified": 90,
+            "rate": 25123355,
+            "latency_ms": [
+              0.1782,
+              0.84,
+              2.8702
+            ]
+          }
+        },
+        "ratios": {
+          "lto/rf1": {
+            "point": 1.078,
+            "ci95": [
+              0.918,
+              1.215
+            ]
+          },
+          "lto/apache": {
+            "point": 3.221,
+            "ci95": [
+              2.788,
+              3.732
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "client_socket_prototype": {
+    "rounds_per_cell": 60,
+    "warmups_per_cell": 8,
+    "measured_scans": 960,
+    "description": "Read an already framed large response directly into the idle queue in chunks up to 8 KiB. Other paths used the shipping 1 KiB probe.",
+    "cells": [
+      {
+        "server": "apache",
+        "batch": 1,
+        "page": 65536,
+        "cells": {
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1221476,
+            "ms_p50_p95_p99": [
+              3.667,
+              8.031,
+              10.2852
+            ]
+          },
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1243547,
+            "ms_p50_p95_p99": [
+              3.5152,
+              7.4665,
+              9.6991
+            ]
+          }
+        },
+        "ratio": 1.018,
+        "ci95": [
+          0.869,
+          1.169
+        ]
+      },
+      {
+        "server": "apache",
+        "batch": 1,
+        "page": 1048576,
+        "cells": {
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 2103038,
+            "ms_p50_p95_p99": [
+              2.1362,
+              4.6432,
+              7.2625
+            ]
+          },
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 2081868,
+            "ms_p50_p95_p99": [
+              2.1581,
+              6.2408,
+              13.7761
+            ]
+          }
+        },
+        "ratio": 0.99,
+        "ci95": [
+          0.904,
+          1.087
+        ]
+      },
+      {
+        "server": "apache",
+        "batch": 64,
+        "page": 65536,
+        "cells": {
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 3230780,
+            "ms_p50_p95_p99": [
+              1.3918,
+              2.8863,
+              6.5166
+            ]
+          },
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 3216392,
+            "ms_p50_p95_p99": [
+              1.3982,
+              1.8919,
+              4.3468
+            ]
+          }
+        },
+        "ratio": 1.004,
+        "ci95": [
+          0.929,
+          1.085
+        ]
+      },
+      {
+        "server": "apache",
+        "batch": 64,
+        "page": 1048576,
+        "cells": {
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 3191414,
+            "ms_p50_p95_p99": [
+              1.4092,
+              2.0193,
+              34.5427
+            ]
+          },
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 3078581,
+            "ms_p50_p95_p99": [
+              1.4566,
+              4.2677,
+              6.2061
+            ]
+          }
+        },
+        "ratio": 1.037,
+        "ci95": [
+          0.972,
+          1.109
+        ]
+      },
+      {
+        "server": "rf1",
+        "batch": 1,
+        "page": 65536,
+        "cells": {
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1670976,
+            "ms_p50_p95_p99": [
+              2.6899,
+              3.2667,
+              5.1406
+            ]
+          },
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1707750,
+            "ms_p50_p95_p99": [
+              2.6325,
+              3.0882,
+              7.3049
+            ]
+          }
+        },
+        "ratio": 1.022,
+        "ci95": [
+          1.002,
+          1.068
+        ]
+      },
+      {
+        "server": "rf1",
+        "batch": 1,
+        "page": 1048576,
+        "cells": {
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1729139,
+            "ms_p50_p95_p99": [
+              2.5906,
+              3.1461,
+              3.8693
+            ]
+          },
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 1769443,
+            "ms_p50_p95_p99": [
+              2.5404,
+              3.9102,
+              5.2706
+            ]
+          }
+        },
+        "ratio": 1.023,
+        "ci95": [
+          0.996,
+          1.049
+        ]
+      },
+      {
+        "server": "rf1",
+        "batch": 64,
+        "page": 65536,
+        "cells": {
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 4144229,
+            "ms_p50_p95_p99": [
+              1.0806,
+              1.4486,
+              2.5053
+            ]
+          },
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 4280276,
+            "ms_p50_p95_p99": [
+              1.0497,
+              1.322,
+              1.4903
+            ]
+          }
+        },
+        "ratio": 0.968,
+        "ci95": [
+          0.935,
+          1.001
+        ]
+      },
+      {
+        "server": "rf1",
+        "batch": 64,
+        "page": 1048576,
+        "cells": {
+          "candidate": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 4237246,
+            "ms_p50_p95_p99": [
+              1.0608,
+              1.3684,
+              2.1655
+            ]
+          },
+          "before": {
+            "verified": 60,
+            "measured": 60,
+            "median_rate": 4057798,
+            "ms_p50_p95_p99": [
+              1.1064,
+              1.3946,
+              1.9911
+            ]
+          }
+        },
+        "ratio": 1.044,
+        "ci95": [
+          0.988,
+          1.092
+        ]
+      }
+    ]
+  },
+  "sampled_cpu": {
+    "workload": "1,500 fresh direct-assignment 4,500-record scans from the shipping Rust reader on the shipping RF1 operator with one record per batch and 1 MiB pages. Verified all 6,750,000 offsets and values. CPU profiles are diagnostic and were excluded from qualification.",
+    "tool": "GNU gprofng collect app -j off -F off -p hi -a off, independently on each process",
+    "broker_inclusive_pct": {
+      "produce::Store::read_entry_at": 49.89,
+      "partition::Partition::read_into": 43.82,
+      "journal::Journal::fetch_one_into": 35.36
+    },
+    "reader_inclusive_pct": {
+      "net::guard_idle_watch<spawn_idle_watch>": 47.59
+    },
+    "comparison": "Inclusive percentages overlap. The broker samples suggested repeated per-entry work. Reducing an isolated function's cost did not predict a repeatable application-level gain for either source prototype."
+  },
+  "request_trace": {
+    "data_fetch_requests_per_complete_scan": 1,
+    "negotiated_apache_version": 18,
+    "negotiated_rf1_version": 6,
+    "checked_scans_per_server": 4,
+    "detail": "The Apache reader also sent an empty session-close Fetch after the timed scan. A separate 800-scan same-executable version control verified all records; forcing Fetch v6 on Apache's single-record history gave a median throughput ratio of 0.97 (95% interval 0.91\u20131.03)."
+  }
+}

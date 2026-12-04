@@ -1,0 +1,14 @@
+{
+  "apache": {
+    "pl-java-perf-paired-4-apache": "90094fce2470bf3bc8e91529ee27a904819507a81d8bb42fc5e335157654d097",
+    "pl-java-perf-paired-1-apache": "108d752fd83ffa72a0a4ae3e7cc7cef44e42f1efda88c8169d96be1102bbea00",
+    "pl-java-perf-paired-2-apache": "0d04229092a3e7190ab14005e1bd1b8c0e1427a7f52c512ecd54f3571798d468",
+    "pl-java-perf-paired-3-apache": "12f782289aaf6c1ecfe048c1ae1d090d8b14822076d605446888e4c28fdf6cf7"
+  },
+  "rf1": {
+    "pl-java-perf-paired-4-rf1": "e9af8d4313f2bcae95262147c8aabf30cf40905163edd36febc0c76103e208dd",
+    "pl-java-perf-paired-1-rf1": "02f02ba5c49665112cb11eb10512b52d75ca4773e19f54053686afa6467440ef",
+    "pl-java-perf-paired-2-rf1": "b0954f16e209c498f22bbde6a22bff7c29c83335edd9474ebe4306ce5293a706",
+    "pl-java-perf-paired-3-rf1": "3fb0643b381869a46146d299121015ac00fc3716ed57f95926a9d59ae1e2238e"
+  }
+}

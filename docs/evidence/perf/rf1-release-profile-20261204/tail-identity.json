@@ -1,0 +1,22 @@
+{
+  "rf1_sha256": {
+    "before": "c51183f8e7985a829a9d4d897b2fc47acab727dc9c4fdcfa289b7fa0f97503df",
+    "candidate": "efed24a3fba6eb20c0ffaa61c2b25c5e99b1567ca541b06c0c01a93305997196"
+  },
+  "disk_sha256": {
+    "scan-b1": "0316e1b3d5c815da62b337686f92a354690b847e8d1377a717013ba95e09f9b7",
+    "scan-b64": "702d3c20e5a6c72610c1af4097d5d90c2e049347445b125bd32868c4f93c3857"
+  },
+  "rounds_per_phase": 300,
+  "warmups_per_phase": 12,
+  "startup_order": [
+    [
+      "before",
+      "candidate"
+    ],
+    [
+      "candidate",
+      "before"
+    ]
+  ]
+}
