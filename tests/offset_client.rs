@@ -1327,7 +1327,12 @@ async fn serve_offset_id_probe() {
         vec![Reply::Body(committed), Reply::Body(fetched)]
     };
     peer.script(1, replies).await;
-    tokio::fs::write(directory.join("ready"), peer.addresses[0].to_string())
+    let address_file = directory.join("bootstrap.tmp");
+    tokio::fs::write(&address_file, peer.addresses[0].to_string())
+        .await
+        .unwrap();
+    // The Java launcher starts as soon as the ready file becomes visible.
+    tokio::fs::rename(address_file, directory.join("ready"))
         .await
         .unwrap();
     if driver.starts_with("rust") {
