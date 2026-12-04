@@ -1,0 +1,39 @@
+{
+  "preceding_main": "88b3fb4f05a60b3e2319d8fc9b24c1a77da88a22",
+  "queue_change": "08afd4e26ccbe5a170c2905b3a57f0ac6e62e0a7",
+  "release_code": "e6ebb8952af2a6db449b4b7ca9df29b06d9b0ed2",
+  "published_root": "0.2.0",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "broker_operator_sha256": "0114d1bd882addd82d11fbed1e420454461f6715d7a1b7710d33d1dbd0f8ea19",
+  "java_driver_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+  "kafka_4_4_0_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+  "native_reader_sha256": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+  "release_readers": {
+    "before": {
+      "archive_sha256": "7e5c8520b371780ed210ff74b9e553ac5c9a6e20cdcb14c7f3ba7346c149646e",
+      "consumer_sha256": "0ce40a1dc8815db7df57602a03204ff03c78605ff0454910c779cafc3196f970",
+      "compiled_consumer_sha256": "0ce40a1dc8815db7df57602a03204ff03c78605ff0454910c779cafc3196f970",
+      "driver_sha256": "bd9cf0e14541b91e3c6baba8445115532174e964a68876c6904c1cd5b941f403",
+      "binary_sha256": "066cea5209b20ee977bc47a4004c9e3f280607ae21aff248f5855e0555f14fe5",
+      "cargo_recompiled_library_and_example": true
+    },
+    "candidate": {
+      "archive_sha256": "bb1235d6ee3b9e4833b4105f63f6cccb61d843dc2f73e052fa38de307066f6a1",
+      "consumer_sha256": "f705895c8ad79147e45997d9d8bfc5930d83bf1bdd1f90b4e1eb133d37f651dd",
+      "compiled_consumer_sha256": "f705895c8ad79147e45997d9d8bfc5930d83bf1bdd1f90b4e1eb133d37f651dd",
+      "driver_sha256": "bd9cf0e14541b91e3c6baba8445115532174e964a68876c6904c1cd5b941f403",
+      "binary_sha256": "d0a7709af4ebb20b580a87007348b0458ac5f62265a00a536505b7af7252c52f",
+      "cargo_recompiled_library_and_example": true
+    }
+  },
+  "initial_baseline_reader_sha256": "61e4f92e7eaa680eedb994d53a64cdba8e033e8e4a4a037a2e5151c6731a23e2",
+  "published_0_2_0_reader_sha256": "55c90eb58c0e34d16d527ad81e5b2dae014ddb2e70c17d03fd9bc965632f61fb",
+  "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+  "kernel": "Linux 6.18.64 x86_64 GNU/Linux",
+  "cpu_quota": "400000 100000",
+  "queue_archive_consumer_diff": "Matches 08afd4e2 except for the subsequently added allocation ownership unit test.",
+  "cold_builds": {
+    "recompiled_library_and_driver": true,
+    "release_profile": "ThinLTO, one codegen unit, package default features"
+  }
+}
