@@ -465,9 +465,8 @@ impl ConsumerProtocol {
         Ok(Vec::from(buf))
     }
 
-    /// [`Self::serialize_subscription`], yielding while topic names are still being ordered and written.
-    ///
-    /// Encoding 2,000,000 topics held the caller for 351ms. A topic name is still written.
+    /// [`Self::serialize_subscription`], yielding while ordering and writing topics and owned
+    /// partitions so other tasks can run during a large group join.
     pub async fn serialize_subscription_cooperative(
         subscription: &ConsumerProtocolSubscription,
     ) -> Result<Vec<u8>> {
@@ -9183,24 +9182,25 @@ async fn stable_sorted_indexes(
     len: usize,
     cmp: impl Fn(usize, usize) -> std::cmp::Ordering,
 ) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..len).collect();
-    if len <= 1 {
-        return order;
-    }
     let chunk = 8 * 1024;
-    let mut start = 0usize;
-    let mut walked = 0usize;
-    while start < order.len() {
-        let end = start.saturating_add(chunk).min(order.len());
-        if let Some(part) = order.get_mut(start..end) {
+    let mut order = Vec::with_capacity(len);
+    let mut ordered_runs = true;
+    for start in (0..len).step_by(chunk) {
+        let end = start.saturating_add(chunk).min(len);
+        let previous = order.last().copied();
+        order.extend(start..end);
+        if let Some(part) = order.get_mut(start..) {
             part.sort_by(|&left, &right| cmp(left, right));
+            if let (Some(left), Some(&right)) = (previous, part.first()) {
+                ordered_runs = ordered_runs && !cmp(right, left).is_lt();
+            }
         }
-        walked = walked.saturating_add(end.saturating_sub(start));
-        start = end;
-        if walked == 8 * 1024 {
-            walked = 0;
+        if end - start == chunk {
             tokio::task::yield_now().await;
         }
+    }
+    if ordered_runs {
+        return order;
     }
     let mut width = chunk;
     while width < order.len() {
@@ -9314,11 +9314,11 @@ async fn write_subscription_cooperative(
             buf::put_array_len(buf, false, Some(parts.len()))?;
             for partition in parts {
                 buf.put_i32(*partition);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
+                walked += 1;
+                if walked == 8 * 1024 {
+                    walked = 0;
+                    tokio::task::yield_now().await;
+                }
             }
         }
     }
@@ -10006,6 +10006,25 @@ mod tests {
             .await
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(once, paced);
+    }
+
+    #[tokio::test]
+    async fn cooperative_index_order_preserves_ties_across_runs() {
+        let len = 2 * 8192 + 3;
+        for reverse_middle in [false, true] {
+            let key = |index: usize| {
+                let block = index / 8192;
+                if reverse_middle && block == 1 {
+                    0
+                } else {
+                    index / 3
+                }
+            };
+            let mut expected: Vec<_> = (0..len).collect();
+            expected.sort_by_key(|&i| key(i));
+            let actual = stable_sorted_indexes(len, |left, right| key(left).cmp(&key(right))).await;
+            assert_eq!(actual, expected);
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]
