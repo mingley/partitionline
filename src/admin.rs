@@ -5054,15 +5054,18 @@ impl Admin {
 
     /// Install a replacement bootstrap socket and the ApiVersions it learned.
     async fn adopt_bootstrap(&mut self, opened: AdminOffsetConn) -> Result<()> {
-        self.metadata_version = opened
+        let metadata_version = opened
             .metadata
             .ok_or_else(|| Error::Unsupported("broker does not support Metadata".into()))?;
+        // Cancellation during retirement leaves the old socket and its ranges
+        // paired. Install the replacement and its capabilities together.
+        Self::retire_admin_socket(&mut self.conn).await;
+        self.metadata_version = metadata_version;
         self.find_coord_version = opened.find;
         self.versions.clear();
         for api in opened.apis {
             let _prev = self.versions.insert(api.api_key, api);
         }
-        Self::retire_admin_socket(&mut self.conn).await;
         self.conn = opened.inner;
         Ok(())
     }

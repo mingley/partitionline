@@ -885,25 +885,43 @@ async fn cancelling_a_borrowed_admin_fetch_allows_a_fresh_lookup() {
 }
 
 #[tokio::test]
-async fn idle_admin_offset_lookup_negotiates_a_fresh_socket() {
+async fn idle_admin_offset_lookup_keeps_the_replacement_and_its_actual_capabilities() {
     let peer = Peer::start().await;
     let mut config = peer.config();
-    config.connections_max_idle = Duration::from_millis(1);
+    config.connections_max_idle = Duration::from_secs(1);
     let mut admin = Admin::new(config).await.unwrap();
     let handshake = peer.state.lock().await.frames.len();
-    tokio::time::sleep(Duration::from_millis(15)).await;
-    peer.script(1, [Reply::Body(fetched(&["group"], 0))]).await;
-    let offsets = admin
-        .list_all_consumer_group_offsets("group")
-        .await
-        .unwrap();
-    assert_eq!(offsets[0].1.offset, 123);
-    drop(admin);
+    assert_eq!(admin.versions()[&9].min_version, 8);
+    peer.state.lock().await.ranges[0] = Some((9, 10));
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    peer.script(1, (0..3).map(|_| Reply::Body(fetched(&["group"], 0))))
+        .await;
+    for _ in 0..3 {
+        let offsets = admin
+            .list_all_consumer_group_offsets("group")
+            .await
+            .unwrap();
+        assert_eq!(offsets[0].1.offset, 123);
+        assert_eq!(admin.versions()[&9].min_version, 9);
+    }
+    admin.close().await.unwrap();
     let frames = peer.close().await;
-    assert!(frames[handshake..]
-        .iter()
-        .any(|f| f.slot == 0 && f.api == 18));
-    assert_eq!(frames.iter().filter(|f| f.api == 9).count(), 1);
+    assert_eq!(
+        frames[handshake..]
+            .iter()
+            .filter(|f| f.slot == 0 && f.api == 18 && f.version == 0)
+            .count(),
+        1
+    );
+    assert_eq!(
+        frames[handshake..]
+            .iter()
+            .filter(|f| f.api == 3)
+            .map(|f| f.version)
+            .collect::<Vec<_>>(),
+        [10, 10, 10]
+    );
+    assert_eq!(frames.iter().filter(|f| f.api == 9).count(), 3);
 }
 
 #[tokio::test]

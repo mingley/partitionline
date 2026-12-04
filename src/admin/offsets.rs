@@ -170,7 +170,8 @@ impl Admin {
                 limits,
                 None,
             )
-            .await?;
+            .await?
+            .bindings;
         let reverse = bindings
             .iter()
             .map(|(name, id)| (*id, name))
@@ -299,7 +300,8 @@ impl Admin {
         client.set_stats(std::sync::Arc::clone(&self.stats));
         let bindings = client
             .resolve_names(Some(&names), OFFSET_COMMIT, deadline, limits, None)
-            .await?;
+            .await?
+            .bindings;
         for topic in &mut request.topics {
             let crate::protocol::group::OffsetTopicIdentity::Name(name) = &topic.identity else {
                 return Err(Error::protocol("missing named offset intent"));
@@ -330,6 +332,25 @@ impl Admin {
             return Err(Error::broker(code, "OffsetCommit"));
         }
         deadline.check_expired()
+    }
+
+    fn offset_read_bootstrap(&mut self) -> Option<AdminOffsetBootstrap<'_>> {
+        // Keep UUID bindings scoped to this call. Only a live bootstrap that
+        // can perform both discovery steps can replace a newly dialed peer.
+        (self
+            .negotiated(crate::protocol::api_keys::METADATA, 10, 13)
+            .is_some()
+            && self
+                .negotiated(crate::protocol::api_keys::FIND_COORDINATOR, 1, 6)
+                .is_some())
+        .then(|| AdminOffsetBootstrap {
+            conn: &mut self.conn,
+            coordinator: &mut self.group_offset_reader,
+            versions: crate::protocol::api::ApiVersionsResponse {
+                api_keys: self.versions.values().cloned().collect(),
+                ..Default::default()
+            },
+        })
     }
 
     pub(super) async fn fetch_named_offsets_v10(
@@ -366,23 +387,8 @@ impl Admin {
         });
         let mut client = OffsetClient::new(self.cfg.clone())?;
         client.set_stats(std::sync::Arc::clone(&self.stats));
-        // Keep UUID bindings scoped to this call. Only a live bootstrap that
-        // can perform both discovery steps can replace a newly dialed peer.
-        let mut bootstrap = (self
-            .negotiated(crate::protocol::api_keys::METADATA, 10, 13)
-            .is_some()
-            && self
-                .negotiated(crate::protocol::api_keys::FIND_COORDINATOR, 1, 6)
-                .is_some())
-        .then(|| AdminOffsetBootstrap {
-            conn: &mut self.conn,
-            coordinator: &mut self.group_offset_reader,
-            versions: crate::protocol::api::ApiVersionsResponse {
-                api_keys: self.versions.values().cloned().collect(),
-                ..Default::default()
-            },
-        });
-        let bindings = client
+        let mut bootstrap = self.offset_read_bootstrap();
+        let resolved = client
             .resolve_names(
                 names.as_deref(),
                 OFFSET_FETCH,
@@ -391,6 +397,14 @@ impl Admin {
                 bootstrap.as_mut(),
             )
             .await?;
+        if let Some(renewed) = resolved.renewed_bootstrap {
+            let (conn, versions) = *renewed;
+            drop(bootstrap);
+            self.adopt_bootstrap(AdminOffsetConn::new(conn, &versions))
+                .await?;
+            bootstrap = self.offset_read_bootstrap();
+        }
+        let bindings = resolved.bindings;
         let reverse = bindings
             .iter()
             .map(|(name, id)| (*id, name))

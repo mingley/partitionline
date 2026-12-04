@@ -65,6 +65,12 @@ pub(crate) struct AdminOffsetBootstrap<'a> {
     pub(crate) versions: ApiVersionsResponse,
 }
 
+pub(crate) struct ResolvedOffsetNames {
+    pub(crate) bindings: HashMap<String, [u8; 16]>,
+    // Keep the normal borrowed lookup result small. Only a recovery owns a socket.
+    pub(crate) renewed_bootstrap: Option<Box<(BrokerConn, ApiVersionsResponse)>>,
+}
+
 fn reusable_offset_socket(conn: &BrokerConn, max_idle: Duration) -> bool {
     !conn.idle_expired(max_idle) && !conn.needs_reauth()
 }
@@ -207,12 +213,18 @@ impl OffsetClient {
         deadline: Deadline,
         limits: OffsetLimits,
         mut admin: Option<&mut AdminOffsetBootstrap<'_>>,
-    ) -> Result<HashMap<String, [u8; 16]>> {
+    ) -> Result<ResolvedOffsetNames> {
         // Preflight the borrowed names before any discovery or metadata I/O.
         validate_offset_metadata_names(names, 10, limits)?;
         let mut last = Error::Timeout;
         let mut bytes = 0;
+        let retain_bootstrap = admin.is_some();
         for attempt in 0..3 {
+            if retain_bootstrap {
+                // A replacement for Admin must negotiate on this physical socket,
+                // including after a failed Metadata attempt on the same address.
+                self.known_versions.clear();
+            }
             let tried_admin = admin.is_some();
             let result = async {
                 let source = admin.take().map(|peer| (&mut *peer.conn, &peer.versions));
@@ -248,7 +260,16 @@ impl OffsetClient {
                     return Err(Error::protocol("offset metadata omitted a requested topic"));
                 }
                 deadline.check_expired()?;
-                Ok(bindings)
+                let renewed_bootstrap = match (socket, versions) {
+                    (FetchSocket::Owned(conn), Cow::Owned(versions)) if retain_bootstrap => {
+                        Some(Box::new((conn, versions)))
+                    }
+                    _ => None,
+                };
+                Ok(ResolvedOffsetNames {
+                    bindings,
+                    renewed_bootstrap,
+                })
             }
             .await;
             match result {
