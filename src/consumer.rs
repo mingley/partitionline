@@ -9042,10 +9042,18 @@ impl Consumer {
                 } else {
                     None
                 };
+                if let Some(state) = aborted.as_deref_mut() {
+                    state.extend(&part.aborted_transactions);
+                }
+                let has_aborts = aborted
+                    .as_ref()
+                    .is_some_and(|state| !state.active.is_empty() || !state.pending.is_empty());
                 let mut has_txn_headers = aborted
                     .as_ref()
                     .is_some_and(|state| !state.active.is_empty());
-                if aborted.is_some() && !has_txn_headers {
+                // Inspect every batch only when the abort table needs us to
+                // distinguish transactional from ordinary producer records.
+                if has_aborts && !has_txn_headers {
                     let mut walked_txn = 0usize;
                     for batch in &part_batches {
                         if batch.is_transactional() || batch.is_control_batch() {
@@ -9060,9 +9068,18 @@ impl Consumer {
                     }
                 }
 
-                if let Some(state) = aborted.as_deref_mut() {
-                    state.extend(&part.aborted_transactions);
-                }
+                let visible_end = if isolation == crate::IsolationLevel::ReadCommitted
+                    && part.last_stable_offset >= 0
+                {
+                    cap_fetch_cursor(part.last_stable_offset, part.high_watermark)
+                } else {
+                    part.high_watermark
+                };
+                let plain_committed = isolation == crate::IsolationLevel::ReadCommitted
+                    && !has_aborts
+                    && self.cfg.buffer_memory == 0
+                    && part.last_stable_offset >= 0
+                    && part.high_watermark >= 0;
 
                 let mut next: Option<i64> = None;
                 let mut last_epoch = crate::RecordBatch::NO_PARTITION_LEADER_EPOCH;
@@ -9094,14 +9111,17 @@ impl Consumer {
                         *budget_reached = true;
                         break;
                     }
+                    let stable_plain =
+                        plain_committed && encoded.wholly_before(header_end, visible_end);
                     if !is_control
                         && !encoded.is_transactional()
-                        && isolation != crate::IsolationLevel::ReadCommitted
+                        && (isolation == crate::IsolationLevel::ReadUncommitted || stable_plain)
                     {
                         let mark = out.len();
                         let mark_bytes = *out_bytes;
                         let mut added = 0usize;
                         let mut added_records = 0u64;
+                        let mut outside_stable_range = false;
                         // Last record in the batch, including ones below
                         // `req_offset`. A compacted gap can make that offset
                         // plus one larger than `base + count`.
@@ -9113,8 +9133,14 @@ impl Consumer {
                         let visited = match encoded
                             .try_visit_short_keys_cooperative(|rec, batch| {
                                 last_record_off = Some(rec.offset);
+                                // A record delta can exceed lastOffsetDelta.
+                                // Replay that batch with the full visibility
+                                // checks before committing any of its output.
+                                if !record_is_visible(rec.offset, visible_end) {
+                                    outside_stable_range = stable_plain;
+                                    return;
+                                }
                                 if rec.offset < req_offset
-                                    || !record_is_visible(rec.offset, part.high_watermark)
                                     || !record_is_retained(rec.offset, part.log_start_offset)
                                 {
                                     return;
@@ -9178,7 +9204,7 @@ impl Consumer {
                                 .await;
                             return Err(Error::protocol("fetch cursor overflow"));
                         }
-                        if let Some(meta) = visited {
+                        if let Some(meta) = visited.filter(|_| !outside_stable_range) {
                             let over_budget = budget > 0
                                 && !is_first_batch
                                 && mark_bytes.saturating_add(added) > budget;
@@ -9211,15 +9237,11 @@ impl Consumer {
                                 }
                             };
                             if let Some(advanced) = included_next {
-                                let advanced = cap_fetch_cursor(advanced, part.high_watermark);
                                 next = Some(next.map_or(advanced, |c| c.max(advanced)));
                                 last_epoch = meta.partition_leader_epoch;
                             }
                             if batch_next >= req_offset {
-                                next = Some(next.map_or(
-                                    cap_fetch_cursor(batch_next, part.high_watermark),
-                                    |c| c.max(cap_fetch_cursor(batch_next, part.high_watermark)),
-                                ));
+                                next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                                 last_epoch = meta.partition_leader_epoch;
                             }
                             continue;
@@ -9280,10 +9302,7 @@ impl Consumer {
                                 state.abort(batch.producer_id);
                             }
                             if batch_next >= req_offset {
-                                next = Some(next.map_or(
-                                    cap_fetch_cursor(batch_next, part.high_watermark),
-                                    |c| c.max(cap_fetch_cursor(batch_next, part.high_watermark)),
-                                ));
+                                next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                                 last_epoch = batch.partition_leader_epoch;
                             }
                             continue;
@@ -9293,15 +9312,7 @@ impl Consumer {
                             if let Some(&first) = state.active.get(&batch.producer_id) {
                                 if batch.base_offset >= first {
                                     if batch_next >= req_offset {
-                                        next = Some(next.map_or(
-                                            cap_fetch_cursor(batch_next, part.high_watermark),
-                                            |c| {
-                                                c.max(cap_fetch_cursor(
-                                                    batch_next,
-                                                    part.high_watermark,
-                                                ))
-                                            },
-                                        ));
+                                        next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                                         last_epoch = batch.partition_leader_epoch;
                                     }
                                     continue;
@@ -9310,11 +9321,7 @@ impl Consumer {
                         }
                     } else if batch.is_control_batch() {
                         if batch_next >= req_offset {
-                            next =
-                                Some(next.map_or(
-                                    cap_fetch_cursor(batch_next, part.high_watermark),
-                                    |c| c.max(cap_fetch_cursor(batch_next, part.high_watermark)),
-                                ));
+                            next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                             last_epoch = batch.partition_leader_epoch;
                         }
                         continue;
@@ -9411,15 +9418,15 @@ impl Consumer {
                         break;
                     }
                     if batch_next >= req_offset {
-                        next = Some(
-                            next.map_or(cap_fetch_cursor(batch_next, part.high_watermark), |c| {
-                                c.max(cap_fetch_cursor(batch_next, part.high_watermark))
-                            }),
-                        );
+                        next = Some(next.map_or(batch_next, |c| c.max(batch_next)));
                         last_epoch = batch.partition_leader_epoch;
                     }
                 }
                 if let Some(n) = next {
+                    // A compacted batch can end beyond the stable offset even
+                    // when every remaining record is visible. Keep an explicit
+                    // seek past that boundary in place until the log catches up.
+                    let n = cap_fetch_cursor(n, visible_end).max(req_offset);
                     self.advance_indexed(&name, part.partition, n);
                     self.set_last_fetched_epoch(&name, part.partition, last_epoch);
                     let _ = completed.insert_shared(&name, part.partition, ());

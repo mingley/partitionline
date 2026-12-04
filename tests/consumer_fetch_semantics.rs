@@ -2273,6 +2273,81 @@ fn preserved_tail_batch() -> (Vec<u8>, Vec<u8>) {
     (dense.to_vec(), preserved)
 }
 
+#[tokio::test]
+async fn committed_compacted_fetch_keeps_the_cursor_within_the_stable_range() {
+    for compacted_tail in [true, false] {
+        let (dense, wire) = if compacted_tail {
+            preserved_tail_batch()
+        } else {
+            gapped_offset_batch()
+        };
+        let mut broker = fetch_fixture::FixtureBroker::start_with_handler_patch(
+            "t",
+            1,
+            move |topics, attempt| {
+                let mut reply = if compacted_tail {
+                    preserved_fetch_topic()
+                } else {
+                    gapped_fetch_topic()
+                };
+                let part = &mut reply[0].partitions[0];
+                if attempt == 0 || (compacted_tail && attempt == 1) {
+                    part.last_stable_offset = 4;
+                } else {
+                    let expected = if compacted_tail { 4 } else { 1 };
+                    assert_eq!(topics[0].partitions[0].fetch_offset, expected);
+                    if compacted_tail {
+                        part.high_watermark = 12;
+                        part.last_stable_offset = 12;
+                        part.records
+                            .push(fetch_fixture::data_batch(11, &[b"next"], None));
+                    }
+                }
+                reply
+            },
+            move |response| {
+                if let Some(start) = response.windows(dense.len()).position(|p| p == dense) {
+                    response[start..start + wire.len()].copy_from_slice(&wire);
+                }
+            },
+        )
+        .await;
+        let mut consumer = Consumer::new(broker.config().isolation(IsolationLevel::ReadCommitted))
+            .await
+            .unwrap();
+        consumer.assign("t", 0, 0).await.unwrap();
+        let first = consumer.fetch().await.unwrap();
+        let offsets: Vec<_> = first.iter().map(|record| record.offset()).collect();
+        let (expected, cursor, next) = if compacted_tail {
+            (&[0, 1][..], 4, 11)
+        } else {
+            (&[0][..], 1, 5)
+        };
+        assert_eq!(offsets, expected);
+        assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), cursor);
+        assert_eq!(consumer.position("t", 0).unwrap(), cursor);
+        if compacted_tail {
+            consumer.seek("t", 0, 8).unwrap();
+            assert!(consumer.fetch().await.unwrap().is_empty());
+            assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 8);
+            assert_eq!(consumer.position("t", 0).unwrap(), 8);
+            consumer.seek("t", 0, cursor).unwrap();
+        }
+        let later = consumer.fetch().await.unwrap();
+        assert_eq!(
+            later
+                .iter()
+                .map(|record| record.offset())
+                .collect::<Vec<_>>(),
+            [next]
+        );
+        assert_eq!(consumer.position("t", 0).unwrap(), next + 1);
+        assert_eq!(broker.attempt_count(), if compacted_tail { 3 } else { 2 });
+        consumer.close().await.unwrap();
+        broker.shutdown().await;
+    }
+}
+
 fn gapped_fetch_topic() -> Vec<FetchedTopic> {
     let mut batch = RecordBatch::from_records(vec![
         Record {

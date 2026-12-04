@@ -4002,6 +4002,11 @@ impl EncodedBatch {
             .and_then(|last| last.checked_add(1))
     }
 
+    /// Whether the declared offset range fits below an exclusive visibility boundary.
+    pub(crate) fn wholly_before(&self, header_end: Option<i64>, boundary: i64) -> bool {
+        header_end.is_some_and(|end| self.base_offset < end && end <= boundary)
+    }
+
     /// Offset prefix plus the framed body. Used to cap retained fetch bytes.
     pub(crate) fn framed_len(&self) -> usize {
         self.body.len().saturating_add(12)
