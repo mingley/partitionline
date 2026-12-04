@@ -785,6 +785,59 @@ async fn multi_partition_single_broker_budget_stops_at_ceiling() {
     cluster.shutdown().await;
 }
 
+#[tokio::test]
+async fn stable_committed_batches_charge_payload_at_the_retention_boundary() {
+    use partitionline::IsolationLevel;
+
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |_, attempt| {
+        assert_eq!(attempt, 0, "all three batches fit in one Fetch response");
+        let mut part = FetchedPartition::partition_response(0, 0);
+        part.high_watermark = 7;
+        part.last_stable_offset = 7;
+        part.records = vec![
+            fetch_fixture::data_batch(0, &[b"a", b"b"], None),
+            fetch_fixture::data_batch(2, &[b"c", b"d", b"e"], None),
+            fetch_fixture::data_batch(5, &[b"f", b"g"], None),
+        ];
+        vec![FetchedTopic {
+            topic: "t".into(),
+            topic_id: [0; 16],
+            partitions: vec![part],
+        }]
+    })
+    .await;
+    let config = broker
+        .config()
+        .isolation(IsolationLevel::ReadCommitted)
+        .max_poll_records(2)
+        .buffer_memory(5);
+    let mut consumer = Consumer::new(config).await.unwrap();
+    consumer.assign("t", 0, 0).await.unwrap();
+    for (offsets, bytes) in [
+        (&[0, 1][..], 3),
+        (&[2, 3][..], 1),
+        (&[4][..], 0),
+        (&[5, 6][..], 0),
+    ] {
+        let page = consumer.fetch().await.unwrap();
+        assert_eq!(
+            page.iter()
+                .map(|record| record.offset())
+                .collect::<Vec<_>>(),
+            offsets
+        );
+        assert_eq!(consumer.buffered_bytes(), bytes);
+        assert_eq!(
+            consumer.position("t", 0).unwrap(),
+            offsets.last().unwrap() + 1
+        );
+    }
+    assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 7);
+    assert_eq!(broker.attempt_count(), 1);
+    consumer.close().await.unwrap();
+    broker.shutdown().await;
+}
+
 /// 7. Dropping consumer or clearing assignment releases all buffered records and memory.
 #[tokio::test]
 async fn drop_and_clear_releases_all_memory() {

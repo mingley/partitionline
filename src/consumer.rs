@@ -9077,7 +9077,6 @@ impl Consumer {
                 };
                 let plain_committed = isolation == crate::IsolationLevel::ReadCommitted
                     && !has_aborts
-                    && self.cfg.buffer_memory == 0
                     && part.last_stable_offset >= 0
                     && part.high_watermark >= 0;
 
@@ -9111,8 +9110,18 @@ impl Consumer {
                         *budget_reached = true;
                         break;
                     }
-                    let stable_plain =
-                        plain_committed && encoded.wholly_before(header_end, visible_end);
+                    // The short-record visitor accepts only uncompressed batches.
+                    // Their entire frame bounds their decoded key and value bytes.
+                    // Near the retention limit use exact accounting in the full decoder.
+                    let stable_plain = plain_committed
+                        && encoded.wholly_before(header_end, visible_end)
+                        && (budget == 0
+                            || is_first_batch
+                            || self
+                                .buffered_bytes
+                                .saturating_add(*out_bytes)
+                                .saturating_add(encoded.framed_len())
+                                <= budget);
                     if !is_control
                         && !encoded.is_transactional()
                         && (isolation == crate::IsolationLevel::ReadUncommitted || stable_plain)
