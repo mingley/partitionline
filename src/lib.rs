@@ -353,7 +353,7 @@ pub mod java_crosswalk {
     //! (Node id/host/port from the arguments;
     //! [`protocol::group::CoordinatorResult::error_for_key`] is
     //! `prepareCoordinatorResponse` with `Node.noNode`).
-    //! OffsetCommit v2–v10 (v10 sends a 16-byte topic UUID; name-based commits stay on v2–v9; v2–v4 RetentionTimeMs round-trips, including a
+    //! OffsetCommit v2–v10 (v10 sends a 16-byte topic UUID; the name-only encoder supports v2–v9; v2–v4 RetentionTimeMs round-trips, including a
     //! non-default value; v5+ omits the field even when the body is non-default
     //! and decode fills [`protocol::group::DEFAULT_RETENTION_TIME`]; v6+ epoch;
     //! decode below v6 fills [`RecordBatch::NO_PARTITION_LEADER_EPOCH`]; v7 GroupInstanceId;

@@ -242,7 +242,7 @@ v2–v7 are classic. v8–v10 are flexible: compact strings and arrays, plus tag
 
 `GenerationIdOrMemberEpoch` is JSON `1+`, an INT32 after `GroupId`. Encode takes `generation_id`. Java calls it `OffsetCommitRequestData.generationIdOrMemberEpoch` and `OffsetCommitRequest.DEFAULT_GENERATION_ID`. It is a different field from SyncGroup, Heartbeat, the JoinGroup response, and TxnOffsetCommit generation ids.
 
-Name-based commits stay on v2–v9. The group negotiates 2–10 and uses the UUID body when the broker's maximum is 10.
+The name-only wire encoder supports v2–v9. High-level Admin and group commits can look up a topic name and send its UUID in v10. An explicit UUID request requires coordinator support for v10.
 
 Kafka 4.0 `validVersions` is `2-9`. It removed v0–v1. This crate also speaks v10.
 
@@ -265,7 +265,7 @@ v1–v5 are classic. v6–v10 are flexible. Request header version 2, response h
 | 9 | Each group carries `MemberId` and `MemberEpoch` (KIP-848). Classic groups send null and `-1`. |
 | 10 | Each topic name is a 16-byte UUID. |
 
-The name-only encoder stays on v1–v9. The group negotiates 1–10 and uses the UUID body when the broker's maximum is 10.
+The name-only wire encoder supports v1–v9. High-level Admin and group fetches can resolve topic names to UUIDs for v10. A long-lived Admin refreshes the name-to-UUID mapping and discovers the current coordinator on each named v10 listing. It can reuse the authenticated bootstrap and one remote coordinator socket across single-group listings. [Wire requests from real clients](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md)
 
 `list_all_consumer_group_offsets_timeout` and `list_consumer_group_offsets_for_groups_timeout` are the RPC deadline (Java `ListConsumerGroupOffsetsOptions.timeoutMs`). OffsetFetch has no `TimeoutMs` field.
 

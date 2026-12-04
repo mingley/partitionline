@@ -11507,7 +11507,8 @@ impl Admin {
 
     /// List committed offsets for `group_id` (Java `listConsumerGroupOffsets`).
     ///
-    /// OffsetFetch v1–v9 on the group coordinator. Partitions with no committed
+    /// Negotiates OffsetFetch v1–v10 with the group coordinator. On v10, the client
+    /// resolves topic names to current UUIDs. Partitions with no committed
     /// offset return [`crate::OffsetAndMetadata`] offset `-1`. Empty
     /// `partitions` returns an empty list. For every committed partition,
     /// use [`Self::list_all_consumer_group_offsets`]. `COORDINATOR_LOAD_IN_PROGRESS` /
@@ -11584,7 +11585,9 @@ impl Admin {
     /// List every committed offset for `group_id` (Java
     /// `listConsumerGroupOffsets(groupId)` with no topic-partition filter).
     ///
-    /// OffsetFetch null Topics (v2+). Waits up to
+    /// Sends a null topic list (v2+). On v10, the client resolves the returned
+    /// topic UUIDs using fresh metadata. A long-lived Admin can reuse its
+    /// authenticated bootstrap and remote coordinator connections. Waits up to
     /// [`AdminConfig::request_timeout`]. For a one-shot timeout, use
     /// [`Self::list_all_consumer_group_offsets_timeout`]. For
     /// `requireStable` and a one-shot timeout, use
