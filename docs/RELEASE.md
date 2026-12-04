@@ -57,6 +57,13 @@ lists dependency and wire fixture changes. Applications already using
 select the patch through their lockfile after publication.
 [Changelog](../CHANGELOG.md#021---2026-11-20) · [API stability](api-stability.md)
 
+Applications can receive large or fragmented Kafka responses without the
+idle reader closing a healthy connection between reads. This patch requires
+no application changes. In 32 traced Apache scans of 4,500 records, the
+previous main opened 110 TCP connections and the candidate opened 32. Each
+scan verified every payload and offset.
+[Framing fix, matched reader results and reproduction](https://github.com/mingley/partitionline/blob/6f8c4bef5907ec95cc2c8dec4e1c981674d12f89/docs/evidence/perf/client-fetch-pages-20261203/README.md)
+
 A separate Apache 4.4.0 smoke verified Admin topic creation, a Produce/Fetch
 round trip and independent visibility of a committed Rust transaction. The
 pinned release matrix exercises broader behavior on 4.1.2, 4.2.1 and 4.3.1.

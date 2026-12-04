@@ -29,6 +29,16 @@ delivered 97,314 and 1,413,787 records/s. Four-partition scans measured a
 The 69× target for the original readback is 6,598,608 records/s.
 [Fetch results, raw trials and reproduction](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
 
+The consumer readback study compares published Rust 0.2.0, main before
+the framing fix, the packaged 0.2.1 candidate, Apache Java 4.4.0 and
+native librdkafka 2.16.0. It holds each broker and stored history fixed,
+then holds each reader fixed to compare brokers. On Apache at 64 KiB with
+one record per batch, the fix lifted the median from 40,102 to 1,248,791
+verified records/s and cut complete-scan p99 from 1,046 to 9.13 ms.
+The matrix reports all 1,200 measured attempts, including 59 timeouts in
+the earlier Rust builds.
+[Five-reader matrix, latency tails, raw attempts and commands](https://github.com/mingley/partitionline/blob/6f8c4bef5907ec95cc2c8dec4e1c981674d12f89/docs/evidence/perf/client-fetch-pages-20261203/README.md)
+
 For client runtime scheduling, a separate probe times producer queue selection
 and destruction of the returned records. It retains all six observations.
 [Queue selection and cleanup](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/evidence/client/producer-queue-split-20261203/README.md)
@@ -48,6 +58,7 @@ and destruction of the returned records. It retains all six observations.
 
 | Comparison | Peer | Status |
 |---|---|---|
+| Verified single-partition Fetch | Apache Java 4.4.0 and native librdkafka C 2.16.0 | 30 attempts per reader and workload on Apache 4.4.0 and RF1. See the five-reader matrix above. |
 | Produce throughput | Native librdkafka C 2.15.0 (`rdkafka_performance`) | Historical local samples below |
 | Fetch throughput | rust-rdkafka 0.39.0, not the C 2.15.0 tool | Unsigned VM sample, 2026-08-28 |
 | Produce-ack and fetch latency | rust-rdkafka 0.39.0 | Unsigned VM sample, 2026-08-28. Not Lab A, and not the C tool |

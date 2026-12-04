@@ -9,6 +9,14 @@ single-node profile.
 
 ## Client
 
+- The packaged 0.2.1 consumer candidate completed 240/240 verified reads
+  on Apache 4.4.0 and Partitionline RF1 after a fragmented-response fix.
+  Published Rust 0.2.0 completed 211/240 and the previous main 210/240.
+  The candidate's median exceeded Java's in all eight single-partition
+  workloads. Three of the eight paired intervals excluded a tie. Native
+  librdkafka had the highest median in seven workloads.
+  [Consumer throughput, scan tails and remaining gaps](https://github.com/mingley/partitionline/blob/6f8c4bef5907ec95cc2c8dec4e1c981674d12f89/docs/evidence/perf/client-fetch-pages-20261203/README.md)
+
 - On a fresh Apache Kafka 4.4.0 broker, Rust Admin created a topic, the
   round-trip example verified offset 0, and the transaction example committed
   offset 1. An independent librdkafka producer aborted offset 3. Readers
@@ -175,12 +183,21 @@ sibling timer. The release regression now keeps the returned queue alive.
 
 ## Release gates
 
+On Linux, the framing fix at `7b4f00a3` passed 69 transport tests and
+192 Fetch, network deadline and TLS integration tests. One live
+Fetch-session case requires an external fixture. The full default library
+run passed 2,344 tests and missed four caller-responsiveness deadlines in
+Admin reassignment results, Admin deleted-record indexing, consumer pending
+runs and group topic IDs. Each passed in isolation on the candidate and the
+preceding main revision. Keep the full-suite result visible when qualifying
+the patch.
+
 Open work includes broker replication, authenticated quotas and quota
 administration, live bearer tokens and credential rotation, 24-hour fault qualification
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/e625aaca09c67e8e7e5a52d6e9e78bbd81942bee/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).

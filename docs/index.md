@@ -4,7 +4,7 @@ Partitionline is a Rust client for Apache Kafka. This repository also contains
 an experimental Kafka server and a Schema Registry companion. Start with
 the [working local example](../README.md#run-the-client-and-broker-locally),
 the [client and broker support matrix](support.md) or the
-[current work plan](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/plan/next-work.md).
+[current work plan](https://github.com/mingley/partitionline/blob/e625aaca09c67e8e7e5a52d6e9e78bbd81942bee/docs/plan/next-work.md).
 
 ## Use the Rust Kafka client
 
@@ -34,9 +34,9 @@ acceptance criteria. `tests/conformance/features.json` records behavior by
 feature. Follow an evidence link for the source, version, peer and test
 profile behind a result. Readers using a published crate can find newer work
 through `AGENTS.md` on the [repository's default branch](https://github.com/mingley/partitionline).
-[Work plan](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
+[Work plan](https://github.com/mingley/partitionline/blob/e625aaca09c67e8e7e5a52d6e9e78bbd81942bee/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/8e807843e407ab04f057d5d623c8f2ae4f2a1912/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
 
 - **Current results and open production gates.** [Status](STATUS.md) and [roadmap](ROADMAP.md)
-- **Reproduce a performance comparison.** [Benchmark commands](benchmark.md), [measurement rules](benchmark-contract.md) and [compare clients on fixed Apache or brokers with fixed Java](benchmark.md#reproduce-the-client-and-broker-comparisons)
+- **Compare Kafka performance.** Find verified Rust, Java and librdkafka reads on Apache and RF1, producer acknowledgments, tail latencies and reproduction commands. [Client and broker benchmarks](benchmark.md#reproduce-the-client-and-broker-comparisons) · [Measurement rules](benchmark-contract.md)
 - **Choose a contribution and run the relevant checks.** [Contributor guide](https://github.com/mingley/partitionline/blob/b7d32571e61ffc5a2e95b187327108e933c706e0/CONTRIBUTING.md), [coding-agent guide](https://github.com/mingley/partitionline/blob/b7d32571e61ffc5a2e95b187327108e933c706e0/AGENTS.md) and [task workflow](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/README.md)
 - **Track design history.** [Long-term plan](CIVILIZATION.md) and [broker implementation plan](https://github.com/mingley/partitionline/blob/e235c6aed1a5ec6c4ed8759adc62af55f11c1c92/docs/plan/broker-implementation.md)

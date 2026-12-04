@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/e625aaca09c67e8e7e5a52d6e9e78bbd81942bee/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -255,6 +255,9 @@ broker and a broker comparison with a fixed Java producer. Both reports include
 settings, tail latencies, independent readback and reproduction commands.
 The RF1 readback follow-up covers the reported scan slowdown, two larger
 four-partition workloads and the remaining 69× throughput target.
+For consumer selection, the guide compares the published Rust client and
+0.2.1 candidate with Apache Java and native librdkafka across eight matched
+Fetch workloads. Each reader verifies every offset and value on both servers.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
 ## Documentation
