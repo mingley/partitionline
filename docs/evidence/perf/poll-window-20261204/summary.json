@@ -1,0 +1,6656 @@
+{
+  "outcomes": {
+    "primary": {
+      "verified": 2048
+    },
+    "published_confirmation": {
+      "verified": 320
+    },
+    "pilot": {
+      "verified": 288
+    },
+    "guard": {
+      "verified": 576
+    }
+  },
+  "primary": [
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3391751.7110250304,
+          "scan_ns": {
+            "p50": 14491748.5,
+            "p95": 27070790,
+            "p99": 27457189
+          },
+          "poll_ns": {
+            "p50": 4957.0,
+            "p95": 6499,
+            "p99": 3268438
+          },
+          "assign_ns": {
+            "p50": 8733.0,
+            "p95": 24246,
+            "p99": 349278
+          },
+          "first_ns": {
+            "p50": 3552153.0,
+            "p95": 6140372,
+            "p99": 6592371
+          },
+          "lifecycle_ns": {
+            "p50": 25441211.5,
+            "p95": 38622521,
+            "p99": 44148824
+          },
+          "after_first_ns": {
+            "p50": 10722597.0,
+            "p95": 20478419,
+            "p99": 23724971
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3048013.298058945,
+          "scan_ns": {
+            "p50": 16128528.0,
+            "p95": 26877986,
+            "p99": 38225997
+          },
+          "poll_ns": {
+            "p50": 4917.0,
+            "p95": 6399,
+            "p99": 3425463
+          },
+          "assign_ns": {
+            "p50": 8497.5,
+            "p95": 21513,
+            "p99": 23134
+          },
+          "first_ns": {
+            "p50": 3986999.0,
+            "p95": 8127669,
+            "p99": 16947185
+          },
+          "lifecycle_ns": {
+            "p50": 26815934.5,
+            "p95": 39217524,
+            "p99": 48494622
+          },
+          "after_first_ns": {
+            "p50": 11267179.5,
+            "p95": 21278812,
+            "p99": 22938967
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1570109.1567677876,
+          "scan_ns": {
+            "p50": 31308390.5,
+            "p95": 57844170,
+            "p99": 63013263
+          },
+          "poll_ns": {
+            "p50": 28783.0,
+            "p95": 186907,
+            "p99": 4536991
+          },
+          "assign_ns": {
+            "p50": 143673.5,
+            "p95": 1058241,
+            "p99": 1086805
+          },
+          "first_ns": {
+            "p50": 3533800.5,
+            "p95": 9052040,
+            "p99": 20702497
+          },
+          "lifecycle_ns": {
+            "p50": 65255069.0,
+            "p95": 98691783,
+            "p99": 99207546
+          },
+          "after_first_ns": {
+            "p50": 25749856.5,
+            "p95": 50310046,
+            "p99": 52393485
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2010460.804295331,
+          "scan_ns": {
+            "p50": 24450206.5,
+            "p95": 46874906,
+            "p99": 48144409
+          },
+          "poll_ns": {
+            "p50": 5758.0,
+            "p95": 13990,
+            "p99": 4518248
+          },
+          "assign_ns": {
+            "p50": 142496.5,
+            "p95": 4075671,
+            "p99": 4210141
+          },
+          "first_ns": {
+            "p50": 7922015.0,
+            "p95": 17183922,
+            "p99": 21042030
+          },
+          "lifecycle_ns": {
+            "p50": 35196673.5,
+            "p95": 62097246,
+            "p99": 736918234
+          },
+          "after_first_ns": {
+            "p50": 15878674.5,
+            "p95": 25832876,
+            "p99": 30960487
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 0.8986546061585967,
+            "within_phase_bootstrap95": [
+              0.8060412369831225,
+              1.0184373390108794
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.8909340082603482,
+            "within_phase_bootstrap95": [
+              0.7819441635734617,
+              0.9879032322017958
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.9412747737447487,
+            "within_phase_bootstrap95": [
+              1.5816565833918765,
+              2.1954331016235513
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.8863309220794888,
+            "within_phase_bootstrap95": [
+              0.6734596166537163,
+              1.3219445643659826
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.5160769568582948,
+            "within_phase_bootstrap95": [
+              1.2371402073161537,
+              1.8309531347181172
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.9869618728271565,
+            "within_phase_bootstrap95": [
+              1.5205999569606081,
+              2.3404585720887487
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 4,
+        "outcomes": {
+          "verified": 4
+        },
+        "records_per_second": 158320.49366007248,
+        "scan_ns": {
+          "p50": 320390267.0,
+          "p95": 472116466,
+          "p99": 472116466
+        },
+        "poll_ns": {
+          "p50": 28142.0,
+          "p95": 82162,
+          "p99": 114686324
+        },
+        "assign_ns": {
+          "p50": 10015.0,
+          "p95": 11066,
+          "p99": 11066
+        },
+        "first_ns": {
+          "p50": 12581745.0,
+          "p95": 22519403,
+          "p99": 22519403
+        },
+        "lifecycle_ns": {
+          "p50": 337769998.0,
+          "p95": 481704574,
+          "p99": 481704574
+        },
+        "after_first_ns": {
+          "p50": 307808522.0,
+          "p95": 463274876,
+          "p99": 463274876
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 158320.49366007248,
+        "target_records_s": 10924114.062545002,
+        "ratio": 19.25217151358363
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2666618.3562087347,
+          "scan_ns": {
+            "p50": 18457384.5,
+            "p95": 36519252,
+            "p99": 47486543
+          },
+          "poll_ns": {
+            "p50": 2426179.0,
+            "p95": 8825181,
+            "p99": 16698966
+          },
+          "assign_ns": {
+            "p50": 9118.5,
+            "p95": 11958,
+            "p99": 12448
+          },
+          "first_ns": {
+            "p50": 4040806.0,
+            "p95": 11335245,
+            "p99": 26840180
+          },
+          "lifecycle_ns": {
+            "p50": 31719969.5,
+            "p95": 62625137,
+            "p99": 66732424
+          },
+          "after_first_ns": {
+            "p50": 14613128.5,
+            "p95": 27087418,
+            "p99": 30324956
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2911278.949072563,
+          "scan_ns": {
+            "p50": 16883570.0,
+            "p95": 25921768,
+            "p99": 27890771
+          },
+          "poll_ns": {
+            "p50": 1801361.5,
+            "p95": 7405806,
+            "p99": 9134718
+          },
+          "assign_ns": {
+            "p50": 8637.0,
+            "p95": 34099,
+            "p99": 87149
+          },
+          "first_ns": {
+            "p50": 3682250.0,
+            "p95": 8222387,
+            "p99": 8791731
+          },
+          "lifecycle_ns": {
+            "p50": 27401558.5,
+            "p95": 46059775,
+            "p99": 46618605
+          },
+          "after_first_ns": {
+            "p50": 11474524.0,
+            "p95": 20159606,
+            "p99": 24423268
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1683772.9570509505,
+          "scan_ns": {
+            "p50": 29192739.0,
+            "p95": 67832844,
+            "p99": 85365479
+          },
+          "poll_ns": {
+            "p50": 2318084.5,
+            "p95": 11625947,
+            "p99": 21957226
+          },
+          "assign_ns": {
+            "p50": 127424.0,
+            "p95": 288799,
+            "p99": 2831141
+          },
+          "first_ns": {
+            "p50": 6840231.5,
+            "p95": 16069572,
+            "p99": 46074512
+          },
+          "lifecycle_ns": {
+            "p50": 62401079.5,
+            "p95": 111174183,
+            "p99": 305289405
+          },
+          "after_first_ns": {
+            "p50": 21131681.5,
+            "p95": 42177099,
+            "p99": 54665037
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2283762.750204103,
+          "scan_ns": {
+            "p50": 21526016.5,
+            "p95": 44020948,
+            "p99": 68302866
+          },
+          "poll_ns": {
+            "p50": 2258127.0,
+            "p95": 12533518,
+            "p99": 20196537
+          },
+          "assign_ns": {
+            "p50": 192118.0,
+            "p95": 2218049,
+            "p99": 3664556
+          },
+          "first_ns": {
+            "p50": 7134882.5,
+            "p95": 18335089,
+            "p99": 19939815
+          },
+          "lifecycle_ns": {
+            "p50": 31282414.0,
+            "p95": 74185773,
+            "p99": 90157794
+          },
+          "after_first_ns": {
+            "p50": 15385351.5,
+            "p95": 26809820,
+            "p99": 48363051
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.0917493844944781,
+            "within_phase_bootstrap95": [
+              0.9138898308780476,
+              1.2984867109593765
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.0973741598207618,
+            "within_phase_bootstrap95": [
+              0.9553082406908139,
+              1.225460713072836
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.7290210873629495,
+            "within_phase_bootstrap95": [
+              1.3553437096921273,
+              2.0531807696837863
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.8576227849820084,
+            "within_phase_bootstrap95": [
+              1.0684313365970237,
+              2.3261314614671034
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.2747729372555787,
+            "within_phase_bootstrap95": [
+              1.0661464342447455,
+              1.5694888134640763
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.9376420666711929,
+            "within_phase_bootstrap95": [
+              1.612261919225849,
+              2.229457464351698
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 4,
+        "outcomes": {
+          "verified": 4
+        },
+        "records_per_second": 99378.3923299138,
+        "scan_ns": {
+          "p50": 537816958.5,
+          "p95": 762279430,
+          "p99": 762279430
+        },
+        "poll_ns": {
+          "p50": 7468228.0,
+          "p95": 332612102,
+          "p99": 731036089
+        },
+        "assign_ns": {
+          "p50": 8337.0,
+          "p95": 8904,
+          "p99": 8904
+        },
+        "first_ns": {
+          "p50": 227180115.0,
+          "p95": 332636298,
+          "p99": 332636298
+        },
+        "lifecycle_ns": {
+          "p50": 551575980.5,
+          "p95": 776580533,
+          "p99": 776580533
+        },
+        "after_first_ns": {
+          "p50": 252735395.5,
+          "p95": 753160939,
+          "p99": 753160939
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 99378.3923299138,
+        "target_records_s": 6857109.070764052,
+        "ratio": 29.294888766239797
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6506441.213992021,
+          "scan_ns": {
+            "p50": 40289932.0,
+            "p95": 66875409,
+            "p99": 74338119
+          },
+          "poll_ns": {
+            "p50": 5958.0,
+            "p95": 7180,
+            "p99": 27461
+          },
+          "assign_ns": {
+            "p50": 8873.0,
+            "p95": 13249,
+            "p99": 17485
+          },
+          "first_ns": {
+            "p50": 13400853.5,
+            "p95": 28855355,
+            "p99": 30591286
+          },
+          "lifecycle_ns": {
+            "p50": 59752385.5,
+            "p95": 94172846,
+            "p99": 100822247
+          },
+          "after_first_ns": {
+            "p50": 25927703.5,
+            "p95": 38122111,
+            "p99": 46835500
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 8758931.387680456,
+          "scan_ns": {
+            "p50": 29929205.0,
+            "p95": 55232130,
+            "p99": 60029032
+          },
+          "poll_ns": {
+            "p50": 4847.0,
+            "p95": 38286,
+            "p99": 114064
+          },
+          "assign_ns": {
+            "p50": 8768.0,
+            "p95": 11808,
+            "p99": 29554
+          },
+          "first_ns": {
+            "p50": 2104684.5,
+            "p95": 5253885,
+            "p99": 33912178
+          },
+          "lifecycle_ns": {
+            "p50": 47132208.5,
+            "p95": 73492951,
+            "p99": 84657512
+          },
+          "after_first_ns": {
+            "p50": 26305891.0,
+            "p95": 46561340,
+            "p99": 53209946
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3664632.16688867,
+          "scan_ns": {
+            "p50": 71568360.0,
+            "p95": 164780656,
+            "p99": 184815701
+          },
+          "poll_ns": {
+            "p50": 14872.0,
+            "p95": 38166,
+            "p99": 678568
+          },
+          "assign_ns": {
+            "p50": 188390.0,
+            "p95": 691127,
+            "p99": 2634079
+          },
+          "first_ns": {
+            "p50": 3506198.0,
+            "p95": 8367002,
+            "p99": 15502237
+          },
+          "lifecycle_ns": {
+            "p50": 121131188.5,
+            "p95": 243831115,
+            "p99": 268025534
+          },
+          "after_first_ns": {
+            "p50": 66118170.0,
+            "p95": 156987878,
+            "p99": 178720914
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5138981.504825091,
+          "scan_ns": {
+            "p50": 51011159.0,
+            "p95": 115000992,
+            "p99": 286673526
+          },
+          "poll_ns": {
+            "p50": 6500.0,
+            "p95": 10836,
+            "p99": 176612
+          },
+          "assign_ns": {
+            "p50": 97850.0,
+            "p95": 3551108,
+            "p99": 5544817
+          },
+          "first_ns": {
+            "p50": 15350017.5,
+            "p95": 52341356,
+            "p99": 59656524
+          },
+          "lifecycle_ns": {
+            "p50": 71097586.5,
+            "p95": 144931981,
+            "p99": 309285689
+          },
+          "after_first_ns": {
+            "p50": 36355513.0,
+            "p95": 65285956,
+            "p99": 271621024
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.3461938868892696,
+            "within_phase_bootstrap95": [
+              1.1951883186171466,
+              1.4714282112611499
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 6.367155504779933,
+            "within_phase_bootstrap95": [
+              4.225755869444458,
+              7.725547193245913
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.3901256630394436,
+            "within_phase_bootstrap95": [
+              1.9637049558633701,
+              2.9112811414198503
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.6659019439730753,
+            "within_phase_bootstrap95": [
+              1.3802881420680595,
+              2.2014887125596774
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.704409984635384,
+            "within_phase_bootstrap95": [
+              1.5890988072415677,
+              2.101436381173013
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 7.2932629569895155,
+            "within_phase_bootstrap95": [
+              6.543074143794385,
+              8.24661141204263
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 4,
+        "outcomes": {
+          "verified": 4
+        },
+        "records_per_second": 199631.06149033422,
+        "scan_ns": {
+          "p50": 1373834557.5,
+          "p95": 8003937111,
+          "p99": 8003937111
+        },
+        "poll_ns": {
+          "p50": 28843.0,
+          "p95": 67219,
+          "p99": 182040
+        },
+        "assign_ns": {
+          "p50": 9774.5,
+          "p95": 22484,
+          "p99": 22484
+        },
+        "first_ns": {
+          "p50": 172001350.5,
+          "p95": 7693486459,
+          "p99": 7693486459
+        },
+        "lifecycle_ns": {
+          "p50": 1406212334.5,
+          "p95": 8051228839,
+          "p99": 8051228839
+        },
+        "after_first_ns": {
+          "p50": 623385099.5,
+          "p95": 1618432472,
+          "p99": 1618432472
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 199631.06149033422,
+        "target_records_s": 13774543.242833061,
+        "ratio": 43.87559391955919
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 7087570.821556881,
+          "scan_ns": {
+            "p50": 36988573.5,
+            "p95": 61640246,
+            "p99": 95733443
+          },
+          "poll_ns": {
+            "p50": 148438.5,
+            "p95": 6684272,
+            "p99": 15903483
+          },
+          "assign_ns": {
+            "p50": 9059.0,
+            "p95": 11637,
+            "p99": 14522
+          },
+          "first_ns": {
+            "p50": 12370379.0,
+            "p95": 22632988,
+            "p99": 31044034
+          },
+          "lifecycle_ns": {
+            "p50": 54482780.0,
+            "p95": 104589229,
+            "p99": 231726301
+          },
+          "after_first_ns": {
+            "p50": 24968643.5,
+            "p95": 39255813,
+            "p99": 64689409
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 9024763.23124145,
+          "scan_ns": {
+            "p50": 29047844.0,
+            "p95": 79770177,
+            "p99": 201895936
+          },
+          "poll_ns": {
+            "p50": 424403.0,
+            "p95": 3471007,
+            "p99": 7975472
+          },
+          "assign_ns": {
+            "p50": 9028.5,
+            "p95": 21342,
+            "p99": 46941
+          },
+          "first_ns": {
+            "p50": 3556598.0,
+            "p95": 6389106,
+            "p99": 10801705
+          },
+          "lifecycle_ns": {
+            "p50": 43098019.0,
+            "p95": 121142141,
+            "p99": 224646369
+          },
+          "after_first_ns": {
+            "p50": 25280347.0,
+            "p95": 75249912,
+            "p99": 197704788
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5982224.333202102,
+          "scan_ns": {
+            "p50": 43857505.0,
+            "p95": 176699663,
+            "p99": 194800303
+          },
+          "poll_ns": {
+            "p50": 417137.5,
+            "p95": 6662622,
+            "p99": 14008812
+          },
+          "assign_ns": {
+            "p50": 208280.0,
+            "p95": 1082714,
+            "p99": 1657910
+          },
+          "first_ns": {
+            "p50": 5016993.5,
+            "p95": 17562339,
+            "p99": 30788624
+          },
+          "lifecycle_ns": {
+            "p50": 92315791.5,
+            "p95": 259875457,
+            "p99": 309842340
+          },
+          "after_first_ns": {
+            "p50": 37259900.0,
+            "p95": 174039090,
+            "p99": 180384271
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 4999271.882580532,
+          "scan_ns": {
+            "p50": 52436692.5,
+            "p95": 110334670,
+            "p99": 119302402
+          },
+          "poll_ns": {
+            "p50": 227277.5,
+            "p95": 7851817,
+            "p99": 17481697
+          },
+          "assign_ns": {
+            "p50": 91081.0,
+            "p95": 5488047,
+            "p99": 6072726
+          },
+          "first_ns": {
+            "p50": 15972773.0,
+            "p95": 50169612,
+            "p99": 83148228
+          },
+          "lifecycle_ns": {
+            "p50": 70107261.5,
+            "p95": 139687423,
+            "p99": 148613977
+          },
+          "after_first_ns": {
+            "p50": 36696741.0,
+            "p95": 60165058,
+            "p99": 63881046
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.2733224765518516,
+            "within_phase_bootstrap95": [
+              1.1478250414456648,
+              1.4264715378167665
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 3.4781493438392532,
+            "within_phase_bootstrap95": [
+              2.4975606356671305,
+              4.442291538125216
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.508596590260394,
+            "within_phase_bootstrap95": [
+              1.305550007661743,
+              1.962629638663214
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.410615846941375,
+            "within_phase_bootstrap95": [
+              0.990137952705311,
+              2.0490853085983436
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.8052155280226596,
+            "within_phase_bootstrap95": [
+              1.6808340558562043,
+              1.981382138131772
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.491025693654442,
+            "within_phase_bootstrap95": [
+              4.055372236248221,
+              4.754108174128924
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 4,
+        "outcomes": {
+          "verified": 4
+        },
+        "records_per_second": 215326.52402610355,
+        "scan_ns": {
+          "p50": 1243918874.5,
+          "p95": 3831098239,
+          "p99": 3831098239
+        },
+        "poll_ns": {
+          "p50": 953867.0,
+          "p95": 139801551,
+          "p99": 883076883
+        },
+        "assign_ns": {
+          "p50": 21041.5,
+          "p95": 55943,
+          "p99": 55943
+        },
+        "first_ns": {
+          "p50": 101631977.5,
+          "p95": 883133207,
+          "p99": 883133207
+        },
+        "lifecycle_ns": {
+          "p50": 1350958006.0,
+          "p95": 3879733964,
+          "p99": 3879733964
+        },
+        "after_first_ns": {
+          "p50": 732436317.5,
+          "p95": 3767666191,
+          "p99": 3767666191
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 215326.52402610355,
+        "target_records_s": 14857530.157801146,
+        "ratio": 41.911990508644436
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3136342.0101200845,
+          "scan_ns": {
+            "p50": 15674507.0,
+            "p95": 28476174,
+            "p99": 57805778
+          },
+          "poll_ns": {
+            "p50": 4918.0,
+            "p95": 6389,
+            "p99": 3655757
+          },
+          "assign_ns": {
+            "p50": 8472.0,
+            "p95": 23085,
+            "p99": 42221
+          },
+          "first_ns": {
+            "p50": 3931023.5,
+            "p95": 15923815,
+            "p99": 30803084
+          },
+          "lifecycle_ns": {
+            "p50": 22475568.0,
+            "p95": 41223463,
+            "p99": 90609125
+          },
+          "after_first_ns": {
+            "p50": 11589709.0,
+            "p95": 20038566,
+            "p99": 27002694
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3278072.8142296453,
+          "scan_ns": {
+            "p50": 14996430.0,
+            "p95": 31423914,
+            "p99": 156137725
+          },
+          "poll_ns": {
+            "p50": 4957.0,
+            "p95": 6850,
+            "p99": 3489717
+          },
+          "assign_ns": {
+            "p50": 8137.0,
+            "p95": 53389,
+            "p99": 84256
+          },
+          "first_ns": {
+            "p50": 3771152.0,
+            "p95": 7488256,
+            "p99": 17315762
+          },
+          "lifecycle_ns": {
+            "p50": 22669306.5,
+            "p95": 49135714,
+            "p99": 189617391
+          },
+          "after_first_ns": {
+            "p50": 10562903.0,
+            "p95": 27626480,
+            "p99": 138821963
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1470475.6725162026,
+          "scan_ns": {
+            "p50": 33426092.5,
+            "p95": 51396049,
+            "p99": 134044786
+          },
+          "poll_ns": {
+            "p50": 28843.0,
+            "p95": 214950,
+            "p99": 4147473
+          },
+          "assign_ns": {
+            "p50": 128667.0,
+            "p95": 367906,
+            "p99": 519068
+          },
+          "first_ns": {
+            "p50": 3622097.0,
+            "p95": 13579618,
+            "p99": 16228748
+          },
+          "lifecycle_ns": {
+            "p50": 62435148.5,
+            "p95": 107394090,
+            "p99": 192212454
+          },
+          "after_first_ns": {
+            "p50": 26064381.5,
+            "p95": 39705102,
+            "p99": 128835789
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2414067.7600224297,
+          "scan_ns": {
+            "p50": 20361047.5,
+            "p95": 43713240,
+            "p99": 43872331
+          },
+          "poll_ns": {
+            "p50": 5959.0,
+            "p95": 16965,
+            "p99": 4832216
+          },
+          "assign_ns": {
+            "p50": 94033.0,
+            "p95": 3663288,
+            "p99": 5211031
+          },
+          "first_ns": {
+            "p50": 6264491.0,
+            "p95": 13598428,
+            "p99": 14143957
+          },
+          "lifecycle_ns": {
+            "p50": 25402896.5,
+            "p95": 56657785,
+            "p99": 57865686
+          },
+          "after_first_ns": {
+            "p50": 14295752.0,
+            "p95": 30273903,
+            "p99": 34107076
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.0451898433436901,
+            "within_phase_bootstrap95": [
+              0.9232102492669502,
+              1.361503691706859
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.042393279295027,
+            "within_phase_bootstrap95": [
+              0.984417545648383,
+              1.160276791606199
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.2292601472422695,
+            "within_phase_bootstrap95": [
+              1.639432226437967,
+              2.576764949279005
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.9604749424048673,
+            "within_phase_bootstrap95": [
+              0.7645633405839913,
+              1.267891148915453
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.3579042264328105,
+            "within_phase_bootstrap95": [
+              1.196282731162004,
+              1.9212134690521045
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.6611610987836078,
+            "within_phase_bootstrap95": [
+              1.3649573523759142,
+              2.4714896954101113
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 0,
+        "outcomes": {
+          "client_timeout": 3,
+          "lifecycle_timeout": 1
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3460811.1052033203,
+          "scan_ns": {
+            "p50": 14202614.5,
+            "p95": 21188488,
+            "p99": 24447520
+          },
+          "poll_ns": {
+            "p50": 1509199.5,
+            "p95": 5269672,
+            "p99": 9040299
+          },
+          "assign_ns": {
+            "p50": 8723.0,
+            "p95": 10345,
+            "p99": 86616
+          },
+          "first_ns": {
+            "p50": 3979308.0,
+            "p95": 4833466,
+            "p99": 9383843
+          },
+          "lifecycle_ns": {
+            "p50": 20975096.5,
+            "p95": 30497098,
+            "p99": 35309261
+          },
+          "after_first_ns": {
+            "p50": 10079120.5,
+            "p95": 16945277,
+            "p99": 19983349
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3537869.1082316386,
+          "scan_ns": {
+            "p50": 13893284.5,
+            "p95": 23557904,
+            "p99": 28409889
+          },
+          "poll_ns": {
+            "p50": 1409841.0,
+            "p95": 5839031,
+            "p99": 8893507
+          },
+          "assign_ns": {
+            "p50": 7997.0,
+            "p95": 10406,
+            "p99": 11117
+          },
+          "first_ns": {
+            "p50": 3911687.0,
+            "p95": 7057242,
+            "p99": 8996238
+          },
+          "lifecycle_ns": {
+            "p50": 20166564.5,
+            "p95": 31529283,
+            "p99": 38325801
+          },
+          "after_first_ns": {
+            "p50": 9922567.0,
+            "p95": 18765655,
+            "p99": 19413651
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2089980.8289836892,
+          "scan_ns": {
+            "p50": 23518374.5,
+            "p95": 39078761,
+            "p99": 54851877
+          },
+          "poll_ns": {
+            "p50": 2569642.0,
+            "p95": 9762005,
+            "p99": 15710673
+          },
+          "assign_ns": {
+            "p50": 108656.5,
+            "p95": 163404,
+            "p99": 188650
+          },
+          "first_ns": {
+            "p50": 5126313.5,
+            "p95": 15768364,
+            "p99": 18045241
+          },
+          "lifecycle_ns": {
+            "p50": 52170350.5,
+            "p95": 81607438,
+            "p99": 103561912
+          },
+          "after_first_ns": {
+            "p50": 18114689.5,
+            "p95": 33664302,
+            "p99": 36806636
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2357944.8858085116,
+          "scan_ns": {
+            "p50": 20845964.0,
+            "p95": 44973549,
+            "p99": 46010462
+          },
+          "poll_ns": {
+            "p50": 4139219.5,
+            "p95": 10833351,
+            "p99": 15778129
+          },
+          "assign_ns": {
+            "p50": 86446.5,
+            "p95": 4233862,
+            "p99": 4995895
+          },
+          "first_ns": {
+            "p50": 6315368.0,
+            "p95": 13457157,
+            "p99": 14458883
+          },
+          "lifecycle_ns": {
+            "p50": 25426103.0,
+            "p95": 55739420,
+            "p99": 58754696
+          },
+          "after_first_ns": {
+            "p50": 14527240.5,
+            "p95": 34062344,
+            "p99": 35890745
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.0222658794964168,
+            "within_phase_bootstrap95": [
+              0.9272204025217009,
+              1.1911785579115222
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.0172869148272856,
+            "within_phase_bootstrap95": [
+              0.9683137828622613,
+              1.074151438961672
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.6927758662513785,
+            "within_phase_bootstrap95": [
+              1.4034995419046203,
+              1.911622485645934
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.3105121907760002,
+            "within_phase_bootstrap95": [
+              0.9781747267292201,
+              1.4240772361749228
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.5004036479073788,
+            "within_phase_bootstrap95": [
+              1.3620797009281915,
+              1.7890613819458783
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.614487048682576,
+            "within_phase_bootstrap95": [
+              1.4770508727601381,
+              1.9821902345954838
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 0,
+        "outcomes": {
+          "client_timeout": 4
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 4537985.008365886,
+          "scan_ns": {
+            "p50": 57767065.0,
+            "p95": 137075107,
+            "p99": 139651955
+          },
+          "poll_ns": {
+            "p50": 5969.0,
+            "p95": 7391,
+            "p99": 34231
+          },
+          "assign_ns": {
+            "p50": 8522.5,
+            "p95": 15373,
+            "p99": 24116
+          },
+          "first_ns": {
+            "p50": 25834754.0,
+            "p95": 91874605,
+            "p99": 106834609
+          },
+          "lifecycle_ns": {
+            "p50": 72746233.0,
+            "p95": 155680317,
+            "p99": 157393629
+          },
+          "after_first_ns": {
+            "p50": 24812416.5,
+            "p95": 57026387,
+            "p99": 63559035
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 10041484.57037703,
+          "scan_ns": {
+            "p50": 26106410.5,
+            "p95": 38465592,
+            "p99": 44373027
+          },
+          "poll_ns": {
+            "p50": 4838.0,
+            "p95": 39048,
+            "p99": 83943
+          },
+          "assign_ns": {
+            "p50": 8147.0,
+            "p95": 10906,
+            "p99": 21221
+          },
+          "first_ns": {
+            "p50": 2001551.0,
+            "p95": 5290369,
+            "p99": 6574963
+          },
+          "lifecycle_ns": {
+            "p50": 40332206.0,
+            "p95": 62944958,
+            "p99": 84353361
+          },
+          "after_first_ns": {
+            "p50": 23909672.5,
+            "p95": 36580155,
+            "p99": 41752278
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3612017.829497469,
+          "scan_ns": {
+            "p50": 72578658.5,
+            "p95": 182748563,
+            "p99": 256035740
+          },
+          "poll_ns": {
+            "p50": 14692.0,
+            "p95": 39599,
+            "p99": 722160
+          },
+          "assign_ns": {
+            "p50": 124104.0,
+            "p95": 994687,
+            "p99": 4387794
+          },
+          "first_ns": {
+            "p50": 2789606.5,
+            "p95": 9204094,
+            "p99": 48255117
+          },
+          "lifecycle_ns": {
+            "p50": 109482898.5,
+            "p95": 227913524,
+            "p99": 292774894
+          },
+          "after_first_ns": {
+            "p50": 67592901.0,
+            "p95": 178597095,
+            "p99": 254241118
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6091740.70512134,
+          "scan_ns": {
+            "p50": 43032732.5,
+            "p95": 86192865,
+            "p99": 97281760
+          },
+          "poll_ns": {
+            "p50": 6210.0,
+            "p95": 9173,
+            "p99": 47641
+          },
+          "assign_ns": {
+            "p50": 106203.5,
+            "p95": 2431026,
+            "p99": 6081273
+          },
+          "first_ns": {
+            "p50": 9488971.5,
+            "p95": 28635407,
+            "p99": 29600629
+          },
+          "lifecycle_ns": {
+            "p50": 60380320.5,
+            "p95": 109065853,
+            "p99": 120166433
+          },
+          "after_first_ns": {
+            "p50": 33304895.5,
+            "p95": 60127187,
+            "p99": 68646353
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.212762834576427,
+            "within_phase_bootstrap95": [
+              1.718942644655046,
+              2.7519129162608786
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 12.907367336630443,
+            "within_phase_bootstrap95": [
+              8.256334236974746,
+              20.41646724989554
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.7800207652280817,
+            "within_phase_bootstrap95": [
+              1.8376093831086662,
+              3.6707873792739125
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.3937224182646357,
+            "within_phase_bootstrap95": [
+              1.0595056141075108,
+              2.021143058147941
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.6483768854336054,
+            "within_phase_bootstrap95": [
+              1.507844433971888,
+              1.851130049550404
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.740809252424745,
+            "within_phase_bootstrap95": [
+              4.271244661079711,
+              7.055996717816543
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 0,
+        "outcomes": {
+          "client_timeout": 3,
+          "lifecycle_timeout": 1
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6974641.373045903,
+          "scan_ns": {
+            "p50": 37585437.0,
+            "p95": 105708327,
+            "p99": 147150364
+          },
+          "poll_ns": {
+            "p50": 149229.5,
+            "p95": 6377969,
+            "p99": 26100848
+          },
+          "assign_ns": {
+            "p50": 8608.0,
+            "p95": 12258,
+            "p99": 13520
+          },
+          "first_ns": {
+            "p50": 16819463.5,
+            "p95": 66186781,
+            "p99": 121853036
+          },
+          "lifecycle_ns": {
+            "p50": 52785195.0,
+            "p95": 124015319,
+            "p99": 162734602
+          },
+          "after_first_ns": {
+            "p50": 20634684.0,
+            "p95": 44836741,
+            "p99": 50447809
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 10977141.844514761,
+          "scan_ns": {
+            "p50": 23881058.0,
+            "p95": 34231381,
+            "p99": 39051600
+          },
+          "poll_ns": {
+            "p50": 413409.0,
+            "p95": 2698346,
+            "p99": 4148312
+          },
+          "assign_ns": {
+            "p50": 9093.5,
+            "p95": 18679,
+            "p99": 50224
+          },
+          "first_ns": {
+            "p50": 3010493.0,
+            "p95": 4156815,
+            "p99": 4166932
+          },
+          "lifecycle_ns": {
+            "p50": 34747427.0,
+            "p95": 53152320,
+            "p99": 55338960
+          },
+          "after_first_ns": {
+            "p50": 20894150.5,
+            "p95": 31417533,
+            "p99": 36084031
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 4958213.449872534,
+          "scan_ns": {
+            "p50": 52882156.5,
+            "p95": 240354712,
+            "p99": 265699276
+          },
+          "poll_ns": {
+            "p50": 451616.0,
+            "p95": 6713086,
+            "p99": 17626771
+          },
+          "assign_ns": {
+            "p50": 141510.0,
+            "p95": 519639,
+            "p99": 966293
+          },
+          "first_ns": {
+            "p50": 4339789.0,
+            "p95": 14217265,
+            "p99": 16217137
+          },
+          "lifecycle_ns": {
+            "p50": 99070588.5,
+            "p95": 273178417,
+            "p99": 327503942
+          },
+          "after_first_ns": {
+            "p50": 48576051.5,
+            "p95": 231486105,
+            "p99": 262360950
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5038681.957955997,
+          "scan_ns": {
+            "p50": 52026313.5,
+            "p95": 92329276,
+            "p99": 1060190021
+          },
+          "poll_ns": {
+            "p50": 218378.5,
+            "p95": 8138981,
+            "p99": 17138259
+          },
+          "assign_ns": {
+            "p50": 144611.5,
+            "p95": 4965086,
+            "p99": 5638994
+          },
+          "first_ns": {
+            "p50": 13873918.5,
+            "p95": 29107550,
+            "p99": 32888681
+          },
+          "lifecycle_ns": {
+            "p50": 66106719.0,
+            "p95": 111846178,
+            "p99": 1075113140
+          },
+          "after_first_ns": {
+            "p50": 35843434.5,
+            "p95": 59440595,
+            "p99": 1051509492
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.573864698898622,
+            "within_phase_bootstrap95": [
+              1.4982783650223812,
+              2.073443189555276
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 5.586946556593887,
+            "within_phase_bootstrap95": [
+              5.227347381056194,
+              8.387116023042172
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.2139308756053984,
+            "within_phase_bootstrap95": [
+              1.7456022660356807,
+              2.6195930203077555
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.4415542570602224,
+            "within_phase_bootstrap95": [
+              1.041813844514047,
+              2.062315147516368
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.1785740668116653,
+            "within_phase_bootstrap95": [
+              1.942702152471433,
+              2.467787868799191
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.608520431703379,
+            "within_phase_bootstrap95": [
+              3.5484580709908933,
+              5.71002569489515
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 4,
+        "verified": 0,
+        "outcomes": {
+          "client_timeout": 3,
+          "lifecycle_timeout": 1
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3398535.5169783775,
+          "scan_ns": {
+            "p50": 14463161.0,
+            "p95": 25827401,
+            "p99": 28675916
+          },
+          "poll_ns": {
+            "p50": 4587.0,
+            "p95": 5919,
+            "p99": 3418506
+          },
+          "assign_ns": {
+            "p50": 9088.5,
+            "p95": 12669,
+            "p99": 14702
+          },
+          "first_ns": {
+            "p50": 3553325.5,
+            "p95": 7347882,
+            "p99": 8057735
+          },
+          "lifecycle_ns": {
+            "p50": 26374052.5,
+            "p95": 38086879,
+            "p99": 39836841
+          },
+          "after_first_ns": {
+            "p50": 10602507.5,
+            "p95": 21328034,
+            "p99": 22466040
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3292671.7577412208,
+          "scan_ns": {
+            "p50": 14927834.5,
+            "p95": 29566956,
+            "p99": 32791227
+          },
+          "poll_ns": {
+            "p50": 4797.0,
+            "p95": 6469,
+            "p99": 3316765
+          },
+          "assign_ns": {
+            "p50": 8523.0,
+            "p95": 11016,
+            "p99": 11216
+          },
+          "first_ns": {
+            "p50": 3579150.0,
+            "p95": 9012013,
+            "p99": 9244788
+          },
+          "lifecycle_ns": {
+            "p50": 25052971.5,
+            "p95": 37217056,
+            "p99": 41204099
+          },
+          "after_first_ns": {
+            "p50": 10480894.5,
+            "p95": 23546439,
+            "p99": 26516286
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1790058.3135348707,
+          "scan_ns": {
+            "p50": 27469425.0,
+            "p95": 49165505,
+            "p99": 49557949
+          },
+          "poll_ns": {
+            "p50": 28422.5,
+            "p95": 130654,
+            "p99": 3762657
+          },
+          "assign_ns": {
+            "p50": 132741.5,
+            "p95": 496978,
+            "p99": 600481
+          },
+          "first_ns": {
+            "p50": 3354441.0,
+            "p95": 12987625,
+            "p99": 18338893
+          },
+          "lifecycle_ns": {
+            "p50": 62237883.5,
+            "p95": 91963117,
+            "p99": 92361274
+          },
+          "after_first_ns": {
+            "p50": 24458002.5,
+            "p95": 41335861,
+            "p99": 42220441
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2327118.082764154,
+          "scan_ns": {
+            "p50": 21125542.5,
+            "p95": 40676208,
+            "p99": 60422246
+          },
+          "poll_ns": {
+            "p50": 5799.0,
+            "p95": 11427,
+            "p99": 4599396
+          },
+          "assign_ns": {
+            "p50": 170929.0,
+            "p95": 1078921,
+            "p99": 3972435
+          },
+          "first_ns": {
+            "p50": 6711455.5,
+            "p95": 17029638,
+            "p99": 17423694
+          },
+          "lifecycle_ns": {
+            "p50": 31916659.0,
+            "p95": 727863032,
+            "p99": 741913055
+          },
+          "after_first_ns": {
+            "p50": 14227655.5,
+            "p95": 28321455,
+            "p99": 42998552
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 0.9688501830543529,
+            "within_phase_bootstrap95": [
+              0.8680491155731246,
+              1.0753346630084029
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.9927847393934314,
+            "within_phase_bootstrap95": [
+              0.8785432730257965,
+              1.0860505674811902
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.8394215053469982,
+            "within_phase_bootstrap95": [
+              1.3559372441251336,
+              2.258393603881001
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.9372172163781903,
+            "within_phase_bootstrap95": [
+              0.6176441467363445,
+              1.1390045088424081
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.4149139152535746,
+            "within_phase_bootstrap95": [
+              1.2855883158902237,
+              1.6293320688935895
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.8751534582233211,
+            "within_phase_bootstrap95": [
+              1.5819954453146485,
+              2.292340626495672
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 6,
+        "outcomes": {
+          "verified": 6
+        },
+        "records_per_second": 94359.12087406535,
+        "scan_ns": {
+          "p50": 524992868.0,
+          "p95": 1225105098,
+          "p99": 1225105098
+        },
+        "poll_ns": {
+          "p50": 27691.0,
+          "p95": 44676,
+          "p99": 112328881
+        },
+        "assign_ns": {
+          "p50": 10089.5,
+          "p95": 71976,
+          "p99": 71976
+        },
+        "first_ns": {
+          "p50": 172512523.0,
+          "p95": 742890491,
+          "p99": 742890491
+        },
+        "lifecycle_ns": {
+          "p50": 546072996.5,
+          "p95": 1238754219,
+          "p99": 1238754219
+        },
+        "after_first_ns": {
+          "p50": 188078795.5,
+          "p95": 893577334,
+          "p99": 893577334
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 94359.12087406535,
+        "target_records_s": 6510779.340310509,
+        "ratio": 34.895108466893454
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3271350.1119683986,
+          "scan_ns": {
+            "p50": 15026684.0,
+            "p95": 27718990,
+            "p99": 34392726
+          },
+          "poll_ns": {
+            "p50": 1683679.0,
+            "p95": 6725938,
+            "p99": 11597872
+          },
+          "assign_ns": {
+            "p50": 8948.5,
+            "p95": 35273,
+            "p99": 48662
+          },
+          "first_ns": {
+            "p50": 3753973.0,
+            "p95": 10224593,
+            "p99": 13776302
+          },
+          "lifecycle_ns": {
+            "p50": 24565062.5,
+            "p95": 51369354,
+            "p99": 52693861
+          },
+          "after_first_ns": {
+            "p50": 10696037.0,
+            "p95": 23031730,
+            "p99": 23336837
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3650617.409627822,
+          "scan_ns": {
+            "p50": 13464475.0,
+            "p95": 28765494,
+            "p99": 30211396
+          },
+          "poll_ns": {
+            "p50": 1447503.5,
+            "p95": 6293243,
+            "p99": 11971833
+          },
+          "assign_ns": {
+            "p50": 8843.0,
+            "p95": 10857,
+            "p99": 35542
+          },
+          "first_ns": {
+            "p50": 3752675.5,
+            "p95": 6884993,
+            "p99": 18087391
+          },
+          "lifecycle_ns": {
+            "p50": 22825849.0,
+            "p95": 49124238,
+            "p99": 52564839
+          },
+          "after_first_ns": {
+            "p50": 9776647.5,
+            "p95": 21876524,
+            "p99": 26940057
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2171281.5472754487,
+          "scan_ns": {
+            "p50": 22652973.5,
+            "p95": 68761768,
+            "p99": 72442080
+          },
+          "poll_ns": {
+            "p50": 2080723.0,
+            "p95": 9263084,
+            "p99": 13401467
+          },
+          "assign_ns": {
+            "p50": 117114.0,
+            "p95": 526642,
+            "p99": 598619
+          },
+          "first_ns": {
+            "p50": 5590144.0,
+            "p95": 9793638,
+            "p99": 50610192
+          },
+          "lifecycle_ns": {
+            "p50": 54495250.0,
+            "p95": 107688790,
+            "p99": 115750420
+          },
+          "after_first_ns": {
+            "p50": 16517713.5,
+            "p95": 42642423,
+            "p99": 60257415
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2321600.9746163753,
+          "scan_ns": {
+            "p50": 21175345.0,
+            "p95": 65782322,
+            "p99": 70980448
+          },
+          "poll_ns": {
+            "p50": 2312804.5,
+            "p95": 11484282,
+            "p99": 27902033
+          },
+          "assign_ns": {
+            "p50": 191213.5,
+            "p95": 1728667,
+            "p99": 4088151
+          },
+          "first_ns": {
+            "p50": 6796089.0,
+            "p95": 20104653,
+            "p99": 35034863
+          },
+          "lifecycle_ns": {
+            "p50": 34335021.0,
+            "p95": 81796159,
+            "p99": 86068122
+          },
+          "after_first_ns": {
+            "p50": 13800723.5,
+            "p95": 35945585,
+            "p99": 45677669
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.115936015613815,
+            "within_phase_bootstrap95": [
+              0.9755302635758538,
+              1.2355363312114416
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.0003457533165339,
+            "within_phase_bootstrap95": [
+              0.9179373169371395,
+              1.1287440448993593
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.6813192256014255,
+            "within_phase_bootstrap95": [
+              1.3322237656595033,
+              1.9019112791663704
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.489642256571345,
+            "within_phase_bootstrap95": [
+              1.0899499875949672,
+              1.887526574201442
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.5724568733139233,
+            "within_phase_bootstrap95": [
+              1.382157529046368,
+              1.8013805040099666
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.8109983130702347,
+            "within_phase_bootstrap95": [
+              1.5692663633939368,
+              2.61971231094073
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 6,
+        "outcomes": {
+          "verified": 6
+        },
+        "records_per_second": 34632.168577097815,
+        "scan_ns": {
+          "p50": 1553390738.0,
+          "p95": 5680172958,
+          "p99": 5680172958
+        },
+        "poll_ns": {
+          "p50": 7702764.5,
+          "p95": 1555988992,
+          "p99": 4604699628
+        },
+        "assign_ns": {
+          "p50": 9985.0,
+          "p95": 11607,
+          "p99": 11607
+        },
+        "first_ns": {
+          "p50": 68879352.0,
+          "p95": 4604710064,
+          "p99": 4604710064
+        },
+        "lifecycle_ns": {
+          "p50": 1563900196.5,
+          "p95": 5700724354,
+          "p99": 5700724354
+        },
+        "after_first_ns": {
+          "p50": 1028206675.0,
+          "p95": 3704188311,
+          "p99": 3704188311
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 34632.168577097815,
+        "target_records_s": 2389619.6318197493,
+        "ratio": 105.41117000804762
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6582158.825800372,
+          "scan_ns": {
+            "p50": 39826453.0,
+            "p95": 139981730,
+            "p99": 233937662
+          },
+          "poll_ns": {
+            "p50": 5833.5,
+            "p95": 7581,
+            "p99": 37846
+          },
+          "assign_ns": {
+            "p50": 9384.0,
+            "p95": 43945,
+            "p99": 64806
+          },
+          "first_ns": {
+            "p50": 15583775.5,
+            "p95": 92790825,
+            "p99": 171668950
+          },
+          "lifecycle_ns": {
+            "p50": 58525199.5,
+            "p95": 161273963,
+            "p99": 259357157
+          },
+          "after_first_ns": {
+            "p50": 25745334.5,
+            "p95": 62268712,
+            "p99": 72700149
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 8963123.135596994,
+          "scan_ns": {
+            "p50": 29260329.5,
+            "p95": 54143717,
+            "p99": 61127598
+          },
+          "poll_ns": {
+            "p50": 4827.0,
+            "p95": 38277,
+            "p99": 123553
+          },
+          "assign_ns": {
+            "p50": 8868.0,
+            "p95": 12248,
+            "p99": 12589
+          },
+          "first_ns": {
+            "p50": 2351159.5,
+            "p95": 5960794,
+            "p99": 6074459
+          },
+          "lifecycle_ns": {
+            "p50": 48033479.5,
+            "p95": 86238134,
+            "p99": 91692704
+          },
+          "after_first_ns": {
+            "p50": 25991853.0,
+            "p95": 51554915,
+            "p99": 58569309
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3805820.7924014684,
+          "scan_ns": {
+            "p50": 68883443.5,
+            "p95": 139466818,
+            "p99": 309186642
+          },
+          "poll_ns": {
+            "p50": 14391.0,
+            "p95": 35733,
+            "p99": 551659
+          },
+          "assign_ns": {
+            "p50": 144840.5,
+            "p95": 434285,
+            "p99": 1019343
+          },
+          "first_ns": {
+            "p50": 4265021.0,
+            "p95": 9669791,
+            "p99": 10339889
+          },
+          "lifecycle_ns": {
+            "p50": 114279568.0,
+            "p95": 199613994,
+            "p99": 348961075
+          },
+          "after_first_ns": {
+            "p50": 63771626.0,
+            "p95": 134704787,
+            "p99": 306407558
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5228077.874655288,
+          "scan_ns": {
+            "p50": 50141661.5,
+            "p95": 99022476,
+            "p99": 237329162
+          },
+          "poll_ns": {
+            "p50": 6490.0,
+            "p95": 10966,
+            "p99": 47811
+          },
+          "assign_ns": {
+            "p50": 83454.5,
+            "p95": 256130,
+            "p99": 4964403
+          },
+          "first_ns": {
+            "p50": 14222294.0,
+            "p95": 26973295,
+            "p99": 147900584
+          },
+          "lifecycle_ns": {
+            "p50": 68069848.0,
+            "p95": 282946626,
+            "p99": 764841046
+          },
+          "after_first_ns": {
+            "p50": 34725360.0,
+            "p95": 72049181,
+            "p99": 89428578
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.3617299996566252,
+            "within_phase_bootstrap95": [
+              1.218683611402498,
+              1.5673586482120678
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 6.62812348545473,
+            "within_phase_bootstrap95": [
+              5.9805800183711995,
+              7.6623696180440115
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.3551090880296743,
+            "within_phase_bootstrap95": [
+              1.6197680134029784,
+              2.931061325250439
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.8140075141648195,
+            "within_phase_bootstrap95": [
+              1.25916403501559,
+              2.4949784998453994
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.7144203568673844,
+            "within_phase_bootstrap95": [
+              1.518300971176725,
+              1.8784501488677312
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 6.049055370339613,
+            "within_phase_bootstrap95": [
+              5.393525125581981,
+              7.270008306649024
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 6,
+        "outcomes": {
+          "verified": 6
+        },
+        "records_per_second": 126514.92546011347,
+        "scan_ns": {
+          "p50": 2084976933.5,
+          "p95": 13018397456,
+          "p99": 13018397456
+        },
+        "poll_ns": {
+          "p50": 28803.0,
+          "p95": 57646,
+          "p99": 223622
+        },
+        "assign_ns": {
+          "p50": 11132.0,
+          "p95": 14852,
+          "p99": 14852
+        },
+        "first_ns": {
+          "p50": 201399620.0,
+          "p95": 419192493,
+          "p99": 419192493
+        },
+        "lifecycle_ns": {
+          "p50": 2118139842.0,
+          "p95": 13050803270,
+          "p99": 13050803270
+        },
+        "after_first_ns": {
+          "p50": 1936610516.5,
+          "p95": 12753648907,
+          "p99": 12753648907
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 126514.92546011347,
+        "target_records_s": 8729529.85674783,
+        "ratio": 70.84636933547267
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6839820.512374574,
+          "scan_ns": {
+            "p50": 38327097.5,
+            "p95": 61985498,
+            "p99": 63205194
+          },
+          "poll_ns": {
+            "p50": 147479.0,
+            "p95": 6579561,
+            "p99": 17205910
+          },
+          "assign_ns": {
+            "p50": 9223.5,
+            "p95": 11758,
+            "p99": 30405
+          },
+          "first_ns": {
+            "p50": 15239293.5,
+            "p95": 28295336,
+            "p99": 29348204
+          },
+          "lifecycle_ns": {
+            "p50": 52810073.0,
+            "p95": 83099466,
+            "p99": 108621842
+          },
+          "after_first_ns": {
+            "p50": 22950194.0,
+            "p95": 35585481,
+            "p99": 36098236
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 9548088.937620025,
+          "scan_ns": {
+            "p50": 27455528.5,
+            "p95": 46255199,
+            "p99": 100692870
+          },
+          "poll_ns": {
+            "p50": 384506.0,
+            "p95": 3447480,
+            "p99": 6485855
+          },
+          "assign_ns": {
+            "p50": 9173.5,
+            "p95": 12209,
+            "p99": 42353
+          },
+          "first_ns": {
+            "p50": 3656034.5,
+            "p95": 5459914,
+            "p99": 7576459
+          },
+          "lifecycle_ns": {
+            "p50": 44818453.0,
+            "p95": 73085626,
+            "p99": 128256040
+          },
+          "after_first_ns": {
+            "p50": 23595644.0,
+            "p95": 38678740,
+            "p99": 97547600
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6252938.955059688,
+          "scan_ns": {
+            "p50": 41923578.5,
+            "p95": 104228794,
+            "p99": 116770158
+          },
+          "poll_ns": {
+            "p50": 418206.0,
+            "p95": 5554420,
+            "p99": 11174986
+          },
+          "assign_ns": {
+            "p50": 205119.5,
+            "p95": 1001678,
+            "p99": 1879191
+          },
+          "first_ns": {
+            "p50": 4321781.5,
+            "p95": 10677050,
+            "p99": 32369211
+          },
+          "lifecycle_ns": {
+            "p50": 85311034.0,
+            "p95": 163731534,
+            "p99": 164037985
+          },
+          "after_first_ns": {
+            "p50": 33623302.5,
+            "p95": 95712008,
+            "p99": 114026875
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5191135.361069342,
+          "scan_ns": {
+            "p50": 50507124.5,
+            "p95": 120636438,
+            "p99": 126365971
+          },
+          "poll_ns": {
+            "p50": 224188.0,
+            "p95": 8340193,
+            "p99": 20521380
+          },
+          "assign_ns": {
+            "p50": 84781.0,
+            "p95": 3060044,
+            "p99": 4738056
+          },
+          "first_ns": {
+            "p50": 15092150.0,
+            "p95": 82100285,
+            "p99": 84170143
+          },
+          "lifecycle_ns": {
+            "p50": 74572501.0,
+            "p95": 144424027,
+            "p99": 759107532
+          },
+          "after_first_ns": {
+            "p50": 35508288.5,
+            "p95": 65141544,
+            "p99": 74186174
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.3959560664414605,
+            "within_phase_bootstrap95": [
+              1.2822875946704662,
+              1.5202629562525247
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.168257575249905,
+            "within_phase_bootstrap95": [
+              3.689248537481676,
+              4.640718978231014
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.526976195712578,
+            "within_phase_bootstrap95": [
+              1.268161076610466,
+              2.0747610110411188
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.1820953823056102,
+            "within_phase_bootstrap95": [
+              0.8825385811361984,
+              2.019879995160208
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.8393064856727561,
+            "within_phase_bootstrap95": [
+              1.6817439737378863,
+              2.1120911257089556
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.12801082703131,
+            "within_phase_bootstrap95": [
+              3.6910295398744535,
+              5.317690591319923
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 6,
+        "outcomes": {
+          "verified": 6
+        },
+        "records_per_second": 188205.04361762016,
+        "scan_ns": {
+          "p50": 2424358705.5,
+          "p95": 7473773175,
+          "p99": 7473773175
+        },
+        "poll_ns": {
+          "p50": 962618.5,
+          "p95": 332423467,
+          "p99": 2705810835
+        },
+        "assign_ns": {
+          "p50": 10545.5,
+          "p95": 76253,
+          "p99": 76253
+        },
+        "first_ns": {
+          "p50": 196394349.5,
+          "p95": 2705822593,
+          "p99": 2705822593
+        },
+        "lifecycle_ns": {
+          "p50": 2447453059.0,
+          "p95": 7513677158,
+          "p99": 7513677158
+        },
+        "after_first_ns": {
+          "p50": 1057820852.5,
+          "p95": 7117753772,
+          "p99": 7117753772
+        }
+      },
+      "candidate_over_pin": {
+        "status": "measured",
+        "pin_records_s": 188205.04361762016,
+        "target_records_s": 12986148.009615792,
+        "ratio": 50.73237546714775
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3458720.306702889,
+          "scan_ns": {
+            "p50": 14211083.0,
+            "p95": 27306814,
+            "p99": 68118281
+          },
+          "poll_ns": {
+            "p50": 4877.0,
+            "p95": 6740,
+            "p99": 3541740
+          },
+          "assign_ns": {
+            "p50": 8452.5,
+            "p95": 10826,
+            "p99": 10916
+          },
+          "first_ns": {
+            "p50": 3777763.5,
+            "p95": 5596130,
+            "p99": 20265610
+          },
+          "lifecycle_ns": {
+            "p50": 21004318.5,
+            "p95": 43394732,
+            "p99": 86900178
+          },
+          "after_first_ns": {
+            "p50": 10407104.5,
+            "p95": 23651998,
+            "p99": 47852671
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3611421.8930409746,
+          "scan_ns": {
+            "p50": 13610171.0,
+            "p95": 26911688,
+            "p99": 32076971
+          },
+          "poll_ns": {
+            "p50": 4897.0,
+            "p95": 6139,
+            "p99": 3328750
+          },
+          "assign_ns": {
+            "p50": 8343.0,
+            "p95": 9985,
+            "p99": 10315
+          },
+          "first_ns": {
+            "p50": 3716437.0,
+            "p95": 7090650,
+            "p99": 12840735
+          },
+          "lifecycle_ns": {
+            "p50": 21166236.5,
+            "p95": 39411977,
+            "p99": 44226139
+          },
+          "after_first_ns": {
+            "p50": 9830123.5,
+            "p95": 19258366,
+            "p99": 23084555
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1938531.725975913,
+          "scan_ns": {
+            "p50": 25357948.5,
+            "p95": 50252960,
+            "p99": 73018649
+          },
+          "poll_ns": {
+            "p50": 29268.5,
+            "p95": 162742,
+            "p99": 3994562
+          },
+          "assign_ns": {
+            "p50": 120924.5,
+            "p95": 593041,
+            "p99": 1398537
+          },
+          "first_ns": {
+            "p50": 3308624.0,
+            "p95": 8147408,
+            "p99": 10462599
+          },
+          "lifecycle_ns": {
+            "p50": 54181670.5,
+            "p95": 86043384,
+            "p99": 144115464
+          },
+          "after_first_ns": {
+            "p50": 22970420.5,
+            "p95": 46627887,
+            "p99": 62556050
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2432470.5286291526,
+          "scan_ns": {
+            "p50": 20215314.5,
+            "p95": 43979096,
+            "p99": 95276129
+          },
+          "poll_ns": {
+            "p50": 5999.0,
+            "p95": 12098,
+            "p99": 4693399
+          },
+          "assign_ns": {
+            "p50": 106102.0,
+            "p95": 5183583,
+            "p99": 13713977
+          },
+          "first_ns": {
+            "p50": 5707888.5,
+            "p95": 16487680,
+            "p99": 65285178
+          },
+          "lifecycle_ns": {
+            "p50": 24507406.5,
+            "p95": 53280933,
+            "p99": 238635767
+          },
+          "after_first_ns": {
+            "p50": 14122935.5,
+            "p95": 28541661,
+            "p99": 29990951
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.0441497353926408,
+            "within_phase_bootstrap95": [
+              0.8999862309717986,
+              1.2075956465346225
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.0165014232718057,
+            "within_phase_bootstrap95": [
+              0.9708227695688179,
+              1.0684018788681136
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.8629676495095175,
+            "within_phase_bootstrap95": [
+              1.537731009618239,
+              2.1003932487086296
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 0.8902677483837342,
+            "within_phase_bootstrap95": [
+              0.760908428876891,
+              1.135271008105499
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.4846724145415378,
+            "within_phase_bootstrap95": [
+              1.2321360087406394,
+              2.061648324768804
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.5358496592300637,
+            "within_phase_bootstrap95": [
+              1.3740938659674338,
+              2.542187328118962
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 1,
+        "outcomes": {
+          "client_timeout": 4,
+          "lifecycle_timeout": 1,
+          "verified": 1
+        },
+        "records_per_second": 2985.6500552331504,
+        "scan_ns": {
+          "p50": 16462746501,
+          "p95": 16462746501,
+          "p99": 16462746501
+        },
+        "poll_ns": {
+          "p50": 28092,
+          "p95": 252683,
+          "p99": 734434699
+        },
+        "assign_ns": {
+          "p50": 9264,
+          "p95": 9264,
+          "p99": 9264
+        },
+        "first_ns": {
+          "p50": 734444154,
+          "p95": 734444154,
+          "p99": 734444154
+        },
+        "lifecycle_ns": {
+          "p50": 16473171828,
+          "p95": 16473171828,
+          "p99": 16473171828
+        },
+        "after_first_ns": {
+          "p50": 15728302347,
+          "p95": 15728302347,
+          "p99": 15728302347
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3609124.5466449074,
+          "scan_ns": {
+            "p50": 13618815.5,
+            "p95": 35364029,
+            "p99": 72119337
+          },
+          "poll_ns": {
+            "p50": 1488043.0,
+            "p95": 5205480,
+            "p99": 11893441
+          },
+          "assign_ns": {
+            "p50": 8412.5,
+            "p95": 11137,
+            "p99": 74131
+          },
+          "first_ns": {
+            "p50": 3963495.0,
+            "p95": 5215205,
+            "p99": 51247422
+          },
+          "lifecycle_ns": {
+            "p50": 20097516.5,
+            "p95": 43350663,
+            "p99": 136883616
+          },
+          "after_first_ns": {
+            "p50": 9600609.0,
+            "p95": 20871915,
+            "p99": 31098093
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3781455.756775631,
+          "scan_ns": {
+            "p50": 13000488.0,
+            "p95": 26286507,
+            "p99": 31360462
+          },
+          "poll_ns": {
+            "p50": 1477503.5,
+            "p95": 4367235,
+            "p99": 10605560
+          },
+          "assign_ns": {
+            "p50": 7957.0,
+            "p95": 10816,
+            "p99": 81300
+          },
+          "first_ns": {
+            "p50": 3741642.5,
+            "p95": 7322654,
+            "p99": 10613712
+          },
+          "lifecycle_ns": {
+            "p50": 19540697.5,
+            "p95": 39293927,
+            "p99": 68717229
+          },
+          "after_first_ns": {
+            "p50": 9290193.0,
+            "p95": 18563672,
+            "p99": 27786023
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2258927.238533021,
+          "scan_ns": {
+            "p50": 21762870.0,
+            "p95": 47878631,
+            "p99": 53785773
+          },
+          "poll_ns": {
+            "p50": 2395533.5,
+            "p95": 9950821,
+            "p99": 19008638
+          },
+          "assign_ns": {
+            "p50": 108786.5,
+            "p95": 171775,
+            "p99": 1428880
+          },
+          "first_ns": {
+            "p50": 3848390.0,
+            "p95": 14673428,
+            "p99": 17706484
+          },
+          "lifecycle_ns": {
+            "p50": 54896596.5,
+            "p95": 83182128,
+            "p99": 106875032
+          },
+          "after_first_ns": {
+            "p50": 16652942.0,
+            "p95": 44898566,
+            "p99": 49242795
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2596143.148558682,
+          "scan_ns": {
+            "p50": 18932732.5,
+            "p95": 38077335,
+            "p99": 57046897
+          },
+          "poll_ns": {
+            "p50": 3974927.5,
+            "p95": 10362558,
+            "p99": 17663367
+          },
+          "assign_ns": {
+            "p50": 88507.0,
+            "p95": 179201,
+            "p99": 198074
+          },
+          "first_ns": {
+            "p50": 5494524.0,
+            "p95": 10706631,
+            "p99": 17833009
+          },
+          "lifecycle_ns": {
+            "p50": 22595971.0,
+            "p95": 43521172,
+            "p99": 69485543
+          },
+          "after_first_ns": {
+            "p50": 13350432.5,
+            "p95": 28895520,
+            "p99": 39213888
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.047748756770094,
+            "within_phase_bootstrap95": [
+              0.9969392751904413,
+              1.0859902326112572
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.059292810577173,
+            "within_phase_bootstrap95": [
+              0.9829459067528137,
+              1.1049112705284074
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.6740051172393502,
+            "within_phase_bootstrap95": [
+              1.335663911573092,
+              2.1787250628832817
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.028529582930491,
+            "within_phase_bootstrap95": [
+              0.9225088441189513,
+              1.4373135971469422
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.4565667378068143,
+            "within_phase_bootstrap95": [
+              1.3768400022271454,
+              1.5514190214371233
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.4684791505334889,
+            "within_phase_bootstrap95": [
+              1.3445374393242517,
+              1.712363513861641
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 0,
+        "outcomes": {
+          "client_timeout": 5,
+          "lifecycle_timeout": 1
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5272716.927191529,
+          "scan_ns": {
+            "p50": 49720655.0,
+            "p95": 108167506,
+            "p99": 125722368
+          },
+          "poll_ns": {
+            "p50": 5979.0,
+            "p95": 7311,
+            "p99": 36053
+          },
+          "assign_ns": {
+            "p50": 9443.5,
+            "p95": 11227,
+            "p99": 11988
+          },
+          "first_ns": {
+            "p50": 22468885.5,
+            "p95": 78412279,
+            "p99": 82829806
+          },
+          "lifecycle_ns": {
+            "p50": 65884465.0,
+            "p95": 126850270,
+            "p99": 144050025
+          },
+          "after_first_ns": {
+            "p50": 25310803.0,
+            "p95": 47425377,
+            "p99": 67264946
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 10631746.780927531,
+          "scan_ns": {
+            "p50": 24656926.5,
+            "p95": 37323348,
+            "p99": 50066258
+          },
+          "poll_ns": {
+            "p50": 4827.0,
+            "p95": 39118,
+            "p99": 80179
+          },
+          "assign_ns": {
+            "p50": 8307.5,
+            "p95": 10936,
+            "p99": 12268
+          },
+          "first_ns": {
+            "p50": 2030469.0,
+            "p95": 2766005,
+            "p99": 5087335
+          },
+          "lifecycle_ns": {
+            "p50": 38360127.0,
+            "p95": 58994755,
+            "p99": 69294852
+          },
+          "after_first_ns": {
+            "p50": 22510870.0,
+            "p95": 35470927,
+            "p99": 44978923
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 3994954.065648459,
+          "scan_ns": {
+            "p50": 65619722.0,
+            "p95": 129228436,
+            "p99": 136998163
+          },
+          "poll_ns": {
+            "p50": 14572.0,
+            "p95": 28793,
+            "p99": 606230
+          },
+          "assign_ns": {
+            "p50": 124324.0,
+            "p95": 1050090,
+            "p99": 1050498
+          },
+          "first_ns": {
+            "p50": 2765018.5,
+            "p95": 12934838,
+            "p99": 16873379
+          },
+          "lifecycle_ns": {
+            "p50": 105579484.5,
+            "p95": 173321157,
+            "p99": 175513760
+          },
+          "after_first_ns": {
+            "p50": 63003935.0,
+            "p95": 124063325,
+            "p99": 125012447
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5852215.764029353,
+          "scan_ns": {
+            "p50": 44796540.5,
+            "p95": 109304426,
+            "p99": 1069321056
+          },
+          "poll_ns": {
+            "p50": 6330.0,
+            "p95": 11537,
+            "p99": 91946
+          },
+          "assign_ns": {
+            "p50": 96177.5,
+            "p95": 2317681,
+            "p99": 4735924
+          },
+          "first_ns": {
+            "p50": 11546676.5,
+            "p95": 30188359,
+            "p99": 33161147
+          },
+          "lifecycle_ns": {
+            "p50": 57995724.5,
+            "p95": 127400398,
+            "p99": 1105955531
+          },
+          "after_first_ns": {
+            "p50": 33514280.0,
+            "p95": 94812957,
+            "p99": 1036159909
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.016369725084113,
+            "within_phase_bootstrap95": [
+              1.619930340202487,
+              2.5613001107745417
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 11.065859907243105,
+            "within_phase_bootstrap95": [
+              8.214621991894571,
+              14.555592002331727
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 2.661293873776191,
+            "within_phase_bootstrap95": [
+              2.0062422080185396,
+              3.3014551072814973
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.3617634645000736,
+            "within_phase_bootstrap95": [
+              1.2001658989497126,
+              2.0763621606633738
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.8167045115246037,
+            "within_phase_bootstrap95": [
+              1.6950164089809365,
+              1.9954057223485282
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 5.686704155542389,
+            "within_phase_bootstrap95": [
+              4.30470588062982,
+              7.2594252004997895
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 2,
+        "outcomes": {
+          "verified": 2,
+          "client_timeout": 3,
+          "lifecycle_timeout": 1
+        },
+        "records_per_second": 500063.4959968693,
+        "scan_ns": {
+          "p50": 606603256.0,
+          "p95": 830149862,
+          "p99": 830149862
+        },
+        "poll_ns": {
+          "p50": 28783.0,
+          "p95": 56733,
+          "p99": 151755
+        },
+        "assign_ns": {
+          "p50": 45968.5,
+          "p95": 82753,
+          "p99": 82753
+        },
+        "first_ns": {
+          "p50": 511869264.0,
+          "p95": 753694526,
+          "p99": 753694526
+        },
+        "lifecycle_ns": {
+          "p50": 652205604.5,
+          "p95": 848593482,
+          "p99": 848593482
+        },
+        "after_first_ns": {
+          "p50": 94733992.0,
+          "p95": 113012648,
+          "p99": 113012648
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 7104123.490388406,
+          "scan_ns": {
+            "p50": 36900278.0,
+            "p95": 62855734,
+            "p99": 94195267
+          },
+          "poll_ns": {
+            "p50": 149492.0,
+            "p95": 5741056,
+            "p99": 19866637
+          },
+          "assign_ns": {
+            "p50": 8948.0,
+            "p95": 11347,
+            "p99": 11657
+          },
+          "first_ns": {
+            "p50": 16473186.0,
+            "p95": 33848925,
+            "p99": 52087384
+          },
+          "lifecycle_ns": {
+            "p50": 50096041.0,
+            "p95": 84096033,
+            "p99": 111011170
+          },
+          "after_first_ns": {
+            "p50": 20290532.0,
+            "p95": 34020575,
+            "p99": 42107883
+          }
+        },
+        "candidate": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 11270234.84024332,
+          "scan_ns": {
+            "p50": 23259852.5,
+            "p95": 34130283,
+            "p99": 34370282
+          },
+          "poll_ns": {
+            "p50": 424975.5,
+            "p95": 2750416,
+            "p99": 4700865
+          },
+          "assign_ns": {
+            "p50": 8382.5,
+            "p95": 10986,
+            "p99": 45879
+          },
+          "first_ns": {
+            "p50": 2977717.0,
+            "p95": 3859661,
+            "p99": 4152299
+          },
+          "lifecycle_ns": {
+            "p50": 33747088.5,
+            "p95": 51341771,
+            "p99": 53514770
+          },
+          "after_first_ns": {
+            "p50": 20421921.5,
+            "p95": 31156487,
+            "p99": 31443625
+          }
+        },
+        "java": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 6457514.483267559,
+          "scan_ns": {
+            "p50": 40595279.0,
+            "p95": 102452520,
+            "p99": 102940634
+          },
+          "poll_ns": {
+            "p50": 409718.5,
+            "p95": 5338722,
+            "p99": 12635822
+          },
+          "assign_ns": {
+            "p50": 137193.5,
+            "p95": 284874,
+            "p99": 544997
+          },
+          "first_ns": {
+            "p50": 3232740.0,
+            "p95": 13740882,
+            "p99": 14783645
+          },
+          "lifecycle_ns": {
+            "p50": 85271752.0,
+            "p95": 135765592,
+            "p99": 146689650
+          },
+          "after_first_ns": {
+            "p50": 35217104.5,
+            "p95": 99506033,
+            "p99": 99919879
+          }
+        },
+        "librdkafka": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 5693966.407000532,
+          "scan_ns": {
+            "p50": 46039035.5,
+            "p95": 78131506,
+            "p99": 91953618
+          },
+          "poll_ns": {
+            "p50": 232260.0,
+            "p95": 7852941,
+            "p99": 14647622
+          },
+          "assign_ns": {
+            "p50": 111825.5,
+            "p95": 4246777,
+            "p99": 4458445
+          },
+          "first_ns": {
+            "p50": 12810793.0,
+            "p95": 20665577,
+            "p99": 27663609
+          },
+          "lifecycle_ns": {
+            "p50": 61443721.0,
+            "p95": 114514281,
+            "p99": 754545525
+          },
+          "after_first_ns": {
+            "p50": 33959246.0,
+            "p95": 57637981,
+            "p99": 64290009
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.5864356602882108,
+            "within_phase_bootstrap95": [
+              1.5259061188016259,
+              1.7945834946974013
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 5.532152988346441,
+            "within_phase_bootstrap95": [
+              5.246851131324081,
+              6.585790887008624
+            ]
+          }
+        },
+        "java": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.7452899051866289,
+            "within_phase_bootstrap95": [
+              1.5596030862441503,
+              2.031045563517401
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 1.0856438002671174,
+            "within_phase_bootstrap95": [
+              0.9692283923295213,
+              1.4833663459708466
+            ]
+          }
+        },
+        "librdkafka": {
+          "throughput": {
+            "verified_pairs": 32,
+            "ratio": 1.9793293522748856,
+            "within_phase_bootstrap95": [
+              1.846720359393757,
+              2.088674225757322
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 32,
+            "ratio": 4.3022197878441775,
+            "within_phase_bootstrap95": [
+              3.036656347644559,
+              4.743214517460446
+            ]
+          }
+        }
+      },
+      "published_pin": {
+        "attempts": 6,
+        "verified": 0,
+        "outcomes": {
+          "lifecycle_timeout": 2,
+          "client_timeout": 4
+        }
+      },
+      "candidate_over_pin": {
+        "status": "incomplete"
+      }
+    }
+  ],
+  "published_confirmation": [
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 93613.52361610184,
+          "scan_ns": {
+            "p50": 527766683.0,
+            "p95": 1194860679,
+            "p99": 2145938546
+          },
+          "poll_ns": {
+            "p50": 27901.0,
+            "p95": 53589,
+            "p99": 115716432
+          },
+          "assign_ns": {
+            "p50": 9164.0,
+            "p95": 12439,
+            "p99": 12559
+          },
+          "first_ns": {
+            "p50": 8332761.5,
+            "p95": 738816534,
+            "p99": 742715689
+          },
+          "lifecycle_ns": {
+            "p50": 539434282.0,
+            "p95": 1207334111,
+            "p99": 2161118680
+          },
+          "after_first_ns": {
+            "p50": 352295989.5,
+            "p95": 967946571,
+            "p99": 2028849436
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 3219335.7709764224,
+          "scan_ns": {
+            "p50": 15267751.5,
+            "p95": 18964784,
+            "p99": 23098697
+          },
+          "poll_ns": {
+            "p50": 4918.0,
+            "p95": 6510,
+            "p99": 3398889
+          },
+          "assign_ns": {
+            "p50": 8032.5,
+            "p95": 11026,
+            "p99": 11057
+          },
+          "first_ns": {
+            "p50": 3674389.0,
+            "p95": 6311185,
+            "p99": 7686503
+          },
+          "lifecycle_ns": {
+            "p50": 26432893.0,
+            "p95": 47641661,
+            "p99": 58327865
+          },
+          "after_first_ns": {
+            "p50": 11109680.0,
+            "p95": 12653599,
+            "p99": 15412194
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 34.389644216134236,
+            "within_phase_bootstrap95": [
+              21.48995093398233,
+              46.40698797195355
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 2.2677951354633383,
+            "within_phase_bootstrap95": [
+              1.9809432293584297,
+              31.603678636045213
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 124644.0921510401,
+          "scan_ns": {
+            "p50": 394714448.0,
+            "p95": 2109663078,
+            "p99": 3019655418
+          },
+          "poll_ns": {
+            "p50": 8153831.0,
+            "p95": 331330996,
+            "p99": 1602736065
+          },
+          "assign_ns": {
+            "p50": 8988.0,
+            "p95": 12900,
+            "p99": 29644
+          },
+          "first_ns": {
+            "p50": 9343789.0,
+            "p95": 118267944,
+            "p99": 1551090437
+          },
+          "lifecycle_ns": {
+            "p50": 403987520.5,
+            "p95": 2118225517,
+            "p99": 3028599694
+          },
+          "after_first_ns": {
+            "p50": 363081950.0,
+            "p95": 2057256737,
+            "p99": 2901387474
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 3269177.115736328,
+          "scan_ns": {
+            "p50": 15035386.0,
+            "p95": 20480287,
+            "p99": 20488599
+          },
+          "poll_ns": {
+            "p50": 1771734.5,
+            "p95": 5539354,
+            "p99": 6282009
+          },
+          "assign_ns": {
+            "p50": 8262.5,
+            "p95": 10516,
+            "p99": 10656
+          },
+          "first_ns": {
+            "p50": 4321639.5,
+            "p95": 5829116,
+            "p99": 7861238
+          },
+          "lifecycle_ns": {
+            "p50": 26070310.0,
+            "p95": 30978795,
+            "p99": 31541341
+          },
+          "after_first_ns": {
+            "p50": 11129391.5,
+            "p95": 14428745,
+            "p99": 15454599
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 26.228095205465767,
+            "within_phase_bootstrap95": [
+              17.15863176620908,
+              61.33777754872635
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 2.1620935758292656,
+            "within_phase_bootstrap95": [
+              1.801469839014097,
+              2.5288528902903944
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 528974.6826597517,
+          "scan_ns": {
+            "p50": 498117794.5,
+            "p95": 1998135827,
+            "p99": 2242594448
+          },
+          "poll_ns": {
+            "p50": 28743.0,
+            "p95": 43214,
+            "p99": 98736
+          },
+          "assign_ns": {
+            "p50": 9158.5,
+            "p95": 31546,
+            "p99": 57756
+          },
+          "first_ns": {
+            "p50": 32348070.5,
+            "p95": 135703277,
+            "p99": 151719526
+          },
+          "lifecycle_ns": {
+            "p50": 514680747.0,
+            "p95": 2018946363,
+            "p99": 2263733893
+          },
+          "after_first_ns": {
+            "p50": 453440771.5,
+            "p95": 1944757788,
+            "p99": 2090874922
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 9257059.325537326,
+          "scan_ns": {
+            "p50": 28319179.0,
+            "p95": 33161675,
+            "p99": 36377516
+          },
+          "poll_ns": {
+            "p50": 4867.0,
+            "p95": 38798,
+            "p99": 104855
+          },
+          "assign_ns": {
+            "p50": 8212.0,
+            "p95": 10306,
+            "p99": 10666
+          },
+          "first_ns": {
+            "p50": 2362382.0,
+            "p95": 4997457,
+            "p99": 5831825
+          },
+          "lifecycle_ns": {
+            "p50": 45830884.5,
+            "p95": 52075272,
+            "p99": 55702801
+          },
+          "after_first_ns": {
+            "p50": 26202706.0,
+            "p95": 29507907,
+            "p99": 31380059
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 17.500004497363953,
+            "within_phase_bootstrap95": [
+              8.062157794034174,
+              22.200869431788124
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 13.69298889849313,
+            "within_phase_bootstrap95": [
+              11.210053159488895,
+              20.34914937605978
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 326808.34192265,
+          "scan_ns": {
+            "p50": 805957852.5,
+            "p95": 6313215979,
+            "p99": 7106237106
+          },
+          "poll_ns": {
+            "p50": 956541.5,
+            "p95": 126090082,
+            "p99": 1549313457
+          },
+          "assign_ns": {
+            "p50": 9599.5,
+            "p95": 11356,
+            "p99": 11687
+          },
+          "first_ns": {
+            "p50": 39123550.5,
+            "p95": 370245752,
+            "p99": 3582167513
+          },
+          "lifecycle_ns": {
+            "p50": 826775315.0,
+            "p95": 6330328863,
+            "p99": 7125650459
+          },
+          "after_first_ns": {
+            "p50": 637853447.5,
+            "p95": 5971745147,
+            "p99": 6735991354
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 9336199.853890922,
+          "scan_ns": {
+            "p50": 28079358.5,
+            "p95": 34528442,
+            "p99": 122227730
+          },
+          "poll_ns": {
+            "p50": 441765.5,
+            "p95": 3287799,
+            "p99": 7690060
+          },
+          "assign_ns": {
+            "p50": 7961.5,
+            "p95": 11196,
+            "p99": 33009
+          },
+          "first_ns": {
+            "p50": 3335526.5,
+            "p95": 7379350,
+            "p99": 9892687
+          },
+          "lifecycle_ns": {
+            "p50": 44694896.0,
+            "p95": 53188442,
+            "p99": 141984377
+          },
+          "after_first_ns": {
+            "p50": 23934621.0,
+            "p95": 30937619,
+            "p99": 112335043
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 28.567813780287903,
+            "within_phase_bootstrap95": [
+              17.31662036527436,
+              50.95863296512667
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 11.729347825598147,
+            "within_phase_bootstrap95": [
+              9.085680476530467,
+              39.503799916412575
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 107635.00441061439,
+          "scan_ns": {
+            "p50": 456656070.5,
+            "p95": 2699615904,
+            "p99": 3427949931
+          },
+          "poll_ns": {
+            "p50": 27701.0,
+            "p95": 48302,
+            "p99": 113636211
+          },
+          "assign_ns": {
+            "p50": 8477.5,
+            "p95": 10916,
+            "p99": 11157
+          },
+          "first_ns": {
+            "p50": 6709559.5,
+            "p95": 117981220,
+            "p99": 345597805
+          },
+          "lifecycle_ns": {
+            "p50": 469847208.0,
+            "p95": 2723920163,
+            "p99": 3448689685
+          },
+          "after_first_ns": {
+            "p50": 355314635.0,
+            "p95": 2692809204,
+            "p99": 3422211176
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 2918824.720442199,
+          "scan_ns": {
+            "p50": 16842169.0,
+            "p95": 26611162,
+            "p99": 28451286
+          },
+          "poll_ns": {
+            "p50": 4888.0,
+            "p95": 7801,
+            "p99": 3599664
+          },
+          "assign_ns": {
+            "p50": 8197.0,
+            "p95": 11197,
+            "p99": 11557
+          },
+          "first_ns": {
+            "p50": 3686065.0,
+            "p95": 7285361,
+            "p99": 7468846
+          },
+          "lifecycle_ns": {
+            "p50": 28835495.0,
+            "p95": 39947583,
+            "p99": 45339447
+          },
+          "after_first_ns": {
+            "p50": 11473793.0,
+            "p95": 19325801,
+            "p99": 20982440
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 27.117801838026963,
+            "within_phase_bootstrap95": [
+              20.20129841872249,
+              38.84034403142748
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 1.8202499142039004,
+            "within_phase_bootstrap95": [
+              1.4316933926532878,
+              2.1394440715690695
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 8192,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 106843.23754344971,
+          "scan_ns": {
+            "p50": 464771433.0,
+            "p95": 2582155442,
+            "p99": 2753043310
+          },
+          "poll_ns": {
+            "p50": 6082250.5,
+            "p95": 375096351,
+            "p99": 2562263588
+          },
+          "assign_ns": {
+            "p50": 8548.0,
+            "p95": 10686,
+            "p99": 10716
+          },
+          "first_ns": {
+            "p50": 7490670.0,
+            "p95": 358949263,
+            "p99": 375105025
+          },
+          "lifecycle_ns": {
+            "p50": 478145333.0,
+            "p95": 2603224898,
+            "p99": 2762160551
+          },
+          "after_first_ns": {
+            "p50": 431359803.5,
+            "p95": 2574974104,
+            "p99": 2636887108
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 3332072.0134705435,
+          "scan_ns": {
+            "p50": 14751286.0,
+            "p95": 21494428,
+            "p99": 22452529
+          },
+          "poll_ns": {
+            "p50": 1684460.0,
+            "p95": 6030257,
+            "p99": 8972154
+          },
+          "assign_ns": {
+            "p50": 8012.0,
+            "p95": 11107,
+            "p99": 11206
+          },
+          "first_ns": {
+            "p50": 4109449.5,
+            "p95": 7564045,
+            "p99": 8236670
+          },
+          "lifecycle_ns": {
+            "p50": 24536448.0,
+            "p95": 32792546,
+            "p99": 36816904
+          },
+          "after_first_ns": {
+            "p50": 9955445.0,
+            "p95": 16297089,
+            "p99": 18218157
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 31.186550408634865,
+            "within_phase_bootstrap95": [
+              20.171988959452413,
+              45.193550783947614
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 1.8227915928885365,
+            "within_phase_bootstrap95": [
+              1.4990023339022844,
+              29.12808471935438
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 319198.63462732837,
+          "scan_ns": {
+            "p50": 834164139.5,
+            "p95": 4995247016,
+            "p99": 6792417473
+          },
+          "poll_ns": {
+            "p50": 28492.0,
+            "p95": 45657,
+            "p99": 104264
+          },
+          "assign_ns": {
+            "p50": 8898.5,
+            "p95": 11567,
+            "p99": 20952
+          },
+          "first_ns": {
+            "p50": 31293326.5,
+            "p95": 787922258,
+            "p99": 1624915176
+          },
+          "lifecycle_ns": {
+            "p50": 850742760.5,
+            "p95": 5036981728,
+            "p99": 6808113187
+          },
+          "after_first_ns": {
+            "p50": 558449414.5,
+            "p95": 4966776690,
+            "p99": 6764984838
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 9240776.529764185,
+          "scan_ns": {
+            "p50": 28374389.5,
+            "p95": 38194285,
+            "p99": 77406646
+          },
+          "poll_ns": {
+            "p50": 4477.0,
+            "p95": 37997,
+            "p99": 130503
+          },
+          "assign_ns": {
+            "p50": 8137.0,
+            "p95": 10866,
+            "p99": 25188
+          },
+          "first_ns": {
+            "p50": 2582573.0,
+            "p95": 6149236,
+            "p99": 12497002
+          },
+          "lifecycle_ns": {
+            "p50": 46418181.0,
+            "p95": 58181336,
+            "p99": 100014109
+          },
+          "after_first_ns": {
+            "p50": 25062403.5,
+            "p95": 34024725,
+            "p99": 74952547
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 28.94992499122999,
+            "within_phase_bootstrap95": [
+              12.487508255504508,
+              57.15605984496297
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 12.117112081633318,
+            "within_phase_bootstrap95": [
+              9.90243252341768,
+              19.541680365536045
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "published": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 290434.42544100323,
+          "scan_ns": {
+            "p50": 908138348.0,
+            "p95": 4479762648,
+            "p99": 4776738730
+          },
+          "poll_ns": {
+            "p50": 950498.5,
+            "p95": 126260154,
+            "p99": 1546869031
+          },
+          "assign_ns": {
+            "p50": 8879.0,
+            "p95": 10696,
+            "p99": 19759
+          },
+          "first_ns": {
+            "p50": 33629826.5,
+            "p95": 385812131,
+            "p99": 755699058
+          },
+          "lifecycle_ns": {
+            "p50": 924963980.5,
+            "p95": 4499023962,
+            "p99": 4791980769
+          },
+          "after_first_ns": {
+            "p50": 834854885.0,
+            "p95": 4450639187,
+            "p99": 4638954384
+          }
+        },
+        "candidate": {
+          "attempts": 20,
+          "verified": 20,
+          "outcomes": {
+            "verified": 20
+          },
+          "records_per_second": 9705935.529365331,
+          "scan_ns": {
+            "p50": 27009510.0,
+            "p95": 35274010,
+            "p99": 39975873
+          },
+          "poll_ns": {
+            "p50": 422716.5,
+            "p95": 3136042,
+            "p99": 4588733
+          },
+          "assign_ns": {
+            "p50": 8277.0,
+            "p95": 11397,
+            "p99": 20811
+          },
+          "first_ns": {
+            "p50": 3195300.5,
+            "p95": 4310059,
+            "p99": 7617497
+          },
+          "lifecycle_ns": {
+            "p50": 44117934.5,
+            "p95": 55839290,
+            "p99": 58519700
+          },
+          "after_first_ns": {
+            "p50": 23574756.0,
+            "p95": 30963951,
+            "p99": 36852881
+          }
+        }
+      },
+      "ratios": {
+        "published": {
+          "throughput": {
+            "verified_pairs": 20,
+            "ratio": 33.41868139297738,
+            "within_phase_bootstrap95": [
+              21.41871106629007,
+              65.74087336952002
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 20,
+            "ratio": 10.524777403565016,
+            "within_phase_bootstrap95": [
+              8.551134230540686,
+              42.06833590992228
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "pilot": [
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 2859635.7952832226,
+          "scan_ns": {
+            "p50": 17188206.5,
+            "p95": 26004139,
+            "p99": 34636953
+          },
+          "poll_ns": {
+            "p50": 4807.0,
+            "p95": 5819,
+            "p99": 3749444
+          },
+          "assign_ns": {
+            "p50": 8507.5,
+            "p95": 11467,
+            "p99": 11718
+          },
+          "first_ns": {
+            "p50": 4048693.5,
+            "p95": 11038385,
+            "p99": 11351011
+          },
+          "lifecycle_ns": {
+            "p50": 28858853.0,
+            "p95": 46292334,
+            "p99": 81367337
+          },
+          "after_first_ns": {
+            "p50": 12364372.0,
+            "p95": 16059909,
+            "p99": 26664138
+          }
+        },
+        "candidate": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 2361974.331140007,
+          "scan_ns": {
+            "p50": 20819015.0,
+            "p95": 29393531,
+            "p99": 51828987
+          },
+          "poll_ns": {
+            "p50": 4898.0,
+            "p95": 153969,
+            "p99": 2835949
+          },
+          "assign_ns": {
+            "p50": 7135.5,
+            "p95": 9274,
+            "p99": 42673
+          },
+          "first_ns": {
+            "p50": 3077217.5,
+            "p95": 6807172,
+            "p99": 11550400
+          },
+          "lifecycle_ns": {
+            "p50": 34700534.0,
+            "p95": 41942186,
+            "p99": 87550058
+          },
+          "after_first_ns": {
+            "p50": 16221798.0,
+            "p95": 24657941,
+            "p99": 40278587
+          }
+        },
+        "candidate_copy": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 2488824.8298542975,
+          "scan_ns": {
+            "p50": 19770602.5,
+            "p95": 27747708,
+            "p99": 37991660
+          },
+          "poll_ns": {
+            "p50": 4897.0,
+            "p95": 161810,
+            "p99": 2862599
+          },
+          "assign_ns": {
+            "p50": 7747.0,
+            "p95": 9664,
+            "p99": 10686
+          },
+          "first_ns": {
+            "p50": 3161973.5,
+            "p95": 7845015,
+            "p99": 8430359
+          },
+          "lifecycle_ns": {
+            "p50": 33353945.5,
+            "p95": 45611083,
+            "p99": 56414151
+          },
+          "after_first_ns": {
+            "p50": 16154344.0,
+            "p95": 24501543,
+            "p99": 30712622
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 0.8259703333676005,
+            "within_phase_bootstrap95": [
+              0.7090427510286037,
+              0.9313530865902095
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.3156994915049067,
+            "within_phase_bootstrap95": [
+              1.0963557475647006,
+              1.582916096342231
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 0.949031969951169,
+            "within_phase_bootstrap95": [
+              0.8569134854097662,
+              1.1009667474944735
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.0275430644730181,
+            "within_phase_bootstrap95": [
+              0.8643950723736895,
+              1.2265045940022985
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 8119539.095627002,
+          "scan_ns": {
+            "p50": 32292850.5,
+            "p95": 94574456,
+            "p99": 144869308
+          },
+          "poll_ns": {
+            "p50": 146847.5,
+            "p95": 7334167,
+            "p99": 17579540
+          },
+          "assign_ns": {
+            "p50": 9014.0,
+            "p95": 12348,
+            "p99": 12368
+          },
+          "first_ns": {
+            "p50": 8267805.5,
+            "p95": 17615166,
+            "p99": 19064779
+          },
+          "lifecycle_ns": {
+            "p50": 51607345.0,
+            "p95": 140297315,
+            "p99": 170956906
+          },
+          "after_first_ns": {
+            "p50": 23634794.5,
+            "p95": 75509677,
+            "p99": 127254142
+          }
+        },
+        "candidate": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 8196793.217608873,
+          "scan_ns": {
+            "p50": 31981300.0,
+            "p95": 37332354,
+            "p99": 41151233
+          },
+          "poll_ns": {
+            "p50": 417716.5,
+            "p95": 4268199,
+            "p99": 5881380
+          },
+          "assign_ns": {
+            "p50": 8127.0,
+            "p95": 10756,
+            "p99": 12208
+          },
+          "first_ns": {
+            "p50": 4866172.0,
+            "p95": 6448286,
+            "p99": 6644532
+          },
+          "lifecycle_ns": {
+            "p50": 50193258.0,
+            "p95": 58679361,
+            "p99": 64018462
+          },
+          "after_first_ns": {
+            "p50": 26846937.5,
+            "p95": 31744169,
+            "p99": 35581045
+          }
+        },
+        "candidate_copy": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 8365620.662636587,
+          "scan_ns": {
+            "p50": 31335921.5,
+            "p95": 40494970,
+            "p99": 43683511
+          },
+          "poll_ns": {
+            "p50": 434255.5,
+            "p95": 4123191,
+            "p99": 6348643
+          },
+          "assign_ns": {
+            "p50": 8448.0,
+            "p95": 29013,
+            "p99": 30094
+          },
+          "first_ns": {
+            "p50": 4989840.5,
+            "p95": 6752694,
+            "p99": 8340819
+          },
+          "lifecycle_ns": {
+            "p50": 50714660.0,
+            "p95": 63361295,
+            "p99": 69187764
+          },
+          "after_first_ns": {
+            "p50": 26568380.5,
+            "p95": 32154151,
+            "p99": 37142872
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 1.0095145944950839,
+            "within_phase_bootstrap95": [
+              0.9678199186680487,
+              1.1062909865566257
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.699036840456934,
+            "within_phase_bootstrap95": [
+              1.607665942179729,
+              1.7975121094606703
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 0.9798188978635203,
+            "within_phase_bootstrap95": [
+              0.9297777722175917,
+              1.0550436559851013
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.0254139187846216,
+            "within_phase_bootstrap95": [
+              0.938056093386464,
+              1.1126879616450238
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b1",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 3538076.8680338836,
+          "scan_ns": {
+            "p50": 13892298.0,
+            "p95": 17025288,
+            "p99": 18023780
+          },
+          "poll_ns": {
+            "p50": 4797.0,
+            "p95": 6039,
+            "p99": 3400698
+          },
+          "assign_ns": {
+            "p50": 7961.5,
+            "p95": 8844,
+            "p99": 9865
+          },
+          "first_ns": {
+            "p50": 3735615.0,
+            "p95": 6271870,
+            "p99": 7925679
+          },
+          "lifecycle_ns": {
+            "p50": 21391349.5,
+            "p95": 25318077,
+            "p99": 25325521
+          },
+          "after_first_ns": {
+            "p50": 9836648.0,
+            "p95": 11805230,
+            "p99": 13144518
+          }
+        },
+        "candidate": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 3148097.6175535508,
+          "scan_ns": {
+            "p50": 15615170.0,
+            "p95": 18479139,
+            "p99": 21110611
+          },
+          "poll_ns": {
+            "p50": 4847.0,
+            "p95": 116944,
+            "p99": 2630609
+          },
+          "assign_ns": {
+            "p50": 5924.0,
+            "p95": 7401,
+            "p99": 7732
+          },
+          "first_ns": {
+            "p50": 2781413.0,
+            "p95": 3374369,
+            "p99": 3380307
+          },
+          "lifecycle_ns": {
+            "p50": 22920293.5,
+            "p95": 25743022,
+            "p99": 28652385
+          },
+          "after_first_ns": {
+            "p50": 12581676.0,
+            "p95": 15771901,
+            "p99": 18259318
+          }
+        },
+        "candidate_copy": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 3043610.5212142346,
+          "scan_ns": {
+            "p50": 16149865.0,
+            "p95": 17640702,
+            "p99": 22761406
+          },
+          "poll_ns": {
+            "p50": 4526.5,
+            "p95": 114490,
+            "p99": 2655101
+          },
+          "assign_ns": {
+            "p50": 7151.0,
+            "p95": 9615,
+            "p99": 40761
+          },
+          "first_ns": {
+            "p50": 2787001.5,
+            "p95": 3160200,
+            "p99": 5318323
+          },
+          "lifecycle_ns": {
+            "p50": 22803480.0,
+            "p95": 27409740,
+            "p99": 30670076
+          },
+          "after_first_ns": {
+            "p50": 13103071.0,
+            "p95": 14487003,
+            "p99": 20140746
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 0.8897764901594563,
+            "within_phase_bootstrap95": [
+              0.8341343416572615,
+              0.9198527732155981
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.3430637593194539,
+            "within_phase_bootstrap95": [
+              1.273756960994314,
+              1.4191162010871603
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 1.0343299826344508,
+            "within_phase_bootstrap95": [
+              0.9733190549095975,
+              1.063210070979571
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 1.0020092305601505,
+            "within_phase_bootstrap95": [
+              0.9378581542776528,
+              1.043558547731365
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_committed",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 7047012.8661117945,
+          "scan_ns": {
+            "p50": 37200322.5,
+            "p95": 161920611,
+            "p99": 386468879
+          },
+          "poll_ns": {
+            "p50": 151064.5,
+            "p95": 5519041,
+            "p99": 19058144
+          },
+          "assign_ns": {
+            "p50": 8287.0,
+            "p95": 10545,
+            "p99": 11256
+          },
+          "first_ns": {
+            "p50": 17050279.0,
+            "p95": 66038860,
+            "p99": 334735469
+          },
+          "lifecycle_ns": {
+            "p50": 52966583.0,
+            "p95": 178129321,
+            "p99": 445204052
+          },
+          "after_first_ns": {
+            "p50": 19968305.5,
+            "p95": 51733410,
+            "p99": 95881751
+          }
+        },
+        "candidate": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 10267774.77420241,
+          "scan_ns": {
+            "p50": 25531039.0,
+            "p95": 29046187,
+            "p99": 29614762
+          },
+          "poll_ns": {
+            "p50": 408256.5,
+            "p95": 2809460,
+            "p99": 4604615
+          },
+          "assign_ns": {
+            "p50": 7676.5,
+            "p95": 8743,
+            "p99": 9294
+          },
+          "first_ns": {
+            "p50": 4524052.5,
+            "p95": 5314707,
+            "p99": 5875572
+          },
+          "lifecycle_ns": {
+            "p50": 41572792.0,
+            "p95": 52289286,
+            "p99": 68867312
+          },
+          "after_first_ns": {
+            "p50": 20982285.5,
+            "p95": 24300055,
+            "p99": 24450680
+          }
+        },
+        "candidate_copy": {
+          "attempts": 24,
+          "verified": 24,
+          "outcomes": {
+            "verified": 24
+          },
+          "records_per_second": 10335031.65287327,
+          "scan_ns": {
+            "p50": 25366045.0,
+            "p95": 69617904,
+            "p99": 90816403
+          },
+          "poll_ns": {
+            "p50": 413944.0,
+            "p95": 3098469,
+            "p99": 5781923
+          },
+          "assign_ns": {
+            "p50": 7747.0,
+            "p95": 9614,
+            "p99": 9854
+          },
+          "first_ns": {
+            "p50": 4510009.0,
+            "p95": 7079849,
+            "p99": 19552918
+          },
+          "lifecycle_ns": {
+            "p50": 40511674.0,
+            "p95": 89814736,
+            "p99": 139054334
+          },
+          "after_first_ns": {
+            "p50": 20618225.5,
+            "p95": 65373575,
+            "p99": 71263485
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 1.4570393114476714,
+            "within_phase_bootstrap95": [
+              1.41680025322596,
+              1.6232501094431597
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 3.768806617518254,
+            "within_phase_bootstrap95": [
+              3.581855648226894,
+              4.157680068663089
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 24,
+            "ratio": 0.9934923393628735,
+            "within_phase_bootstrap95": [
+              0.9708774696555967,
+              1.0669955714712753
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 24,
+            "ratio": 0.9968958140958798,
+            "within_phase_bootstrap95": [
+              0.9586160410077983,
+              1.0621537100709988
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "guard": [
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 6429221.935273428,
+          "scan_ns": {
+            "p50": 40774041.0,
+            "p95": 56710062,
+            "p99": 67468556
+          },
+          "poll_ns": {
+            "p50": 5949.0,
+            "p95": 7251,
+            "p99": 28493
+          },
+          "assign_ns": {
+            "p50": 9118.5,
+            "p95": 21421,
+            "p99": 165631
+          },
+          "first_ns": {
+            "p50": 14972196.5,
+            "p95": 24748852,
+            "p99": 37000616
+          },
+          "lifecycle_ns": {
+            "p50": 59262229.0,
+            "p95": 79842678,
+            "p99": 369116594
+          },
+          "after_first_ns": {
+            "p50": 27514541.0,
+            "p95": 32591565,
+            "p99": 35798602
+          }
+        },
+        "candidate": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 9111365.767544352,
+          "scan_ns": {
+            "p50": 28771833.0,
+            "p95": 42977420,
+            "p99": 81780379
+          },
+          "poll_ns": {
+            "p50": 4777.0,
+            "p95": 38998,
+            "p99": 121884
+          },
+          "assign_ns": {
+            "p50": 8422.0,
+            "p95": 12158,
+            "p99": 47902
+          },
+          "first_ns": {
+            "p50": 2599425.0,
+            "p95": 5012922,
+            "p99": 6361185
+          },
+          "lifecycle_ns": {
+            "p50": 47564260.0,
+            "p95": 65626864,
+            "p99": 100264563
+          },
+          "after_first_ns": {
+            "p50": 26040791.5,
+            "p95": 40999503,
+            "p99": 78329951
+          }
+        },
+        "candidate_copy": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 9029684.689673213,
+          "scan_ns": {
+            "p50": 29032114.5,
+            "p95": 79166541,
+            "p99": 260884054
+          },
+          "poll_ns": {
+            "p50": 4847.0,
+            "p95": 39350,
+            "p99": 130464
+          },
+          "assign_ns": {
+            "p50": 8492.5,
+            "p95": 12098,
+            "p99": 24807
+          },
+          "first_ns": {
+            "p50": 2413355.0,
+            "p95": 5708626,
+            "p99": 7014165
+          },
+          "lifecycle_ns": {
+            "p50": 46305486.0,
+            "p95": 112749832,
+            "p99": 285219289
+          },
+          "after_first_ns": {
+            "p50": 26414195.0,
+            "p95": 72152376,
+            "p99": 257799718
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.417180159477082,
+            "within_phase_bootstrap95": [
+              1.321448618104885,
+              1.5022239541740185
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 5.759810919722631,
+            "within_phase_bootstrap95": [
+              4.2248745091475275,
+              6.340558433298157
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.009045839437179,
+            "within_phase_bootstrap95": [
+              0.950925040915345,
+              1.0594092679492912
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 0.9284187849235889,
+            "within_phase_bootstrap95": [
+              0.8569703779266027,
+              1.0644312903584667
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "apache",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 6792286.14117801,
+          "scan_ns": {
+            "p50": 38596404.0,
+            "p95": 57970826,
+            "p99": 74831942
+          },
+          "poll_ns": {
+            "p50": 150731.5,
+            "p95": 6706661,
+            "p99": 16961177
+          },
+          "assign_ns": {
+            "p50": 8778.0,
+            "p95": 12468,
+            "p99": 12999
+          },
+          "first_ns": {
+            "p50": 13727361.0,
+            "p95": 21533365,
+            "p99": 48403268
+          },
+          "lifecycle_ns": {
+            "p50": 55872230.5,
+            "p95": 81682798,
+            "p99": 132078489
+          },
+          "after_first_ns": {
+            "p50": 23136782.0,
+            "p95": 33997272,
+            "p99": 57877897
+          }
+        },
+        "candidate": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 9628675.334750108,
+          "scan_ns": {
+            "p50": 27226421.5,
+            "p95": 39954503,
+            "p99": 74670584
+          },
+          "poll_ns": {
+            "p50": 421123.5,
+            "p95": 3123958,
+            "p99": 5568919
+          },
+          "assign_ns": {
+            "p50": 8197.0,
+            "p95": 11718,
+            "p99": 32418
+          },
+          "first_ns": {
+            "p50": 3402534.5,
+            "p95": 7988167,
+            "p99": 20413163
+          },
+          "lifecycle_ns": {
+            "p50": 43881328.5,
+            "p95": 72013569,
+            "p99": 91807210
+          },
+          "after_first_ns": {
+            "p50": 23325173.0,
+            "p95": 37007635,
+            "p99": 71661168
+          }
+        },
+        "candidate_copy": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 9642241.873992082,
+          "scan_ns": {
+            "p50": 27189226.0,
+            "p95": 33382507,
+            "p99": 101661516
+          },
+          "poll_ns": {
+            "p50": 428641.0,
+            "p95": 3206821,
+            "p99": 5000260
+          },
+          "assign_ns": {
+            "p50": 8678.0,
+            "p95": 11387,
+            "p99": 27721
+          },
+          "first_ns": {
+            "p50": 3364151.0,
+            "p95": 6123032,
+            "p99": 9911558
+          },
+          "lifecycle_ns": {
+            "p50": 44462470.0,
+            "p95": 65878518,
+            "p99": 124951772
+          },
+          "after_first_ns": {
+            "p50": 23289586.5,
+            "p95": 29433922,
+            "p99": 91749958
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.4175897679540594,
+            "within_phase_bootstrap95": [
+              1.2816890601941302,
+              1.5043025924504982
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 4.034451671246831,
+            "within_phase_bootstrap95": [
+              2.9742530672295753,
+              4.752295803144393
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 0.9985930098602311,
+            "within_phase_bootstrap95": [
+              0.9133040942678021,
+              1.0680394415914882
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 0.988719144508307,
+            "within_phase_bootstrap95": [
+              0.8643770587095524,
+              1.0601260742751153
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 256,
+      "clients": {
+        "before": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 6700228.4803331755,
+          "scan_ns": {
+            "p50": 39124939.0,
+            "p95": 101783634,
+            "p99": 128516304
+          },
+          "poll_ns": {
+            "p50": 5799.0,
+            "p95": 7151,
+            "p99": 28012
+          },
+          "assign_ns": {
+            "p50": 8503.0,
+            "p95": 10756,
+            "p99": 11026
+          },
+          "first_ns": {
+            "p50": 15948894.0,
+            "p95": 77179765,
+            "p99": 100677733
+          },
+          "lifecycle_ns": {
+            "p50": 55992480.0,
+            "p95": 125350208,
+            "p99": 208005173
+          },
+          "after_first_ns": {
+            "p50": 22777795.0,
+            "p95": 26525827,
+            "p99": 29725758
+          }
+        },
+        "candidate": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 10854951.964942481,
+          "scan_ns": {
+            "p50": 24149723.5,
+            "p95": 29421800,
+            "p99": 45047999
+          },
+          "poll_ns": {
+            "p50": 4768.0,
+            "p95": 37375,
+            "p99": 79308
+          },
+          "assign_ns": {
+            "p50": 7922.0,
+            "p95": 10556,
+            "p99": 24547
+          },
+          "first_ns": {
+            "p50": 2040624.0,
+            "p95": 2992855,
+            "p99": 3673084
+          },
+          "lifecycle_ns": {
+            "p50": 37311514.5,
+            "p95": 49646038,
+            "p99": 63403127
+          },
+          "after_first_ns": {
+            "p50": 22071946.5,
+            "p95": 27156496,
+            "p99": 43000643
+          }
+        },
+        "candidate_copy": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 10385496.15854747,
+          "scan_ns": {
+            "p50": 25241464.5,
+            "p95": 31615215,
+            "p99": 33177193
+          },
+          "poll_ns": {
+            "p50": 4918.0,
+            "p95": 38326,
+            "p99": 83677
+          },
+          "assign_ns": {
+            "p50": 7887.0,
+            "p95": 10186,
+            "p99": 25268
+          },
+          "first_ns": {
+            "p50": 2184092.0,
+            "p95": 3065482,
+            "p99": 4918987
+          },
+          "lifecycle_ns": {
+            "p50": 39501628.0,
+            "p95": 46929861,
+            "p99": 71497372
+          },
+          "after_first_ns": {
+            "p50": 22912829.0,
+            "p95": 28258206,
+            "p99": 28773887
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.6200868368600332,
+            "within_phase_bootstrap95": [
+              1.577812786186985,
+              1.6513266717448505
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 7.815694611060146,
+            "within_phase_bootstrap95": [
+              7.214846153671748,
+              8.125041027214781
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.0452030215242667,
+            "within_phase_bootstrap95": [
+              1.0085351515106704,
+              1.0673391972054347
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 1.0703059456323163,
+            "within_phase_bootstrap95": [
+              0.9783763812148419,
+              1.1303931564516512
+            ]
+          }
+        }
+      }
+    },
+    {
+      "isolation": "read_uncommitted",
+      "broker": "rf1",
+      "topic": "catchup-b64",
+      "poll_cap": 8192,
+      "clients": {
+        "before": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 7161247.500998974,
+          "scan_ns": {
+            "p50": 36606007.0,
+            "p95": 46695437,
+            "p99": 121888639
+          },
+          "poll_ns": {
+            "p50": 149484.0,
+            "p95": 5475221,
+            "p99": 16923331
+          },
+          "assign_ns": {
+            "p50": 8753.0,
+            "p95": 11267,
+            "p99": 11818
+          },
+          "first_ns": {
+            "p50": 16433740.5,
+            "p95": 22297000,
+            "p99": 94918779
+          },
+          "lifecycle_ns": {
+            "p50": 51932963.5,
+            "p95": 68026282,
+            "p99": 136484918
+          },
+          "after_first_ns": {
+            "p50": 20018463.5,
+            "p95": 26133756,
+            "p99": 30800165
+          }
+        },
+        "candidate": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 11252187.87184034,
+          "scan_ns": {
+            "p50": 23297203.5,
+            "p95": 27013915,
+            "p99": 33425642
+          },
+          "poll_ns": {
+            "p50": 415987.0,
+            "p95": 2655383,
+            "p99": 3822346
+          },
+          "assign_ns": {
+            "p50": 7987.0,
+            "p95": 10235,
+            "p99": 28212
+          },
+          "first_ns": {
+            "p50": 2972152.0,
+            "p95": 4428004,
+            "p99": 5421853
+          },
+          "lifecycle_ns": {
+            "p50": 36719186.0,
+            "p95": 40863853,
+            "p99": 47075582
+          },
+          "after_first_ns": {
+            "p50": 20030488.0,
+            "p95": 23692213,
+            "p99": 28362127
+          }
+        },
+        "candidate_copy": {
+          "attempts": 48,
+          "verified": 48,
+          "outcomes": {
+            "verified": 48
+          },
+          "records_per_second": 11367127.806049887,
+          "scan_ns": {
+            "p50": 23061587.0,
+            "p95": 28570525,
+            "p99": 30374301
+          },
+          "poll_ns": {
+            "p50": 401906.5,
+            "p95": 2612146,
+            "p99": 3326580
+          },
+          "assign_ns": {
+            "p50": 7812.0,
+            "p95": 22563,
+            "p99": 31887
+          },
+          "first_ns": {
+            "p50": 3015221.5,
+            "p95": 6484899,
+            "p99": 7428941
+          },
+          "lifecycle_ns": {
+            "p50": 36634088.5,
+            "p95": 43958832,
+            "p99": 49883880
+          },
+          "after_first_ns": {
+            "p50": 19910487.5,
+            "p95": 23643170,
+            "p99": 25157697
+          }
+        }
+      },
+      "ratios": {
+        "before": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 1.5712608550773717,
+            "within_phase_bootstrap95": [
+              1.5368700130546709,
+              1.6125661555682318
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 5.529239588015687,
+            "within_phase_bootstrap95": [
+              5.184580083977788,
+              5.692309452463956
+            ]
+          }
+        },
+        "candidate_copy": {
+          "throughput": {
+            "verified_pairs": 48,
+            "ratio": 0.9898883925499303,
+            "within_phase_bootstrap95": [
+              0.967837704205128,
+              1.0101705408332098
+            ]
+          },
+          "first_delivery_speedup": {
+            "verified_pairs": 48,
+            "ratio": 1.0144910152643607,
+            "within_phase_bootstrap95": [
+              0.9501177206460201,
+              1.0759321865099767
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "fixed_native_reader": {
+    "brokers": {
+      "apache": {
+        "attempts": 192,
+        "verified": 192,
+        "outcomes": {
+          "verified": 192
+        },
+        "records_per_second": 1243908.0958114471,
+        "scan_ns": {
+          "p50": 3617631.0,
+          "p95": 9950187,
+          "p99": 28035672
+        },
+        "poll_ns": {
+          "p50": 5638.0,
+          "p95": 1997686,
+          "p99": 5369383
+        },
+        "assign_ns": {
+          "p50": 60640.0,
+          "p95": 289009,
+          "p99": 533342
+        },
+        "first_ns": {
+          "p50": 3329533.5,
+          "p95": 9749208,
+          "p99": 27502390
+        },
+        "lifecycle_ns": {
+          "p50": 11094110.5,
+          "p95": 25492881,
+          "p99": 81404661
+        },
+        "after_first_ns": {
+          "p50": 250351.5,
+          "p95": 424611,
+          "p99": 533282
+        }
+      },
+      "rf1": {
+        "attempts": 192,
+        "verified": 192,
+        "outcomes": {
+          "verified": 192
+        },
+        "records_per_second": 2408528.1776060057,
+        "scan_ns": {
+          "p50": 1868364.5,
+          "p95": 3187394,
+          "p99": 5057341
+        },
+        "poll_ns": {
+          "p50": 5648.0,
+          "p95": 1413059,
+          "p99": 2247688
+        },
+        "assign_ns": {
+          "p50": 51416.5,
+          "p95": 139918,
+          "p99": 444970
+        },
+        "first_ns": {
+          "p50": 1619465.0,
+          "p95": 2984252,
+          "p99": 4844254
+        },
+        "lifecycle_ns": {
+          "p50": 3555414.0,
+          "p95": 10057954,
+          "p99": 15329025
+        },
+        "after_first_ns": {
+          "p50": 223516.5,
+          "p95": 370050,
+          "p99": 507403
+        }
+      }
+    },
+    "matched_scans": 192,
+    "fresh_trials_sha256": "2776db011e07dea0f3b1a37674e70a91294f79c03a7851fb889f1d0eb1f47863",
+    "process_placements": 2,
+    "histories": 6,
+    "per_history": {
+      "fresh-rf1-0": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2494184.7074616277,
+          "scan_ns": {
+            "p50": 1804204.0,
+            "p95": 4827048,
+            "p99": 8710496
+          },
+          "poll_ns": {
+            "p50": 5593.5,
+            "p95": 1368272,
+            "p99": 2199957
+          },
+          "assign_ns": {
+            "p50": 52338.0,
+            "p95": 155511,
+            "p99": 356479
+          },
+          "first_ns": {
+            "p50": 1570262.0,
+            "p95": 4625539,
+            "p99": 8508716
+          },
+          "lifecycle_ns": {
+            "p50": 3926701.5,
+            "p95": 8817652,
+            "p99": 10963371
+          },
+          "after_first_ns": {
+            "p50": 226086.0,
+            "p95": 353165,
+            "p99": 370050
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1432587.5779719136,
+          "scan_ns": {
+            "p50": 3141360.0,
+            "p95": 6383744,
+            "p99": 7000984
+          },
+          "poll_ns": {
+            "p50": 5568.0,
+            "p95": 2055522,
+            "p99": 4363109
+          },
+          "assign_ns": {
+            "p50": 70249.5,
+            "p95": 267858,
+            "p99": 533342
+          },
+          "first_ns": {
+            "p50": 2892700.5,
+            "p95": 5974476,
+            "p99": 6666788
+          },
+          "lifecycle_ns": {
+            "p50": 11206194.5,
+            "p95": 17778356,
+            "p99": 22596110
+          },
+          "after_first_ns": {
+            "p50": 243030.5,
+            "p95": 427024,
+            "p99": 501324
+          }
+        }
+      },
+      "fresh-rf1-1": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2420438.7346011503,
+          "scan_ns": {
+            "p50": 1859190.5,
+            "p95": 3187394,
+            "p99": 4144296
+          },
+          "poll_ns": {
+            "p50": 5623.5,
+            "p95": 1451717,
+            "p99": 2400935
+          },
+          "assign_ns": {
+            "p50": 52087.5,
+            "p95": 139918,
+            "p99": 172677
+          },
+          "first_ns": {
+            "p50": 1607096.0,
+            "p95": 2984252,
+            "p99": 3752614
+          },
+          "lifecycle_ns": {
+            "p50": 3277738.5,
+            "p95": 12179938,
+            "p99": 14037681
+          },
+          "after_first_ns": {
+            "p50": 226090.5,
+            "p95": 507403,
+            "p99": 622384
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1398560.040839713,
+          "scan_ns": {
+            "p50": 3220583.0,
+            "p95": 28035672,
+            "p99": 44644561
+          },
+          "poll_ns": {
+            "p50": 5608.0,
+            "p95": 1988393,
+            "p99": 5346558
+          },
+          "assign_ns": {
+            "p50": 59889.0,
+            "p95": 378703,
+            "p99": 490528
+          },
+          "first_ns": {
+            "p50": 2867282.5,
+            "p95": 27502390,
+            "p99": 44439376
+          },
+          "lifecycle_ns": {
+            "p50": 11329410.0,
+            "p95": 48349793,
+            "p99": 81404661
+          },
+          "after_first_ns": {
+            "p50": 256125.0,
+            "p95": 460103,
+            "p99": 533282
+          }
+        }
+      },
+      "fresh-rf1-2": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2463303.4614356225,
+          "scan_ns": {
+            "p50": 1826957.5,
+            "p95": 4653656,
+            "p99": 5057341
+          },
+          "poll_ns": {
+            "p50": 5608.0,
+            "p95": 1398547,
+            "p99": 2320576
+          },
+          "assign_ns": {
+            "p50": 51006.5,
+            "p95": 128982,
+            "p99": 876141
+          },
+          "first_ns": {
+            "p50": 1609024.0,
+            "p95": 4326230,
+            "p99": 4844254
+          },
+          "lifecycle_ns": {
+            "p50": 3400835.5,
+            "p95": 11005525,
+            "p99": 15329025
+          },
+          "after_first_ns": {
+            "p50": 217443.0,
+            "p95": 360595,
+            "p99": 363079
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1103827.4080965724,
+          "scan_ns": {
+            "p50": 4077620.0,
+            "p95": 13675813,
+            "p99": 21279347
+          },
+          "poll_ns": {
+            "p50": 5719.0,
+            "p95": 2058598,
+            "p99": 6484078
+          },
+          "assign_ns": {
+            "p50": 71331.0,
+            "p95": 436078,
+            "p99": 574233
+          },
+          "first_ns": {
+            "p50": 3871504.0,
+            "p95": 13340435,
+            "p99": 20126845
+          },
+          "lifecycle_ns": {
+            "p50": 11707610.0,
+            "p95": 56858880,
+            "p99": 98175490
+          },
+          "after_first_ns": {
+            "p50": 253717.0,
+            "p95": 478551,
+            "p99": 1152502
+          }
+        }
+      },
+      "fresh-rf1-3": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2302326.123320209,
+          "scan_ns": {
+            "p50": 1954682.5,
+            "p95": 2893566,
+            "p99": 3593045
+          },
+          "poll_ns": {
+            "p50": 5698.0,
+            "p95": 1425007,
+            "p99": 2205534
+          },
+          "assign_ns": {
+            "p50": 44415.5,
+            "p95": 143463,
+            "p99": 167098
+          },
+          "first_ns": {
+            "p50": 1731731.5,
+            "p95": 2552731,
+            "p99": 3288623
+          },
+          "lifecycle_ns": {
+            "p50": 3661858.0,
+            "p95": 10419951,
+            "p99": 10461265
+          },
+          "after_first_ns": {
+            "p50": 219546.0,
+            "p95": 388477,
+            "p99": 423669
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 986736.0833994077,
+          "scan_ns": {
+            "p50": 4560512.0,
+            "p95": 18533698,
+            "p99": 25620439
+          },
+          "poll_ns": {
+            "p50": 5809.0,
+            "p95": 2053208,
+            "p99": 7944869
+          },
+          "assign_ns": {
+            "p50": 55151.5,
+            "p95": 287437,
+            "p99": 506953
+          },
+          "first_ns": {
+            "p50": 4333891.0,
+            "p95": 18115447,
+            "p99": 25304900
+          },
+          "lifecycle_ns": {
+            "p50": 11257500.5,
+            "p95": 27356147,
+            "p99": 66558394
+          },
+          "after_first_ns": {
+            "p50": 275439.0,
+            "p95": 413954,
+            "p99": 418251
+          }
+        }
+      },
+      "fresh-rf1-4": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2385432.361843846,
+          "scan_ns": {
+            "p50": 1886486.0,
+            "p95": 2706218,
+            "p99": 3513296
+          },
+          "poll_ns": {
+            "p50": 5589.0,
+            "p95": 1400450,
+            "p99": 2097105
+          },
+          "assign_ns": {
+            "p50": 52873.0,
+            "p95": 113339,
+            "p99": 444970
+          },
+          "first_ns": {
+            "p50": 1617376.5,
+            "p95": 2377591,
+            "p99": 3231548
+          },
+          "lifecycle_ns": {
+            "p50": 3497651.5,
+            "p95": 8563745,
+            "p99": 9315905
+          },
+          "after_first_ns": {
+            "p50": 220848.0,
+            "p95": 342228,
+            "p99": 344021
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1335271.7818951916,
+          "scan_ns": {
+            "p50": 3370424.5,
+            "p95": 6014191,
+            "p99": 7571895
+          },
+          "poll_ns": {
+            "p50": 5599.0,
+            "p95": 2226416,
+            "p99": 4183340
+          },
+          "assign_ns": {
+            "p50": 64115.0,
+            "p95": 284953,
+            "p99": 308948
+          },
+          "first_ns": {
+            "p50": 3010911.5,
+            "p95": 5799272,
+            "p99": 7242026
+          },
+          "lifecycle_ns": {
+            "p50": 10541303.5,
+            "p95": 15770715,
+            "p99": 17314303
+          },
+          "after_first_ns": {
+            "p50": 241999.5,
+            "p95": 403710,
+            "p99": 422096
+          }
+        }
+      },
+      "fresh-rf1-5": {
+        "rf1": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 2397209.0114589874,
+          "scan_ns": {
+            "p50": 1877197.5,
+            "p95": 2864743,
+            "p99": 3469434
+          },
+          "poll_ns": {
+            "p50": 5789.0,
+            "p95": 1438547,
+            "p99": 2255909
+          },
+          "assign_ns": {
+            "p50": 51707.0,
+            "p95": 105607,
+            "p99": 143433
+          },
+          "first_ns": {
+            "p50": 1625208.5,
+            "p95": 2498810,
+            "p99": 3149969
+          },
+          "lifecycle_ns": {
+            "p50": 3727701.0,
+            "p95": 10548357,
+            "p99": 19608093
+          },
+          "after_first_ns": {
+            "p50": 230041.5,
+            "p95": 402758,
+            "p99": 413764
+          }
+        },
+        "apache": {
+          "attempts": 32,
+          "verified": 32,
+          "outcomes": {
+            "verified": 32
+          },
+          "records_per_second": 1170012.4971041973,
+          "scan_ns": {
+            "p50": 3851069.0,
+            "p95": 7505236,
+            "p99": 11514527
+          },
+          "poll_ns": {
+            "p50": 5623.5,
+            "p95": 1854704,
+            "p99": 5193972
+          },
+          "assign_ns": {
+            "p50": 64761.5,
+            "p95": 253907,
+            "p99": 318743
+          },
+          "first_ns": {
+            "p50": 3489026.0,
+            "p95": 7285310,
+            "p99": 11265838
+          },
+          "lifecycle_ns": {
+            "p50": 11806031.5,
+            "p95": 19343931,
+            "p99": 35823359
+          },
+          "after_first_ns": {
+            "p50": 252785.0,
+            "p95": 424611,
+            "p99": 425232
+          }
+        }
+      }
+    },
+    "rf1_over_apache": {
+      "ratio": 1.7743525889694336,
+      "bootstrap95": [
+        1.5844606098670306,
+        2.055737419099194
+      ]
+    }
+  }
+}

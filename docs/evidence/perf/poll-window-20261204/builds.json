@@ -1,0 +1,61 @@
+{
+  "preceding_main": "89f298cfb084fa158da6b2536bd87f46253a6854",
+  "candidate_code": "09daaa3cf04a4d6ccd3b8c02b775599dede737f1",
+  "broker_source": "96b3e6d62c78025d2227094ae9fb356216b585ab",
+  "broker_source_tree": "bdc845d339f6aa8a714a6b4d4e86b4f8953709a7",
+  "operator": "0114d1bd882addd82d11fbed1e420454461f6715d7a1b7710d33d1dbd0f8ea19",
+  "kernel": "6.18.64",
+  "capture_host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_quota": "400000 100000"
+  },
+  "pilot": {
+    "source_base": "89f298cfb084fa158da6b2536bd87f46253a6854",
+    "source_patch_sha256": "7b388a28acfc6b2e13b5b9ea34d98a2535c4e34aa340cc08217168a5a12bd0d2",
+    "build": {
+      "archive_sha256": "9cc82b81468741593dc0a21b1f507e82ccaedd6f51595f3be191e982e4b705e2",
+      "driver_sha256": "2f659827ad928dce764adbf370fa0c20dd9bd21403e837460015f0b1fa1c9394",
+      "consumer_sha256": "2f4fb28061c1af2d0a78f9b746f90e5ad1f3e29310c243090e47ae4422795780",
+      "records_sha256": "dc5b35fb8db9474866bd7dffd054d98205b89b6bca2d0d7de0a1d5bf24be44b3",
+      "executable_sha256": "00f7ca78241254f5b8d48dafe1dc26f6db06f95ce70dfdbe6489f4bda79872af",
+      "recompiled": true
+    }
+  },
+  "readers": {
+    "before": {
+      "archive_sha256": "a72eb4760f845d777db17b022baee099a942945d2337148f82b6e2cb49ab7fcf",
+      "driver_sha256": "2f659827ad928dce764adbf370fa0c20dd9bd21403e837460015f0b1fa1c9394",
+      "consumer_sha256": "40ad460bf0f2bca9467cc0d5de5c62f4f7d45926a9b74bda1f2f1416e3f76c74",
+      "records_sha256": "cf12e55bd436cc34d898920892d7722cce16f0e0673dee9f7c7ce9fc928741d6",
+      "executable_sha256": "8b5a7933f962b88c249c4356a33e01bf8ee492a550394eee2a242d04324644c9",
+      "recompiled": true
+    },
+    "candidate": {
+      "archive_sha256": "de6af8f4245263fc164730e3364caf30c3f99c5e0fe7751d5799d935dc94b2a0",
+      "driver_sha256": "2f659827ad928dce764adbf370fa0c20dd9bd21403e837460015f0b1fa1c9394",
+      "consumer_sha256": "2157e6bd6750539f67cd8ff0fbba42bcdd99d2f533120ea0c1926b172a1c3b9a",
+      "records_sha256": "dc5b35fb8db9474866bd7dffd054d98205b89b6bca2d0d7de0a1d5bf24be44b3",
+      "executable_sha256": "48d350c72392caffff5568f588aa459fff73ef1aee3c456bb13401f3bea98db2",
+      "recompiled": true
+    },
+    "published": {
+      "archive_sha256": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+      "driver_sha256": "2f659827ad928dce764adbf370fa0c20dd9bd21403e837460015f0b1fa1c9394",
+      "consumer_sha256": "22c669489fad9bb60da537ee43ec9b240c20e648438d18f193c34e540cea60d6",
+      "records_sha256": "a0d5b6ff6e1bb76b48057278654f4f43535fd6bf27075badda88b993c4f535f4",
+      "executable_sha256": "c02885c7bc1c4aa663501972bebe6170b07966f2577760c445e001fb85e83f91",
+      "recompiled": true
+    },
+    "peers": {
+      "java_source": "c5b18fb61bc52bea22acae83112819962b1764937a89488bad078d75dbd86bfb",
+      "class": "43a27abeef16be483de7f55692e187e6dbd5498b2da30a3bcf47ba9c607b1673",
+      "kafka_client": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+      "c_source": "65c1d974b05a910eadf557dce55cfde336f32143b01c7ae23816dbc3fd5f2bca",
+      "executable": "ee3d1ad0fac2a2698fdd775526008044015edbde7a227caaa4cc3ca3fb33712b",
+      "header": "09f5d9bf81240b985d1adb83d1cb4e84faa7d0591de01478b2a47e776550cd1a",
+      "library": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd"
+    }
+  },
+  "seed_layout_sha256": "715cf3bb0f75693d11e467e87fe81d953990456d234a7716845c3d3f52d8fda9",
+  "candidate_archive_sha256": "de6af8f4245263fc164730e3364caf30c3f99c5e0fe7751d5799d935dc94b2a0"
+}
