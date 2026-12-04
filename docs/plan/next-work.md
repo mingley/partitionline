@@ -56,6 +56,37 @@ pause/seek case. Exercise compression, group assignment, TLS/SASL and live
 transactional throughput as separate workloads with their own pins.
 [Primary raw data and controls](../evidence/perf/poll-window-20261204/summary.json) · [32-partition comparison](../evidence/perf/consumer-drain-20261204/README.md)
 
+**Classic group joins.** At `61ef9753`, building the ordering index and
+writing a large partition array permit other tasks to run in bounded steps.
+The release first poll for two million owned partitions fell from 0.379 to
+0.063 ms. Median complete encoding was 1.89× preceding Rust on one ordered
+topic and 1.47× on descending ownership. Shuffled input was 0.986×
+(0.973–0.998) and its p99 rose from 12.92 to 21.47 ms. The identical
+candidate process reached 18.97 ms. Java had the lower one-topic p99.
+Keep the seven prospective per-input pins and their 69× targets distinct
+from record throughput. Next, measure per-partition topic clones and
+per-assignor metadata copies before JoinGroup, profile shuffled ownership,
+and repeat those tails on independent hosts. Extend the one-member Kafka
+4.4.0 rejoin check to mixed Rust/Java members transferring partitions
+during a coordinator move.
+Verify owner and generation from the coordinator, plus every delivered
+key, value, offset and final commit.
+Both full no-default client runs passed the changed group checks. Elsewhere,
+the runs exceeded the 80 ms budget in four paths and one path respectively.
+The five affected tests passed all 80 isolated before/current replays. Trace
+their executor polls and cancellation in a whole-suite run, preserving the
+original deadlines. [Rates, raw samples, pacing and real group behavior](../evidence/perf/group-subscription-20261204/README.md) · [Release-test failures](../evidence/perf/group-subscription-20261204/qualification.json)
+
+**Original broker repeat.** The unchanged installed RF1 operator and a second
+process of that executable reached 1,169,331 and 1,273,431 records/s. Apache 4.4.0
+reached 642,111 with the same Java producer and Python/librdkafka verifier.
+Each process read 18 fresh histories across three starts. That is
+12.23× the original 95,632 RF1 pin, with
+5.64× left to 6,598,608. Keep the 0.682 ms total scan budget
+visible alongside the earlier 1.610 ms median for an already-queued reader.
+Measure the verifier on a second host and preserve the original external
+clock. [Original readback repeat](../evidence/perf/group-subscription-20261204/README.md#original-rf1-readback) · [Stopped-broker reader control](../evidence/perf/rf1-reader-queue-20261204/README.md)
+
 **Current RF1 broker checkpoint.** At `68eb0310`, a known-size journal window
 uses one read when storage can fill it. Short and interrupted reads still
 retry. Across six stopped Java-written histories, each short Kafka Fetch
@@ -319,6 +350,13 @@ the two-CPU full broker suite passed. In the next failover run, associate
 each committed index with its term and command, and verify the image and
 reopened observer against that sequence.
 [Failure receipt and repeated checks](../evidence/perf/rf1-window-reads-20261204/qualification.json)
+
+On `d3a496a9`, the separate five-voter job returned `Node(NotLeader)`
+during a majority proposal. Three of 24 local histories also failed with
+byte-identical preceding and candidate test executables. A leader transition
+can invalidate the selected destination before the proposal. Qualify command
+ownership by term and committed index before promoting the broker companion.
+[Hosted broker check](https://github.com/mingley/partitionline/actions/runs/47432151433)
 
 The registry has 202 cases, including 182 required and 75 independently
 qualified. Another 107 required cases and 145 features still need independent

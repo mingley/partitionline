@@ -25,6 +25,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Classic group joins now yield while building their subscription indexes and
+  writing large partition arrays. In a two-million-partition release build,
+  median first-poll time fell from 0.379 to 0.063 ms. For 65,536 owned
+  partitions on one topic, complete encoding reached 82.23M entries/s
+  versus 43.40M on the preceding client and 56.30M on Java. Java had the
+  lower p99 on this input. Shuffled ownership was 1.4% slower than preceding Rust.
+  [Kafka 4.4.0 rebalance checks, per-input rates and tails](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+
 - RF1 Fetch reads indexed journal windows at their known length and reuses
   initialized memory between refills. Each full Fetch of six Java-written
   histories needed nine physical reads, down from 18, with identical response

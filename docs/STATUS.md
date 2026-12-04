@@ -9,6 +9,14 @@ single-node profile.
 
 ## Client
 
+- On Kafka 4.4.0, the current client at `61ef9753`, preceding Rust and Java
+  each completed four cooperative-sticky joins, forced rebalances and
+  resubscriptions. Across seven byte-verified encoding shapes Rust ranged
+  from 1.30× to 2.76× Java at the median. Shuffled input lost 1.4% against
+  preceding Rust and Java had the lower one-topic p99. All seven 69×
+  subscription targets remain open.
+  [Per-input rates, full tails, group ownership and commit evidence](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+
 - At `09daaa3c` the capped Rust consumer verified 10,977,142 records/s
   on committed RF1 with 64 records per batch and 8,192 per poll. Median first
   delivery fell from 16.82 to 3.01 ms. The 16-cell comparison verified

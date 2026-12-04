@@ -240,6 +240,14 @@ those APIs. To verify a stopped broker backup before restarting it, use
 
 ## Performance
 
+Applications using classic cooperative-sticky consumer groups can check the
+cost of rejoining with a large assignment. With 65,536 owned partitions on
+one topic, Partitionline serialized 82.23M entries/s and Apache Kafka 4.4.0's
+Java client serialized 56.30M. Full-call p99 was 6.71 ms for Rust and 6.49 ms
+for Java. The study includes small and shuffled groups, real coordinator
+metadata and verified commits after resubscription.
+[Consumer-group throughput, latency and reproduction](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+
 A group-lag monitor can reuse one `Admin` for repeated committed-offset
 reads. On the same 64-partition group, the 0.2.2 candidate verified
 72,443 offsets/s against Java Admin's 32,286 when the Kafka bootstrap

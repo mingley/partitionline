@@ -59,6 +59,18 @@ the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
 
+Classic `ConsumerGroup` joins now build and order their owned partitions
+cooperatively. In release builds the initial poll for two million owned
+partitions fell from 0.379 to 0.063 ms. For a 65,536-entry ordered topic,
+complete encoding was 1.89× preceding Rust. Twelve Rust and Java workflows
+on Kafka 4.4.0 verified keys, values, generation, ownership and saved offsets.
+The matrix includes the shuffled-input slowdown and Java's lower one-topic
+p99. The feature uses the existing API and configuration. Two complete
+no-default-features runs passed the new group checks but exceeded deadlines
+in other paths. All 80 isolated replays of those five tests passed. Keep
+the complete-suite failures in the release decision.
+[Source, measurements and known gaps](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+
 A capped `Consumer::fetch` on an eligible, single-partition multi-record
 page verifies all wire data before delivery and builds records for two polls
 at a time. Applications keep their existing configuration. On committed RF1

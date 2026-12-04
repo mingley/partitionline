@@ -80,6 +80,13 @@ histories and checks four groups' committed offsets and zero lag. A missing
 API or a disabled required feature fails the profile. The commit marker is
 observed within five seconds, without running the transaction again.
 
+Classic cooperative-sticky JoinGroup used subscription metadata v3 on Kafka
+4.4.0 in the 0.2.2 candidate check. The external coordinator reported the
+preceding generation and all four owned partitions after an enforced
+rebalance. Rust and Java then subscribed to a second topic and committed
+all eight partition offsets. Coverage here is one member per group.
+[Actual subscription bytes, commits and runnable clients](https://github.com/mingley/partitionline/blob/40e88e55de6975c0564c4fbd261a778027b08b9e/docs/evidence/perf/group-subscription-20261204/README.md)
+
 KL01-17 runs source `9404187`. The retained evidence is
 [KL01-17.json](https://github.com/mingley/partitionline/blob/80b4c78a4399ed5cfc68c7a3cb14046f008e9d78/docs/plan/evidence/KL01-17.json).
 The Apache 4.1.2 lane also runs the
