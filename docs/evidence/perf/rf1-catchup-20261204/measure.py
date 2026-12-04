@@ -87,7 +87,9 @@ def measure(args):
                 stack.callback(reader.log.close)
                 stack.callback(reader.stop, False)
         cases = list(itertools.product(HISTORIES, PAGES, CLIENTS))
-        if args.repeat_control:
+        if args.repeat_control == "batched-mib":
+            cases = [(64, 1_048_576, client) for client in CLIENTS]
+        elif args.repeat_control:
             cases = [(1, 1_048_576, "java"), (64, 1_048_576, "java"), (64, 65_536, "native")]
         peers = sorted(addresses)
         save(work / "identity.json", {"mode": args.mode, "phase": args.phase, "warmups": args.warmups,
@@ -132,8 +134,8 @@ if __name__ == "__main__":
     for key in ("kafka", "operator", "build", "results", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--candidate", type=Path)
-    parser.add_argument("--repeat-control", action="store_true",
-                        help="repeat the three selected warm cells with an identical extra candidate broker")
+    parser.add_argument("--repeat-control", nargs="?", const="original", choices=("original", "batched-mib"),
+                        help="repeat the original three cells or both 64-record, 1 MiB readers with a second identical candidate broker")
     parser.add_argument("--mode", choices=("pin", "compare"), required=True)
     for key in ("phase", "broker-cpu", "client-cpu", "rounds", "warmups"):
         parser.add_argument("--" + key, type=int, required=True)

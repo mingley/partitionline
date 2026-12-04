@@ -1,0 +1,232 @@
+{
+  "broker_package": {
+    "cargo_vcs_info": {
+      "git": {
+        "sha1": "68eb03109a0a7bcfe698b76fa941f93986df0d89"
+      },
+      "path_in_vcs": "partitionline-broker"
+    },
+    "crate_version": "0.1.0",
+    "publish": false,
+    "recovery_by_profile": [
+      "default",
+      "all-features"
+    ],
+    "recovery_checks": {
+      "acknowledged_process_kill": {
+        "confirmed_fence_offsets": {
+          "catchup-b1": 49152,
+          "catchup-b64": 262144
+        },
+        "java_verified": {
+          "1": 49153,
+          "64": 262145
+        },
+        "terminated_by": "SIGKILL"
+      },
+      "damaged_payload": {
+        "complete_file_sha256": "7335cf5cc486316ebbbfebb637042f26fd392c929e976b4af40cf6650f88acf0",
+        "error": "PayloadChecksum",
+        "exit_code": 1
+      },
+      "torn_final_header": {
+        "complete_file_sha256": "f791849fbe3b8fdc3a3830d57a2be6716ace21ece4a680621c27ac101e95618f",
+        "java_verified": {
+          "1": 49152,
+          "64": 262144
+        },
+        "removed_tail_bytes": 4
+      },
+      "wrong_base_and_torn_tail": {
+        "complete_file_sha256": "b5b390bd14999a79dd160705b08a8ad0c92db03304a2297d54161ef913814b97",
+        "error": "CorruptPayload",
+        "exit_code": 1
+      }
+    },
+    "sha256": {
+      "all/bin/operator": "f68ce3045e2f953aa2d9b2470c0ca370af7ea4103618c1812fe2c7e061fbbc19",
+      "default/bin/operator": "9e37c610d7ab2bd09764c291ebd08b7e6730dae6a7fa1199bc7ce88e8cd618e8",
+      "partitionline-broker-0.1.0.crate": "247353693bf50e3dc053676cae647db4d096e1caf94afaca03e6cc4b4edbd78b"
+    }
+  },
+  "local_broker": {
+    "all_features_single_cpu": {
+      "failed": 1,
+      "ignored": 4,
+      "passed": 839
+    },
+    "all_features_two_cpus": {
+      "failed": 0,
+      "ignored": 4,
+      "passed": 982
+    },
+    "clippy_all_targets_all_features_deny_warnings": "pass",
+    "default_all_targets": {
+      "failed": 0,
+      "ignored": 4,
+      "passed": 834
+    },
+    "doc_tests": {
+      "all": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      },
+      "default": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 0
+      }
+    },
+    "five_node_controls": {
+      "cpus": [
+        "2",
+        "2,4"
+      ],
+      "integration_executable_sha256_before_and_candidate": "5d35e0cb84d5c5ebbd29f58660109804da4e14f86bad4c44ae60c37196ccbad7",
+      "name": "actual_five_peer_tcp_observer_multichunk_image_install_reopen_and_join",
+      "nonzero_exits": 0,
+      "repeats": 24
+    },
+    "format": "pass",
+    "journal_refill_regression": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 1
+    },
+    "single_cpu_failure": "PL_OBSERVER_IMAGE leader=3 image_bytes=41469 image_base_term=6 image_base=3 expected=[(3, 2, 71), (3, 3, 72)] term=6 role=\"Follower\" last=3 committed=3 non_atomic_state_sample observed=3 structural_sample_through_image_base=true expected_exact=[true, false] truncated=false [term=3 index=1 kind=1 bytes=0 crc32c=00000000] [term=3 index=2 kind=0 bytes=40960 crc32c=f5fc0410] [term=6 index=3 kind=1 bytes=0 crc32c=00000000]"
+  },
+  "preceding_source": "c94f7c3173f08151a49fb75da3714a46fdd9d19f",
+  "public_rust_client": {
+    "executable_sha256": "5bba48a7cb5cd2392790fff51566c56b1ad2b05e395c059036be3cba3901154b",
+    "servers": {
+      "apache": {
+        "read_committed": {
+          "first_fetch_cursor": 16384,
+          "paused_buffer": true,
+          "polls": 34,
+          "seek_tail": [
+            262142,
+            262143
+          ],
+          "verified": 262144
+        },
+        "read_uncommitted": {
+          "first_fetch_cursor": 16384,
+          "paused_buffer": true,
+          "polls": 34,
+          "seek_tail": [
+            262142,
+            262143
+          ],
+          "verified": 262144
+        }
+      },
+      "rf1": {
+        "read_committed": {
+          "first_fetch_cursor": 16384,
+          "paused_buffer": true,
+          "polls": 34,
+          "seek_tail": [
+            262142,
+            262143
+          ],
+          "verified": 262144
+        },
+        "read_uncommitted": {
+          "first_fetch_cursor": 16384,
+          "paused_buffer": true,
+          "polls": 34,
+          "seek_tail": [
+            262142,
+            262143
+          ],
+          "verified": 262144
+        }
+      }
+    }
+  },
+  "release_scope": "Root client 0.2.2 preparation. The broker crate is experimental and unpublished. Publication requires exact-candidate native and packaged checks and registry authorization. Neither the broker throughput target nor full production qualification is met.",
+  "root_feature_check": {
+    "hosted_no_default_unit": {
+      "bound_ms": 80,
+      "failed": 1,
+      "observed_ms": 82.965328,
+      "passed": 2352,
+      "test": "admin::tests::flattening_many_list_reassignments_does_not_hold_the_caller"
+    },
+    "hosted_preceding_job": "https://github.com/mingley/partitionline/actions/runs/47422098571/job/145352996973",
+    "local_failures": {
+      "admin::tests::decoding_many_altered_share_offsets_does_not_hold_the_caller": "decoding altered share offsets held the caller for 87.644127ms",
+      "admin::tests::decoding_many_offset_deletes_does_not_hold_the_caller": "decoding offset deletes held the caller for 107.863062ms",
+      "consumer::tests::copying_many_rebalance_partitions_does_not_hold_the_caller": "copying rebalance partitions held the caller for 80.612669ms",
+      "consumer::tests::reading_many_assignments_does_not_hold_the_caller": "reading an assignment held the caller for 97.674994ms",
+      "consumer::tests::reading_many_commit_offsets_does_not_hold_the_caller": "reading commit offsets held the caller for 140.3674ms",
+      "group::tests::decoding_many_join_members_does_not_hold_the_caller": "decoding join members held the caller for 86.293668ms"
+    },
+    "local_no_default_command": "cargo test --locked --no-default-features --lib --test protocol_oracles --test fuzz_decode_smoke --test fetch_buffer_budget",
+    "local_no_default_results_before_cargo_stopped": {
+      "failed": 6,
+      "ignored": 0,
+      "passed": 2347
+    },
+    "same_filter_in_isolation": {
+      "binary_sha256": "ccbef687c1dfa503b0694969d4e141c39dd06e14d98feb166280baf6da02e741",
+      "return_codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "test": "admin::tests::flattening_many_list_reassignments_does_not_hold_the_caller"
+    },
+    "seven_target_isolated_controls": {
+      "binary_sha256": "ccbef687c1dfa503b0694969d4e141c39dd06e14d98feb166280baf6da02e741",
+      "cpus": "0,1",
+      "tests": {
+        "admin::tests::decoding_many_altered_share_offsets_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "admin::tests::decoding_many_offset_deletes_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "admin::tests::flattening_many_list_reassignments_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "consumer::tests::copying_many_rebalance_partitions_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "consumer::tests::reading_many_assignments_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "consumer::tests::reading_many_commit_offsets_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        },
+        "group::tests::decoding_many_join_members_does_not_hold_the_caller": {
+          "failed": 0,
+          "failure_diagnostics": [],
+          "passed": 5
+        }
+      }
+    }
+  },
+  "source": "68eb03109a0a7bcfe698b76fa941f93986df0d89"
+}
