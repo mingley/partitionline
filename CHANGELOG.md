@@ -53,7 +53,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place
   and retains shared values. Header-bearing and compressed batches continue
-  through the full decoder. No application configuration changes are needed.
+  through the full decoder. The 400-round matched comparison on RF1 with
+  single-record batches and 1 MiB pages measured 2,467,404 records/s, up
+  from 2,296,380 on the preceding build.
+  [All eight workloads, tail latency and real-client results](https://github.com/mingley/partitionline/blob/4e9ee62fa65b8e0895e48e01d9391253b5bd4856/docs/evidence/perf/fetch-delivery-20261204/README.md)
 
 - Consumers with `max.poll.records` move consecutive records from a
   partition together. Buffered polls account for delivered payload bytes by

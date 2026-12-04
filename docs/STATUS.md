@@ -9,6 +9,12 @@ single-node profile.
 
 ## Client
 
+- At `3c10f71f`, the archive-built Rust client verified all 6,400 attempts
+  in an independent comparison with its previous build. Single-record
+  1 MiB medians rose 7.45% on RF1 and 4.98% on Apache. The 64-record 1 MiB
+  Apache median fell 0.5%, within the paired interval.
+  [Workload, per-peer results and client release evidence](https://github.com/mingley/partitionline/blob/4e9ee62fa65b8e0895e48e01d9391253b5bd4856/docs/evidence/perf/fetch-delivery-20261204/README.md)
+
 - The 0.2.2 candidate verified all 240 scans in the five-reader comparison
   and all 1,600 candidate scans in a separate two-reader tail run. On RF1
   with 64-record batches and 1 MiB pages, it delivered 3,741,329 records/s.

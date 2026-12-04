@@ -14,7 +14,15 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
-Start with the 4 December verified journal readback study. It measures
+For Rust consumer selection, the current 0.2.2 archive adds single-pass
+decoding of ordinary short-key Fetch records. Its independent 6,400-scan
+comparison on fixed servers measured 2,467,404 records/s on RF1 with 1 MiB
+pages and single-record batches. The preceding build delivered 2,296,380.
+The study includes the Java and native librdkafka comparisons on both
+servers and a separate trace of the original external Python verifier.
+[Client throughput, latency tails, socket timing and commands](https://github.com/mingley/partitionline/blob/4e9ee62fa65b8e0895e48e01d9391253b5bd4856/docs/evidence/perf/fetch-delivery-20261204/README.md)
+
+The verified journal readback study measures
 previous RF1, current RF1 and Apache 4.4.0 with fixed clients, then compares
 three Rust client versions, Java and native librdkafka on each fixed broker.
 Across two broker startup orders, 12,960 measured scans verified. Current

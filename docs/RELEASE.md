@@ -49,6 +49,15 @@ record ordering, pause/resume behavior and buffer limits apply. The upgrade
 requires no API, configuration, broker or protocol-version changes.
 [Changelog](../CHANGELOG.md#022---unreleased)
 
+Ordinary read-uncommitted Fetch now uses the framed Kafka bytes directly
+for short-key records and records the batch timestamp type and leader epoch
+on delivery. An archive repeat on RF1 single-record 1 MiB pages improved
+verified throughput 7.45% over the preceding main build. Its p99 fell from
+9.02 to 7.32 ms. RF1 single-record 64 KiB p99 rose from 5.55 to 6.00 ms
+with an interval spanning a tie. Both servers and every measured client
+appear in the release comparison.
+[0.2.2 single-pass decoder, fixed-server comparisons and tails](https://github.com/mingley/partitionline/blob/4e9ee62fa65b8e0895e48e01d9391253b5bd4856/docs/evidence/perf/fetch-delivery-20261204/README.md)
+
 The 0.2.2 archive completed 240/240 matched scans on Apache and RF1.
 On the RF1 batched 1 MiB history its median reached 3,741,329 verified
 records/s. The independent 200-round comparison still found a higher

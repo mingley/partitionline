@@ -249,24 +249,24 @@ COUNT=100000 WARMUP_SECS=0 PAYLOAD_BYTES=100 ACKS=1 LINGER_MS=5 KAFKA_TOPIC=plbe
 ```
 
 Create a dedicated topic and verify its record history before comparing results.
-This local sample uses seeded 100-byte payloads, 16-byte ID keys, and no
-warmup. The benchmark guide links to a client comparison on a fixed Apache
-broker and a broker comparison with a fixed Java producer. Both reports include
-settings, tail latencies, independent readback and reproduction commands.
-The RF1 readback follow-up covers the reported scan slowdown, two larger
-four-partition workloads and the remaining 69× throughput target.
-For consumer selection, the guide compares Rust 0.2.0, tagged 0.2.1 and the
-0.2.2 candidate with Apache Java and native librdkafka on the same histories.
-It includes eight verified throughput comparisons, a 3,200-scan tail repeat
-and fixed-version broker Fetch timings.
+This local example uses seeded 100-byte payloads and 16-byte ID keys. The
+benchmark guide records acknowledgment settings, warmup, throughput, tails
+and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
-Compare Kafka brokers with the same Rust, Java, C or Python reader, or compare
-five Kafka clients on a fixed broker. On single-record 1 MiB pages, the same
-Rust reader delivered 2.00M records/s on RF1 and 1.98M on Apache. The report
-includes the paired interval, scan p99, four-partition catch-up, pinned 69×
-targets, API ranges and commands to reproduce the runs.
-[Kafka client and broker performance matrix](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+**Compare Kafka brokers.** With the same Java producer and Python verifier,
+the fresh 4,500-record scan measured 1,121,588 records/s on Partitionline RF1
+and 516,383 on Apache Kafka 4.4.0. That is 11.73× the original RF1 rate.
+The 69× target is 6,598,608. The broker matrix also covers other readers,
+Fetch sizes and four-partition catch-up.
+[Broker workloads, API versions and raw results](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+
+**Compare Kafka clients.** On RF1 with single-record batches and 1 MiB pages,
+the 0.2.2 candidate delivered 2,467,404 records/s against the preceding
+build's 2,296,380. The report compares Rust, Java and native librdkafka on
+both fixed servers, including incomplete scans and p95/p99 latency. It also
+shows how much of the external Python reader's time elapses after Fetch.
+[Client comparisons, Fetch timing and reproduction](https://github.com/mingley/partitionline/blob/4e9ee62fa65b8e0895e48e01d9391253b5bd4856/docs/evidence/perf/fetch-delivery-20261204/README.md)
 
 ## Documentation
 
