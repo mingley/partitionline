@@ -41,6 +41,15 @@ the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
 
+The client now returns successful group offset fetches as soon as their
+coordinator socket cleanup finishes. Listing all offsets moves decoded
+metadata into the result and preserves duplicate, epoch and error
+handling. Applications can use the existing
+`Admin::list_all_consumer_group_offsets` entry point. In 3,600 matched
+calls on Apache 4.4.0, including four Rust builds and Java, the candidate
+achieved 2.09–2.10× the preceding Rust release candidate's median.
+[OffsetFetch versions, exact byte checks, tail latency and native release gate](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+
 Applications using `Consumer::fetch` or group polling with
 `max.poll.records` receive buffered records more efficiently. The client
 moves consecutive records from the same partition together and charges

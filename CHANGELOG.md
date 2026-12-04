@@ -56,6 +56,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   Errors on any returned partition still fail the listing.
   Successful OffsetFetch requests also finish as soon as their coordinator
   connections have closed and their outstanding dials have been drained.
+  With 64 committed partitions on Apache Kafka 4.4.0, throughput rose
+  from 8,165 to 17,098 verified offsets/s on one Linux host. Apache's
+  Java client reached 30,059.
+  [All group sizes, peer results and tail latencies](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
 
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place

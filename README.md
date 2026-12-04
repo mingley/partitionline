@@ -240,6 +240,12 @@ those APIs. To verify a stopped broker backup before restarting it, use
 
 ## Performance
 
+For tools that inspect consumer group lag, the 0.2.2 candidate's
+`Admin::list_all_consumer_group_offsets` verified 17,098 offsets/s on a
+64-partition group. Prior main reached 8,165 and Apache's Java Admin client
+reached 30,059 on the same Kafka 4.4.0 coordinator.
+[Group Admin throughput, latency and wire requests](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+
 The repository includes produce, fetch, and latency benchmarks. For a local
 produce run:
 

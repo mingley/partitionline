@@ -9,6 +9,12 @@ single-node profile.
 
 ## Client
 
+- On Apache 4.4.0, the packaged `57fd482d` client verified all 720 of
+  its measured group-offset listings across 1, 16 and 64 partitions.
+  The median rate rose 2.09–2.10× over previous main. Java still led by
+  1.76–1.97×. Rust sent two additional requests per healthy listing.
+  [Complete client comparison and wire versions](https://github.com/mingley/partitionline/blob/6bc29ff4781d51514f88d58b322edfcc5b456301/docs/evidence/perf/admin-offset-list-20261204/README.md)
+
 - At `3c10f71f`, the archive-built Rust client verified all 6,400 attempts
   in an independent comparison with its previous build. Single-record
   1 MiB medians rose 7.45% on RF1 and 4.98% on Apache. The 64-record 1 MiB
