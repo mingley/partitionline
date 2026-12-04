@@ -3199,7 +3199,7 @@ async fn borrowed_offset_fetch_groups<'a>(
 
 async fn listed_group_offsets(
     spec: &ListConsumerGroupOffsetsSpec,
-    fetched: &[crate::protocol::group::FetchedOffsetTopic],
+    fetched: &mut [crate::protocol::group::FetchedOffsetTopic],
 ) -> Result<Vec<(crate::TopicPartition, crate::OffsetAndMetadata)>> {
     match &spec.partitions {
         None => {
@@ -11609,10 +11609,10 @@ impl Admin {
         require_stable: bool,
         timeout: Duration,
     ) -> Result<Vec<(crate::TopicPartition, crate::OffsetAndMetadata)>> {
-        let fetched = self
+        let mut fetched = self
             .fetch_consumer_group_offsets(group_id, None, require_stable, timeout)
             .await?;
-        let map = crate::group::committed_offset_map_cooperative(&fetched).await?;
+        let map = crate::group::committed_offset_map_cooperative(&mut fetched).await?;
         Ok(crate::group::committed_offset_pairs_cooperative(map).await)
     }
 
@@ -11944,13 +11944,13 @@ impl Admin {
                                 let job = jobs
                                     .get(i)
                                     .ok_or_else(|| Error::protocol("missing group spec"))?;
-                                let Some(got) = by_id.remove(&job.0) else {
+                                let Some(mut got) = by_id.remove(&job.0) else {
                                     return Err(Error::protocol(format!(
                                         "OffsetFetch response missing group {}",
                                         job.0
                                     )));
                                 };
-                                let listed = listed_group_offsets(&job.1, &got.topics).await?;
+                                let listed = listed_group_offsets(&job.1, &mut got.topics).await?;
                                 let slot = out
                                     .get_mut(i)
                                     .ok_or_else(|| Error::protocol("missing group result slot"))?;
@@ -11973,7 +11973,7 @@ impl Admin {
                         .ok_or_else(|| Error::protocol("missing group spec"))?;
                     (job.0.clone(), job.1.clone())
                 };
-                let fetched = self
+                let mut fetched = self
                     .fetch_consumer_group_offsets(
                         &group_id,
                         spec.partitions.as_deref(),
@@ -11981,7 +11981,7 @@ impl Admin {
                         deadline.remaining()?,
                     )
                     .await?;
-                let listed = listed_group_offsets(&spec, &fetched).await?;
+                let listed = listed_group_offsets(&spec, &mut fetched).await?;
                 let slot = out
                     .get_mut(i)
                     .ok_or_else(|| Error::protocol("missing group result slot"))?;
@@ -12033,13 +12033,13 @@ impl Admin {
             let job = jobs
                 .get(*i)
                 .ok_or_else(|| Error::protocol("missing group spec"))?;
-            let Some(got) = by_id.remove(&job.0) else {
+            let Some(mut got) = by_id.remove(&job.0) else {
                 return Err(Error::protocol(format!(
                     "OffsetFetch response missing group {}",
                     job.0
                 )));
             };
-            let listed = listed_group_offsets(&job.1, &got.topics).await?;
+            let listed = listed_group_offsets(&job.1, &mut got.topics).await?;
             let slot = out
                 .get_mut(*i)
                 .ok_or_else(|| Error::protocol("missing group result slot"))?;

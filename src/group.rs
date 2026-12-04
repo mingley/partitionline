@@ -7000,58 +7000,36 @@ fn insert_committed(
     Ok(())
 }
 
-async fn insert_committed_cooperative(
-    parts: &mut HashMap<i32, OffsetAndMetadata>,
-    topic: &FetchedOffsetTopic,
-) -> Result<()> {
-    let mut walked = 0usize;
-    for partition in &topic.partitions {
-        if partition.has_error() {
-            return Err(Error::broker(
-                partition.error_code,
-                format!("OffsetFetch {}-{}", topic.topic, partition.partition),
-            ));
-        }
-        let _ = parts.insert(
-            partition.partition,
-            OffsetAndMetadata::from_wire(
-                partition.offset,
-                partition.leader_epoch,
-                partition.metadata.clone(),
-            ),
-        );
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(())
-}
+type CommittedOffsetIndex<'a> = HashMap<&'a str, HashMap<i32, &'a mut FetchedOffset>>;
 
-/// One topic per entry.
-///
-/// Building a map of 2,000,000 topics held the caller for 4561ms. A topic name is still stored.
+/// Index validated rows in the decoded OffsetFetch reply. The final occurrence
+/// of a partition wins, including when a broker repeats a topic section.
 pub(crate) async fn committed_offset_map_cooperative(
-    fetched: &[FetchedOffsetTopic],
-) -> Result<HashMap<String, HashMap<i32, OffsetAndMetadata>>> {
-    let mut map: HashMap<String, HashMap<i32, OffsetAndMetadata>> = HashMap::new();
-    let mut walked = 0usize;
-    for topic in fetched {
-        if map.contains_key(topic.topic.as_str()) {
-            let parts = map
-                .get_mut(topic.topic.as_str())
-                .ok_or_else(|| Error::protocol("missing committed topic"))?;
-            insert_committed_cooperative(parts, topic).await?;
-        } else {
-            let mut parts = HashMap::new();
-            insert_committed_cooperative(&mut parts, topic).await?;
-            let _ = map.insert(topic.topic.clone(), parts);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
+    fetched: &mut [FetchedOffsetTopic],
+) -> Result<CommittedOffsetIndex<'_>> {
+    let mut map = CommittedOffsetIndex::new();
+    let mut walked = 0;
+    for (topic_index, topic) in fetched.iter_mut().enumerate() {
+        if topic_index > 0 && topic_index.is_multiple_of(1024) {
             tokio::task::yield_now().await;
+        }
+        if topic.partitions.is_empty() {
+            continue;
+        }
+        let parts = map.entry(topic.topic.as_str()).or_default();
+        for partition in &mut topic.partitions {
+            if partition.has_error() {
+                return Err(Error::broker(
+                    partition.error_code,
+                    format!("OffsetFetch {}-{}", topic.topic, partition.partition),
+                ));
+            }
+            let _previous = parts.insert(partition.partition, partition);
+            walked += 1;
+            if walked == 1024 {
+                walked = 0;
+                tokio::task::yield_now().await;
+            }
         }
     }
     Ok(map)
@@ -7200,20 +7178,19 @@ pub(crate) fn committed_offset_pairs(
 }
 
 pub(crate) async fn committed_offset_pairs_cooperative(
-    map: HashMap<String, HashMap<i32, OffsetAndMetadata>>,
+    map: CommittedOffsetIndex<'_>,
 ) -> Vec<(TopicPartition, OffsetAndMetadata)> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
-    for (mut topic, parts) in map {
-        let count = parts.len();
-        for (index, (partition, md)) in parts.into_iter().enumerate() {
-            let name = if index.saturating_add(1) == count {
-                std::mem::take(&mut topic)
-            } else {
-                topic.clone()
-            };
-            out.push((TopicPartition::new(name, partition), md));
-            walked = walked.saturating_add(1);
+    let mut walked = 0;
+    for (topic, parts) in map {
+        for (partition, row) in parts {
+            let metadata = OffsetAndMetadata::from_wire(
+                row.offset,
+                row.leader_epoch,
+                std::mem::take(&mut row.metadata),
+            );
+            out.push((TopicPartition::new(topic, partition), metadata));
+            walked += 1;
             if walked == 2 * 1024 {
                 walked = 0;
                 tokio::task::yield_now().await;
@@ -9091,16 +9068,6 @@ mod tests {
         );
     }
 
-    fn offset_map(count: i32) -> HashMap<String, HashMap<i32, OffsetAndMetadata>> {
-        let mut parts = HashMap::new();
-        for index in 0..count {
-            let _ = parts.insert(index, OffsetAndMetadata::new(i64::from(index)));
-        }
-        let mut map = HashMap::new();
-        let _ = map.insert("orders".to_string(), parts);
-        map
-    }
-
     fn fetched_orders(count: i32) -> crate::protocol::group::FetchedOffsetTopic {
         use crate::protocol::group::{FetchedOffset, FetchedOffsetTopic};
         FetchedOffsetTopic {
@@ -9390,10 +9357,10 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn building_a_large_offset_map_does_not_hold_the_caller() {
         // 1_500_000 offsets: inserting them held the caller 792ms.
-        let fetched = [fetched_orders(1_500_000)];
+        let mut fetched = [fetched_orders(1_500_000)];
         let started = std::time::Instant::now();
         tokio::select! {
-            _ = committed_offset_map_cooperative(&fetched) => {}
+            _ = committed_offset_map_cooperative(&mut fetched) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         let elapsed = started.elapsed();
@@ -9406,7 +9373,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn building_many_offset_topics_does_not_hold_the_caller() {
         use crate::protocol::group::{FetchedOffset, FetchedOffsetTopic};
-        let fetched: Vec<FetchedOffsetTopic> = (0..2_000_000)
+        let mut fetched: Vec<FetchedOffsetTopic> = (0..2_000_000)
             .map(|index| FetchedOffsetTopic {
                 topic: format!("topic-{index}"),
                 partitions: vec![FetchedOffset {
@@ -9420,7 +9387,7 @@ mod tests {
             .collect();
         let started = std::time::Instant::now();
         tokio::select! {
-            _ = committed_offset_map_cooperative(&fetched) => {}
+            _ = committed_offset_map_cooperative(&mut fetched) => {}
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
         assert!(
@@ -9428,7 +9395,7 @@ mod tests {
             "building committed offsets for many topics held the caller for {:?}",
             started.elapsed()
         );
-        let sample = [
+        let mut sample = [
             FetchedOffsetTopic {
                 topic: "orders".into(),
                 partitions: vec![FetchedOffset {
@@ -9460,7 +9427,7 @@ mod tests {
                 }],
             },
         ];
-        let map = committed_offset_map_cooperative(&sample).await.unwrap();
+        let map = committed_offset_map_cooperative(&mut sample).await.unwrap();
         assert_eq!(
             map.get("orders")
                 .and_then(|parts| parts.get(&0))
@@ -9502,9 +9469,11 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn cooperative_offset_map_matches_one_shot() {
-        let fetched = [fetched_orders(3)];
+        let mut fetched = [fetched_orders(3)];
         let one = committed_offset_map(&fetched).unwrap();
-        let two = committed_offset_map_cooperative(&fetched).await.unwrap();
+        let two = committed_offset_map_cooperative(&mut fetched)
+            .await
+            .unwrap();
         assert_eq!(
             one.get("orders")
                 .and_then(|parts| parts.get(&1))
@@ -9542,7 +9511,10 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn pairing_many_committed_offsets_does_not_hold_the_caller() {
         // 1_500_000 offsets: cloning the topic name held the caller 241ms.
-        let map = offset_map(1_500_000);
+        let mut fetched = [fetched_orders(1_500_000)];
+        let map = committed_offset_map_cooperative(&mut fetched)
+            .await
+            .unwrap();
         let elapsed = {
             let mut work = std::pin::pin!(committed_offset_pairs_cooperative(map));
             let started = std::time::Instant::now();
@@ -9570,19 +9542,37 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn cooperative_committed_pairs_match_one_shot() {
-        let one = committed_offset_pairs(offset_map(3));
-        let two = committed_offset_pairs_cooperative(offset_map(3)).await;
-        let mut one_keys: Vec<_> = one
-            .iter()
-            .map(|(tp, md)| (tp.topic.clone(), tp.partition, md.offset))
-            .collect();
-        let mut two_keys: Vec<_> = two
-            .iter()
-            .map(|(tp, md)| (tp.topic.clone(), tp.partition, md.offset))
-            .collect();
-        one_keys.sort();
-        two_keys.sort();
-        assert_eq!(one_keys, two_keys);
+        let mut fetched = [
+            fetched_orders(3),
+            FetchedOffsetTopic {
+                topic: "empty".into(),
+                partitions: Vec::new(),
+            },
+            FetchedOffsetTopic {
+                topic: "orders".into(),
+                partitions: vec![
+                    FetchedOffset::partition_data(1, 17, None, "earlier", 0),
+                    FetchedOffset::partition_data(1, 22, Some(0), "new metadata", 0),
+                ],
+            },
+        ];
+        let metadata_ptr = fetched[2].partitions[1].metadata.as_ptr();
+        let mut expected = committed_offset_pairs(committed_offset_map(&fetched).unwrap());
+        let index = committed_offset_map_cooperative(&mut fetched)
+            .await
+            .unwrap();
+        let mut actual = committed_offset_pairs_cooperative(index).await;
+        expected.sort_by_key(|(tp, _)| tp.partition);
+        actual.sort_by_key(|(tp, _)| tp.partition);
+        assert_eq!(expected, actual);
+        assert_eq!(actual[1].1.metadata.as_ptr(), metadata_ptr);
+
+        // An error on an earlier occurrence still fails the whole listing.
+        fetched[0].partitions[1].error_code = 3;
+        let error = committed_offset_map_cooperative(&mut fetched)
+            .await
+            .unwrap_err();
+        assert_eq!(error.broker_code(), Some(3));
     }
 
     #[tokio::test(flavor = "current_thread")]

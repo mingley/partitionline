@@ -50,6 +50,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Listing all committed offsets for a consumer group indexes references to
+  decoded partitions and moves the selected metadata strings into the result.
+  Repeated topic and partition entries retain the last offset and epoch.
+  Errors on any returned partition still fail the listing.
+
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place
   and retains shared values. Header-bearing and compressed batches continue

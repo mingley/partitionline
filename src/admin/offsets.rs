@@ -243,7 +243,7 @@ impl Admin {
             } else {
                 super::listed_group_offsets(
                     spec,
-                    &returned
+                    &mut returned
                         .remove(id)
                         .ok_or_else(|| Error::protocol("missing named group offset response"))?,
                 )
