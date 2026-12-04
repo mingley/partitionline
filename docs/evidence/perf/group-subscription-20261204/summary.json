@@ -1,0 +1,827 @@
+{
+  "builds": {
+    "before": {
+      "executables": {
+        "encode": "75503dd7dc20aeb645cd176ee93e8f10917e692ea9335801c19947dee97c0d73"
+      },
+      "source": {
+        "git": {
+          "sha1": "d3a496a9a990b3dc0240c3f707e7b07251b36ed9"
+        },
+        "path_in_vcs": ""
+      },
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+      "lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8"
+    },
+    "pilot": {
+      "executables": {
+        "encode": "e033446e8e88a0bd78a5a5a43ea5b79ea67a9b117de9acadce24c9e2041a006a"
+      },
+      "source": {
+        "git": {
+          "sha1": "eb04eabad10ed9608ba51e7edf03a98c03175589"
+        },
+        "path_in_vcs": ""
+      },
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+      "lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8"
+    },
+    "final": {
+      "executables": {
+        "encode": "61db7e9169b7dc5737a1de95bfa8de7f203764e3ecfa1a41afedc4cfaffdc354",
+        "live": "84950d9f3dd8eadd8ab6c4be4f84703612324d36362bf58570b86f10fd38fa91"
+      },
+      "source": {
+        "git": {
+          "sha1": "61ef9753856f7346468b68f24130bc327cffe574"
+        },
+        "path_in_vcs": ""
+      },
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+      "lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8"
+    },
+    "before_live": {
+      "executables": {
+        "live": "631fb018cd50b66b1d233f05e575adaeb61dcee56732b61b8e641223aa8af8ba"
+      },
+      "source": {
+        "git": {
+          "sha1": "d3a496a9a990b3dc0240c3f707e7b07251b36ed9"
+        },
+        "path_in_vcs": ""
+      },
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+      "lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8"
+    },
+    "java": {
+      "encode": "484a1099490ee7eca3175047eb2df0d38c364ba916dcc1ea691c59502cc06492",
+      "live": "e79ab7fe4dd49f8434433adc2f2c45e324c9640c1ef508abfcb198e375367218",
+      "client_jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+    },
+    "archives": {
+      "before": "a2255a418ca7b7f25a4e43ac5870a6260eac36f41eeeeb66dfce662851c3a381",
+      "pilot": "76183db48d962d4f7ded8bacd81171e5b12a8c98f80559fb25c188e3237ac207",
+      "final": "11032224da4a7f0a3a37023fcca122c6f76d078a2dffc170dce83f008e8cf4af"
+    }
+  },
+  "fixtures": {
+    "duplicates": {
+      "bytes": 131738,
+      "sha256": "e97c0adf4f1a2e28c6d7287f756c6900e0478e533a176c0e14fcc373889774d2"
+    },
+    "grouped": {
+      "bytes": 263450,
+      "sha256": "4820819e0b7d89b96ffb24559d83ad4a20533e4060a1ea3ee4edf496b44fd35d"
+    },
+    "one-topic": {
+      "bytes": 262190,
+      "sha256": "5fbddb3b400b972c3348c7aaa6738c2fe44a9a9a576544ba1d54a1f3f36c0f50"
+    },
+    "reverse": {
+      "bytes": 263450,
+      "sha256": "4820819e0b7d89b96ffb24559d83ad4a20533e4060a1ea3ee4edf496b44fd35d"
+    },
+    "shuffled": {
+      "bytes": 263450,
+      "sha256": "4820819e0b7d89b96ffb24559d83ad4a20533e4060a1ea3ee4edf496b44fd35d"
+    },
+    "small": {
+      "bytes": 130,
+      "sha256": "8bc22735991c1ef92c4a397d8d82edf76d8640927cb8fcce62248108b1ad202e"
+    },
+    "wide": {
+      "bytes": 786458,
+      "sha256": "b8b5cf733ac7c3ee4e1d028f147aaf0e58375e2e1bf02b222942ff0164d12deb"
+    }
+  },
+  "cases": {
+    "small": {
+      "pin_entries_s": 26294610,
+      "target_entries_s": 1814328078,
+      "pilot": {
+        "before": {
+          "entries_s": 25764895,
+          "calls": 4096,
+          "p50_us": 0.64,
+          "p95_us": 1.464,
+          "p99_us": 15.584
+        },
+        "candidate": {
+          "entries_s": 25764895,
+          "calls": 4096,
+          "p50_us": 0.631,
+          "p95_us": 1.452,
+          "p99_us": 12.472
+        },
+        "copy": {
+          "entries_s": 25974026,
+          "calls": 4096,
+          "p50_us": 0.631,
+          "p95_us": 1.524,
+          "p99_us": 12.179
+        },
+        "java": {
+          "entries_s": 16056197,
+          "calls": 4096,
+          "p50_us": 1.001,
+          "p95_us": 3.33,
+          "p99_us": 24.477
+        },
+        "over_before": [
+          1.0,
+          0.984,
+          1.0162
+        ],
+        "over_copy": [
+          0.9919,
+          0.9764,
+          1.0081
+        ],
+        "over_java": [
+          1.6047,
+          1.5796,
+          1.625
+        ],
+        "over_pin": 0.9799,
+        "remaining": 70.4186
+      },
+      "final": {
+        "before": {
+          "entries_s": 25366631,
+          "calls": 4096,
+          "p50_us": 0.641,
+          "p95_us": 1.422,
+          "p99_us": 14.963
+        },
+        "candidate": {
+          "entries_s": 24960998,
+          "calls": 4096,
+          "p50_us": 0.651,
+          "p95_us": 1.484,
+          "p99_us": 13.28
+        },
+        "copy": {
+          "entries_s": 24399546,
+          "calls": 4096,
+          "p50_us": 0.661,
+          "p95_us": 1.454,
+          "p99_us": 13.609
+        },
+        "java": {
+          "entries_s": 16293279,
+          "calls": 4096,
+          "p50_us": 0.991,
+          "p95_us": 5.511,
+          "p99_us": 24.727
+        },
+        "over_before": [
+          0.984,
+          0.969,
+          1.0
+        ],
+        "over_copy": [
+          1.023,
+          1.0077,
+          1.0393
+        ],
+        "over_java": [
+          1.532,
+          1.5201,
+          1.5527
+        ],
+        "over_pin": 0.9493,
+        "remaining": 72.6865
+      }
+    },
+    "one-topic": {
+      "pin_entries_s": 45866550,
+      "target_entries_s": 3164791919,
+      "pilot": {
+        "before": {
+          "entries_s": 42554042,
+          "calls": 128,
+          "p50_us": 1540.069,
+          "p95_us": 3164.232,
+          "p99_us": 7401.252
+        },
+        "candidate": {
+          "entries_s": 79406882,
+          "calls": 128,
+          "p50_us": 825.319,
+          "p95_us": 2533.545,
+          "p99_us": 8217.871
+        },
+        "copy": {
+          "entries_s": 81355719,
+          "calls": 128,
+          "p50_us": 805.549,
+          "p95_us": 1670.524,
+          "p99_us": 5040.074
+        },
+        "java": {
+          "entries_s": 56588269,
+          "calls": 128,
+          "p50_us": 1158.121,
+          "p95_us": 2398.698,
+          "p99_us": 6358.081
+        },
+        "over_before": [
+          1.866,
+          1.824,
+          1.9075
+        ],
+        "over_copy": [
+          0.976,
+          0.956,
+          1.0008
+        ],
+        "over_java": [
+          1.4032,
+          1.3732,
+          1.4425
+        ],
+        "over_pin": 1.7313,
+        "remaining": 39.8554
+      },
+      "final": {
+        "before": {
+          "entries_s": 43395662,
+          "calls": 128,
+          "p50_us": 1510.197,
+          "p95_us": 3209.364,
+          "p99_us": 7691.317
+        },
+        "candidate": {
+          "entries_s": 82225897,
+          "calls": 128,
+          "p50_us": 797.024,
+          "p95_us": 2521.879,
+          "p99_us": 6707.27
+        },
+        "copy": {
+          "entries_s": 82436166,
+          "calls": 128,
+          "p50_us": 794.991,
+          "p95_us": 2704.306,
+          "p99_us": 6735.481
+        },
+        "java": {
+          "entries_s": 56301270,
+          "calls": 128,
+          "p50_us": 1164.024,
+          "p95_us": 3427.449,
+          "p99_us": 6485.573
+        },
+        "over_before": [
+          1.8948,
+          1.8681,
+          1.9294
+        ],
+        "over_copy": [
+          0.9974,
+          0.9812,
+          1.0143
+        ],
+        "over_java": [
+          1.4605,
+          1.4369,
+          1.4953
+        ],
+        "over_pin": 1.7927,
+        "remaining": 38.489
+      }
+    },
+    "reverse": {
+      "pin_entries_s": 47952999,
+      "target_entries_s": 3308756954,
+      "pilot": {
+        "before": {
+          "entries_s": 46542223,
+          "calls": 128,
+          "p50_us": 1408.116,
+          "p95_us": 2165.793,
+          "p99_us": 5553.284
+        },
+        "candidate": {
+          "entries_s": 40187579,
+          "calls": 128,
+          "p50_us": 1630.753,
+          "p95_us": 2434.309,
+          "p99_us": 6127.267
+        },
+        "copy": {
+          "entries_s": 40958677,
+          "calls": 128,
+          "p50_us": 1600.052,
+          "p95_us": 2311.05,
+          "p99_us": 4649.289
+        },
+        "java": {
+          "entries_s": 52104023,
+          "calls": 128,
+          "p50_us": 1257.794,
+          "p95_us": 1916.097,
+          "p99_us": 3113.576
+        },
+        "over_before": [
+          0.8635,
+          0.8447,
+          0.8896
+        ],
+        "over_copy": [
+          0.9812,
+          0.9649,
+          1.0095
+        ],
+        "over_java": [
+          0.7713,
+          0.7548,
+          0.791
+        ],
+        "over_pin": 0.8381,
+        "remaining": 82.3328
+      },
+      "final": {
+        "before": {
+          "entries_s": 46339723,
+          "calls": 128,
+          "p50_us": 1414.251,
+          "p95_us": 2813.66,
+          "p99_us": 5434.211
+        },
+        "candidate": {
+          "entries_s": 68101415,
+          "calls": 128,
+          "p50_us": 962.33,
+          "p95_us": 1912.696,
+          "p99_us": 5672.961
+        },
+        "copy": {
+          "entries_s": 67957038,
+          "calls": 128,
+          "p50_us": 964.374,
+          "p95_us": 1749.03,
+          "p99_us": 6295.508
+        },
+        "java": {
+          "entries_s": 52322711,
+          "calls": 128,
+          "p50_us": 1252.534,
+          "p95_us": 2526.721,
+          "p99_us": 8544.375
+        },
+        "over_before": [
+          1.4696,
+          1.4498,
+          1.4892
+        ],
+        "over_copy": [
+          1.0021,
+          0.9876,
+          1.0205
+        ],
+        "over_java": [
+          1.3016,
+          1.2841,
+          1.3231
+        ],
+        "over_pin": 1.4202,
+        "remaining": 48.5857
+      }
+    },
+    "grouped": {
+      "pin_entries_s": 49400148,
+      "target_entries_s": 3408610221,
+      "pilot": {
+        "before": {
+          "entries_s": 47855020,
+          "calls": 128,
+          "p50_us": 1369.473,
+          "p95_us": 1910.463,
+          "p99_us": 4628.951
+        },
+        "candidate": {
+          "entries_s": 85704833,
+          "calls": 128,
+          "p50_us": 764.671,
+          "p95_us": 1192.456,
+          "p99_us": 5210.134
+        },
+        "copy": {
+          "entries_s": 87397351,
+          "calls": 128,
+          "p50_us": 749.863,
+          "p95_us": 1212.292,
+          "p99_us": 2463.23
+        },
+        "java": {
+          "entries_s": 54771457,
+          "calls": 128,
+          "p50_us": 1196.536,
+          "p95_us": 2050.478,
+          "p99_us": 4838.386
+        },
+        "over_before": [
+          1.7909,
+          1.7621,
+          1.8206
+        ],
+        "over_copy": [
+          0.9806,
+          0.9648,
+          0.9966
+        ],
+        "over_java": [
+          1.5648,
+          1.5443,
+          1.5958
+        ],
+        "over_pin": 1.7349,
+        "remaining": 39.7715
+      },
+      "final": {
+        "before": {
+          "entries_s": 48633719,
+          "calls": 128,
+          "p50_us": 1347.55,
+          "p95_us": 2466.37,
+          "p99_us": 5391.689
+        },
+        "candidate": {
+          "entries_s": 85692019,
+          "calls": 128,
+          "p50_us": 764.785,
+          "p95_us": 1792.32,
+          "p99_us": 5191.914
+        },
+        "copy": {
+          "entries_s": 86492085,
+          "calls": 128,
+          "p50_us": 757.711,
+          "p95_us": 2298.489,
+          "p99_us": 4485.754
+        },
+        "java": {
+          "entries_s": 54152003,
+          "calls": 128,
+          "p50_us": 1210.224,
+          "p95_us": 2776.934,
+          "p99_us": 7127.662
+        },
+        "over_before": [
+          1.762,
+          1.7358,
+          1.7914
+        ],
+        "over_copy": [
+          0.9907,
+          0.9797,
+          1.0026
+        ],
+        "over_java": [
+          1.5824,
+          1.557,
+          1.6019
+        ],
+        "over_pin": 1.7347,
+        "remaining": 39.7775
+      }
+    },
+    "shuffled": {
+      "pin_entries_s": 8359170,
+      "target_entries_s": 576782726,
+      "pilot": {
+        "before": {
+          "entries_s": 8158736,
+          "calls": 128,
+          "p50_us": 8032.618,
+          "p95_us": 9616.229,
+          "p99_us": 18047.971
+        },
+        "candidate": {
+          "entries_s": 7993918,
+          "calls": 128,
+          "p50_us": 8198.233,
+          "p95_us": 9646.213,
+          "p99_us": 16859.078
+        },
+        "copy": {
+          "entries_s": 8046318,
+          "calls": 128,
+          "p50_us": 8144.843,
+          "p95_us": 9598.577,
+          "p99_us": 15639.632
+        },
+        "java": {
+          "entries_s": 5002480,
+          "calls": 128,
+          "p50_us": 13100.716,
+          "p95_us": 16487.73,
+          "p99_us": 21057.568
+        },
+        "over_before": [
+          0.9798,
+          0.9674,
+          0.9923
+        ],
+        "over_copy": [
+          0.9935,
+          0.9796,
+          1.0056
+        ],
+        "over_java": [
+          1.598,
+          1.5755,
+          1.6179
+        ],
+        "over_pin": 0.9563,
+        "remaining": 72.1527
+      },
+      "final": {
+        "before": {
+          "entries_s": 8149517,
+          "calls": 128,
+          "p50_us": 8041.704,
+          "p95_us": 10667.549,
+          "p99_us": 12915.314
+        },
+        "candidate": {
+          "entries_s": 8036153,
+          "calls": 128,
+          "p50_us": 8155.15,
+          "p95_us": 10833.365,
+          "p99_us": 21469.31
+        },
+        "copy": {
+          "entries_s": 8091469,
+          "calls": 128,
+          "p50_us": 8099.396,
+          "p95_us": 10855.581,
+          "p99_us": 18974.266
+        },
+        "java": {
+          "entries_s": 4987372,
+          "calls": 128,
+          "p50_us": 13140.389,
+          "p95_us": 16296.4,
+          "p99_us": 46860.524
+        },
+        "over_before": [
+          0.9861,
+          0.973,
+          0.9977
+        ],
+        "over_copy": [
+          0.9932,
+          0.9825,
+          1.0076
+        ],
+        "over_java": [
+          1.6113,
+          1.5852,
+          1.627
+        ],
+        "over_pin": 0.9614,
+        "remaining": 71.7735
+      }
+    },
+    "duplicates": {
+      "pin_entries_s": 10220339,
+      "target_entries_s": 705203416,
+      "pilot": {
+        "before": {
+          "entries_s": 9873304,
+          "calls": 128,
+          "p50_us": 3318.849,
+          "p95_us": 4206.639,
+          "p99_us": 13690.996
+        },
+        "candidate": {
+          "entries_s": 9712801,
+          "calls": 128,
+          "p50_us": 3373.697,
+          "p95_us": 4217.801,
+          "p99_us": 9096.499
+        },
+        "copy": {
+          "entries_s": 9650958,
+          "calls": 128,
+          "p50_us": 3395.311,
+          "p95_us": 4007.235,
+          "p99_us": 8832.455
+        },
+        "java": {
+          "entries_s": 5113929,
+          "calls": 128,
+          "p50_us": 6407.598,
+          "p95_us": 8843.555,
+          "p99_us": 15797.418
+        },
+        "over_before": [
+          0.9837,
+          0.9676,
+          0.9966
+        ],
+        "over_copy": [
+          1.0064,
+          0.9857,
+          1.0172
+        ],
+        "over_java": [
+          1.8993,
+          1.8706,
+          1.9303
+        ],
+        "over_pin": 0.9503,
+        "remaining": 72.6056
+      },
+      "final": {
+        "before": {
+          "entries_s": 9910156,
+          "calls": 128,
+          "p50_us": 3306.509,
+          "p95_us": 4332.265,
+          "p99_us": 17535.817
+        },
+        "candidate": {
+          "entries_s": 9912861,
+          "calls": 128,
+          "p50_us": 3305.606,
+          "p95_us": 4064.852,
+          "p99_us": 11292.36
+        },
+        "copy": {
+          "entries_s": 9928078,
+          "calls": 128,
+          "p50_us": 3300.539,
+          "p95_us": 5028.054,
+          "p99_us": 13055.524
+        },
+        "java": {
+          "entries_s": 5125612,
+          "calls": 128,
+          "p50_us": 6392.995,
+          "p95_us": 9110.621,
+          "p99_us": 23939.354
+        },
+        "over_before": [
+          1.0003,
+          0.9822,
+          1.0094
+        ],
+        "over_copy": [
+          0.9985,
+          0.9829,
+          1.0092
+        ],
+        "over_java": [
+          1.934,
+          1.9005,
+          1.9575
+        ],
+        "over_pin": 0.9699,
+        "remaining": 71.1403
+      }
+    },
+    "wide": {
+      "pin_entries_s": 5225351,
+      "target_entries_s": 360549209,
+      "pilot": {
+        "before": {
+          "entries_s": 5231249,
+          "calls": 128,
+          "p50_us": 6263.94,
+          "p95_us": 7880.091,
+          "p99_us": 20568.568
+        },
+        "candidate": {
+          "entries_s": 5129099,
+          "calls": 128,
+          "p50_us": 6388.646,
+          "p95_us": 8798.369,
+          "p99_us": 17707.8
+        },
+        "copy": {
+          "entries_s": 5249979,
+          "calls": 128,
+          "p50_us": 6241.56,
+          "p95_us": 7627.984,
+          "p99_us": 10666.313
+        },
+        "java": {
+          "entries_s": 1942412,
+          "calls": 128,
+          "p50_us": 16869.758,
+          "p95_us": 22782.306,
+          "p99_us": 40807.44
+        },
+        "over_before": [
+          0.9805,
+          0.9626,
+          0.9984
+        ],
+        "over_copy": [
+          0.977,
+          0.9586,
+          0.9931
+        ],
+        "over_java": [
+          2.6406,
+          2.5947,
+          2.6874
+        ],
+        "over_pin": 0.9816,
+        "remaining": 70.2948
+      },
+      "final": {
+        "before": {
+          "entries_s": 5243431,
+          "calls": 128,
+          "p50_us": 6249.343,
+          "p95_us": 11609.802,
+          "p99_us": 24300.748
+        },
+        "candidate": {
+          "entries_s": 5356283,
+          "calls": 128,
+          "p50_us": 6117.718,
+          "p95_us": 10489.043,
+          "p99_us": 15430.267
+        },
+        "copy": {
+          "entries_s": 5326457,
+          "calls": 128,
+          "p50_us": 6151.932,
+          "p95_us": 12509.837,
+          "p99_us": 19704.16
+        },
+        "java": {
+          "entries_s": 1941833,
+          "calls": 128,
+          "p50_us": 16874.778,
+          "p95_us": 30219.794,
+          "p99_us": 58710.252
+        },
+        "over_before": [
+          1.0215,
+          1.0062,
+          1.0343
+        ],
+        "over_copy": [
+          1.0056,
+          0.9904,
+          1.0213
+        ],
+        "over_java": [
+          2.7584,
+          2.7243,
+          2.795
+        ],
+        "over_pin": 1.0251,
+        "remaining": 67.3133
+      }
+    }
+  },
+  "controls": {
+    "pilot": {
+      "cpu_by_phase": [
+        0,
+        3,
+        0,
+        3
+      ],
+      "rounds_per_phase": 32,
+      "warmup_rounds_per_phase": 16,
+      "before_only_cpu": [
+        0,
+        3
+      ],
+      "before_only_rounds_per_phase": 32,
+      "before_only_warmups_per_phase": 12,
+      "kernel": "6.18.64",
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "cpu_quota": "400000 100000",
+      "java_runtime": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)"
+    },
+    "final": {
+      "cpu_by_phase": [
+        0,
+        3,
+        0,
+        3
+      ],
+      "rounds_per_phase": 32,
+      "warmup_rounds_per_phase": 16,
+      "before_only_cpu": [
+        0,
+        3
+      ],
+      "before_only_rounds_per_phase": 32,
+      "before_only_warmups_per_phase": 12,
+      "kernel": "6.18.64",
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "cpu_quota": "400000 100000",
+      "java_runtime": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)"
+    }
+  }
+}

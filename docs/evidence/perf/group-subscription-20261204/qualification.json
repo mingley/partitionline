@@ -1,0 +1,457 @@
+{
+  "measured_client": "61ef9753856f7346468b68f24130bc327cffe574",
+  "preceding_client": "d3a496a9a990b3dc0240c3f707e7b07251b36ed9",
+  "commands": [
+    "cargo fmt --all --check",
+    "cargo test --locked --no-default-features --lib --test protocol_oracles --test fuzz_decode_smoke --test fetch_buffer_budget",
+    "taskset -c 3 cargo test --locked --no-default-features --lib -- --test-threads=1",
+    "taskset -c 1 cargo test --locked --no-default-features --test protocol_oracles --test fuzz_decode_smoke --test fetch_buffer_budget"
+  ],
+  "full_no_default_runs": [
+    {
+      "log": "full-no-default.log",
+      "sha256": "56bd5e5a24aa36d31d28a226434e78f6f191d1c58a62c5270d5acd2333059879",
+      "outcome": [
+        "FAILED. 2350 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 397.19s"
+      ],
+      "failed": [
+        "admin::tests::decoding_many_altered_configs_does_not_hold_the_caller",
+        "admin::tests::decoding_many_listed_groups_does_not_hold_the_caller",
+        "admin::tests::flattening_many_list_reassignments_does_not_hold_the_caller",
+        "consumer::tests::prepending_many_pending_runs_does_not_hold_the_caller"
+      ],
+      "diagnostics": [
+        {
+          "test": "admin::tests::decoding_many_altered_configs_does_not_hold_the_caller",
+          "elapsed": "decoding altered configs held the caller for 99.00437ms"
+        },
+        {
+          "test": "admin::tests::decoding_many_listed_groups_does_not_hold_the_caller",
+          "elapsed": "decoding listed groups held the caller for 142.828132ms"
+        },
+        {
+          "test": "admin::tests::flattening_many_list_reassignments_does_not_hold_the_caller",
+          "elapsed": "flattening list reassignments held the caller for 118.610541ms"
+        },
+        {
+          "test": "consumer::tests::prepending_many_pending_runs_does_not_hold_the_caller",
+          "elapsed": "prepending pending runs held the caller for 126.133305ms"
+        }
+      ]
+    },
+    {
+      "log": "full-isolated.log",
+      "sha256": "6e99a6e0280609e2d506c53152d20d60a14606a4ce0649f6a93f2084098ea9c0",
+      "outcome": [
+        "FAILED. 2353 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 374.12s"
+      ],
+      "failed": [
+        "consumer::tests::pausing_many_partitions_does_not_hold_the_caller"
+      ],
+      "diagnostics": [
+        {
+          "test": "consumer::tests::pausing_many_partitions_does_not_hold_the_caller",
+          "elapsed": "resuming partitions held the caller for 133.192238ms"
+        }
+      ]
+    }
+  ],
+  "protocol_fuzz_fetch_budget": [
+    "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s",
+    "ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s",
+    "ok. 39 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.26s"
+  ],
+  "isolated_unchanged_group_test": {
+    "runs": 24,
+    "failures": []
+  },
+  "isolated_other_full_suite_failures": {
+    "raw": "qualification/unrelated-unit-replays.json",
+    "attempts": 80,
+    "failed": 0
+  },
+  "negative_controls": {
+    "changed_executable": "candidate or duplicate identity mismatch",
+    "missing_trial": "unbalanced schedule or missing calls",
+    "missing_owned_partition": "incomplete owned partitions, bytes or committed offsets",
+    "rust_changed_rack_byte": "Error: \"synchronous wire mismatch\"",
+    "java_changed_rack_byte": "Exception in thread \"main\" java.io.IOException: wire mismatch: small"
+  },
+  "registry": {
+    "url": "https://crates.io/api/v1/crates/partitionline",
+    "observed_utc": "2026-12-04T23:03:01.314606+00:00",
+    "max_version": "0.2.0",
+    "versions": [
+      [
+        "0.2.0",
+        false
+      ],
+      [
+        "0.1.0",
+        false
+      ]
+    ]
+  },
+  "open_issues": 0,
+  "open_dependency_prs": [
+    {
+      "number": 126,
+      "head": "7b0d3b848373e80cd567c68f78f3666af404a50b",
+      "red_jobs": [
+        "macos-arm64 (stable)"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 126,
+          "id": 136036782999,
+          "failed": [
+            "test offsets::tests::validating_many_commits_does_not_hold_the_caller ... FAILED",
+            "validating offset commits held the caller for 87.933459ms",
+            "test result: FAILED. 2337 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 366.98s"
+          ]
+        }
+      ]
+    },
+    {
+      "number": 125,
+      "head": "7d475a973d5fc8981148f105ebaf26ce9f7d8351",
+      "red_jobs": [
+        "broker (stable)",
+        "windows (stable)"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 125,
+          "id": 144789626227,
+          "failed": [
+            "test raft::runtime::ownership_tests::expired_outer_budget_cannot_admit_a_genuine_leader_write ... FAILED",
+            "test result: FAILED. 551 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 15.24s"
+          ]
+        },
+        {
+          "pr": 125,
+          "id": 144789626294,
+          "failed": [
+            "test multi_bootstrap_send_offsets_reuses_known_handshakes ... FAILED",
+            "test result: FAILED. 44 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.80s"
+          ]
+        }
+      ]
+    },
+    {
+      "number": 123,
+      "head": "c0cf88a670b3e59f59f000c1d6bff8db60ef79e5",
+      "red_jobs": [
+        "macos-arm64 (stable)",
+        "windows (stable)"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 123,
+          "id": 132720127732,
+          "failed": [
+            "test admin::tests::grouping_many_replica_dirs_does_not_hold_the_caller ... FAILED",
+            "grouping replica directories held the caller for 136.179458ms",
+            "test result: FAILED. 2327 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 328.54s"
+          ]
+        },
+        {
+          "pr": 123,
+          "id": 132720127420,
+          "failed": [
+            "test verifiable_consumer_autocommit_has_no_manual_commit_events ... FAILED",
+            "test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.64s"
+          ]
+        }
+      ]
+    },
+    {
+      "number": 118,
+      "head": "65614de40ce7263f17b838809aea26607a258b39",
+      "red_jobs": [
+        "test (stable)",
+        "macos-arm64 (stable)",
+        "windows (stable)",
+        "alloc-budget",
+        "features"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 118,
+          "id": 131710298762,
+          "failed": [
+            "decoding deleted acls held the caller for 107.413309ms",
+            "decoding share group members held the caller for 80.330697ms",
+            "decoding transactions held the caller for 83.452536ms",
+            "recording election topics held the caller for 97.697915ms",
+            "rebalancing sticky members held the caller for 88.081345ms",
+            "shelling produce partitions held the caller for 127.162776ms",
+            "grouping acl resources held the caller for 111.020558ms",
+            "test result: FAILED. 2320 passed; 8 failed; 0 ignored; 0 measured; 0 filtered out; finished in 151.32s"
+          ]
+        },
+        {
+          "pr": 118,
+          "id": 131710298652,
+          "failed": [
+            "test protocol::acl::tests::grouping_many_acl_resources_does_not_hold_the_caller ... FAILED",
+            "indexing metadata names held the caller for 112.221875ms",
+            "grouping preferred partitions held the caller for 112.33425ms; dropping stale ones held it for 31.95775ms",
+            "listing topic partitions held the caller for 85.974708ms",
+            "cloning topic ids held the caller for 113.203584ms",
+            "a ready idle flood held the caller for 123.651542ms",
+            "grouping acl resources held the caller for 87.050958ms",
+            "test result: FAILED. 2318 passed; 10 failed; 0 ignored; 0 measured; 0 filtered out; finished in 146.20s"
+          ]
+        },
+        {
+          "pr": 118,
+          "id": 131710298934,
+          "failed": [
+            "test protocol::api::tests::decoding_many_produce_ack_topics_does_not_hold_the_caller ... FAILED",
+            "test share::tests::grouping_many_share_ack_topics_does_not_hold_the_caller ... FAILED",
+            "decoding share group members held the caller for 101.4554ms",
+            "retaining pending runs held the caller for 93.1024ms",
+            "grouping acl resources held the caller for 115.6665ms",
+            "decoding produce ack topics held the caller for 98.008ms",
+            "grouping share acknowledgement topics held the caller for 84.2188ms",
+            "test result: FAILED. 2323 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 144.72s"
+          ]
+        }
+      ]
+    },
+    {
+      "number": 117,
+      "head": "def603b46a4d8cf845d5aa07eabcffd3c872e216",
+      "red_jobs": [
+        "broker (stable)"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 117,
+          "id": 132731978311,
+          "failed": [
+            "test raft::runtime::tests::actual_five_peer_tcp_observer_multichunk_image_install_reopen_and_join ... FAILED",
+            "Error: \"commit deadline budget_ms=15000; runtime diagnostics phase=observer-addition-all index=4 ids=[0, 1, 2, 3, 4]; node0=running(pid=7033) control_next=0 read2048B fir",
+            "test result: FAILED. 539 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 31.01s"
+          ]
+        }
+      ]
+    },
+    {
+      "number": 115,
+      "head": "961ebe243dd6640b1372287a1f889a4ed5555354",
+      "red_jobs": [
+        "broker (stable)",
+        "macos-arm64 (stable)"
+      ],
+      "sampled_previous_job_failures": [
+        {
+          "pr": 115,
+          "id": 132731957002,
+          "failed": [
+            "test raft::runtime::tests::actual_five_node_tcp_minority_partition_late_ack_image_restart_and_removal ... FAILED",
+            "test raft::runtime::tests::actual_three_peer_tcp_observer_multichunk_image_install_reopen_and_join ... FAILED",
+            "test result: FAILED. 494 passed; 2 failed; 4 ignored; 0 measured; 0 filtered out; finished in 13.56s"
+          ]
+        },
+        {
+          "pr": 115,
+          "id": 132719962151,
+          "failed": [
+            "test admin::tests::collecting_many_broker_ids_does_not_hold_the_caller ... FAILED",
+            "collecting broker ids held the caller for 86.373ms",
+            "test result: FAILED. 2327 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 349.03s"
+          ]
+        }
+      ]
+    }
+  ],
+  "prior_broker_rehearsal": {
+    "hosted": "https://github.com/mingley/partitionline/actions/runs/47432151433",
+    "result": "Node(NotLeader) in five-voter majority proposal",
+    "replays": {
+      "test": "raft::runtime::tests::actual_five_node_tcp_minority_partition_late_ack_image_restart_and_removal",
+      "build_hashes": {
+        "before": "6dcc740dc6accf820edc3b72406592763a54de50f5cbefef14f5f3ad1a804afb",
+        "candidate": "6dcc740dc6accf820edc3b72406592763a54de50f5cbefef14f5f3ad1a804afb"
+      },
+      "runs": [
+        {
+          "cpus": "2",
+          "repeat": 0,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "2",
+          "repeat": 0,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "2",
+          "repeat": 1,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "2",
+          "repeat": 1,
+          "identity": "before",
+          "exit": 101,
+          "error": [
+            "Error: \"fault-delayed-old-reply-proposal on node1: expected position response, got \\\"error private peer runtime: Node(NotLeader)\\\"; runtime diagnostics phase=fault-delayed-old-reply-proposal index=0 ids=[0, 1, 2, 3, 4]; node0=running(pid=1256759) control_next=0 read157B firstline=\\\"4 Follower 4 3 true\\\"; node1=running(pid=1256760) control_next=4 read157B firstline=\\\"4 Follower 4 3 true\\\"; node2=running(pid=1256779) control_next=0 read164B firstline=\\\"4 Follower 4 4 true\\\"; node3=running(pid=1256766) control_next=0 read162B firstline=\\\"4 Leader 4 4 true\\\"; node4=running(pid=1256771) control_next=0 read157B firstline=\\\"4 Follower 4 3 true\\\";\""
+          ]
+        },
+        {
+          "cpus": "2",
+          "repeat": 2,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "2",
+          "repeat": 2,
+          "identity": "candidate",
+          "exit": 101,
+          "error": [
+            "Error: \"fault-after-process-exit-proposal on node3: expected position response, got \\\"error private peer runtime: Node(NotLeader)\\\"; runtime diagnostics phase=fault-after-process-exit-proposal index=0 ids=[0, 1, 2, 3, 4]; node0=running(pid=1256816) control_next=0 read97B firstline=\\\"4 Follower 3 3 true\\\"; node1=running(pid=1256817) control_next=0 read95B firstline=\\\"4 Leader 3 3 true\\\"; node2=running(pid=1256818) control_next=0 read97B firstline=\\\"4 Follower 3 3 true\\\"; node3=running(pid=1256821) control_next=2 read97B firstline=\\\"4 Follower 3 3 true\\\"; node4=closed;\""
+          ]
+        },
+        {
+          "cpus": "2",
+          "repeat": 3,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "2",
+          "repeat": 3,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 0,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 0,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 1,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 1,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 2,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 2,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 3,
+          "identity": "candidate",
+          "exit": 101,
+          "error": [
+            "Error: \"fault-current-leader-removal on node0: expected change response, got \\\"error private peer runtime: Node(NotLeader)\\\"; runtime diagnostics phase=fault-current-leader-removal index=0 ids=[0, 1, 2, 3, 4]; node0=running(pid=1257110) control_next=1 read267B firstline=\\\"7 Leader 7 7 true\\\"; node1=running(pid=1257111) control_next=1 read269B firstline=\\\"7 Follower 7 7 true\\\"; node2=running(pid=1257112) control_next=0 read269B firstline=\\\"7 Follower 7 7 true\\\"; node3=running(pid=1257113) control_next=6 read270B firstline=\\\"8 Candidate 7 7 true\\\"; node4=running(pid=1257130) control_next=0 read269B firstline=\\\"7 Follower 7 7 true\\\";\""
+          ]
+        },
+        {
+          "cpus": "0,1",
+          "repeat": 3,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 0,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 0,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 1,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 1,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 2,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 2,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 3,
+          "identity": "candidate",
+          "exit": 0,
+          "error": []
+        },
+        {
+          "cpus": "0,1,2,3",
+          "repeat": 3,
+          "identity": "before",
+          "exit": 0,
+          "error": []
+        }
+      ]
+    }
+  }
+}
