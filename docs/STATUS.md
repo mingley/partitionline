@@ -183,6 +183,15 @@ control timed consumer delivery and payload verification at 2,920,360 records/s.
 The engineering target for the original scan remains 6,598,608 records/s.
 [Per-cell results, confidence intervals and controls](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
 
+With standalone release build `e1f5db14`, six rounds of fresh Java-written
+readback measured 1,190,378 records/s for RF1, 1,207,950 for its predecessor
+and 612,295 for Apache 4.4.0. The current result is 12.45× the original RF1
+baseline. At 1 MiB with single-record batches, the fixed Rust reader still
+read faster from Apache (2,057,558 versus 1,812,292). The fixed-reader and
+wire matrix verified 6,480/6,480 scans. A 10,800-scan RF1 tail repeat gave
+five higher candidate p99 estimates, each with an interval spanning a tie.
+[Full matrix, tail repeat and archive verification](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+
 The producer queue selection test preserves four million records and its 80 ms
 timer. Six opt-level 1 runs took 4.6–7.6 ms to split the queue. Synchronous
 cleanup of the returned records on the worker took 82–346 ms and delayed the

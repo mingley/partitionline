@@ -261,6 +261,11 @@ It includes eight verified throughput comparisons, a 3,200-scan tail repeat
 and fixed-version broker Fetch timings.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
+For broker selection, compare Partitionline RF1 with Apache Kafka 4.4.0
+using the same Java, Rust, C or Python reader. The matrix shows throughput,
+p99, the workloads where Apache led and the commands to reproduce each result.
+[Fixed-reader Kafka broker comparison](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+
 ## Documentation
 
 The [documentation index](docs/index.md) links to guides, reference material,

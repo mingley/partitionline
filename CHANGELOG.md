@@ -30,6 +30,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   entries into reads of up to 32 KiB. Each returned entry still passes its
   on-disk header, checksum and Kafka offset checks. The plaintext TCP
   listener writes large responses in bounded 64 KiB chunks.
+- Standalone release builds of the experimental RF1 broker use ThinLTO and
+  one codegen unit. The Linux x86-64 operator shrank from 3,664,304 to
+  2,648,184 bytes. On a fixed 4,500-record single-record-batch history, the
+  Java reader's median with 1 MiB pages rose from 1,715,674 to 1,923,345
+  verified records/s. In six balanced rounds of fresh Java-written readback,
+  the median was within 2% of the previous build.
+  [All throughputs, tail latencies and reproduction](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
 
 ## [0.2.2] - Unreleased
 

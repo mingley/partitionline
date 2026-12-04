@@ -29,6 +29,15 @@ authenticated workloads.
 [Latest comparison and reproduction](../evidence/perf/capped-consumer-20261204/README.md) ·
 [Earlier framing study](../evidence/perf/client-fetch-pages-20261203/README.md)
 
+The broker release-profile study covers Java, Rust, native C and Python
+against the previous RF1 build, the new RF1 build and Apache 4.4.0. RF1 led
+Apache's median in 12 of 14 end-to-end cells. Ten paired intervals excluded
+a tie. A 10,800-scan tail repeat kept five higher RF1 p99 estimates visible.
+The original Java-written readback measured 12.45× its pinned RF1 baseline
+in a balanced six-round run. Independent-host, sustained-load, replicated
+and authenticated comparisons remain open.
+[Broker rates, tail intervals and reproduction](../evidence/perf/rf1-release-profile-20261204/README.md)
+
 ## 0. Scope and claim definitions
 
 This page covers the Kafka client: producer, consumer, groups, share groups,

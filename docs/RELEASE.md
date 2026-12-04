@@ -56,6 +56,18 @@ single-record 64 KiB p99 on RF1. The archived measurement includes
 the full Java and native librdkafka comparisons and reproduction commands.
 [0.2.2 performance evidence](https://github.com/mingley/partitionline/blob/32bc95ecdb3cb531541d61370a1895f5f37da410/docs/evidence/perf/capped-consumer-20261204/README.md)
 
+## Standalone broker release preparation
+
+The source-only 0.1.0 broker builds its release operator with ThinLTO and
+one codegen unit. With Rust 1.100.1 on Linux x86-64 its default executable
+shrank by 27.7%. Both feature profiles installed from the archive, rejected a
+metadata downgrade and restored the original journal and status from backup.
+Local broker tests passed 829 default and 977 all-feature cases. Four cases
+were ignored in each run. The benchmark covers plaintext RF1. The first
+broker crate release still needs a declared support scope and a publication
+workflow. The client 0.2.2 release uses its own qualification gates.
+[Broker builds and package checks](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/builds.json) · [Throughput, tails and remaining coverage](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+
 ## 0.2.1 release notes
 
 The group polling fix needs no configuration changes. The default Cargo

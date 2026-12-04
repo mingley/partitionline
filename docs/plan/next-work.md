@@ -36,6 +36,20 @@ delivery and verification alongside broker work. Keep the existing end-to-end
 clock, and report an independent native reader as a separate series.
 [Per-workload results, raw data and reproduction](../evidence/perf/rf1-fetch-readback-20261203/README.md)
 
+The archive-installed broker at `e1f5db14` uses ThinLTO and one codegen unit.
+The four fresh Java-written readbacks measured 1,031,651 records/s on RF1
+and 630,915 on Apache. Across six fresh rounds with all three servers, the
+candidate measured 1,190,378, previous RF1 1,207,950 and Apache 612,295.
+That is 12.45× the pinned RF1 baseline and leaves another 5.54× to the goal.
+In the 32-replay control the candidate/previous interval was 0.87–1.05×.
+The release profile improved the fixed Java reader's single-record 1 MiB
+median by 12.1% and Rust's single-record 64 KiB median by 10.2%. It also
+reduced the default executable from 3,664,304 to 2,648,184 bytes. The
+matrix includes all 18 fixed-reader cells. In 10,800 more scans, five of
+nine higher p99 estimates persisted. All five intervals included a tie.
+Repeat the two batched Fetch tails on an independent host.
+[Candidate, previous and Apache rates, tails and build commands](../evidence/perf/rf1-release-profile-20261204/README.md)
+
 The Rust consumer's idle socket reader could close a healthy connection
 mid-Fetch. After fixing it, the candidate verified 240/240 scans across
 Apache 4.4.0 and RF1. Published 0.2.0 completed 211/240 and the previous
@@ -61,11 +75,15 @@ The RF1 batched 1 MiB client cell measured 89.24× the concurrently tested
 Read the two series separately when qualifying the 69× objective. The
 broker target remains 6,598,608 on the original fixed external reader.
 
-1. Trace first Fetch on single-record batches at 1 MiB. With 0.2.2 fixed,
-   RF1 reached 1,792,463 records/s against Apache's 2,230,125. The
-   established Fetch v6 control delivered the full verified response in
-   a median 0.941 ms on RF1 and 1.081 ms on Apache. Capture negotiated
-   versions, Metadata, first request and first delivery on both brokers.
+1. Profile the path from assignment through the first delivered records on
+   1 MiB single-record pages. A wire trace found one data Fetch per scan on
+   each server, v6 on RF1 and v18 on Apache. A same-executable control
+   forcing v6 on Apache gave 0.97× the negotiated throughput (0.91–1.03×).
+   With the current release build and the fixed Rust reader, RF1 reached
+   1,812,292 records/s and Apache reached 2,057,558. Measure the cost of
+   each journal entry and client batch across repeated scans with actual
+   received bytes, CRCs, visible offsets and cancellation checks intact.
+   [Trace controls and source experiments](../evidence/perf/rf1-release-profile-20261204/diagnosis.json)
 2. Repeat the RF1 64 KiB single-record tail on an independent host and run
    sustained multi-partition and grouped workloads. Match limits, codecs,
    security and sampling clocks before expanding the comparative claim.

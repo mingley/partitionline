@@ -132,6 +132,14 @@ sh scripts/broker-package.sh
 The package script checks the archive and runs the installed operator with
 default and all features.
 
+Install the release operator from a checkout with
+`cargo install --locked --path partitionline-broker --bin operator`.
+This standalone build enables ThinLTO and one codegen unit. Applications
+embedding the library select their Cargo workspace's release profile.
+The RF1 benchmark holds Java, Rust, C and Python readers fixed across broker
+builds and Apache Kafka 4.4.0. It includes byte verification and p99 latency.
+[Kafka broker comparison and reproduction commands](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+
 The [null broker](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/benchmarks/nullbroker/README.md) is a benchmark tool with synthetic
 responses. Use the storage and replication components in this crate when working
 on broker behavior. Production and comparative performance qualification are

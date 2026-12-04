@@ -29,6 +29,16 @@ delivered 97,314 and 1,413,787 records/s. Four-partition scans measured a
 The 69× target for the original readback is 6,598,608 records/s.
 [Fetch results, raw trials and reproduction](https://github.com/mingley/partitionline/blob/a6fad0d7825fbd9fb0c7dad94d614baae251cae3/docs/evidence/perf/rf1-fetch-readback-20261203/README.md)
 
+The standalone broker release-profile comparison holds each reader fixed
+across two RF1 builds and Apache Kafka 4.4.0. Over six fresh Java-written
+histories per server the readback medians were 1,190,378 records/s for the
+new RF1 build, 1,207,950 for its predecessor and 612,295 for Apache. With
+identical stored RF1 histories, Java's single-record 1 MiB median improved
+12.1% and Rust's single-record 64 KiB median improved 10.2%. The matrix
+includes all 18 workloads and 10,800 additional scans for the nine p99
+estimates that increased.
+[Fixed-reader rates, p99 repeats, raw attempts and commands](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+
 The 0.2.2 capped consumer comparison measures published 0.2.0, tagged
 0.2.1, the packaged 0.2.2 candidate, Apache Java and native librdkafka.
 On RF1 with 64-record batches and 1 MiB pages the candidate delivered
