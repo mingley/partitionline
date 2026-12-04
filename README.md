@@ -274,6 +274,12 @@ and errors for each published comparison.
 95,632 records/s Partitionline baseline. The 69× target is 6,598,608.
 [Fresh broker rates, scan latency, reader controls and raw trials](https://github.com/mingley/partitionline/blob/05dcdcbbc335b07bb502e1351e7dd091e6cf8c29/docs/evidence/perf/rf1-reader-queue-20261204/README.md)
 
+**Kafka share consumers.** For broker-confirmed delivery on Apache 4.4.0,
+compare `ShareGroup::poll` and `accept` with Java's `KafkaShareConsumer`.
+The report includes regular and fragmented deliveries, p95/p99, and an
+independent Java read after broker restart.
+[Share group compatibility, measured rates and reproduction](https://github.com/mingley/partitionline/blob/229a76756ea710c2ea3fe955ed192d70e7e67d9d/docs/evidence/perf/share-ack-routing-20261204/README.md)
+
 **Compare Kafka clients.** On RF1 with single-record batches and 1 MiB pages,
 the 0.2.2 candidate delivered 2,467,404 records/s against the preceding
 build's 2,296,380. The report compares Rust, Java and native librdkafka on

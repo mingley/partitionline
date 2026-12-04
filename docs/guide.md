@@ -309,11 +309,20 @@ A KIP-848 join sends an empty `TopicPartitions` array. Brokers reject null
 with `INVALID_REQUEST` ("must be empty when (re-)joining"). The live smoke
 is `examples/kip848.rs` with `REQUIRE_KIP848=1` on the 4.x broker smoke.
 
-Share groups need Kafka 4.1 or newer with finalized `share.version=1`
-(`kafka-features.sh … upgrade --feature share.version=1`). On 4.0 and 4.1
-also set `group.share.enable=true` until that temporary flag is removed
-upstream. The default `share.auto.offset.reset` is latest, so produce while
-the share member is already polling.
+Inspect the cluster's finalized `share.version` with
+`bin/kafka-features.sh --bootstrap-server localhost:9092 describe`.
+Kafka 4.1's preview needs feature level 1 enabled. A fresh Kafka 4.4.0
+cluster in the interoperability study finalized level 2. To read existing
+records in a new group, set the group's `share.auto.offset.reset=earliest`
+before the first poll. The default starts at the latest offset.
+[Apache 4.1 share-group operations](https://kafka.apache.org/41/operations/basic-kafka-operations/#managing-share-groups)
+
+Use `ShareGroup::accept` to wait for acknowledgement from the broker that
+granted the locks. `release` makes those records available for redelivery.
+Keep the returned delivery count when passing a record back to the client.
+The Apache 4.4.0 example releases alternate records, verifies their second
+delivery, and confirms the resulting history after broker restart.
+[Public share consumer, Java comparison and restart checks](https://github.com/mingley/partitionline/blob/229a76756ea710c2ea3fe955ed192d70e7e67d9d/docs/evidence/perf/share-ack-routing-20261204/README.md)
 
 A long list is walked 8,192 items at a time so a timeout can fire between
 slices. Finished slices are kept. The
@@ -1016,7 +1025,7 @@ Credential rules are in [security.md](security.md).
 | `Error::Closed` on send | The producer was closed | Create a new producer. See [cancellation](#produce-cancellation-and-shutdown). |
 | `Error::RecordTooLarge` | The record exceeds `max_request_size` | Shrink the record, or raise the limit. |
 | Fetch returns no records | A partition is paused, the offset is wrong, or the leader was fenced | Check `pause` and `seek`. Fencing recovers with OffsetForLeaderEpoch. |
-| A share group receives nothing | The cluster is not offering share groups | Use Kafka 4.1 or newer with finalized `share.version=1`. See [Consumer groups](#consumer-groups). |
+| A share group receives nothing | Share feature level or group start position | Check the finalized share feature level and the group’s starting offset in [Consumer groups](#consumer-groups). |
 | A KIP-848 join returns `INVALID_REQUEST` | The join carried topic partitions | This client sends an empty array. See [Consumer groups](#consumer-groups). |
 | Produce or fetch fails after the SASL session lifetime | Client loops do not reauthenticate on a timer. The connection closes when the session expires. | An owned `OidcTokenManager` refreshes its token. The shared connect-time cache does not. See [token lifecycle](auth-refresh.md). GSSAPI is not available. |
 | The client keeps reconnecting | The broker or the network is down | Retries use `reconnect.backoff`. Tested brokers are in [support.md](support.md). |

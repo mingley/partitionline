@@ -14,6 +14,13 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
+For explicit share-group acknowledgements, compare Rust `ShareGroup` with
+Apache Java `KafkaShareConsumer` on the same broker. The 4.4.0 study checks
+each record, confirms acknowledgements, restarts Kafka and rejoins each
+group from Java. It includes prospective 0.2.0 pins at 1, 64 and 1,024
+records, a 2,048-call tail repeat and a fragmented redelivery history.
+[Kafka share-consumer throughput, p95/p99, versions and raw calls](https://github.com/mingley/partitionline/blob/229a76756ea710c2ea3fe955ed192d70e7e67d9d/docs/evidence/perf/share-ack-routing-20261204/README.md)
+
 To benchmark a Kafka consumer group monitor, use the public Admin
 offset-listing comparison. It fixes Apache Kafka 4.4.0, varies group size
 and coordinator placement, and checks the exact committed data before

@@ -41,6 +41,17 @@ the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
 
+The share consumer now routes long acknowledgements across fragmented
+acquisitions without allocating temporary key buffers. The inclusive final
+offset is preserved even at `i64::MAX`. Eight windows on one Apache Kafka 4.4.0 share group
+verified 8,200 accepted records interleaved with 4,104
+redeliveries. An independent Java member rejoined after broker restart.
+Ordinary 1,024-record windows reached 199,798 records/s versus Java's
+101,786 and previous main's 210,723. In the larger tail repeat the two Rust
+builds tied within uncertainty. The client API and the wire versions it
+negotiates are compatible with the preceding candidate.
+[Share acknowledgement compatibility, release evidence and reproduction](https://github.com/mingley/partitionline/blob/229a76756ea710c2ea3fe955ed192d70e7e67d9d/docs/evidence/perf/share-ack-routing-20261204/README.md)
+
 Applications that monitor lag by group can keep one `Admin` and use
 `list_all_consumer_group_offsets` or `list_consumer_group_offsets`.
 For Kafka OffsetFetch v10 the client reuses its authenticated bootstrap

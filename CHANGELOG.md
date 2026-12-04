@@ -83,6 +83,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- Kafka share acknowledgements now include the final offset when an indexed
+  acquisition range ends at `i64::MAX` on a scan boundary. The client yields
+  during large disjoint range scans and walks the ordered index without
+  allocating temporary key buffers. A live Apache 4.4.0 history verified
+  8,200 records, 4,104 redeliveries and group progress after broker restart.
+  [Share acknowledgement tests and measurements](https://github.com/mingley/partitionline/blob/229a76756ea710c2ea3fe955ed192d70e7e67d9d/docs/evidence/perf/share-ack-routing-20261204/README.md)
+
 - A fragmented Kafka response can pass between the foreground reader and the
   idle socket watcher. Both now follow the same length prefix across reads.
   This prevents healthy TCP and TLS connections from closing and retrying

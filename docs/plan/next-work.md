@@ -24,7 +24,7 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
-**Current RF1 evidence.** At `ec3b0a04`, bounded reads verify each journal
+**RF1 journal change.** At `ec3b0a04`, bounded reads verify each journal
 entry and keep complete visible spans together. The original clock measured
 **1,121,588 records/s on RF1 and 516,383 on Apache** in six matched rounds.
 That is **11.73×** the pinned RF1 rate and leaves another **5.88×** to the goal.
@@ -54,6 +54,19 @@ for the full scan is 0.682 ms. Keep the external acceptance clock. Repeat
 the complete scan and queued control on independent hardware, and measure
 sustained catch-up separately with fixed native and Java readers.
 [Fresh broker rates, tails and 768 queued-reader trials](../evidence/perf/rf1-reader-queue-20261204/README.md)
+
+**Kafka share delivery.** At `f73f32ba`, indexed acknowledgement routing covers
+the last signed offset and yields between long disjoint acquisition ranges.
+On Apache 4.4.0, eight public windows verified 8,200 original records and
+4,104 redeliveries. Java recovered the group through the final offset after
+restart. On ordinary 1,024-record windows candidate / previous / Java were
+199,798 / 210,723 / 101,786 records/s. Candidate p99 was 30.96 ms versus
+22.21 ms previously. In a 2,048-call repeat it was 11.50 ms versus 13.22 ms,
+with the prior-build interval spanning a tie. Across 1, 64 and 1,024 records
+the primary candidate reached 0.88–1.03× the three published-only pins and
+1.96–2.03× Java. Each 69× target remains open. Next measure competing
+members, lock expiry, RF2 failure and authenticated acknowledgements.
+[Public matrix, pins, recovery checks and private routing latency](../evidence/perf/share-ack-routing-20261204/README.md)
 
 **Consumer group Admin.** With a 64-partition group on Apache 4.4.0,
 the packaged 0.2.2 client verified **72,443 offsets/s** on its bootstrap
@@ -189,7 +202,10 @@ verified side effects. Use the pinned 4.1.2, 4.2.1 and 4.3.1 profiles for
 regressions. The new 4.4.0 smoke verified Rust Admin, Produce, Fetch and a
 committed transaction. Independent librdkafka readers reached offset 5 with
 the expected committed and aborted histories. Add a digest-pinned 4.4.0
-profile for groups, share delivery and the full transaction suite.
+profile for groups, multi-member share delivery and the full transaction suite.
+Public single-member share delivery and clean restart are measured on stock
+4.4.0. The RF1 server still needs group and transaction coordinator APIs.
+[ShareFetch v2, ShareAcknowledge v2 and durable group progress](../evidence/perf/share-ack-routing-20261204/README.md)
 [4.4.0 live results and 77-key comparison](../evidence/client/apache-4.4.0-20261203/README.md) ·
 [Wire matrix](../support.md#what-the-standalone-broker-accepts) ·
 [Raw ApiVersions replies](../evidence/perf/rf1-client-broker-20261203/api-versions.json) ·
@@ -273,19 +289,22 @@ deterministically, and preserves the 80 ms limit. Measure bulk teardown as
 its own workload when evaluating producer shutdown.
 [Probe, all trials and commands](../evidence/client/producer-queue-split-20261203/README.md)
 
-The previous candidate `e5f31225` passed all 27 required CI jobs, including
-native platforms and the three Apache profiles. Local default and all-feature
-release runs also saw intermittent 80 ms responsiveness failures on a shared
-host. Keep the workload, time bound and exact candidate visible in each run.
+Previous main `df3de643` passed all 27 required CI jobs, including native
+platforms and the three Apache profiles. Local default and all-feature
+qualification on that revision hit 80 ms responsiveness limits. One
+200,000-run share acknowledgement lookup also reproduced in isolation at
+93.77 ms. Its replacement yields during long index scans. Qualify this
+candidate against the full release profile and retain every timing failure.
 The release script builds the two executable fixtures required by its CLI
 tests and uses the native CI test-thread setting by default. The coordinator
 refusal and timeout cases now reserve and order both loopback sockets.
-[Qualified previous CI](https://github.com/mingley/partitionline/actions/runs/47179545796)
+[Qualified previous CI](https://github.com/mingley/partitionline/actions/runs/47322714742)
 
-Six open dependency PRs and no open issues were visible on 3 December. PR 123
-and main both recorded the Windows consumer exit `0xc00000fd`. PR 125's
-ListOffsets generator hit HTTP 404, while PRs 123 and 126 also reported macOS
-timing bounds. Retain those separate failures when updating their dependencies.
+On 4 December the issue list was empty and six dependency PRs had failing
+jobs. The retained job logs include an 87.93 ms macOS offset-validation
+test on PR 126 and an unexpected extra Windows coordinator socket on
+PR 125. Check those paths when updating the dependencies. The share-range
+fix addresses a separate failure reproduced on main.
 [Previous main CI](https://github.com/mingley/partitionline/actions/runs/44678700295) ·
 [PR 123](https://github.com/mingley/partitionline/pull/123) ·
 [PR 125](https://github.com/mingley/partitionline/pull/125) ·
