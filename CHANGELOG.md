@@ -35,6 +35,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- A fragmented Kafka response can pass between the foreground reader and the
+  idle socket watcher. Both now follow the same length prefix across reads.
+  This prevents healthy TCP and TLS connections from closing and retrying
+  when Fetch responses arrive in several pieces.
+
 - Cancelling a manual consumer assignment while it scans a large buffered
   delivery queue preserves the order and availability of records for other
   partitions. Retrying the assignment and fetching returns those records.

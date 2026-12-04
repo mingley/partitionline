@@ -897,7 +897,7 @@ where
     .await
 }
 
-enum ConnIo {
+enum Transport {
     /// Socket already dropped after a terminal TLS shutdown.
     Closed,
     Tcp(TcpStream),
@@ -1025,21 +1025,83 @@ impl AsyncWrite for PendingTlsIo {
     }
 }
 
+/// Frame boundaries on the decrypted byte stream. The foreground reader and
+/// the idle watcher can each receive part of the same prefix or response.
+#[derive(Default)]
+struct FrameProgress {
+    prefix: u32,
+    prefix_bytes: u8,
+    body_left: usize,
+    rejected: bool,
+}
+
+impl FrameProgress {
+    fn observe(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() && !self.rejected {
+            let skip = self.body_left.min(bytes.len());
+            self.body_left -= skip;
+            bytes = bytes.split_at(skip).1;
+            let Some((&byte, rest)) = bytes.split_first() else {
+                break;
+            };
+            bytes = rest;
+            self.prefix = (self.prefix << 8) | u32::from(byte);
+            self.prefix_bytes += 1;
+            if self.prefix_bytes == 4 {
+                let size = i32::from_be_bytes(self.prefix.to_be_bytes());
+                if !(0..=MAX_FRAME).contains(&size) {
+                    self.rejected = true;
+                    break;
+                }
+                let Ok(body_len) = usize::try_from(size) else {
+                    self.rejected = true;
+                    break;
+                };
+                self.body_left = body_len;
+                self.prefix = 0;
+                self.prefix_bytes = 0;
+            }
+        }
+    }
+}
+
+struct ConnIo {
+    transport: Transport,
+    frames: FrameProgress,
+}
+
+impl ConnIo {
+    fn new(transport: Transport) -> Self {
+        Self {
+            transport,
+            frames: FrameProgress::default(),
+        }
+    }
+}
+
 impl AsyncRead for ConnIo {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        match self.get_mut() {
-            ConnIo::Closed => Poll::Ready(Ok(())),
-            ConnIo::Tcp(s) => Pin::new(s).poll_read(cx, buf),
-            ConnIo::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
+        let io = self.get_mut();
+        let before = buf.filled().len();
+        let result = match &mut io.transport {
+            Transport::Closed => Poll::Ready(Ok(())),
+            Transport::Tcp(s) => Pin::new(s).poll_read(cx, buf),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
             #[cfg(test)]
-            ConnIo::Script(s) => Pin::new(s).poll_read(cx, buf),
+            Transport::Script(s) => Pin::new(s).poll_read(cx, buf),
             #[cfg(test)]
-            ConnIo::PendingTls(s) => Pin::new(s).poll_read(cx, buf),
+            Transport::PendingTls(s) => Pin::new(s).poll_read(cx, buf),
+        };
+        if let Poll::Ready(Ok(())) = result {
+            if let Some(bytes) = buf.filled().get(before..) {
+                io.frames.observe(bytes);
+            }
         }
+        result
     }
 }
 
@@ -1049,41 +1111,41 @@ impl AsyncWrite for ConnIo {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        match self.get_mut() {
-            ConnIo::Closed => Poll::Ready(Err(io::Error::new(
+        match &mut self.get_mut().transport {
+            Transport::Closed => Poll::Ready(Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "connection closed",
             ))),
-            ConnIo::Tcp(s) => Pin::new(s).poll_write(cx, buf),
-            ConnIo::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
+            Transport::Tcp(s) => Pin::new(s).poll_write(cx, buf),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
             #[cfg(test)]
-            ConnIo::Script(s) => Pin::new(s).poll_write(cx, buf),
+            Transport::Script(s) => Pin::new(s).poll_write(cx, buf),
             #[cfg(test)]
-            ConnIo::PendingTls(s) => Pin::new(s).poll_write(cx, buf),
+            Transport::PendingTls(s) => Pin::new(s).poll_write(cx, buf),
         }
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        match self.get_mut() {
-            ConnIo::Closed => Poll::Ready(Ok(())),
-            ConnIo::Tcp(s) => Pin::new(s).poll_flush(cx),
-            ConnIo::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
+        match &mut self.get_mut().transport {
+            Transport::Closed => Poll::Ready(Ok(())),
+            Transport::Tcp(s) => Pin::new(s).poll_flush(cx),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
             #[cfg(test)]
-            ConnIo::Script(s) => Pin::new(s).poll_flush(cx),
+            Transport::Script(s) => Pin::new(s).poll_flush(cx),
             #[cfg(test)]
-            ConnIo::PendingTls(s) => Pin::new(s).poll_flush(cx),
+            Transport::PendingTls(s) => Pin::new(s).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        match self.get_mut() {
-            ConnIo::Closed => Poll::Ready(Ok(())),
-            ConnIo::Tcp(s) => Pin::new(s).poll_shutdown(cx),
-            ConnIo::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
+        match &mut self.get_mut().transport {
+            Transport::Closed => Poll::Ready(Ok(())),
+            Transport::Tcp(s) => Pin::new(s).poll_shutdown(cx),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
             #[cfg(test)]
-            ConnIo::Script(s) => Pin::new(s).poll_shutdown(cx),
+            Transport::Script(s) => Pin::new(s).poll_shutdown(cx),
             #[cfg(test)]
-            ConnIo::PendingTls(s) => Pin::new(s).poll_shutdown(cx),
+            Transport::PendingTls(s) => Pin::new(s).poll_shutdown(cx),
         }
     }
 }
@@ -1093,13 +1155,13 @@ impl ConnIo {
     /// terminal connection or its stream lock alive past a request deadline.
     fn poll_terminal_shutdown(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match Pin::new(&mut *self).poll_shutdown(cx) {
-            Poll::Pending if matches!(self, Self::Tls(_)) => {
-                *self = Self::Closed;
+            Poll::Pending if matches!(self.transport, Transport::Tls(_)) => {
+                self.transport = Transport::Closed;
                 Poll::Ready(Ok(()))
             }
             #[cfg(test)]
-            Poll::Pending if matches!(self, Self::PendingTls(_)) => {
-                *self = Self::Closed;
+            Poll::Pending if matches!(self.transport, Transport::PendingTls(_)) => {
+                self.transport = Transport::Closed;
                 Poll::Ready(Ok(()))
             }
             other => other,
@@ -1111,6 +1173,7 @@ enum IdleRead {
     Eof,
     Busy,
     Data(usize),
+    Rejected,
     Shut,
 }
 
@@ -1127,7 +1190,7 @@ async fn discard_peer_write(
     loop {
         if physical_retire.load(Ordering::SeqCst) {
             let mut io = stream.lock().await;
-            *io = ConnIo::Closed;
+            io.transport = Transport::Closed;
             return;
         }
         let seen = tokio::select! {
@@ -1155,7 +1218,7 @@ async fn discard_peer_write(
                 }
             }
             IdleRead::Data(_) => tokio::task::yield_now().await,
-            IdleRead::Eof | IdleRead::Shut => return,
+            IdleRead::Eof | IdleRead::Shut | IdleRead::Rejected => return,
         }
     }
 }
@@ -1173,7 +1236,7 @@ impl Drop for RetireSocketOnDrop {
             return;
         }
         if let Ok(mut io) = self.stream.try_lock() {
-            *io = ConnIo::Closed;
+            io.transport = Transport::Closed;
         }
     }
 }
@@ -1212,21 +1275,18 @@ fn spawn_idle_watch(
         // Yield often enough that a ready flood cannot hold the runtime, and
         // rarely enough that a full unsolicited frame still reaches its cap.
         let mut since_yield = 0usize;
-        // Resume point for the prefix walk. A full rescan of a long run of
-        // empty frames would hold this task until the buffer is capped.
-        let mut scanned = 0usize;
         loop {
             if closed.load(Ordering::SeqCst) {
                 if physical_retire.load(Ordering::SeqCst) {
                     let mut io = stream.lock().await;
-                    *io = ConnIo::Closed;
+                    io.transport = Transport::Closed;
                     arm.notify_one();
                     return;
                 }
                 if let Ok(mut io) = stream.try_lock() {
                     drop(poll_fn(|cx| io.poll_terminal_shutdown(cx)).await);
-                    if matches!(&*io, ConnIo::Tls(_) | ConnIo::Closed) {
-                        *io = ConnIo::Closed;
+                    if matches!(&io.transport, Transport::Tls(_) | Transport::Closed) {
+                        io.transport = Transport::Closed;
                         drop(io);
                         arm.notify_one();
                         return;
@@ -1269,8 +1329,13 @@ fn spawn_idle_watch(
                             if filled == 0 {
                                 Poll::Ready(IdleRead::Eof)
                             } else if let Some(chunk) = buf.get(..filled) {
-                                prefetch.lock().extend_from_slice(chunk);
-                                Poll::Ready(IdleRead::Data(filled))
+                                let mut queued = prefetch.lock();
+                                queued.extend_from_slice(chunk);
+                                if io.frames.rejected || queued.len() > usize::try_from(MAX_FRAME).unwrap_or(usize::MAX) {
+                                    Poll::Ready(IdleRead::Rejected)
+                                } else {
+                                    Poll::Ready(IdleRead::Data(filled))
+                                }
                             } else {
                                 Poll::Ready(IdleRead::Data(0))
                             }
@@ -1287,55 +1352,24 @@ fn spawn_idle_watch(
                                 _ = tokio::time::sleep(Duration::from_millis(20)) => {}
                             }
                         }
-                        IdleRead::Data(n) => {
-                            // An idle socket has no request in flight. More
-                            // than one max frame is not a response waiting
-                            // for the owner. Shut the socket down instead of
-                            // buffering the peer's write without a limit.
-                            loop {
-                                let scan = {
-                                    let buffered = prefetch.lock();
-                                    if scanned > buffered.len() {
-                                        scanned = 0;
-                                    }
-                                    let too_long = buffered.len()
-                                        > usize::try_from(MAX_FRAME).unwrap_or(usize::MAX);
-                                    let scan = scan_frame_prefix(&buffered, scanned, 64 * 1024);
-                                    (too_long, scan)
-                                };
-                                let (too_long, scan) = scan;
-                                if too_long || matches!(scan, PrefixScan::Rejected) {
-                                    closed.store(true, Ordering::SeqCst);
-                                    if let Ok(mut io) = stream.try_lock() {
-                                        drop(poll_fn(|cx| io.poll_terminal_shutdown(cx)).await);
-                                        if matches!(&*io, ConnIo::Tls(_) | ConnIo::Closed) {
-                                            *io = ConnIo::Closed;
-                                            drop(io);
-                                            arm.notify_one();
-                                            return;
-                                        }
-                                        drop(io);
-                                        arm.notify_one();
-                                        discard_peer_write(&stream, &arm, &physical_retire).await;
-                                    }
+                        IdleRead::Rejected => {
+                            closed.store(true, Ordering::SeqCst);
+                            if let Ok(mut io) = stream.try_lock() {
+                                drop(poll_fn(|cx| io.poll_terminal_shutdown(cx)).await);
+                                if matches!(&io.transport, Transport::Tls(_) | Transport::Closed) {
+                                    io.transport = Transport::Closed;
+                                    drop(io);
                                     arm.notify_one();
                                     return;
                                 }
-                                match scan {
-                                    PrefixScan::Rejected => return,
-                                    PrefixScan::Rest(at) => {
-                                        scanned = at;
-                                        break;
-                                    }
-                                    PrefixScan::Partial(at) => {
-                                        scanned = at;
-                                        // More complete frames are buffered.
-                                        // Yield before walking the rest so a
-                                        // caller beside this watch can run.
-                                        tokio::task::yield_now().await;
-                                    }
-                                }
+                                drop(io);
+                                arm.notify_one();
+                                discard_peer_write(&stream, &arm, &physical_retire).await;
                             }
+                            arm.notify_one();
+                            return;
+                        }
+                        IdleRead::Data(n) => {
                             // A ready flood never leaves this read, so a caller
                             // beside the watch cannot run until the cap is reached.
                             since_yield = since_yield.saturating_add(n);
@@ -1592,16 +1626,16 @@ impl BrokerConn {
                 Err(_) => Err(Error::Timeout),
             };
             match hs {
-                Ok(hs) => ConnIo::Tls(Box::new(hs)),
+                Ok(hs) => Transport::Tls(Box::new(hs)),
                 Err(error) => {
                     settle_closed_socket().await;
                     return Err(error);
                 }
             }
         } else {
-            ConnIo::Tcp(tcp)
+            Transport::Tcp(tcp)
         };
-        let stream = Arc::new(tokio::sync::Mutex::new(stream));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(stream)));
         let prefetch = Arc::new(parking_lot::Mutex::new(BytesMut::new()));
         let closed = Arc::new(AtomicBool::new(false));
         let physical_retire = Arc::new(AtomicBool::new(false));
@@ -1657,12 +1691,14 @@ impl BrokerConn {
     /// stays inside one poll can be told apart from one that yields.
     #[cfg(test)]
     fn script_conn(body: Vec<u8>, chunk: usize, pause: Duration) -> Self {
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Script(ScriptIo {
-            body,
-            pos: 0,
-            chunk,
-            pause,
-        })));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Script(
+            ScriptIo {
+                body,
+                pos: 0,
+                chunk,
+                pause,
+            },
+        ))));
         let prefetch = Arc::new(parking_lot::Mutex::new(BytesMut::new()));
         let closed = Arc::new(AtomicBool::new(false));
         let physical_retire = Arc::new(AtomicBool::new(false));
@@ -1827,26 +1863,10 @@ impl BrokerConn {
                 Ok(()) => {}
             }
         }
-        let rejected = prefix_rejected(self.read_buf.as_ref()).await || {
-            let mut scanned = 0usize;
-            loop {
-                let scan = {
-                    let buffered = self.prefetch.lock();
-                    if scanned > buffered.len() {
-                        scanned = 0;
-                    }
-                    scan_frame_prefix(&buffered, scanned, 64 * 1024)
-                };
-                match scan {
-                    PrefixScan::Rejected => break true,
-                    PrefixScan::Rest(_) => break false,
-                    PrefixScan::Partial(at) => {
-                        scanned = at;
-                        tokio::task::yield_now().await;
-                    }
-                }
-            }
-        };
+        // Prefetched bytes can start in the middle of a response the owner
+        // already began. The socket cursor saw both halves in wire order.
+        let wire_rejected = self.stream.lock().await.frames.rejected;
+        let rejected = wire_rejected || prefix_rejected(self.read_buf.as_ref()).await;
         if rejected {
             if !self.is_closed() {
                 self.close();
@@ -1870,7 +1890,7 @@ impl BrokerConn {
         let stream = Arc::clone(&self.stream);
         let retired = match stream.try_lock() {
             Ok(mut io) => {
-                *io = ConnIo::Closed;
+                io.transport = Transport::Closed;
                 true
             }
             Err(_) => false,
@@ -1885,7 +1905,7 @@ impl BrokerConn {
     pub(crate) fn physically_retired_for_test(&self) -> bool {
         self.stream
             .try_lock()
-            .is_ok_and(|io| matches!(&*io, ConnIo::Closed))
+            .is_ok_and(|io| matches!(&io.transport, Transport::Closed))
     }
 
     /// Retire before opening a replacement, within the operation deadline.
@@ -1907,7 +1927,7 @@ impl BrokerConn {
         let mut io = timeout_at(deadline.target(), stream.lock())
             .await
             .map_err(|_| Error::Timeout)?;
-        *io = ConnIo::Closed;
+        io.transport = Transport::Closed;
         self.idle_watch.abort();
         deadline.check_expired()
     }
@@ -1923,13 +1943,13 @@ impl BrokerConn {
         let mut rearm = Rearm::arm(Arc::clone(&self.idle_arm));
         let stream = Arc::clone(&self.stream);
         let mut stream = stream.lock().await;
-        let _already_closed = matches!(&*stream, ConnIo::Closed);
+        let _already_closed = matches!(&stream.transport, Transport::Closed);
         drop(poll_fn(|cx| stream.poll_terminal_shutdown(cx)).await);
-        if matches!(&*stream, ConnIo::Tls(_) | ConnIo::Closed) {
+        if matches!(&stream.transport, Transport::Tls(_) | Transport::Closed) {
             // The watcher may be waiting for peer data. Stop it and drop the
             // TLS socket now; a failed connection cannot be reused.
             self.idle_watch.abort();
-            *stream = ConnIo::Closed;
+            stream.transport = Transport::Closed;
         }
         self.release_stream(stream);
         rearm.disarm();
@@ -3524,6 +3544,53 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn idle_read_continues_a_frame_started_by_the_owner() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        // Split once inside the length and once inside the response body.
+        for cut in [2, 13] {
+            let mut conn = BrokerConn::connect(&addr, "fragments", Duration::from_secs(2))
+                .await
+                .unwrap();
+            let (mut peer, _) = listener.accept().await.unwrap();
+            let first = b"0123456789".repeat(2_500);
+            let second = b"next response";
+            let mut wire = Vec::new();
+            for frame in [first.as_slice(), second.as_slice()] {
+                wire.put_i32(i32::try_from(frame.len()).unwrap());
+                wire.extend_from_slice(frame);
+            }
+            peer.write_all(&wire[..cut]).await.unwrap();
+            conn.inbound_ready().await.unwrap();
+            assert_eq!(conn.buffered_len(), cut);
+            peer.write_all(&wire[cut..]).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !conn.is_closed() && conn.prefetch.lock().len() < wire.len() - cut {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!conn.is_closed(), "healthy socket closed at split {cut}");
+            assert!(
+                tokio::time::timeout(Duration::from_millis(5), conn.peer_left())
+                    .await
+                    .is_err()
+            );
+            for expected in [first.as_slice(), second.as_slice()] {
+                let frame = conn
+                    .read_frame_deadline_internal(
+                        Deadline::from_timeout(Duration::from_secs(2)),
+                        true,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(frame.as_ref(), expected);
+            }
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn physical_retirement_timeout_keeps_a_closed_retryable_slot() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3657,7 +3724,7 @@ mod tests {
         let next = tokio::time::timeout(Duration::from_secs(2), &mut waiting)
             .await
             .unwrap();
-        assert!(matches!(&*next, ConnIo::Tcp(_)));
+        assert!(matches!(&next.transport, Transport::Tcp(_)));
         drop(waiting);
         drop(next);
         assert_retired_peer(&mut peer).await;
@@ -3672,7 +3739,7 @@ mod tests {
         let addr = listener.local_addr().unwrap().to_string();
         let client = TcpStream::connect(&addr).await.unwrap();
         let (mut peer, _) = listener.accept().await.unwrap();
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Tcp(client)));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Tcp(client))));
         let retirement = Arc::new(AtomicBool::new(false));
         let held = stream.lock().await;
         let watcher_stream = Arc::clone(&stream);
@@ -3694,7 +3761,10 @@ mod tests {
             "the waiter must reserve the permit"
         );
         drop(watch);
-        assert!(matches!(&*stream.try_lock().unwrap(), ConnIo::Closed));
+        assert!(matches!(
+            &stream.try_lock().unwrap().transport,
+            Transport::Closed
+        ));
         assert_retired_peer(&mut peer).await;
     }
 
@@ -3724,7 +3794,7 @@ mod tests {
             let mut io = watcher_stream.lock().await;
             held_tx.send(()).unwrap();
             release_rx.await.unwrap();
-            *io = ConnIo::Closed;
+            io.transport = Transport::Closed;
         };
         let task = tokio::spawn(guard_idle_watch(Arc::clone(&stream), retirement, watcher));
         conn.idle_watch = task.abort_handle();
@@ -3736,7 +3806,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(matches!(&*stream.try_lock().unwrap(), ConnIo::Closed));
+        assert!(matches!(
+            &stream.try_lock().unwrap().transport,
+            Transport::Closed
+        ));
         assert_retired_peer(&mut peer).await;
     }
 
@@ -3753,7 +3826,7 @@ mod tests {
             let addr = listener.local_addr().unwrap().to_string();
             let client = TcpStream::connect(&addr).await.unwrap();
             let (peer, _) = listener.accept().await.unwrap();
-            let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Tcp(client)));
+            let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Tcp(client))));
             let watcher_stream = Arc::clone(&stream);
             let retirement = Arc::new(AtomicBool::new(false));
             let (held_tx, held_rx) = tokio::sync::oneshot::channel();
@@ -3776,7 +3849,10 @@ mod tests {
             (stream, peer)
         });
         drop(runtime);
-        assert!(matches!(&*stream.try_lock().unwrap(), ConnIo::Closed));
+        assert!(matches!(
+            &stream.try_lock().unwrap().transport,
+            Transport::Closed
+        ));
         let mut byte = [0u8; 1];
         match peer.read(&mut byte) {
             Ok(0) => {}
@@ -3808,7 +3884,7 @@ mod tests {
             loop {
                 if stream
                     .try_lock()
-                    .is_ok_and(|io| matches!(&*io, ConnIo::Closed))
+                    .is_ok_and(|io| matches!(&io.transport, Transport::Closed))
                 {
                     break;
                 }
@@ -3877,10 +3953,12 @@ mod tests {
     async fn idle_watcher_closes_when_tls_shutdown_stalls_after_eof() {
         let shutdown_polled = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicBool::new(false));
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::PendingTls(PendingTlsIo {
-            shutdown_polled: Arc::clone(&shutdown_polled),
-            dropped: Arc::clone(&dropped),
-        })));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::PendingTls(
+            PendingTlsIo {
+                shutdown_polled: Arc::clone(&shutdown_polled),
+                dropped: Arc::clone(&dropped),
+            },
+        ))));
         let prefetch = Arc::new(parking_lot::Mutex::new(BytesMut::new()));
         let closed = Arc::new(AtomicBool::new(false));
         let retirement = Arc::new(AtomicBool::new(false));
@@ -3895,7 +3973,10 @@ mod tests {
         .expect("TLS EOF watcher held the stream while shutdown was pending");
         assert!(shutdown_polled.load(Ordering::SeqCst));
         assert!(dropped.load(Ordering::SeqCst));
-        assert!(matches!(&*stream.try_lock().unwrap(), ConnIo::Closed));
+        assert!(matches!(
+            &stream.try_lock().unwrap().transport,
+            Transport::Closed
+        ));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -3922,7 +4003,7 @@ mod tests {
         let watcher = async move {
             started_tx.send(()).unwrap();
             let mut io = watcher_stream.lock().await;
-            *io = ConnIo::Closed;
+            io.transport = Transport::Closed;
         };
         let mut task = tokio::spawn(guard_idle_watch(
             Arc::clone(&stream),
@@ -3944,7 +4025,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(matches!(&*stream.try_lock().unwrap(), ConnIo::Closed));
+        assert!(matches!(
+            &stream.try_lock().unwrap().transport,
+            Transport::Closed
+        ));
         assert_retired_peer(&mut peer).await;
     }
 
@@ -4014,12 +4098,14 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn a_run_of_empty_frames_does_not_hold_the_caller() {
         let body = vec![0u8; 1024];
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Script(ScriptIo {
-            body,
-            pos: 0,
-            chunk: usize::MAX,
-            pause: Duration::ZERO,
-        })));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Script(
+            ScriptIo {
+                body,
+                pos: 0,
+                chunk: usize::MAX,
+                pause: Duration::ZERO,
+            },
+        ))));
         let mut queued = BytesMut::new();
         queued.resize(16 * 1024 * 1024, 0);
         let prefetch = Arc::new(parking_lot::Mutex::new(queued));
@@ -4045,12 +4131,14 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn a_ready_idle_flood_does_not_hold_the_caller() {
         let body = vec![5u8; 64 * 1024];
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Script(ScriptIo {
-            body,
-            pos: 0,
-            chunk: usize::MAX,
-            pause: Duration::from_millis(2),
-        })));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Script(
+            ScriptIo {
+                body,
+                pos: 0,
+                chunk: usize::MAX,
+                pause: Duration::from_millis(2),
+            },
+        ))));
         let prefetch = Arc::new(parking_lot::Mutex::new(BytesMut::new()));
         let closed = Arc::new(AtomicBool::new(false));
         let arm = Arc::new(tokio::sync::Notify::new());
@@ -5183,7 +5271,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn terminal_idle_watch_releases_its_stream_and_finishes() {
-        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::Closed));
+        let stream = Arc::new(tokio::sync::Mutex::new(ConnIo::new(Transport::Closed)));
         let prefetch = Arc::new(parking_lot::Mutex::new(BytesMut::new()));
         let closed = Arc::new(AtomicBool::new(true));
         let arm = Arc::new(tokio::sync::Notify::new());
