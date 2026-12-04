@@ -22029,7 +22029,9 @@
         "docs/evidence/perf/admin-live-coordinator-20261204/study.json",
         "docs/evidence/perf/admin-sasl-renewal-20261204/study.json",
         "docs/evidence/perf/share-ack-routing-20261204/study.json",
-        "docs/evidence/perf/consumer-drain-20261204/summary.json"
+        "docs/evidence/perf/consumer-drain-20261204/summary.json",
+        "docs/evidence/perf/first-delivery-20261204/summary.json",
+        "docs/evidence/perf/first-delivery-20261204/broker.json"
       ],
       "deliverable": "A per-cell verdict (win/loss/tie/unsupported with CIs) against the best peer on the named x86_64 hardware, and the strongest scoped claim the evidence supports.",
       "acceptance": [

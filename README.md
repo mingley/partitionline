@@ -268,14 +268,16 @@ benchmark guide records acknowledgment settings, warmup, throughput, tails
 and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
-For capped reads, see the one- and 32-partition Kafka consumer comparison.
-Each run checks offsets and values, with results for Rust and Java on the
-same Apache and Partitionline servers. [Throughput, poll p99 and reproduction](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+**Compare Kafka consumers.** On a fixed RF1 server with 64 records per stored
+batch, a 1 MiB Fetch and an 8,192-record poll, Rust verified 6,798,136
+records/s and Java verified 5,581,817. Java returned its first poll in
+3.87 ms and Rust in 16.81 ms. Other page layouts, poll caps and servers
+have their own results. [Matched client throughput, first delivery and tails](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md) · [32-partition consumers and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
 **Compare Kafka brokers.** The original Java-written, Python-verified
-4,500-record scan reached 1,018,091 records/s on Partitionline RF1 and
-448,013 on Apache Kafka 4.4.0 over six fresh histories per server. That is
-10.65× the original 95,632 RF1 baseline against a goal of 6,598,608.
+4,500-record scan reached 1,061,165 records/s on Partitionline RF1 and
+473,936 on Apache Kafka 4.4.0 over six fresh histories per server. That is
+11.10× the original 95,632 RF1 baseline against a goal of 6,598,608. [Fresh broker comparison](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md#broker-throughput-with-the-original-external-reader)
 On a stopped 311,296-record store, time from RF1 launch to the first verified
 Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led
 on 64 KiB pages and the four 1 MiB intervals included a tie with Apache.

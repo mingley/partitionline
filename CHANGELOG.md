@@ -57,6 +57,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- The Rust consumer moves a single assigned partition's decoded page into
+  its empty queue and uses the byte count from decoding. On the RF1 batched
+  1 MiB workload with an 8,192-record cap, median first delivery fell from
+  21.93 to 16.81 ms. [Throughput, first-delivery and tail measurements](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md)
+
 - Bound the buffered Rust consumer's partition-run scan by `max_poll_records`
   and allocate once for the records a poll can return. A 32-partition RF1
   catch-up with the cap set to eight inspected 4,096 queued runs versus 67,584
@@ -95,6 +100,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 ## [0.2.1] - 2026-11-20
 
 ### Fixed
+
+- Retained consumer batches keep the Fetch response's high watermark. After
+  a memory-limited poll, a subsequent poll delivers offsets below that
+  watermark. Offsets at or above it become eligible when a new broker response
+  advances the watermark.
 
 - Kafka share acknowledgements now include the final offset when an indexed
   acquisition range ends at `i64::MAX` on a scan boundary. The client yields

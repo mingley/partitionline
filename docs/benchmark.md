@@ -20,6 +20,12 @@ workload verifies per-partition offsets and bytes. The single-partition
 matrix includes both Java and librdkafka, every poll duration and failed
 attempts. [Reproduce capped Kafka consumer throughput and p99](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
+For first-record latency, use the matched Kafka consumer comparison with
+a fixed server and identical stopped partition histories. It reports first
+delivery, complete throughput, scan and poll p95/p99, and prospective 0.2.0
+targets. The companion broker trial uses fresh Java-produced histories and
+the original external verifier. [Commands, per-cell rates and raw timings](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md)
+
 For explicit share-group acknowledgements, compare Rust `ShareGroup` with
 Apache Java `KafkaShareConsumer` on the same broker. The 4.4.0 study checks
 each record, confirms acknowledgements, restarts Kafka and rejoins each

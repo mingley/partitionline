@@ -5,7 +5,13 @@ The next root client candidate is **0.2.2**. The `v0.2.1` tag points to
 The registry reported that it had no Trusted Publishing configuration for
 `mingley/partitionline`. Upload with the workflow's fallback credential then
 returned HTTP 403. Publication requires a working registry authorization.
-The capped consumer delivery change is in 0.2.2.
+The 0.2.2 candidate includes single-partition queue reuse and a watermark
+repair for memory-limited Fetch. The public archive reader completed
+1,536 matched scans across eight cells against Java and librdkafka. On batched
+RF1 the Rust reader reached 6,798,136 verified records/s with an
+8,192-record poll cap. Java returned its first poll sooner. The wire
+regression confirms that retained records respect the earlier high watermark
+until a new response advances it. [0.2.2 release measurements and fixtures](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md)
 [0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
 
 Version 0.2.0 is published. The signed `v0.2.0` tag points to

@@ -24,7 +24,34 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
-**Current client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
+**Current client and broker measurements.** At `e6ebb895`, Rust transferred a
+single assigned partition's decoded page into the pending queue. On the RF1
+64-record-batch, 1 MiB, 8,192-record poll case, first delivery fell from
+21.93 to 16.81 ms. Java returned its first poll in 3.87 ms.
+The full Rust scan reached 6,798,136 verified records/s. On Apache, with one record
+per batch and the same poll cap, the client reached 90.13× the prospective 0.2.0 pin
+and 39.14× concurrent 0.2.0. Four RF1 published-client pins remain incomplete. In a separate
+profile both Rust clients decoded 81,792 records before returning 8,192.
+The release code also carries a retained batch's original high watermark
+through memory-limited polls. The wire regression checks exact offsets
+before and after the broker advances that watermark.
+
+**Next client change.** Bound work before first delivery on large Fetch
+responses. Keep raw batch bytes and visibility metadata together when a poll
+fills, and avoid scanning the deferred tail on every subsequent poll. Verify
+the broker cursor, delivered commits, CRC errors, compacted and transactional
+batches, pause/resume, fetch count, complete scan throughput and p99. Use the
+published 0.2.0 pins and both fixed peers. Exercise group and TLS delivery
+before expanding the scope of a comparison.
+
+**Current broker checkpoint.** The original 4,500-record external verifier
+measured 1,061,165 RF1 records/s versus 473,936 on Apache in six fresh
+histories per server. RF1 reached 11.10× its 95,632 pin and requires a further
+6.22× for 6,598,608 records/s. Reproduce the verifier-only and complete
+clocks on an independent machine.
+[Client and broker matrices, release pins and raw scans](../evidence/perf/first-delivery-20261204/README.md)
+
+**32-partition client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
 buffered partition runs when one poll is full and allocates once for the
 records it can deliver. On RF1 with 32 assigned partitions and eight records
 per poll, the candidate inspected 4,096 runs across a 32,768-record replay.
@@ -229,6 +256,14 @@ broker target remains 6,598,608 on the original fixed external reader.
 
 ## Wire and recovery priorities
 
+The registry has 202 cases, including 182 required and 75 independently
+qualified. Another 107 required cases and 145 features still need independent
+qualification. The backlog audit accepts the planner's blocked arm64 hardware
+card while still requiring a pending or in-progress owner for every open
+case binding. Run `python3 -B scripts/check-protocol-coverage.py --mode backlog`
+to audit those links and `--mode full` for the qualification verdict.
+[Conformance case registry](../../tests/conformance/cases.json) · [Feature registry](../../tests/conformance/features.json)
+
 Fresh Apache Kafka 4.4.0 advertised 77 API keys on a live plaintext listener.
 Apache 4.3.1 advertised 75 and the RF1 operator advertised seven. The support matrix records every shared API
 range, client-side version support and the real peer checks. Compare each
@@ -258,6 +293,14 @@ Public single-member share delivery and clean restart are measured on stock
 | Replication and durability | The standalone operator serves synchronized local RF1 journals. Replication and controller components have separate tests. | Check RF3, min ISR 2, `acks=all`, leader loss, under-replication, and recovery of the committed high watermark with an independent reader. |
 | Groups and transactions | Pinned Apache profiles exercise client classic/cooperative/KIP-848/share groups and commit/abort visibility. The RF1 operator omits the coordinator APIs. | Serve coordinator requests, persist offsets and epochs, then verify restart, rebalance/fencing and read-committed isolation from Java and librdkafka. |
 | Authentication and observability | The operator uses plaintext. Separate client auth and embedded listener tests exist. Client snapshots expose request, byte and throttle counts and optional tracing. | Exercise TLS/SASL identity and credential renewal on the serving path. Correlate ack offsets, high watermark/ISR, recovery refusals and group lag with bounded-label diagnostics during faults. |
+
+On `88b3fb4f`, all 27 client workflow jobs passed. The standalone broker
+workflow failed the three- and five-node process cases. A local six-run
+replay of the two cases passed 11/12. The remaining observer-add request
+reached a node that was no longer leader. Capture the observed leader,
+term, destination and committed membership at submission, then verify
+redirect/retry and exactly one membership change across leadership transfer.
+[Client CI](https://github.com/mingley/partitionline/actions/runs/47363816022) · [Broker CI](https://github.com/mingley/partitionline/actions/runs/47363816057)
 
 The previous main at `f1d2f299` passed the root client workflow. Its
 unchanged broker failed the five-node test when the node receiving a
