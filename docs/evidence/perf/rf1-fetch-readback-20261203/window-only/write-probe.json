@@ -1,0 +1,938 @@
+[
+  {
+    "i": -2,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 59530507,
+    "first_batch_ns": 2243019,
+    "write_calls": 1292
+  },
+  {
+    "i": -2,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 36197675,
+    "first_batch_ns": 12089487,
+    "write_calls": 290
+  },
+  {
+    "i": -2,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 62527100,
+    "first_batch_ns": 1128395,
+    "write_calls": 2806
+  },
+  {
+    "i": -2,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 33406098,
+    "first_batch_ns": 6182409,
+    "write_calls": 2095
+  },
+  {
+    "i": -1,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 31782745,
+    "first_batch_ns": 7989937,
+    "write_calls": 2088
+  },
+  {
+    "i": -1,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 61673305,
+    "first_batch_ns": 938231,
+    "write_calls": 2811
+  },
+  {
+    "i": -1,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 31553062,
+    "first_batch_ns": 8617934,
+    "write_calls": 286
+  },
+  {
+    "i": -1,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 53132555,
+    "first_batch_ns": 940464,
+    "write_calls": 1276
+  },
+  {
+    "i": 0,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 69246945,
+    "first_batch_ns": 1071730,
+    "write_calls": 2819
+  },
+  {
+    "i": 0,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 28739551,
+    "first_batch_ns": 5920918,
+    "write_calls": 2095
+  },
+  {
+    "i": 0,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 52506911,
+    "first_batch_ns": 1088906,
+    "write_calls": 1285
+  },
+  {
+    "i": 0,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 25627075,
+    "first_batch_ns": 4173860,
+    "write_calls": 283
+  },
+  {
+    "i": 1,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 22868348,
+    "first_batch_ns": 4161733,
+    "write_calls": 288
+  },
+  {
+    "i": 1,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 49710146,
+    "first_batch_ns": 923248,
+    "write_calls": 1289
+  },
+  {
+    "i": 1,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 27515344,
+    "first_batch_ns": 4782860,
+    "write_calls": 2089
+  },
+  {
+    "i": 1,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 197143642,
+    "first_batch_ns": 930729,
+    "write_calls": 2771
+  },
+  {
+    "i": 2,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 81510623,
+    "first_batch_ns": 3760890,
+    "write_calls": 1272
+  },
+  {
+    "i": 2,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 33049185,
+    "first_batch_ns": 13167326,
+    "write_calls": 285
+  },
+  {
+    "i": 2,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 47043035,
+    "first_batch_ns": 1352279,
+    "write_calls": 2940
+  },
+  {
+    "i": 2,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 27211160,
+    "first_batch_ns": 4136645,
+    "write_calls": 2089
+  },
+  {
+    "i": 3,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 24057438,
+    "first_batch_ns": 6953455,
+    "write_calls": 2089
+  },
+  {
+    "i": 3,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 52791907,
+    "first_batch_ns": 1148004,
+    "write_calls": 2815
+  },
+  {
+    "i": 3,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 18688748,
+    "first_batch_ns": 4952973,
+    "write_calls": 287
+  },
+  {
+    "i": 3,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 36306147,
+    "first_batch_ns": 771582,
+    "write_calls": 1278
+  },
+  {
+    "i": 4,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 47195022,
+    "first_batch_ns": 779504,
+    "write_calls": 2830
+  },
+  {
+    "i": 4,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 24994181,
+    "first_batch_ns": 1385759,
+    "write_calls": 2090
+  },
+  {
+    "i": 4,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 35332534,
+    "first_batch_ns": 743119,
+    "write_calls": 1284
+  },
+  {
+    "i": 4,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19457446,
+    "first_batch_ns": 1193352,
+    "write_calls": 288
+  },
+  {
+    "i": 5,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19747579,
+    "first_batch_ns": 5272852,
+    "write_calls": 283
+  },
+  {
+    "i": 5,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 36220439,
+    "first_batch_ns": 681668,
+    "write_calls": 1274
+  },
+  {
+    "i": 5,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 22188622,
+    "first_batch_ns": 3562798,
+    "write_calls": 2094
+  },
+  {
+    "i": 5,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 46923957,
+    "first_batch_ns": 675849,
+    "write_calls": 2846
+  },
+  {
+    "i": 6,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 37145430,
+    "first_batch_ns": 807095,
+    "write_calls": 1245
+  },
+  {
+    "i": 6,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 20539521,
+    "first_batch_ns": 4404625,
+    "write_calls": 282
+  },
+  {
+    "i": 6,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 46909390,
+    "first_batch_ns": 904030,
+    "write_calls": 2946
+  },
+  {
+    "i": 6,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 24701775,
+    "first_batch_ns": 5638868,
+    "write_calls": 2091
+  },
+  {
+    "i": 7,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21897999,
+    "first_batch_ns": 1189125,
+    "write_calls": 2087
+  },
+  {
+    "i": 7,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 49497649,
+    "first_batch_ns": 864690,
+    "write_calls": 2883
+  },
+  {
+    "i": 7,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 22004237,
+    "first_batch_ns": 4240510,
+    "write_calls": 280
+  },
+  {
+    "i": 7,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 44694819,
+    "first_batch_ns": 593716,
+    "write_calls": 1174
+  },
+  {
+    "i": 8,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 59639925,
+    "first_batch_ns": 1156376,
+    "write_calls": 2687
+  },
+  {
+    "i": 8,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 30073743,
+    "first_batch_ns": 6792780,
+    "write_calls": 2088
+  },
+  {
+    "i": 8,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 45313443,
+    "first_batch_ns": 883279,
+    "write_calls": 1245
+  },
+  {
+    "i": 8,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 20063590,
+    "first_batch_ns": 4156554,
+    "write_calls": 283
+  },
+  {
+    "i": 9,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19397927,
+    "first_batch_ns": 3870318,
+    "write_calls": 280
+  },
+  {
+    "i": 9,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 45869914,
+    "first_batch_ns": 975757,
+    "write_calls": 1242
+  },
+  {
+    "i": 9,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 32560906,
+    "first_batch_ns": 7607326,
+    "write_calls": 2089
+  },
+  {
+    "i": 9,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 59213723,
+    "first_batch_ns": 932923,
+    "write_calls": 2681
+  },
+  {
+    "i": 10,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 44709301,
+    "first_batch_ns": 803840,
+    "write_calls": 1238
+  },
+  {
+    "i": 10,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21094149,
+    "first_batch_ns": 4299078,
+    "write_calls": 282
+  },
+  {
+    "i": 10,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 58458676,
+    "first_batch_ns": 958661,
+    "write_calls": 2677
+  },
+  {
+    "i": 10,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 26800147,
+    "first_batch_ns": 5867519,
+    "write_calls": 2090
+  },
+  {
+    "i": 11,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 24677027,
+    "first_batch_ns": 3838290,
+    "write_calls": 2091
+  },
+  {
+    "i": 11,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 57915997,
+    "first_batch_ns": 863069,
+    "write_calls": 2672
+  },
+  {
+    "i": 11,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21004054,
+    "first_batch_ns": 4215783,
+    "write_calls": 281
+  },
+  {
+    "i": 11,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 42278022,
+    "first_batch_ns": 773445,
+    "write_calls": 1258
+  },
+  {
+    "i": 12,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 56735203,
+    "first_batch_ns": 921305,
+    "write_calls": 2688
+  },
+  {
+    "i": 12,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 28596539,
+    "first_batch_ns": 6417049,
+    "write_calls": 2094
+  },
+  {
+    "i": 12,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 48974408,
+    "first_batch_ns": 771902,
+    "write_calls": 1278
+  },
+  {
+    "i": 12,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 18046500,
+    "first_batch_ns": 2935432,
+    "write_calls": 285
+  },
+  {
+    "i": 13,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 15828348,
+    "first_batch_ns": 2628774,
+    "write_calls": 289
+  },
+  {
+    "i": 13,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 33237486,
+    "first_batch_ns": 674166,
+    "write_calls": 1279
+  },
+  {
+    "i": 13,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19894999,
+    "first_batch_ns": 3467436,
+    "write_calls": 2099
+  },
+  {
+    "i": 13,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 56798447,
+    "first_batch_ns": 891540,
+    "write_calls": 2666
+  },
+  {
+    "i": 14,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 47911082,
+    "first_batch_ns": 818142,
+    "write_calls": 1197
+  },
+  {
+    "i": 14,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 30226312,
+    "first_batch_ns": 4529552,
+    "write_calls": 284
+  },
+  {
+    "i": 14,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 74578850,
+    "first_batch_ns": 1222034,
+    "write_calls": 2680
+  },
+  {
+    "i": 14,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 30657615,
+    "first_batch_ns": 3864949,
+    "write_calls": 2089
+  },
+  {
+    "i": 15,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 37580379,
+    "first_batch_ns": 13704357,
+    "write_calls": 2090
+  },
+  {
+    "i": 15,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 96099956,
+    "first_batch_ns": 1537094,
+    "write_calls": 2730
+  },
+  {
+    "i": 15,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 34263986,
+    "first_batch_ns": 11379344,
+    "write_calls": 282
+  },
+  {
+    "i": 15,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 48235491,
+    "first_batch_ns": 806120,
+    "write_calls": 1251
+  },
+  {
+    "i": 16,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 61216768,
+    "first_batch_ns": 1267958,
+    "write_calls": 2682
+  },
+  {
+    "i": 16,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 31525435,
+    "first_batch_ns": 7755469,
+    "write_calls": 2089
+  },
+  {
+    "i": 16,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 50663446,
+    "first_batch_ns": 920542,
+    "write_calls": 1277
+  },
+  {
+    "i": 16,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21274278,
+    "first_batch_ns": 4965133,
+    "write_calls": 292
+  },
+  {
+    "i": 17,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 20559783,
+    "first_batch_ns": 4038341,
+    "write_calls": 287
+  },
+  {
+    "i": 17,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 49041936,
+    "first_batch_ns": 1022214,
+    "write_calls": 1281
+  },
+  {
+    "i": 17,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 25377137,
+    "first_batch_ns": 5310266,
+    "write_calls": 2089
+  },
+  {
+    "i": 17,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 49795071,
+    "first_batch_ns": 1011576,
+    "write_calls": 2890
+  },
+  {
+    "i": 18,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 36796495,
+    "first_batch_ns": 928807,
+    "write_calls": 1290
+  },
+  {
+    "i": 18,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19396911,
+    "first_batch_ns": 1238368,
+    "write_calls": 293
+  },
+  {
+    "i": 18,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 61809328,
+    "first_batch_ns": 983428,
+    "write_calls": 2833
+  },
+  {
+    "i": 18,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21213796,
+    "first_batch_ns": 4164203,
+    "write_calls": 2092
+  },
+  {
+    "i": 19,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21860997,
+    "first_batch_ns": 4179678,
+    "write_calls": 2089
+  },
+  {
+    "i": 19,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 47829191,
+    "first_batch_ns": 767525,
+    "write_calls": 2808
+  },
+  {
+    "i": 19,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 18545346,
+    "first_batch_ns": 986213,
+    "write_calls": 286
+  },
+  {
+    "i": 19,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 36725395,
+    "first_batch_ns": 848300,
+    "write_calls": 1272
+  },
+  {
+    "i": 20,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 44602820,
+    "first_batch_ns": 781678,
+    "write_calls": 2934
+  },
+  {
+    "i": 20,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21417960,
+    "first_batch_ns": 3758959,
+    "write_calls": 2094
+  },
+  {
+    "i": 20,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 42469653,
+    "first_batch_ns": 943992,
+    "write_calls": 1247
+  },
+  {
+    "i": 20,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 19580301,
+    "first_batch_ns": 3977447,
+    "write_calls": 285
+  },
+  {
+    "i": 21,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 20638867,
+    "first_batch_ns": 3354688,
+    "write_calls": 286
+  },
+  {
+    "i": 21,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 47981007,
+    "first_batch_ns": 931200,
+    "write_calls": 1283
+  },
+  {
+    "i": 21,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 20809514,
+    "first_batch_ns": 3900318,
+    "write_calls": 2096
+  },
+  {
+    "i": 21,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 46556926,
+    "first_batch_ns": 773805,
+    "write_calls": 2871
+  },
+  {
+    "i": 22,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 54043551,
+    "first_batch_ns": 1004745,
+    "write_calls": 1289
+  },
+  {
+    "i": 22,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 21392141,
+    "first_batch_ns": 4407753,
+    "write_calls": 288
+  },
+  {
+    "i": 22,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 51999362,
+    "first_batch_ns": 732796,
+    "write_calls": 2869
+  },
+  {
+    "i": 22,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 23916570,
+    "first_batch_ns": 1312251,
+    "write_calls": 2094
+  },
+  {
+    "i": 23,
+    "peer": "window",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 23698776,
+    "first_batch_ns": 1396847,
+    "write_calls": 2091
+  },
+  {
+    "i": 23,
+    "peer": "window",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 58836541,
+    "first_batch_ns": 1029461,
+    "write_calls": 2861
+  },
+  {
+    "i": 23,
+    "peer": "tcp64-probe",
+    "page": 1048576,
+    "records": 16384,
+    "scan_ns": 18098580,
+    "first_batch_ns": 3541296,
+    "write_calls": 289
+  },
+  {
+    "i": 23,
+    "peer": "tcp64-probe",
+    "page": 65536,
+    "records": 16384,
+    "scan_ns": 37789007,
+    "first_batch_ns": 647232,
+    "write_calls": 1287
+  }
+]

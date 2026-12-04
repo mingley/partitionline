@@ -1,0 +1,34 @@
+[
+  {
+    "repeat": 1,
+    "peer": "apache",
+    "tool_output": [
+      "Warmup first 50 records. Steady state results will print after the complete test summary.",
+      "300 records sent, 241.740532 records/sec (0.00 MB/sec), 416.32 ms avg latency, 674.00 ms max latency, 445 ms 50th, 654 ms 95th, 672 ms 99th, 674 ms 99.9th.",
+      "250 steady state records sent, 351.617440 records/sec (0.00 MB/sec), 469.38 ms avg latency, 674.00 ms max latency, 490 ms 50th, 656 ms 95th, 672 ms 99th, 674 ms 99.9th."
+    ],
+    "producer_process_s": 3.185,
+    "broker_produce_cpu_s": 0.62,
+    "broker_rss_after_produce_kib": 324084,
+    "librdkafka": "2.16.0",
+    "records": 300,
+    "scan_ns": 63779298,
+    "first_batch_ns": 63649696
+  },
+  {
+    "repeat": 1,
+    "peer": "rf1",
+    "tool_output": [
+      "Warmup first 50 records. Steady state results will print after the complete test summary.",
+      "300 records sent, 429.184549 records/sec (0.00 MB/sec), 121.19 ms avg latency, 470.00 ms max latency, 127 ms 50th, 192 ms 95th, 196 ms 99th, 470 ms 99.9th.",
+      "250 steady state records sent, 1000.000000 records/sec (0.00 MB/sec), 134.33 ms avg latency, 197.00 ms max latency, 142 ms 50th, 193 ms 95th, 196 ms 99th, 197 ms 99.9th."
+    ],
+    "producer_process_s": 2.802,
+    "broker_produce_cpu_s": 0.02,
+    "broker_rss_after_produce_kib": 3552,
+    "librdkafka": "2.16.0",
+    "records": 300,
+    "scan_ns": 522706,
+    "first_batch_ns": 460964
+  }
+]

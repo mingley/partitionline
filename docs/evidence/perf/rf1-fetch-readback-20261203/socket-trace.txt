@@ -1,0 +1,6 @@
+setsockopt(24, SOL_TCP, TCP_NODELAY, [1], 4) = 0
+setsockopt(24, SOL_TCP, TCP_NODELAY, [1], 4) = 0
+writev(24, [...], 2)             = 65536
+writev(24, [...], 1)             = 65536
+writev(24, [...], 1)             = 65536
+writev(24, [...], 1)             = 3452

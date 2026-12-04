@@ -33,10 +33,13 @@ host measurements remain open.
   rate when outstanding requests drain. The retained Java output includes
   both whole-run and steady summaries.
 - One fresh topic, one partition, RF1, min ISR 1, plaintext, one connection,
-  acks=1, one in-flight request, single-record batches, zero linger, zero
+  acks=1, one in-flight request, Java `batch.size=0`, zero linger, zero
   retries, idempotence disabled, no compression. Each value is the UTF-8
-  decimal representation of its zero-based sequence. Apache flushed every
-  message. The RF1 operator syncs its local journal before acknowledgment.
+  decimal representation of its zero-based sequence. Apache used
+  `log.flush.interval.messages=1`. The RF1 operator syncs its journal
+  before acknowledgment.
+  The stored logs contained one to three records per Kafka batch.
+  [Observed batch sizes](../rf1-fetch-readback-20261203/original-layout.json)
 - Librdkafka checked both watermarks before starting its clock. It then
   assigned partition zero, consumed in groups of up to 256 and checked
   offsets and bytes. Scan throughput is 4,500 divided by elapsed seconds.

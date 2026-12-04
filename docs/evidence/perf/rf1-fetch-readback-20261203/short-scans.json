@@ -1,0 +1,7391 @@
+[
+  {
+    "repeat": -4,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 5360149,
+    "first_batch_ns": 3769076,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1970095,
+          868400,
+          352954,
+          1172061,
+          349298,
+          399483,
+          284823,
+          264623,
+          313285,
+          380525,
+          318223,
+          313866,
+          273486,
+          280897,
+          545510,
+          268649,
+          392813,
+          2960465,
+          949269,
+          395898,
+          306495,
+          392773,
+          370189,
+          1282784
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          4320324
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": -4,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4675552,
+    "first_batch_ns": 3272359,
+    "process_read_calls": 4790,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          147579,
+          42631768,
+          43984880,
+          43878067,
+          43968783,
+          43885119,
+          43882466,
+          43979709,
+          43874784,
+          43924008,
+          43990766,
+          43896185,
+          47899079,
+          43909576,
+          43938278,
+          43923746,
+          43906551,
+          43888624,
+          47954711,
+          43941804,
+          44191895,
+          43599454,
+          43919811,
+          234508
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          43458636
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": -4,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 2982729,
+    "first_batch_ns": 1553507,
+    "process_read_calls": 18,
+    "process_write_calls": 13,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          93499,
+          84445,
+          53990,
+          56334,
+          49343,
+          48022,
+          88090,
+          52388,
+          47560,
+          46028,
+          44877,
+          46269,
+          86899,
+          49253,
+          119448,
+          81651,
+          47711,
+          46329,
+          45608,
+          45077,
+          68281,
+          59398,
+          48242,
+          42563
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          519922
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": -4,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4004005,
+    "first_batch_ns": 2651888,
+    "process_read_calls": 4790,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          197443,
+          124655,
+          102992,
+          92667,
+          193227,
+          136202,
+          93479,
+          90144,
+          89733,
+          92777,
+          87490,
+          116723,
+          91876,
+          103323,
+          95622,
+          87490,
+          86068,
+          89483,
+          204764,
+          94600,
+          94410,
+          88401,
+          89633,
+          79097
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1945078
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": -3,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46224393,
+    "first_batch_ns": 44796703,
+    "process_read_calls": 4900,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          146628,
+          41017081,
+          43958497,
+          43925560,
+          47873230,
+          43832151,
+          43918479,
+          44028992,
+          43814954,
+          43964128,
+          43909403,
+          43956738,
+          44923100,
+          42870823,
+          45373549,
+          45331336,
+          52837451,
+          43560990,
+          43877826,
+          43891059,
+          44138044,
+          43714697,
+          43923535,
+          43926491,
+          8027148
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          4271643
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": -3,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 7749987,
+    "first_batch_ns": 6240185,
+    "process_read_calls": 4900,
+    "process_write_calls": 42,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          179527,
+          159677,
+          160738,
+          149753,
+          145626,
+          102232,
+          101821,
+          122272,
+          106639,
+          100930,
+          101671,
+          102883,
+          103714,
+          310021,
+          130023,
+          184413,
+          129703,
+          143002,
+          109142,
+          107640,
+          169442,
+          108471,
+          124445,
+          104996,
+          54912
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1861724
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": -3,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 6409196,
+    "first_batch_ns": 5043389,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1578944,
+          349799,
+          431491,
+          599781,
+          815691,
+          2336750,
+          411160,
+          307696,
+          300416,
+          470759,
+          253597,
+          319214,
+          676114,
+          297472,
+          243752,
+          1989915,
+          502096,
+          555394,
+          960746,
+          354526,
+          252695,
+          527764,
+          299795,
+          1123208
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          676204
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": -3,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3343424,
+    "first_batch_ns": 1885409,
+    "process_read_calls": 18,
+    "process_write_calls": 20,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          140719,
+          86508,
+          106679,
+          82452,
+          76784,
+          76634,
+          76063,
+          73780,
+          80009,
+          80459,
+          102071,
+          85127,
+          80409,
+          83354,
+          79749,
+          82482,
+          82593,
+          84846,
+          89914,
+          84525,
+          84235,
+          79578,
+          83243,
+          86218,
+          68161
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          778676
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": -2,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 5393619,
+    "first_batch_ns": 3967711,
+    "process_read_calls": 5002,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          248699,
+          209772,
+          215520,
+          194238,
+          193708,
+          201179,
+          197844,
+          192866,
+          190183,
+          192115,
+          253406,
+          189912,
+          189101,
+          191364,
+          191815,
+          185235,
+          162872,
+          166577,
+          212656,
+          181649,
+          186157,
+          199466,
+          223642,
+          177954,
+          123283
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2823192
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": -2,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 2946405,
+    "first_batch_ns": 1586606,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          254598,
+          451050,
+          133989,
+          157584,
+          88512,
+          85907,
+          270752,
+          103013,
+          90925,
+          111896,
+          63394,
+          62523,
+          60420,
+          58107,
+          59699,
+          78206,
+          341466,
+          71226,
+          60690,
+          115702,
+          69283,
+          109102,
+          64656,
+          268368,
+          90415
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          610246
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": -2,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 46255799,
+    "first_batch_ns": 44813417,
+    "process_read_calls": 5002,
+    "process_write_calls": 35,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          211574,
+          40838676,
+          43924107,
+          47913150,
+          43957027,
+          43922594,
+          43927413,
+          43924869,
+          43923455,
+          43934934,
+          43901468,
+          43932871,
+          43933700,
+          43797510,
+          43958448,
+          43879741,
+          43956346,
+          43929335,
+          43920132,
+          43979469,
+          43838390,
+          44420203,
+          43486147,
+          43820343,
+          255910
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1689789
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": -2,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 5473497,
+    "first_batch_ns": 4080599,
+    "process_read_calls": 42,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          425251,
+          398271,
+          1416793,
+          1125662,
+          330951,
+          576737,
+          621893,
+          445621,
+          1150638,
+          395918,
+          258304,
+          6332443,
+          896862,
+          503007,
+          390249,
+          279394,
+          469637,
+          309539,
+          618729,
+          379313,
+          326595,
+          244393,
+          243191
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          786378
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": -1,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3585113,
+    "first_batch_ns": 2193878,
+    "process_read_calls": 18,
+    "process_write_calls": 17,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          101931,
+          102402,
+          65938,
+          60199,
+          57876,
+          56304,
+          56995,
+          55322,
+          56755,
+          56494,
+          67570,
+          112327,
+          62613,
+          59609,
+          57676,
+          57165,
+          56133,
+          56594,
+          97955,
+          77305,
+          60690,
+          56784,
+          56524,
+          55282
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          453814
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": -1,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3643509,
+    "first_batch_ns": 2170202,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1296165,
+          446222,
+          2180527,
+          2384040,
+          271252,
+          303231,
+          1478555,
+          246235,
+          353065,
+          3397595,
+          1589470,
+          345793,
+          274949,
+          313735,
+          259155,
+          241238,
+          609064,
+          4162380,
+          750134,
+          264774,
+          327947,
+          257202,
+          242210,
+          236221
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2305273
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": -1,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4153867,
+    "first_batch_ns": 2581243,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          150743,
+          197974,
+          134190,
+          180849,
+          141129,
+          99808,
+          98126,
+          98216,
+          98586,
+          122762,
+          181319,
+          102372,
+          100840,
+          101431,
+          99147,
+          101191,
+          111505,
+          101711,
+          104776,
+          105056,
+          364611,
+          146047,
+          129652,
+          153878
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1865800
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": -1,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46475225,
+    "first_batch_ns": 44750344,
+    "process_read_calls": 4802,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          176963,
+          40482037,
+          43973400,
+          43915504,
+          43912050,
+          43912600,
+          43988603,
+          46498831,
+          50727489,
+          42357590,
+          43760074,
+          44203832,
+          43613235,
+          43918759,
+          44077105,
+          43843347,
+          43862826,
+          43881794,
+          43904468,
+          44226504,
+          43602979,
+          48077768,
+          43774594,
+          238374
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1731779
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 0,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 4246639,
+    "first_batch_ns": 2749218,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          936449,
+          2252441,
+          3080850,
+          274357,
+          352924,
+          317381,
+          256911,
+          286756,
+          346164,
+          292895,
+          2487811,
+          383770,
+          2439479,
+          255299,
+          241008,
+          274047,
+          247016,
+          263001,
+          333855,
+          426473,
+          329418,
+          232735,
+          219626,
+          389217
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          4453045
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 0,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46708136,
+    "first_batch_ns": 45138828,
+    "process_read_calls": 4900,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          5208686,
+          43318999,
+          43911827,
+          43953101,
+          43872340,
+          43906309,
+          43971818,
+          43932268,
+          43944857,
+          43913801,
+          43947370,
+          48022376,
+          43719083,
+          43920700,
+          44037535,
+          43892189,
+          43854935,
+          43889685,
+          43855184,
+          44018257,
+          43706613,
+          43917467,
+          43953201,
+          44460922,
+          335277
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1907930
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 0,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3187648,
+    "first_batch_ns": 1537691,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          101110,
+          100840,
+          90534,
+          66178,
+          105647,
+          58497,
+          56233,
+          64236,
+          61180,
+          58527,
+          59108,
+          58277,
+          91646,
+          58677,
+          57865,
+          58707,
+          57285,
+          65377,
+          65427,
+          60400,
+          104345,
+          61151,
+          104195,
+          59348,
+          45318
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          534493
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 0,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4523620,
+    "first_batch_ns": 2873733,
+    "process_read_calls": 4900,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          136432,
+          123634,
+          156552,
+          141380,
+          105727,
+          102572,
+          99077,
+          103404,
+          110685,
+          118866,
+          119016,
+          102122,
+          101761,
+          98526,
+          102282,
+          100990,
+          181950,
+          106158,
+          103183,
+          143323,
+          106508,
+          201098,
+          118266,
+          102282,
+          53239
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1884515
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 1,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 46580187,
+    "first_batch_ns": 45162203,
+    "process_read_calls": 5002,
+    "process_write_calls": 35,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          316800,
+          43966910,
+          43962639,
+          43901453,
+          44368570,
+          42682584,
+          43600026,
+          43877056,
+          47875127,
+          43943215,
+          43954231,
+          43914321,
+          43881584,
+          43885248,
+          43937206,
+          44001341,
+          43832571,
+          47951892,
+          43792822,
+          43968713,
+          43880722,
+          44015542,
+          43885839,
+          43936134,
+          212976
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1843695
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 1,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4782935,
+    "first_batch_ns": 3011657,
+    "process_read_calls": 5002,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          152707,
+          149182,
+          135962,
+          135581,
+          161640,
+          103544,
+          99287,
+          127348,
+          133769,
+          274357,
+          108701,
+          103223,
+          102302,
+          118336,
+          109802,
+          104675,
+          107580,
+          182581,
+          112467,
+          103313,
+          103694,
+          139577,
+          108370,
+          106649,
+          80089
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1760732
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 1,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 3552049,
+    "first_batch_ns": 1989972,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          713839,
+          300536,
+          1089206,
+          1510170,
+          323610,
+          416628,
+          474283,
+          4727413,
+          265243,
+          624005,
+          1302913,
+          782702,
+          1712240,
+          1054775,
+          341797,
+          615122,
+          348467,
+          259364,
+          263150,
+          320095,
+          286265,
+          290090,
+          271343
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1610188
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 1,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 3317832,
+    "first_batch_ns": 1826129,
+    "process_read_calls": 18,
+    "process_write_calls": 22,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          136052,
+          153157,
+          95902,
+          79358,
+          72788,
+          70184,
+          68793,
+          71216,
+          129783,
+          73329,
+          70665,
+          129532,
+          75222,
+          69754,
+          130924,
+          75432,
+          70164,
+          75092,
+          93689,
+          71967,
+          70655,
+          76774,
+          74861,
+          71997,
+          62793
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          625888
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 2,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4079020,
+    "first_batch_ns": 2710651,
+    "process_read_calls": 4802,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          205065,
+          176512,
+          143353,
+          154810,
+          189741,
+          138585,
+          136002,
+          135321,
+          182781,
+          144023,
+          138926,
+          137695,
+          137654,
+          160057,
+          137744,
+          134329,
+          134941,
+          133478,
+          203121,
+          150644,
+          138305,
+          137574,
+          191464,
+          132747
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1679461
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 2,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3145436,
+    "first_batch_ns": 1438364,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          120398,
+          154048,
+          99628,
+          88151,
+          139156,
+          120398,
+          72658,
+          91806,
+          68872,
+          66198,
+          114329,
+          77685,
+          136623,
+          99558,
+          70204,
+          69313,
+          67661,
+          67781,
+          68411,
+          68642,
+          78356,
+          134479,
+          75943,
+          66489
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          605078
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 2,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4236163,
+    "first_batch_ns": 2670591,
+    "process_read_calls": 4802,
+    "process_write_calls": 34,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          160728,
+          43001718,
+          43960480,
+          43944127,
+          43934762,
+          43909274,
+          43927992,
+          43932118,
+          43897457,
+          43928944,
+          44235559,
+          43596206,
+          43948671,
+          43863195,
+          43929535,
+          43978158,
+          43857026,
+          43911227,
+          43924947,
+          43958878,
+          43953870,
+          43859802,
+          43964896,
+          222240
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1546574
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 2,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3237393,
+    "first_batch_ns": 1750156,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          2099535,
+          285123,
+          483837,
+          330891,
+          766457,
+          288999,
+          262249,
+          251603,
+          295709,
+          242620,
+          235669,
+          210693,
+          205204,
+          948857,
+          496817,
+          1580145,
+          863491,
+          1371385,
+          667910,
+          2765712,
+          416348,
+          549385,
+          286946,
+          727649
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          529495
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 3,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3046409,
+    "first_batch_ns": 1566293,
+    "process_read_calls": 18,
+    "process_write_calls": 17,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          91776,
+          66509,
+          51667,
+          48882,
+          46018,
+          45638,
+          46008,
+          45597,
+          47421,
+          65367,
+          45808,
+          46149,
+          45718,
+          45006,
+          45898,
+          44936,
+          46018,
+          45487,
+          50756,
+          94169,
+          52638,
+          45548,
+          60319,
+          49133
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          450798
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 3,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 3745666,
+    "first_batch_ns": 2223588,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          779226,
+          760508,
+          281427,
+          258683,
+          234037,
+          234187,
+          269580,
+          212766,
+          245584,
+          320074,
+          223050,
+          283230,
+          208269,
+          203933,
+          268167,
+          195149,
+          180417,
+          179897,
+          217693,
+          681601,
+          2272180,
+          358933,
+          265453,
+          957550
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          430198
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 3,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3826266,
+    "first_batch_ns": 2339400,
+    "process_read_calls": 4790,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          132637,
+          129351,
+          106788,
+          101631,
+          91886,
+          89002,
+          90455,
+          91005,
+          113548,
+          92297,
+          88722,
+          90795,
+          92748,
+          88241,
+          91676,
+          118416,
+          92868,
+          89933,
+          88412,
+          91515,
+          110404,
+          93098,
+          104886,
+          79548
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1613283
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 3,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 8422704,
+    "first_batch_ns": 5911890,
+    "process_read_calls": 4790,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          258494,
+          48222853,
+          43377105,
+          43956925,
+          43862455,
+          43973649,
+          43902955,
+          43916225,
+          43880462,
+          43920380,
+          43912099,
+          43923785,
+          43951146,
+          43966801,
+          47825223,
+          59968237,
+          43869245,
+          43941813,
+          44012247,
+          43871458,
+          43842527,
+          43960209,
+          43972910,
+          244393
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1674965
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 4,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 3605303,
+    "first_batch_ns": 2103595,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1508388,
+          488705,
+          225184,
+          217983,
+          399022,
+          282974,
+          256651,
+          233782,
+          1859693,
+          303931,
+          212134,
+          282589,
+          200793,
+          202841,
+          2560509,
+          1376351,
+          893616,
+          1320318,
+          208669,
+          294552,
+          445470,
+          2066716,
+          255238
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1707628
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 4,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 50318502,
+    "first_batch_ns": 48769084,
+    "process_read_calls": 5002,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          159006,
+          44760987,
+          43938288,
+          43905904,
+          43904417,
+          43909590,
+          44251753,
+          43602379,
+          43933871,
+          43906159,
+          43932604,
+          43909029,
+          43944928,
+          43932488,
+          43894809,
+          43961212,
+          43874041,
+          43930422,
+          43892119,
+          43901471,
+          43960964,
+          43912698,
+          59542334,
+          43605053,
+          282128
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2658053
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 4,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 5005566,
+    "first_batch_ns": 3417550,
+    "process_read_calls": 18,
+    "process_write_calls": 18,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          109212,
+          104084,
+          102332,
+          73489,
+          72217,
+          70685,
+          69383,
+          69473,
+          70996,
+          78356,
+          69132,
+          70124,
+          69573,
+          68231,
+          69013,
+          102052,
+          74420,
+          71265,
+          70464,
+          70645,
+          68482,
+          73099,
+          82702,
+          75392,
+          62503
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          704775
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 4,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 5701778,
+    "first_batch_ns": 4247130,
+    "process_read_calls": 5002,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          168550,
+          164174,
+          191905,
+          146307,
+          139698,
+          139817,
+          164705,
+          141200,
+          137093,
+          135751,
+          139908,
+          143913,
+          138746,
+          133317,
+          135872,
+          163333,
+          138195,
+          138226,
+          139307,
+          139677,
+          162721,
+          144224,
+          141610,
+          145837,
+          152797
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1958155
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 5,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46247553,
+    "first_batch_ns": 44806305,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          222200,
+          40749553,
+          43980405,
+          43917897,
+          47892853,
+          43964455,
+          43892260,
+          43882716,
+          43985307,
+          43898033,
+          43877422,
+          43953394,
+          44055977,
+          43760325,
+          43903505,
+          44005558,
+          43877148,
+          43929605,
+          43900115,
+          43905639,
+          43902023,
+          43932519,
+          43929802,
+          232285
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          43521148
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 5,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4014054,
+    "first_batch_ns": 2651663,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          161800,
+          152817,
+          154269,
+          215689,
+          142121,
+          135831,
+          135340,
+          135591,
+          163192,
+          135541,
+          135010,
+          135100,
+          137003,
+          145145,
+          134549,
+          136372,
+          133768,
+          162261,
+          142110,
+          142841,
+          138325,
+          134620,
+          164885,
+          129773
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1651270
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 5,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 4979516,
+    "first_batch_ns": 2788005,
+    "process_read_calls": 43,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1151398,
+          494494,
+          488074,
+          1547055,
+          3694330,
+          443377,
+          275699,
+          274167,
+          309680,
+          926995,
+          1036287,
+          8089680,
+          316619,
+          368948,
+          294807,
+          256060,
+          271804,
+          260056,
+          263181,
+          250342,
+          250201,
+          264121,
+          625087,
+          3863701
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1012022
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 5,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 6815740,
+    "first_batch_ns": 4905266,
+    "process_read_calls": 18,
+    "process_write_calls": 22,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          120929,
+          106578,
+          106208,
+          94129,
+          113158,
+          73008,
+          69713,
+          69163,
+          69252,
+          66559,
+          67990,
+          95321,
+          69534,
+          68111,
+          67991,
+          68842,
+          67360,
+          67199,
+          82863,
+          71045,
+          69763,
+          68081,
+          68111,
+          66448
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          507563
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 6,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4230596,
+    "first_batch_ns": 2691142,
+    "process_read_calls": 4790,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          161049,
+          156883,
+          169552,
+          149402,
+          139477,
+          134559,
+          134920,
+          157534,
+          138656,
+          138365,
+          137854,
+          138225,
+          152205,
+          137293,
+          139256,
+          138846,
+          158655,
+          140609,
+          135431,
+          139397,
+          141239,
+          167619,
+          138776,
+          118837
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1746090
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 6,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3178245,
+    "first_batch_ns": 1809244,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          126848,
+          102092,
+          91827,
+          85046,
+          69873,
+          68061,
+          93318,
+          70625,
+          68011,
+          68862,
+          69483,
+          69033,
+          68872,
+          120869,
+          71025,
+          69623,
+          67380,
+          67641,
+          67531,
+          68682,
+          100269,
+          68572,
+          67740,
+          64165
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          528154
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 6,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 46211370,
+    "first_batch_ns": 44811614,
+    "process_read_calls": 4790,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          211073,
+          40796246,
+          47977289,
+          43890317,
+          43926809,
+          43943646,
+          43938958,
+          43916521,
+          43875995,
+          43996353,
+          43903847,
+          43850581,
+          43947612,
+          43941913,
+          43879310,
+          44704318,
+          42472373,
+          43962755,
+          44053829,
+          45817163,
+          41817989,
+          47908600,
+          43960210,
+          220978
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2026538
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 6,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 4923026,
+    "first_batch_ns": 3486895,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          2770983,
+          276441,
+          275900,
+          216472,
+          282099,
+          208489,
+          213777,
+          259115,
+          257503,
+          4811771,
+          397700,
+          217813,
+          261759,
+          186196,
+          200928,
+          204263,
+          339754,
+          192095,
+          567061,
+          964000,
+          210122,
+          186557,
+          244923,
+          207258
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          430649
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 7,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3560714,
+    "first_batch_ns": 1853941,
+    "process_read_calls": 18,
+    "process_write_calls": 22,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          151224,
+          143063,
+          121160,
+          93679,
+          55893,
+          86989,
+          50185,
+          47851,
+          142561,
+          54410,
+          105096,
+          58416,
+          48953,
+          63244,
+          48502,
+          47420,
+          46949,
+          45688,
+          46579,
+          48322,
+          46629,
+          49203,
+          254979,
+          55262,
+          38066
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          585028
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 7,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 3115033,
+    "first_batch_ns": 1740563,
+    "process_read_calls": 42,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          605989,
+          366233,
+          233206,
+          649754,
+          225285,
+          281848,
+          244693,
+          205745,
+          316419,
+          321407,
+          372643,
+          210963,
+          532571,
+          266095,
+          377370,
+          247186,
+          180467,
+          3150356,
+          639940,
+          603585,
+          611708,
+          227768,
+          185195,
+          190793
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          494423
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 7,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4138762,
+    "first_batch_ns": 2670162,
+    "process_read_calls": 4900,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          132857,
+          101140,
+          95762,
+          128070,
+          91245,
+          86809,
+          91526,
+          88762,
+          185426,
+          208149,
+          100159,
+          93459,
+          91826,
+          98246,
+          89442,
+          90163,
+          125576,
+          93809,
+          111155,
+          98236,
+          90674,
+          92698,
+          92057,
+          99377,
+          46439
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1677179
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 7,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46366790,
+    "first_batch_ns": 44879513,
+    "process_read_calls": 4900,
+    "process_write_calls": 43,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          163853,
+          40647864,
+          43930305,
+          43910156,
+          43909604,
+          43935273,
+          43889185,
+          43941853,
+          43924515,
+          43909175,
+          43878418,
+          43941071,
+          43941912,
+          47922941,
+          43906580,
+          43968292,
+          44031855,
+          43790588,
+          43893851,
+          43897948,
+          43889004,
+          43933465,
+          43943054,
+          43899089,
+          183903
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1643309
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 8,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 4410886,
+    "first_batch_ns": 2982636,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          362778,
+          223332,
+          203172,
+          201219,
+          244843,
+          221379,
+          208499,
+          195661,
+          207047,
+          441325,
+          1051170,
+          243912,
+          200607,
+          190293,
+          191444,
+          186908,
+          381045,
+          233346,
+          360184,
+          377199,
+          193937,
+          219996,
+          188060,
+          236120
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          876911
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 8,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46449398,
+    "first_batch_ns": 44906909,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          176652,
+          45117727,
+          43262424,
+          43917886,
+          43906700,
+          43955653,
+          43851358,
+          43920661,
+          43935513,
+          44112987,
+          43286540,
+          47278534,
+          44013529,
+          43740572,
+          43887202,
+          43946169,
+          47937752,
+          43902118,
+          43894882,
+          43964281,
+          43929414,
+          43610309,
+          43972217,
+          254317
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1926339
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 8,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3453986,
+    "first_batch_ns": 2075600,
+    "process_read_calls": 18,
+    "process_write_calls": 18,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          95722,
+          86469,
+          53430,
+          50495,
+          46759,
+          45557,
+          46479,
+          54761,
+          48823,
+          96243,
+          50465,
+          47400,
+          45497,
+          47951,
+          53259,
+          48883,
+          101781,
+          49223,
+          46680,
+          47330,
+          47090,
+          45588,
+          46049,
+          44466
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          548825
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 8,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4400651,
+    "first_batch_ns": 3014163,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          209952,
+          150924,
+          103283,
+          135041,
+          92597,
+          98326,
+          182000,
+          97905,
+          89463,
+          123092,
+          89964,
+          86629,
+          86809,
+          133799,
+          92958,
+          87770,
+          118817,
+          92337,
+          92297,
+          92397,
+          101100,
+          91005,
+          96724,
+          199977
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1567947
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 9,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 46132008,
+    "first_batch_ns": 44718390,
+    "process_read_calls": 4790,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          167279,
+          44978902,
+          43910636,
+          43911197,
+          43989117,
+          43902754,
+          43924956,
+          47906146,
+          43881052,
+          44010384,
+          43865741,
+          44060259,
+          43728727,
+          43933861,
+          43966089,
+          43891537,
+          43916140,
+          47932966,
+          43911302,
+          43950796,
+          43900090,
+          43932895,
+          43970094,
+          260336
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1584381
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 9,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 7628511,
+    "first_batch_ns": 5909280,
+    "process_read_calls": 4790,
+    "process_write_calls": 42,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          193798,
+          389128,
+          128371,
+          109332,
+          136393,
+          114290,
+          95803,
+          104425,
+          105637,
+          125727,
+          112597,
+          114990,
+          109102,
+          106317,
+          370710,
+          171785,
+          101130,
+          4367873,
+          254839,
+          191103,
+          256250,
+          253195,
+          124845,
+          101561
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          4996806
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 9,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 4851711,
+    "first_batch_ns": 2978320,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          483828,
+          310331,
+          245664,
+          229330,
+          370921,
+          5602054,
+          827197,
+          361857,
+          200828,
+          202941,
+          278433,
+          204102,
+          209120,
+          196131,
+          223652,
+          233506,
+          286435,
+          229741,
+          213947,
+          189611,
+          184975,
+          1140292,
+          3735503,
+          380024
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          3780470
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 9,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 2930219,
+    "first_batch_ns": 1424845,
+    "process_read_calls": 18,
+    "process_write_calls": 18,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          85316,
+          99177,
+          70925,
+          50716,
+          71757,
+          47751,
+          47190,
+          46018,
+          45788,
+          45968,
+          45738,
+          74240,
+          46880,
+          106458,
+          57125,
+          46939,
+          46349,
+          46419,
+          46479,
+          54070,
+          82953,
+          143944,
+          50285,
+          44666
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          544739
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 10,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3956661,
+    "first_batch_ns": 2448954,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          128821,
+          188369,
+          125547,
+          92928,
+          93569,
+          90795,
+          88882,
+          88412,
+          159196,
+          89102,
+          94440,
+          90194,
+          89473,
+          88561,
+          104786,
+          88671,
+          276511,
+          98065,
+          94060,
+          92787,
+          130123,
+          93158,
+          93498,
+          154440,
+          48933
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1646333
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 10,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3507585,
+    "first_batch_ns": 2091183,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          72687,
+          70495,
+          295188,
+          168360,
+          53710,
+          47070,
+          46779,
+          55813,
+          107950,
+          49483,
+          196362,
+          136272,
+          80149,
+          51186,
+          47019,
+          47320,
+          45909,
+          50475,
+          53580,
+          47961,
+          53029,
+          46920,
+          46830,
+          46609,
+          34562
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          761991
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 10,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46194094,
+    "first_batch_ns": 44766235,
+    "process_read_calls": 4900,
+    "process_write_calls": 41,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          164044,
+          40922952,
+          43980379,
+          43863997,
+          43979093,
+          43915681,
+          43891267,
+          43899400,
+          43905183,
+          43923175,
+          43929214,
+          43937105,
+          44037580,
+          43805640,
+          43887142,
+          43822360,
+          43952304,
+          43908316,
+          43931046,
+          43907841,
+          43996814,
+          47913836,
+          43915203,
+          43899488,
+          223722
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2008250
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 10,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 3897534,
+    "first_batch_ns": 2347714,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          5800408,
+          329879,
+          903300,
+          209171,
+          271433,
+          230457,
+          2799585,
+          779447,
+          529886,
+          204313,
+          239966,
+          226656,
+          190233,
+          179626,
+          179636,
+          313154,
+          212666,
+          278413,
+          379463,
+          199426,
+          259710,
+          196401,
+          324361,
+          228379
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          518880
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 11,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 3137586,
+    "first_batch_ns": 1744569,
+    "process_read_calls": 18,
+    "process_write_calls": 21,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          110043,
+          136913,
+          177834,
+          102723,
+          49974,
+          47030,
+          45188,
+          47370,
+          46409,
+          45938,
+          47360,
+          68081,
+          50806,
+          44686,
+          45728,
+          46358,
+          45237,
+          46529,
+          46439,
+          46078,
+          83695,
+          80420,
+          51236,
+          52838,
+          41631
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          433233
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 11,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 6311035,
+    "first_batch_ns": 4593066,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          374766,
+          495105,
+          221468,
+          187698,
+          176142,
+          197203,
+          202731,
+          169521,
+          163633,
+          181619,
+          198084,
+          160027,
+          1944006,
+          228319,
+          517958,
+          235980,
+          1429612,
+          979543,
+          198705,
+          175030,
+          166587,
+          161410,
+          259946
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          438701
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 11,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4140715,
+    "first_batch_ns": 2592477,
+    "process_read_calls": 5002,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          127669,
+          126758,
+          105696,
+          107560,
+          90875,
+          88020,
+          87700,
+          114109,
+          89422,
+          176753,
+          94971,
+          95071,
+          87540,
+          116102,
+          90845,
+          127329,
+          89984,
+          88542,
+          90424,
+          121931,
+          89603,
+          89924,
+          277282,
+          97564,
+          68522
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1629779
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 11,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4608469,
+    "first_batch_ns": 2997358,
+    "process_read_calls": 5002,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          140429,
+          42614372,
+          47841810,
+          47922088,
+          43949424,
+          43892519,
+          43956685,
+          43872640,
+          43945998,
+          44360383,
+          43337885,
+          43933920,
+          43163687,
+          43913370,
+          43965296,
+          43934983,
+          43916795,
+          43911607,
+          43951256,
+          43896441,
+          43937686,
+          43945909,
+          43861123,
+          43963525,
+          211904
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1808374
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 12,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 3459353,
+    "first_batch_ns": 1933128,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          773007,
+          301137,
+          188861,
+          236041,
+          2165914,
+          236901,
+          197634,
+          202841,
+          260777,
+          194689,
+          194328,
+          192546,
+          183092,
+          176702,
+          2507221,
+          451530,
+          282750,
+          989529,
+          359824,
+          362187,
+          239225,
+          195270,
+          200247,
+          3698809
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          750514
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 12,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4612556,
+    "first_batch_ns": 3090547,
+    "process_read_calls": 4790,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          144535,
+          42537798,
+          43939960,
+          43961201,
+          43865417,
+          43940130,
+          43842846,
+          44034480,
+          43866139,
+          43799321,
+          43976404,
+          43863927,
+          43919580,
+          44033642,
+          47846447,
+          43912658,
+          43936385,
+          43901782,
+          43884127,
+          43956533,
+          43900311,
+          43855805,
+          43923395,
+          239275
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1653474
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 12,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 2820876,
+    "first_batch_ns": 1460487,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          100689,
+          86979,
+          67580,
+          61070,
+          56884,
+          57685,
+          54742,
+          57735,
+          58427,
+          58487,
+          58446,
+          76504,
+          78677,
+          57415,
+          59348,
+          57415,
+          57826,
+          59308,
+          57956,
+          58737,
+          75712,
+          60710,
+          57245,
+          55923
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          503758
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 12,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4080015,
+    "first_batch_ns": 2646598,
+    "process_read_calls": 4790,
+    "process_write_calls": 41,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          151395,
+          193728,
+          108170,
+          101581,
+          99497,
+          99077,
+          100529,
+          99447,
+          107109,
+          103093,
+          102682,
+          102021,
+          102682,
+          98086,
+          137524,
+          104175,
+          99578,
+          102702,
+          101551,
+          103263,
+          103043,
+          107059,
+          105066,
+          89353
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1651832
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 13,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46304379,
+    "first_batch_ns": 44918712,
+    "process_read_calls": 4900,
+    "process_write_calls": 34,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          176642,
+          40871906,
+          44033939,
+          43864407,
+          43898248,
+          43874672,
+          44096902,
+          43416340,
+          43687512,
+          43943301,
+          43931432,
+          43907458,
+          43975408,
+          43862720,
+          43876831,
+          43962419,
+          43860686,
+          43888929,
+          43946755,
+          43904423,
+          43954337,
+          43886864,
+          43914027,
+          43970591,
+          197314
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1742287
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 13,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4534525,
+    "first_batch_ns": 3134227,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          197935,
+          129413,
+          116183,
+          92047,
+          166999,
+          98527,
+          89834,
+          96514,
+          89574,
+          87901,
+          87341,
+          135232,
+          196212,
+          91897,
+          87691,
+          88482,
+          86629,
+          127610,
+          93990,
+          93859,
+          165787,
+          94380,
+          91126,
+          143124,
+          47040
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1700275
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 13,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 3417966,
+    "first_batch_ns": 2001364,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1610140,
+          291234,
+          245056,
+          183173,
+          259557,
+          210133,
+          248821,
+          272777,
+          225126,
+          210194,
+          182082,
+          174019,
+          229903,
+          233007,
+          181190,
+          157816,
+          155863,
+          160188,
+          166398,
+          151035,
+          168060,
+          1090475,
+          2256574,
+          205356
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1731902
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 13,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3056196,
+    "first_batch_ns": 1624922,
+    "process_read_calls": 18,
+    "process_write_calls": 19,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          82293,
+          67952,
+          51206,
+          82764,
+          83224,
+          52298,
+          47370,
+          142172,
+          54391,
+          47531,
+          46099,
+          60821,
+          48592,
+          44907,
+          45738,
+          44897,
+          46189,
+          46399,
+          46610,
+          46509,
+          47991,
+          51537,
+          47220,
+          51637,
+          47941
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          439766
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 14,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 5338569,
+    "first_batch_ns": 3642971,
+    "process_read_calls": 5002,
+    "process_write_calls": 42,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          133779,
+          158927,
+          110876,
+          105197,
+          88772,
+          89774,
+          86970,
+          90065,
+          103895,
+          90094,
+          126749,
+          93269,
+          90725,
+          86729,
+          88662,
+          107280,
+          90676,
+          143905,
+          93309,
+          92158,
+          90294,
+          201921,
+          101001,
+          101781,
+          71005
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1665122
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 14,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 2968185,
+    "first_batch_ns": 1465966,
+    "process_read_calls": 18,
+    "process_write_calls": 14,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          164445,
+          135482,
+          92889,
+          73089,
+          48682,
+          93289,
+          50415,
+          46750,
+          46229,
+          46680,
+          47070,
+          45889,
+          45097,
+          45919,
+          45728,
+          59849,
+          501978,
+          158356,
+          51988,
+          50906,
+          94791,
+          52098,
+          47020,
+          47321,
+          41351
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          511252
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 14,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 46236509,
+    "first_batch_ns": 44833898,
+    "process_read_calls": 5002,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          176654,
+          40919091,
+          47986998,
+          43905083,
+          43887778,
+          44106774,
+          43786288,
+          43916619,
+          43873085,
+          43939394,
+          43908217,
+          43931313,
+          43879594,
+          43924272,
+          43927426,
+          43969770,
+          43926808,
+          43853085,
+          43966594,
+          43890231,
+          43916535,
+          43931543,
+          43891352,
+          43912573,
+          193258
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          43597875
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 14,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 3310180,
+    "first_batch_ns": 1871134,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          1256633,
+          214540,
+          255952,
+          201020,
+          184334,
+          207670,
+          309892,
+          184325,
+          162673,
+          154230,
+          500155,
+          203644,
+          258455,
+          218856,
+          160269,
+          168371,
+          169402,
+          2359597,
+          1035273,
+          397532,
+          217134,
+          191506,
+          183854
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          421278
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 15,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 2857500,
+    "first_batch_ns": 1395340,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          94421,
+          87640,
+          79358,
+          62112,
+          49984,
+          47521,
+          48583,
+          46129,
+          46519,
+          46740,
+          49493,
+          47751,
+          46820,
+          51937,
+          47410,
+          46629,
+          47410,
+          46700,
+          48222,
+          48041,
+          48362,
+          47471,
+          47481,
+          159718
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          430632
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 15,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3813365,
+    "first_batch_ns": 2428750,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          587145,
+          4486008,
+          374308,
+          239247,
+          200359,
+          186288,
+          185847,
+          189513,
+          209513,
+          176563,
+          198185,
+          182322,
+          3951971,
+          1141522,
+          190905,
+          177164,
+          241320,
+          209342,
+          269271,
+          4111069,
+          2136485,
+          811670,
+          653194,
+          184656
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1053210
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 15,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 5836401,
+    "first_batch_ns": 3571044,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          3931290,
+          5244849,
+          249292,
+          170494,
+          180900,
+          182332,
+          195882,
+          217785,
+          202221,
+          116464,
+          154270,
+          124196,
+          119819,
+          171826,
+          165146,
+          156082,
+          130244,
+          337022,
+          165497,
+          133269,
+          127681,
+          170054,
+          176143,
+          127090
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2211256
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 15,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 6312041,
+    "first_batch_ns": 4843882,
+    "process_read_calls": 4802,
+    "process_write_calls": 42,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          164295,
+          40542199,
+          43964060,
+          43903942,
+          43951848,
+          47873319,
+          47870890,
+          43898122,
+          43991883,
+          43849180,
+          43917191,
+          43889730,
+          43921588,
+          43888318,
+          44017761,
+          43853626,
+          43932258,
+          43905619,
+          43856260,
+          43975983,
+          43854218,
+          44133773,
+          43663392,
+          263763
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1599684
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 16,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 3862889,
+    "first_batch_ns": 2352547,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          974893,
+          242382,
+          241260,
+          205206,
+          151616,
+          185857,
+          204996,
+          179097,
+          269081,
+          170104,
+          1469771,
+          185637,
+          154901,
+          166689,
+          188020,
+          139057,
+          144555,
+          139397,
+          192717,
+          136003,
+          127240,
+          185626,
+          147290,
+          172857
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          349641
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 16,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46319528,
+    "first_batch_ns": 44818511,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          194880,
+          40736780,
+          43877953,
+          43886385,
+          43877244,
+          43938171,
+          43944793,
+          43871403,
+          43969268,
+          43870722,
+          43868352,
+          43934356,
+          43893972,
+          43884943,
+          44032572,
+          43875579,
+          43907818,
+          43936940,
+          44070389,
+          43716672,
+          43811735,
+          46115255,
+          68609042,
+          62502456,
+          738416
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          8994416
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 16,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 8554208,
+    "first_batch_ns": 7013591,
+    "process_read_calls": 18,
+    "process_write_calls": 21,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          138396,
+          95111,
+          160118,
+          194479,
+          78997,
+          67309,
+          61701,
+          65948,
+          54661,
+          140478,
+          68983,
+          58447,
+          58197,
+          92497,
+          159077,
+          716183,
+          136172,
+          276450,
+          154319,
+          106899,
+          58937,
+          93168,
+          99648,
+          127530,
+          75432
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1076528
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 16,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 7687541,
+    "first_batch_ns": 6284248,
+    "process_read_calls": 4900,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          323631,
+          174649,
+          134229,
+          126758,
+          118175,
+          100719,
+          340415,
+          134660,
+          98206,
+          94120,
+          101751,
+          128872,
+          93348,
+          86188,
+          89573,
+          90424,
+          92598,
+          90264,
+          114720,
+          97405,
+          92898,
+          93169,
+          97324,
+          91816,
+          57625
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1906580
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 17,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 5777667,
+    "first_batch_ns": 4342547,
+    "process_read_calls": 5002,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          560552,
+          40844812,
+          43944343,
+          43851716,
+          43916571,
+          44125693,
+          55715968,
+          43858316,
+          43920568,
+          43877023,
+          43928741,
+          43904418,
+          43908099,
+          43874229,
+          43886418,
+          47020194,
+          40642256,
+          45672884,
+          42124201,
+          43804075,
+          43978279,
+          43892286,
+          43894074,
+          43905195,
+          536105
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1935042
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 17,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4068860,
+    "first_batch_ns": 2668902,
+    "process_read_calls": 5002,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          131615,
+          141710,
+          121249,
+          120218,
+          104795,
+          91266,
+          88150,
+          105848,
+          88311,
+          86399,
+          89152,
+          89002,
+          88932,
+          203543,
+          132657,
+          97775,
+          89012,
+          92397,
+          91426,
+          89853,
+          122802,
+          93729,
+          91206,
+          96413,
+          68712
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1724781
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 17,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 5650358,
+    "first_batch_ns": 4122169,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          414926,
+          689463,
+          202341,
+          321908,
+          176752,
+          150994,
+          243762,
+          186026,
+          159546,
+          206672,
+          200647,
+          168640,
+          164464,
+          143903,
+          190993,
+          138596,
+          190332,
+          179887,
+          179847,
+          136643,
+          187949,
+          172326,
+          200568
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          402137
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 17,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4021800,
+    "first_batch_ns": 2633309,
+    "process_read_calls": 18,
+    "process_write_calls": 19,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          135912,
+          144385,
+          101821,
+          94831,
+          99929,
+          82172,
+          79458,
+          82573,
+          77726,
+          88171,
+          83063,
+          81581,
+          73359,
+          74581,
+          73559,
+          104985,
+          78246,
+          72037,
+          75942,
+          72358,
+          120499,
+          75993,
+          76274,
+          71967,
+          61562
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          729352
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 18,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4484598,
+    "first_batch_ns": 3003910,
+    "process_read_calls": 4802,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          165456,
+          199055,
+          173507,
+          190793,
+          155451,
+          176202,
+          142441,
+          148340,
+          141210,
+          160778,
+          151254,
+          141019,
+          138065,
+          136182,
+          170043,
+          169111,
+          140128,
+          138856,
+          139287,
+          151846,
+          141560,
+          139937,
+          138335,
+          154490
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2041610
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 18,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3109205,
+    "first_batch_ns": 1699513,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          121670,
+          129232,
+          94641,
+          74421,
+          71896,
+          89874,
+          71486,
+          77646,
+          69073,
+          72508,
+          70435,
+          69293,
+          71446,
+          70254,
+          75181,
+          70004,
+          69533,
+          88111,
+          71476,
+          70364,
+          89393,
+          74861,
+          69593,
+          66959
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          512591
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 18,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46323461,
+    "first_batch_ns": 44824776,
+    "process_read_calls": 4802,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          159927,
+          40787851,
+          43873684,
+          43903873,
+          43911845,
+          44039415,
+          43898180,
+          43909062,
+          43924989,
+          43847529,
+          43859704,
+          43827699,
+          47950150,
+          43884615,
+          43910203,
+          43913477,
+          43920767,
+          44093325,
+          63686290,
+          43894188,
+          43909938,
+          43928259,
+          43917829,
+          259915
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          43390425
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 18,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3571111,
+    "first_batch_ns": 2051415,
+    "process_read_calls": 39,
+    "process_write_calls": 25,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          2731555,
+          1043650,
+          277672,
+          596396,
+          233717,
+          275309,
+          243211,
+          272925,
+          203933,
+          193798,
+          158846,
+          174990,
+          168430,
+          273766,
+          195590,
+          175971,
+          247437,
+          153858,
+          151845,
+          207999,
+          146698,
+          258223,
+          212355,
+          198244
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          545359
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 19,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3697179,
+    "first_batch_ns": 2238463,
+    "process_read_calls": 18,
+    "process_write_calls": 17,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          115451,
+          61011,
+          50675,
+          49364,
+          47040,
+          46579,
+          72637,
+          53109,
+          48742,
+          46609,
+          47040,
+          46699,
+          45638,
+          45457,
+          45718,
+          46589,
+          46138,
+          50605,
+          46599,
+          46309,
+          45728,
+          45798,
+          44606,
+          43044
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          443418
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 19,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 3319848,
+    "first_batch_ns": 1876516,
+    "process_read_calls": 41,
+    "process_write_calls": 25,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          452612,
+          234959,
+          341236,
+          213067,
+          207528,
+          334387,
+          499502,
+          410429,
+          269790,
+          274738,
+          223872,
+          1069357,
+          1916935,
+          422628,
+          219856,
+          246606,
+          192356,
+          217513,
+          338252,
+          3793541,
+          305793,
+          166167,
+          178485,
+          141791
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          499562
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 19,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3989882,
+    "first_batch_ns": 2540952,
+    "process_read_calls": 4790,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          138546,
+          128251,
+          107870,
+          103213,
+          137644,
+          90905,
+          88001,
+          86749,
+          89603,
+          91977,
+          88532,
+          179507,
+          113569,
+          88721,
+          88542,
+          87069,
+          118837,
+          93038,
+          95301,
+          92507,
+          91946,
+          90364,
+          87600,
+          100789
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1568569
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 19,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 47214852,
+    "first_batch_ns": 45681586,
+    "process_read_calls": 4790,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          190733,
+          47965188,
+          43908400,
+          43938239,
+          43894664,
+          43909201,
+          44713966,
+          43105237,
+          47912263,
+          43914830,
+          43968849,
+          43933357,
+          43906348,
+          43928830,
+          43927388,
+          43938354,
+          43870644,
+          43930072,
+          43898355,
+          43995604,
+          43884068,
+          43919902,
+          43832687,
+          226266
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1756508
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 20,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 3966949,
+    "first_batch_ns": 2443467,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          506381,
+          279936,
+          284602,
+          329169,
+          389878,
+          212395,
+          235089,
+          337290,
+          276010,
+          275740,
+          304532,
+          231644,
+          291703,
+          248830,
+          235099,
+          538599,
+          328037,
+          232635,
+          198504,
+          248288,
+          230382,
+          276941,
+          307857
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          518370
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 20,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 46400800,
+    "first_batch_ns": 44827915,
+    "process_read_calls": 5002,
+    "process_write_calls": 41,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          170303,
+          40484502,
+          43950823,
+          43849994,
+          43913751,
+          43885253,
+          43958542,
+          43900891,
+          43980339,
+          43936934,
+          43833360,
+          43947440,
+          44202070,
+          43480148,
+          47921199,
+          43852619,
+          43926789,
+          43926434,
+          43918226,
+          43919037,
+          43946278,
+          43934766,
+          43862604,
+          43944976,
+          243003
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1864342
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 20,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 3210721,
+    "first_batch_ns": 1750422,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          99719,
+          88672,
+          54492,
+          49844,
+          77676,
+          49444,
+          47050,
+          47591,
+          47130,
+          46229,
+          67911,
+          50456,
+          46780,
+          77696,
+          49905,
+          47291,
+          46870,
+          49204,
+          46069,
+          46019,
+          45998,
+          46489,
+          46610,
+          46539,
+          45618
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          432755
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 20,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4140068,
+    "first_batch_ns": 2726869,
+    "process_read_calls": 5002,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          175522,
+          139949,
+          93490,
+          90615,
+          136073,
+          90515,
+          89113,
+          89254,
+          89703,
+          87951,
+          133309,
+          93269,
+          89324,
+          87330,
+          91887,
+          92608,
+          88272,
+          226037,
+          99919,
+          92468,
+          90625,
+          93891,
+          91827,
+          156323,
+          74331
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2095698
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 21,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4300878,
+    "first_batch_ns": 2856873,
+    "process_read_calls": 4802,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          142272,
+          43021995,
+          43930509,
+          44052738,
+          43772228,
+          43896455,
+          43964121,
+          43956473,
+          43912203,
+          43914189,
+          43956365,
+          47910139,
+          47900164,
+          43933109,
+          43874849,
+          43958047,
+          43938558,
+          43917296,
+          43936059,
+          44035481,
+          43792187,
+          43902083,
+          47940297,
+          210915
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1567389
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 21,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3840481,
+    "first_batch_ns": 2451588,
+    "process_read_calls": 4802,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          152578,
+          135392,
+          118617,
+          113159,
+          101762,
+          124095,
+          104997,
+          105367,
+          111616,
+          88592,
+          85948,
+          139448,
+          90194,
+          86890,
+          85337,
+          85828,
+          86800,
+          87090,
+          112848,
+          95643,
+          89824,
+          89223,
+          89103,
+          82604
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1496604
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 21,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3162369,
+    "first_batch_ns": 1611264,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          329091,
+          243664,
+          168892,
+          197434,
+          274830,
+          222663,
+          149032,
+          168612,
+          328571,
+          230674,
+          153529,
+          135513,
+          139028,
+          311765,
+          2859126,
+          211986,
+          155583,
+          144195,
+          155782,
+          144386,
+          4236342,
+          177846,
+          169563,
+          189292
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1592426
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 21,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 2784134,
+    "first_batch_ns": 1423113,
+    "process_read_calls": 18,
+    "process_write_calls": 17,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          70115,
+          53280,
+          48873,
+          50846,
+          47321,
+          45969,
+          46830,
+          86338,
+          56654,
+          73900,
+          47861,
+          45608,
+          45027,
+          44477,
+          46399,
+          46239,
+          53861,
+          47030,
+          46059,
+          47100,
+          46500,
+          45388,
+          44777,
+          44316
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          464063
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 22,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3783386,
+    "first_batch_ns": 2411068,
+    "process_read_calls": 4790,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          134130,
+          125146,
+          163824,
+          92808,
+          89564,
+          86379,
+          85839,
+          118848,
+          91677,
+          120020,
+          90586,
+          89023,
+          89334,
+          90946,
+          112899,
+          229522,
+          97956,
+          90585,
+          88732,
+          87451,
+          89944,
+          154280,
+          92648,
+          79468
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1613498
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 22,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 2818496,
+    "first_batch_ns": 1449733,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          87261,
+          82493,
+          64907,
+          48893,
+          47792,
+          47010,
+          45699,
+          46049,
+          63374,
+          47130,
+          46830,
+          45919,
+          45288,
+          45287,
+          44766,
+          44497,
+          44537,
+          45418,
+          75903,
+          49093,
+          45568,
+          45548,
+          45237,
+          41562
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          472656
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 22,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4177243,
+    "first_batch_ns": 2535623,
+    "process_read_calls": 4790,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          130916,
+          47137049,
+          43972397,
+          43888223,
+          47945477,
+          43915692,
+          43913217,
+          43987801,
+          50245560,
+          52412581,
+          43939990,
+          43874171,
+          43892608,
+          43962466,
+          43944446,
+          43900375,
+          43899299,
+          43863775,
+          43956914,
+          43945256,
+          43910466,
+          43922062,
+          43941411,
+          197424
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1712095
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 22,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 4245245,
+    "first_batch_ns": 2499740,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          371103,
+          403012,
+          638208,
+          412916,
+          204095,
+          175432,
+          283193,
+          183915,
+          216594,
+          168952,
+          145797,
+          140439,
+          136574,
+          167000,
+          160579,
+          145256,
+          147470,
+          175752,
+          211115,
+          211596,
+          206538,
+          144686,
+          192918,
+          140259
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          655839
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 23,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3290711,
+    "first_batch_ns": 1801228,
+    "process_read_calls": 18,
+    "process_write_calls": 19,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          76685,
+          70795,
+          157035,
+          79188,
+          62754,
+          53209,
+          64116,
+          48913,
+          47701,
+          61772,
+          48633,
+          47411,
+          46269,
+          66920,
+          48082,
+          45147,
+          46810,
+          46990,
+          46970,
+          46630,
+          47761,
+          46289,
+          46609,
+          47110,
+          37446
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          462119
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 23,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 2924464,
+    "first_batch_ns": 1568671,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          314209,
+          188482,
+          164415,
+          185978,
+          190024,
+          637131,
+          257369,
+          191456,
+          158226,
+          136904,
+          136103,
+          178747,
+          251425,
+          172778,
+          136424,
+          175112,
+          134631,
+          230163,
+          154821,
+          159227,
+          193618,
+          128781,
+          144795,
+          461095
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          440034
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 23,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4097135,
+    "first_batch_ns": 2703726,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          147149,
+          133047,
+          102963,
+          102893,
+          94180,
+          128401,
+          89953,
+          89603,
+          89253,
+          89173,
+          87661,
+          88521,
+          105437,
+          90204,
+          86839,
+          88341,
+          106588,
+          91706,
+          91736,
+          104455,
+          90936,
+          89673,
+          100219,
+          93809,
+          109202
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1578920
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 23,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 50217275,
+    "first_batch_ns": 48741623,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          193587,
+          40919084,
+          43982143,
+          43854364,
+          43969309,
+          43908899,
+          43908825,
+          43897268,
+          43964607,
+          43940753,
+          43885780,
+          43826718,
+          43895585,
+          43909510,
+          43964387,
+          43901424,
+          43957292,
+          43920022,
+          43919921,
+          43901029,
+          43882305,
+          43946981,
+          43927167,
+          44043975,
+          198145
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          3857520
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 24,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3146564,
+    "first_batch_ns": 1585225,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          299786,
+          187638,
+          264623,
+          179326,
+          170543,
+          148651,
+          230793,
+          1646887,
+          3167215,
+          327166,
+          160719,
+          249741,
+          684036,
+          186668,
+          197343,
+          645979,
+          285504,
+          154439,
+          151034,
+          150414,
+          257884,
+          184834,
+          151806,
+          649865
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          366725
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 24,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46191005,
+    "first_batch_ns": 44792878,
+    "process_read_calls": 4802,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          140048,
+          41030049,
+          44020137,
+          44221039,
+          43508921,
+          43310096,
+          43913853,
+          43931188,
+          43865781,
+          47990779,
+          47863069,
+          44010286,
+          43860443,
+          43917278,
+          43939481,
+          43898559,
+          43930677,
+          47915787,
+          43886532,
+          43922515,
+          43938649,
+          43938259,
+          43925219,
+          275990
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1632004
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 24,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4074252,
+    "first_batch_ns": 2634333,
+    "process_read_calls": 18,
+    "process_write_calls": 13,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          97455,
+          90354,
+          65687,
+          63424,
+          61090,
+          47992,
+          63134,
+          49373,
+          46129,
+          44866,
+          45467,
+          45928,
+          46088,
+          46039,
+          45477,
+          46579,
+          53629,
+          47440,
+          46189,
+          46619,
+          46690,
+          45277,
+          45378,
+          44176
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          585730
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 24,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 4912137,
+    "first_batch_ns": 3513039,
+    "process_read_calls": 4802,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          145496,
+          135351,
+          91877,
+          88792,
+          136253,
+          90044,
+          86639,
+          102993,
+          87620,
+          85097,
+          86438,
+          87550,
+          87750,
+          86328,
+          201390,
+          119377,
+          90715,
+          89763,
+          90845,
+          95672,
+          131325,
+          93489,
+          92217,
+          84496
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1544495
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 25,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4186258,
+    "first_batch_ns": 2624038,
+    "process_read_calls": 4790,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          794840,
+          42461254,
+          43889506,
+          44068562,
+          43650871,
+          43890568,
+          44505501,
+          47232803,
+          43934143,
+          43833422,
+          43909596,
+          43964037,
+          43853532,
+          44010126,
+          43834649,
+          43916577,
+          43841159,
+          43916001,
+          43910346,
+          43938774,
+          43971513,
+          44090680,
+          43637657,
+          244743
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          43419719
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 25,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4753851,
+    "first_batch_ns": 3083680,
+    "process_read_calls": 4790,
+    "process_write_calls": 36,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          161320,
+          158916,
+          120770,
+          101321,
+          90735,
+          128792,
+          153908,
+          120959,
+          146097,
+          209942,
+          172235,
+          114540,
+          94320,
+          110694,
+          106418,
+          89563,
+          90405,
+          91296,
+          90034,
+          90935,
+          952520,
+          472562,
+          179407,
+          184154
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1796463
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 25,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 3319962,
+    "first_batch_ns": 1909687,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          470739,
+          193547,
+          308778,
+          192957,
+          199085,
+          157444,
+          159257,
+          135681,
+          184194,
+          181659,
+          173678,
+          145175,
+          150313,
+          179056,
+          129332,
+          123173,
+          118527,
+          140669,
+          177974,
+          173447,
+          124805,
+          139798,
+          131224,
+          168050
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          361667
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 25,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 2934670,
+    "first_batch_ns": 1550023,
+    "process_read_calls": 18,
+    "process_write_calls": 18,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          139938,
+          59539,
+          48572,
+          48232,
+          46639,
+          45518,
+          47080,
+          44926,
+          45948,
+          46469,
+          79578,
+          49003,
+          45748,
+          45228,
+          45167,
+          45638,
+          45528,
+          46038,
+          45728,
+          46148,
+          56905,
+          47581,
+          46729,
+          44255
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          416329
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 26,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4044834,
+    "first_batch_ns": 2673507,
+    "process_read_calls": 4900,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          367716,
+          216662,
+          155451,
+          393955,
+          112657,
+          90174,
+          87640,
+          89083,
+          87660,
+          157003,
+          91746,
+          88020,
+          143513,
+          96683,
+          87931,
+          88191,
+          97715,
+          89854,
+          92998,
+          92087,
+          88992,
+          92938,
+          125386,
+          93779,
+          44476
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1611194
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 26,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3229217,
+    "first_batch_ns": 1870729,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          155721,
+          125676,
+          93799,
+          71797,
+          207558,
+          58156,
+          51367,
+          47861,
+          46610,
+          45648,
+          46409,
+          47190,
+          46869,
+          173447,
+          55392,
+          46980,
+          46179,
+          45858,
+          46279,
+          45888,
+          102643,
+          56845,
+          53660,
+          77765,
+          38567
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          433033
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 26,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 31440854,
+    "first_batch_ns": 29864132,
+    "process_read_calls": 4900,
+    "process_write_calls": 43,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          184524,
+          48229713,
+          43933201,
+          43911899,
+          43838691,
+          43957117,
+          43889626,
+          43898730,
+          43888634,
+          43987621,
+          43932941,
+          43844920,
+          43824268,
+          44114590,
+          43682218,
+          43963005,
+          43923828,
+          43983556,
+          43851899,
+          43869837,
+          47941340,
+          43819181,
+          44150524,
+          43744541,
+          326455
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          3438118
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 26,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 9174819,
+    "first_batch_ns": 6697849,
+    "process_read_calls": 43,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          2958715,
+          243671,
+          281688,
+          278984,
+          441216,
+          254698,
+          279314,
+          252045,
+          282750,
+          257052,
+          6265867,
+          1157580,
+          1231790,
+          178265,
+          165596,
+          173498,
+          201990,
+          203983,
+          260467,
+          261198,
+          235219,
+          175120,
+          158445,
+          194269
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          636776
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 27,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 3096089,
+    "first_batch_ns": 1682900,
+    "process_read_calls": 18,
+    "process_write_calls": 19,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          120499,
+          98006,
+          92417,
+          90545,
+          82973,
+          119528,
+          76184,
+          89533,
+          69172,
+          69122,
+          67249,
+          89833,
+          97695,
+          68371,
+          67300,
+          68622,
+          71275,
+          67691,
+          67841,
+          94581,
+          69113,
+          68051,
+          68051,
+          75382,
+          60610
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          520914
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 27,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 4171787,
+    "first_batch_ns": 2597449,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          341587,
+          220378,
+          1969386,
+          233918,
+          391401,
+          222150,
+          223012,
+          267257,
+          3103350,
+          230832,
+          276240,
+          1232471,
+          346154,
+          213397,
+          226376,
+          230012,
+          208350,
+          281038,
+          218214,
+          177213,
+          177424,
+          247908,
+          295358
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          2628854
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 27,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 6829655,
+    "first_batch_ns": 5310278,
+    "process_read_calls": 5002,
+    "process_write_calls": 44,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          163533,
+          165525,
+          175050,
+          160628,
+          165215,
+          138836,
+          137344,
+          140148,
+          135101,
+          164234,
+          144765,
+          143343,
+          137414,
+          157864,
+          140189,
+          140328,
+          134159,
+          138926,
+          153088,
+          136623,
+          137023,
+          139116,
+          163623,
+          143503,
+          108271
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1710771
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 27,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 50214912,
+    "first_batch_ns": 48761673,
+    "process_read_calls": 5002,
+    "process_write_calls": 42,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          188290,
+          40765446,
+          43932831,
+          43944187,
+          43931449,
+          43875894,
+          43888214,
+          43897938,
+          43931236,
+          43908090,
+          43921996,
+          43906437,
+          43901766,
+          43924734,
+          43903023,
+          43890178,
+          43886398,
+          46021729,
+          41826695,
+          43882392,
+          43959187,
+          43916112,
+          43905978,
+          43861821,
+          260999
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1752481
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 28,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-4-apache",
+    "records": 4500,
+    "scan_ns": 3527094,
+    "first_batch_ns": 1949224,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          808054,
+          235511,
+          222081,
+          165507,
+          183052,
+          205756,
+          227429,
+          183914,
+          179127,
+          151616,
+          254198,
+          198065,
+          212567,
+          207229,
+          265556,
+          214560,
+          214289,
+          180358,
+          223102,
+          184595,
+          185206,
+          436470,
+          197645,
+          160669
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 939,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      },
+      "1048576": {
+        "fetch_ns": [
+          512975
+        ],
+        "record_bytes": 193509,
+        "partial_bytes": 0,
+        "batch_sha256": "5fb56206a6835e87797bee2f016f8a9dfdedc7980052f7642e4bfd9d5c30efba"
+      }
+    }
+  },
+  {
+    "repeat": 28,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 46386032,
+    "first_batch_ns": 44861701,
+    "process_read_calls": 4790,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          159878,
+          44624628,
+          43919787,
+          43850976,
+          43872337,
+          43947238,
+          43913038,
+          43920719,
+          43953228,
+          43862122,
+          44183860,
+          43721002,
+          43893773,
+          43849482,
+          43931456,
+          43940749,
+          44012281,
+          43803095,
+          43909761,
+          44001008,
+          43856864,
+          47890683,
+          47918454,
+          228571
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1699676
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 28,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 3139307,
+    "first_batch_ns": 1651391,
+    "process_read_calls": 18,
+    "process_write_calls": 15,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          107981,
+          100170,
+          86799,
+          79689,
+          51307,
+          47942,
+          46129,
+          45688,
+          46379,
+          47591,
+          46730,
+          48653,
+          142332,
+          50665,
+          90825,
+          83525,
+          54701,
+          51707,
+          57716,
+          56084,
+          53119,
+          58507,
+          49634,
+          44616
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          485358
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 28,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4500,
+    "scan_ns": 4247999,
+    "first_batch_ns": 2637750,
+    "process_read_calls": 4790,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          130855,
+          125647,
+          113729,
+          90815,
+          97666,
+          89503,
+          87030,
+          86038,
+          87300,
+          86519,
+          137776,
+          123414,
+          92217,
+          87560,
+          114841,
+          160509,
+          130605,
+          115281,
+          95632,
+          89643,
+          89493,
+          90164,
+          89323,
+          96984
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1647054
+        ],
+        "record_bytes": 194485,
+        "partial_bytes": 0,
+        "batch_sha256": "a5f88fd53d950ecbd04bb213dd018e8002d0d446da4757bbfc5be69a0f3c6fa6"
+      }
+    }
+  },
+  {
+    "repeat": 29,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 46404569,
+    "first_batch_ns": 44947209,
+    "process_read_calls": 4900,
+    "process_write_calls": 40,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          158326,
+          40709111,
+          47919595,
+          43855777,
+          47917092,
+          43951209,
+          43898711,
+          43885261,
+          43957858,
+          43947343,
+          43714612,
+          43876438,
+          43912722,
+          44012210,
+          43835777,
+          43904144,
+          43982997,
+          43851756,
+          43923828,
+          43988500,
+          43904169,
+          43814956,
+          43972381,
+          43879542,
+          183753
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1686437
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 29,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 4454064,
+    "first_batch_ns": 2916439,
+    "process_read_calls": 4900,
+    "process_write_calls": 37,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          153818,
+          3019732,
+          146638,
+          105006,
+          102572,
+          98697,
+          90274,
+          86859,
+          118016,
+          90765,
+          115611,
+          104175,
+          89824,
+          110153,
+          89633,
+          108621,
+          90174,
+          90524,
+          90955,
+          138366,
+          96243,
+          93168,
+          91817,
+          93018,
+          45017
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1572397
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 29,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-1-apache",
+    "records": 4500,
+    "scan_ns": 5938193,
+    "first_batch_ns": 4392517,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          297862,
+          3363718,
+          218805,
+          179927,
+          294337,
+          236652,
+          4239260,
+          483879,
+          215390,
+          1073395,
+          267677,
+          270862,
+          356079,
+          202691,
+          1080806,
+          609636,
+          254678,
+          207739,
+          156512,
+          183973,
+          168370,
+          155271,
+          163393,
+          230071
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 1107,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      },
+      "1048576": {
+        "fetch_ns": [
+          394246
+        ],
+        "record_bytes": 190215,
+        "partial_bytes": 0,
+        "batch_sha256": "39d13e79ca07642664576b6f0e7a2d82cf7685293172a3b4bcd20ecba0f942ee"
+      }
+    }
+  },
+  {
+    "repeat": 29,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4500,
+    "scan_ns": 3264531,
+    "first_batch_ns": 1646366,
+    "process_read_calls": 18,
+    "process_write_calls": 17,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          141250,
+          119357,
+          129532,
+          95612,
+          64897,
+          49023,
+          46369,
+          47621,
+          46729,
+          45808,
+          80891,
+          1033235,
+          97655,
+          51887,
+          48522,
+          47620,
+          47240,
+          46899,
+          51136,
+          78016,
+          63725,
+          52769,
+          66890,
+          48762,
+          34090
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      },
+      "1048576": {
+        "fetch_ns": [
+          883563
+        ],
+        "record_bytes": 197840,
+        "partial_bytes": 0,
+        "batch_sha256": "46cd2b58e2e6b1009eccc358d5d8851209a7f0e8f8f4ba32dc517c5d587c9a51"
+      }
+    }
+  },
+  {
+    "repeat": 30,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 4185570,
+    "first_batch_ns": 2541937,
+    "process_read_calls": 5002,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          139568,
+          155431,
+          132768,
+          92989,
+          89433,
+          92478,
+          128061,
+          165556,
+          101912,
+          93128,
+          90004,
+          88952,
+          136804,
+          111235,
+          92166,
+          95252,
+          90214,
+          89583,
+          90835,
+          88442,
+          405593,
+          167469,
+          96333,
+          97646,
+          131345
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1751322
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 30,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 3558428,
+    "first_batch_ns": 1768088,
+    "process_read_calls": 18,
+    "process_write_calls": 16,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          75112,
+          54681,
+          63905,
+          49804,
+          47560,
+          46079,
+          134840,
+          101772,
+          68031,
+          46269,
+          65117,
+          49353,
+          46739,
+          43895,
+          45638,
+          46509,
+          45127,
+          67049,
+          50776,
+          87269,
+          48842,
+          46439,
+          45477,
+          46849,
+          41021
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          505872
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 30,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4500,
+    "scan_ns": 46340539,
+    "first_batch_ns": 44934600,
+    "process_read_calls": 5002,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          177224,
+          40702386,
+          43979140,
+          43954149,
+          43862867,
+          43945245,
+          43914524,
+          43886754,
+          43877140,
+          43893643,
+          43968714,
+          43896778,
+          43941054,
+          43894024,
+          43914815,
+          43973953,
+          43756010,
+          44069440,
+          43825502,
+          43891780,
+          44072409,
+          43875317,
+          43869980,
+          43743769,
+          219646
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1644313
+        ],
+        "record_bytes": 200951,
+        "partial_bytes": 0,
+        "batch_sha256": "a039a03fa1b75f39cb5750546e89c09a931ab5f77ba0c0ea8c529f95f4bdb14f"
+      }
+    }
+  },
+  {
+    "repeat": 30,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-2-apache",
+    "records": 4500,
+    "scan_ns": 3896500,
+    "first_batch_ns": 2448338,
+    "process_read_calls": 78,
+    "process_write_calls": 28,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          391662,
+          204894,
+          331332,
+          202130,
+          188190,
+          180588,
+          161990,
+          32983280,
+          253497,
+          162011,
+          121481,
+          118836,
+          117836,
+          111365,
+          136282,
+          113719,
+          107119,
+          106849,
+          114290,
+          137725,
+          119978,
+          121591,
+          115612
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 1062,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      },
+      "1048576": {
+        "fetch_ns": [
+          426163
+        ],
+        "record_bytes": 186616,
+        "partial_bytes": 0,
+        "batch_sha256": "be6e510cfb3482589ec4c6bb3bcc3f54e224097e8f362cd70d392b9378cdaa20"
+      }
+    }
+  },
+  {
+    "repeat": 31,
+    "peer": "candidate",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 2928432,
+    "first_batch_ns": 1528782,
+    "process_read_calls": 18,
+    "process_write_calls": 18,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          80710,
+          54601,
+          85727,
+          70524,
+          49794,
+          82874,
+          50625,
+          45938,
+          47430,
+          49022,
+          46639,
+          46509,
+          45558,
+          46109,
+          47341,
+          106979,
+          53199,
+          46319,
+          46900,
+          47821,
+          47530,
+          56033,
+          45958,
+          44756
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          452362
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 31,
+    "peer": "apache",
+    "topic": "pl-java-perf-paired-3-apache",
+    "records": 4500,
+    "scan_ns": 3011485,
+    "first_batch_ns": 1543374,
+    "process_read_calls": 44,
+    "process_write_calls": 27,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          293326,
+          190002,
+          137464,
+          143093,
+          118897,
+          129903,
+          144284,
+          114811,
+          111045,
+          135441,
+          125306,
+          108982,
+          178475,
+          128751,
+          113238,
+          106719,
+          104185,
+          166678,
+          127830,
+          106087,
+          105947,
+          151125,
+          123924,
+          145776
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 944,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      },
+      "1048576": {
+        "fetch_ns": [
+          249070
+        ],
+        "record_bytes": 191069,
+        "partial_bytes": 0,
+        "batch_sha256": "60687f980c14d742953ea80c531fb75a2dc0f4a9716b2f2b0a261a616ea1d79d"
+      }
+    }
+  },
+  {
+    "repeat": 31,
+    "peer": "nodelay",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 3883271,
+    "first_batch_ns": 2397824,
+    "process_read_calls": 4802,
+    "process_write_calls": 39,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          133308,
+          108812,
+          112508,
+          122512,
+          91136,
+          90054,
+          86849,
+          232916,
+          131896,
+          91526,
+          87580,
+          93008,
+          89703,
+          86980,
+          87861,
+          104796,
+          89012,
+          88542,
+          93119,
+          94360,
+          91637,
+          92037,
+          107610,
+          84916
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1800685
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  },
+  {
+    "repeat": 31,
+    "peer": "base",
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4500,
+    "scan_ns": 46219830,
+    "first_batch_ns": 44764378,
+    "process_read_calls": 4802,
+    "process_write_calls": 38,
+    "wire": {
+      "8192": {
+        "fetch_ns": [
+          166968,
+          40943754,
+          43958751,
+          43933963,
+          43881526,
+          43860649,
+          44008373,
+          43814236,
+          43920824,
+          43947784,
+          43900263,
+          43903028,
+          43915657,
+          43923899,
+          43961525,
+          47926050,
+          57239084,
+          42538780,
+          43918651,
+          43926354,
+          43901464,
+          43896948,
+          43930507,
+          224033
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      },
+      "1048576": {
+        "fetch_ns": [
+          1617894
+        ],
+        "record_bytes": 194851,
+        "partial_bytes": 0,
+        "batch_sha256": "24d5a3c169d31ce8bc685946be9202cfb17525132ecff3e5fc2a0521e37eea2a"
+      }
+    }
+  }
+]

@@ -1,0 +1,30 @@
+{
+  "rf1": {
+    "f4c345d221784b6c9f202f5aaa314bcf-0.journal": {
+      "64": 64
+    },
+    "f4c345d221784b6c9f202f5aaa314bcf-1.journal": {
+      "64": 64
+    },
+    "f4c345d221784b6c9f202f5aaa314bcf-2.journal": {
+      "64": 64
+    },
+    "f4c345d221784b6c9f202f5aaa314bcf-3.journal": {
+      "64": 64
+    }
+  },
+  "apache": {
+    "pl-batched-readback-0": {
+      "64": 64
+    },
+    "pl-batched-readback-1": {
+      "64": 64
+    },
+    "pl-batched-readback-2": {
+      "64": 64
+    },
+    "pl-batched-readback-3": {
+      "64": 64
+    }
+  }
+}

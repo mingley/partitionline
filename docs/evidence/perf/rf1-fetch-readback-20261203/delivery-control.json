@@ -1,0 +1,200 @@
+[
+  {
+    "repeat": -1,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 2478317
+  },
+  {
+    "repeat": 0,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1456200
+  },
+  {
+    "repeat": 1,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1547936
+  },
+  {
+    "repeat": 2,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1550941
+  },
+  {
+    "repeat": 3,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1415390
+  },
+  {
+    "repeat": 4,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1427698
+  },
+  {
+    "repeat": 5,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1513726
+  },
+  {
+    "repeat": 6,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1515428
+  },
+  {
+    "repeat": 7,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1525023
+  },
+  {
+    "repeat": 8,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1529870
+  },
+  {
+    "repeat": 9,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1811438
+  },
+  {
+    "repeat": 10,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1777868
+  },
+  {
+    "repeat": 11,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1517561
+  },
+  {
+    "repeat": 12,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1441990
+  },
+  {
+    "repeat": 13,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1749376
+  },
+  {
+    "repeat": 14,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1716086
+  },
+  {
+    "repeat": 15,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1610990
+  },
+  {
+    "repeat": 16,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1493346
+  },
+  {
+    "repeat": 17,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1538583
+  },
+  {
+    "repeat": 18,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1536399
+  },
+  {
+    "repeat": 19,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1965986
+  },
+  {
+    "repeat": 20,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1506124
+  },
+  {
+    "repeat": 21,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1507637
+  },
+  {
+    "repeat": 22,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1590069
+  },
+  {
+    "repeat": 23,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1586954
+  },
+  {
+    "repeat": 24,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1686532
+  },
+  {
+    "repeat": 25,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1625502
+  },
+  {
+    "repeat": 26,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1533605
+  },
+  {
+    "repeat": 27,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1571031
+  },
+  {
+    "repeat": 28,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "records": 4499,
+    "drain_ns": 1401689
+  },
+  {
+    "repeat": 29,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "records": 4499,
+    "drain_ns": 1593344
+  },
+  {
+    "repeat": 30,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "records": 4499,
+    "drain_ns": 1542549
+  },
+  {
+    "repeat": 31,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "records": 4499,
+    "drain_ns": 1635987
+  }
+]

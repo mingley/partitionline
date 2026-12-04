@@ -1,0 +1,39 @@
+{
+  "base": {
+    "source": "5fcc09fdd05e295a56ce4a63e551071cfeca8a20",
+    "operator_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142"
+  },
+  "nodelay": {
+    "source": "4cb71030631c5fd3b164bba4158c5738a9866ac7",
+    "operator_sha256": "55a6e64329b3a830ef9aefcfc652838a46040d016de35bff8d589daddad19190"
+  },
+  "window_only": {
+    "source": "2d4d925cbd4ae63f21570efcdd0bc30f602306be",
+    "operator_sha256": "aa010529364f1c7763a8fe32ba1628f4f63c57139ed9912f9b178f29bb061286"
+  },
+  "candidate": {
+    "source": "ac90a1b9855874161caa7ac977234a8ab1863f7d",
+    "source_release_sha256": "c51183f8e7985a829a9d4d897b2fc47acab727dc9c4fdcfa289b7fa0f97503df",
+    "installed_sha256": "c51183f8e7985a829a9d4d897b2fc47acab727dc9c4fdcfa289b7fa0f97503df",
+    "crate_sha256": "da4137283a68ac3b8a9f0181f9d6857d99d68098a2d68fd780bc27d16fb67d7c"
+  },
+  "apache": {
+    "version": "4.4.0",
+    "tgz_sha256": "5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d"
+  },
+  "rustc": "1.100.1",
+  "java": "21.0.12.1",
+  "librdkafka": "2.16.0",
+  "confluent_kafka_python": "2.16.2",
+  "local_broker_tests": {
+    "default": {
+      "pass": 829,
+      "ignored": 4
+    },
+    "all_features": {
+      "pass": 977,
+      "ignored": 4
+    }
+  },
+  "prototype_excluded_from_candidate_results": "8162a6a54ee40af7072d8149bac80d75cedd630ea8f0f6354281f6aef9772a09"
+}

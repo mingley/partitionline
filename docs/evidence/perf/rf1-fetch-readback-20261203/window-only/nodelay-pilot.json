@@ -1,0 +1,514 @@
+[
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 0,
+    "records": 4500,
+    "scan_ns": 7888698,
+    "first_batch_ns": 6274761
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 0,
+    "records": 4500,
+    "scan_ns": 5769019,
+    "first_batch_ns": 4307779
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 1,
+    "records": 4500,
+    "scan_ns": 4931855,
+    "first_batch_ns": 3537284
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 1,
+    "records": 4500,
+    "scan_ns": 46913739,
+    "first_batch_ns": 45293432
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 2,
+    "records": 4500,
+    "scan_ns": 4840299,
+    "first_batch_ns": 3371037
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 2,
+    "records": 4500,
+    "scan_ns": 46617074,
+    "first_batch_ns": 45188532
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 3,
+    "records": 4500,
+    "scan_ns": 46533101,
+    "first_batch_ns": 45123096
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 3,
+    "records": 4500,
+    "scan_ns": 4466253,
+    "first_batch_ns": 3040686
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 4,
+    "records": 4500,
+    "scan_ns": 46747909,
+    "first_batch_ns": 45246879
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 4,
+    "records": 4500,
+    "scan_ns": 4288721,
+    "first_batch_ns": 2805207
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 5,
+    "records": 4500,
+    "scan_ns": 4255832,
+    "first_batch_ns": 2739440
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 5,
+    "records": 4500,
+    "scan_ns": 46651817,
+    "first_batch_ns": 45237026
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 6,
+    "records": 4500,
+    "scan_ns": 4203643,
+    "first_batch_ns": 2759739
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 6,
+    "records": 4500,
+    "scan_ns": 46673569,
+    "first_batch_ns": 45226740
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 7,
+    "records": 4500,
+    "scan_ns": 46524636,
+    "first_batch_ns": 45113830
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 7,
+    "records": 4500,
+    "scan_ns": 4104897,
+    "first_batch_ns": 2625320
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 8,
+    "records": 4500,
+    "scan_ns": 4979886,
+    "first_batch_ns": 3517014
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 8,
+    "records": 4500,
+    "scan_ns": 4843415,
+    "first_batch_ns": 3430035
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 9,
+    "records": 4500,
+    "scan_ns": 4507005,
+    "first_batch_ns": 2993307
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 9,
+    "records": 4500,
+    "scan_ns": 46888979,
+    "first_batch_ns": 45473016
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 10,
+    "records": 4500,
+    "scan_ns": 12845630,
+    "first_batch_ns": 3219882
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 10,
+    "records": 4500,
+    "scan_ns": 46714748,
+    "first_batch_ns": 45223162
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 11,
+    "records": 4500,
+    "scan_ns": 46826338,
+    "first_batch_ns": 45383565
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 11,
+    "records": 4500,
+    "scan_ns": 4255230,
+    "first_batch_ns": 2850814
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 12,
+    "records": 4500,
+    "scan_ns": 46698734,
+    "first_batch_ns": 45256922
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 12,
+    "records": 4500,
+    "scan_ns": 4055734,
+    "first_batch_ns": 2617628
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 13,
+    "records": 4500,
+    "scan_ns": 4368840,
+    "first_batch_ns": 2932636
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 13,
+    "records": 4500,
+    "scan_ns": 50322909,
+    "first_batch_ns": 48210402
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 14,
+    "records": 4500,
+    "scan_ns": 6234671,
+    "first_batch_ns": 4388459
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 14,
+    "records": 4500,
+    "scan_ns": 8654996,
+    "first_batch_ns": 7045796
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 15,
+    "records": 4500,
+    "scan_ns": 5555923,
+    "first_batch_ns": 4119249
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 15,
+    "records": 4500,
+    "scan_ns": 4804317,
+    "first_batch_ns": 3389896
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 16,
+    "records": 4500,
+    "scan_ns": 6806175,
+    "first_batch_ns": 5244144
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 16,
+    "records": 4500,
+    "scan_ns": 4190925,
+    "first_batch_ns": 2766589
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 17,
+    "records": 4500,
+    "scan_ns": 4408779,
+    "first_batch_ns": 2801472
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 17,
+    "records": 4500,
+    "scan_ns": 10764209,
+    "first_batch_ns": 3174215
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 18,
+    "records": 4500,
+    "scan_ns": 6603970,
+    "first_batch_ns": 3341203
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 18,
+    "records": 4500,
+    "scan_ns": 5309947,
+    "first_batch_ns": 3698754
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 19,
+    "records": 4500,
+    "scan_ns": 4340037,
+    "first_batch_ns": 2875452
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 19,
+    "records": 4500,
+    "scan_ns": 4752629,
+    "first_batch_ns": 3335254
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 20,
+    "records": 4500,
+    "scan_ns": 47567998,
+    "first_batch_ns": 45247832
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 20,
+    "records": 4500,
+    "scan_ns": 4425233,
+    "first_batch_ns": 2943683
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 21,
+    "records": 4500,
+    "scan_ns": 4801612,
+    "first_batch_ns": 3362985
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 21,
+    "records": 4500,
+    "scan_ns": 46778461,
+    "first_batch_ns": 45271272
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 22,
+    "records": 4500,
+    "scan_ns": 4174992,
+    "first_batch_ns": 2759019
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 22,
+    "records": 4500,
+    "scan_ns": 4606111,
+    "first_batch_ns": 3157019
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 23,
+    "records": 4500,
+    "scan_ns": 46555745,
+    "first_batch_ns": 45113513
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 23,
+    "records": 4500,
+    "scan_ns": 4158867,
+    "first_batch_ns": 2733711
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 24,
+    "records": 4500,
+    "scan_ns": 46766315,
+    "first_batch_ns": 45109563
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 24,
+    "records": 4500,
+    "scan_ns": 4704568,
+    "first_batch_ns": 3313212
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 25,
+    "records": 4500,
+    "scan_ns": 4365014,
+    "first_batch_ns": 2978545
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 25,
+    "records": 4500,
+    "scan_ns": 4464050,
+    "first_batch_ns": 3011272
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 26,
+    "records": 4500,
+    "scan_ns": 4155353,
+    "first_batch_ns": 2693782
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 26,
+    "records": 4500,
+    "scan_ns": 4356641,
+    "first_batch_ns": 2870083
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 27,
+    "records": 4500,
+    "scan_ns": 46909576,
+    "first_batch_ns": 45246796
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 27,
+    "records": 4500,
+    "scan_ns": 4459899,
+    "first_batch_ns": 3022784
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 28,
+    "records": 4500,
+    "scan_ns": 46557474,
+    "first_batch_ns": 45129232
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-1-rf1",
+    "i": 28,
+    "records": 4500,
+    "scan_ns": 4164115,
+    "first_batch_ns": 2667132
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 29,
+    "records": 4500,
+    "scan_ns": 4220840,
+    "first_batch_ns": 2671599
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-2-rf1",
+    "i": 29,
+    "records": 4500,
+    "scan_ns": 46617486,
+    "first_batch_ns": 45205709
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 30,
+    "records": 4500,
+    "scan_ns": 4198416,
+    "first_batch_ns": 2798557
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-3-rf1",
+    "i": 30,
+    "records": 4500,
+    "scan_ns": 46632435,
+    "first_batch_ns": 45235229
+  },
+  {
+    "port": 29182,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 31,
+    "records": 4500,
+    "scan_ns": 4449540,
+    "first_batch_ns": 3025895
+  },
+  {
+    "port": 29183,
+    "topic": "pl-java-perf-paired-4-rf1",
+    "i": 31,
+    "records": 4500,
+    "scan_ns": 4280568,
+    "first_batch_ns": 2879116
+  }
+]
