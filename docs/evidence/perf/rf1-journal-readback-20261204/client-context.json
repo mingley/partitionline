@@ -1,0 +1,107 @@
+{
+  "builds": {
+    "published_git": {
+      "sha1": "87eb1b824c97943207d3de36c6683402fe52d316"
+    },
+    "before_git": "75986193a002b16a74e4a1a31fd83dfbaa30f50a",
+    "candidate_git": {
+      "sha1": "709369cbe768c20f685e25269cf6d19cc33895c7"
+    },
+    "archive_sha256": {
+      "published": "64a0f75a8c9b3c9854f90bc0760949e1e6b1bdd6e25c740c446f2b11314b0713",
+      "candidate": "5d12258eba06b705e2366e5cb7092f8e32541009481f379527824902631c2d28"
+    },
+    "binary_sha256": {
+      "before": "c557f6c86d186c023f7192ba2758bdd1fda93e95d51175bfeb1e8f7b9833ef42",
+      "candidate": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c",
+      "librdkafka": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+      "published": "55c90eb58c0e34d16d527ad81e5b2dae014ddb2e70c17d03fd9bc965632f61fb"
+    },
+    "java_class_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+    "kafka_clients_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "java": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)",
+    "cc": "cc (Debian 14.2.0-19) 14.2.0"
+  },
+  "operator": {
+    "reference_source": "ac90a1b9855874161caa7ac977234a8ab1863f7d",
+    "binary_sha256": "967749b9972d493889227c1022b50a5494c00321134adcc2fde0feb3113e7c8f",
+    "matches_previous_installed_binary": false
+  },
+  "host": {
+    "kernel": "6.18.64",
+    "machine": "x86_64",
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_quota": "400000 100000",
+    "clock_ticks_per_second": 100,
+    "client_cpu": 4,
+    "broker_cpu": 3,
+    "reader_processes": [
+      "published",
+      "before",
+      "candidate",
+      "java",
+      "librdkafka"
+    ],
+    "python_binding": "2.16.2",
+    "librdkafka": "2.16.0",
+    "rounds": 30,
+    "warmup_rounds": 10,
+    "lifecycle_timeout_seconds": 5
+  },
+  "receipts": {
+    "apache": {
+      "scan-b1": {
+        "verified": 4500,
+        "first": 0,
+        "last": 4499
+      },
+      "scan-b64": {
+        "verified": 4500,
+        "first": 0,
+        "last": 4499
+      }
+    },
+    "rf1": {
+      "scan-b1": {
+        "verified": 4500,
+        "first": 0,
+        "last": 4499
+      },
+      "scan-b64": {
+        "verified": 4500,
+        "first": 0,
+        "last": 4499
+      }
+    }
+  },
+  "layout": {
+    "apache": {
+      "scan-b1": {
+        "records_per_batch": {
+          "1": 4500
+        },
+        "log_sha256": "7e5140b19bfb80d4bd36681a960e7b80d67668c415c6bb019691ccfd40745310",
+        "log_bytes": 322890
+      },
+      "scan-b64": {
+        "records_per_batch": {
+          "20": 1,
+          "64": 70
+        },
+        "log_sha256": "a4a959e0210e76b272c1ddbb5f46c401878a1d775b83edb326d8697f52fef3e7",
+        "log_bytes": 52721
+      }
+    },
+    "rf1": {
+      "8fa34a477d6f42459fb9d6b057e12bee-0.journal": {
+        "1": 4500
+      },
+      "b995fe7bc7a54b448ffc2e8cb7a96522-0.journal": {
+        "20": 1,
+        "64": 70
+      }
+    }
+  }
+}

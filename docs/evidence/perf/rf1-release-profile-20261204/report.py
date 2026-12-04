@@ -73,7 +73,7 @@ def ack_tails(rows):
     return {level: median(run[level] for run in per_run) for level in ("50th", "95th", "99th", "99.9th")}
 
 
-def tail_repeat(directory, matrix_identity):
+def tail_repeat(directory, matrix_identity, expected_count=9):
     identity = json.loads((directory / "tail-identity.json").read_text())
     for peer in ("before", "candidate"):
         if identity["rf1_sha256"][peer] != matrix_identity["binary_sha256"][peer]:
@@ -85,7 +85,7 @@ def tail_repeat(directory, matrix_identity):
     rounds = identity["rounds_per_phase"]
     raw = [r for r in samples(directory / "tail-scans.jsonl.gz") if r["repeat"] >= 0]
     cases = sorted({(r["profile"], r["batch"], r["page"]) for r in raw})
-    if len(cases) != 9 or rounds % 2:
+    if len(cases) != expected_count or rounds % 2:
         raise ValueError("missing tail cases or unbalanced crossover")
     result = []
     for case in cases:

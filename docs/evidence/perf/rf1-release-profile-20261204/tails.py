@@ -15,7 +15,7 @@ CASES = (("fetch_v6", 64, 65536), ("fetch_v6", 64, 1048576), ("rust", 1, 1048576
          ("native", 64, 1048576), ("java", 1, 1048576), ("java", 64, 1048576))
 
 
-def run(args):
+def run(args, cases=CASES):
     work, source = args.output.resolve(), args.results.resolve()
     work.mkdir(parents=True, exist_ok=False)
     digests = disk_hashes(source)["rf1"]
@@ -45,9 +45,9 @@ def run(args):
                         stack.callback(reader.log.close)
                         stack.callback(reader.stop, False)
                 for repeat in range(-12, args.rounds_per_phase):
-                    for slot in range(len(CASES)):
-                        case = (slot + repeat) % len(CASES)
-                        profile, batch, page = CASES[case]
+                    for slot in range(len(cases)):
+                        case = (slot + repeat) % len(cases)
+                        profile, batch, page = cases[case]
                         topic = f"scan-b{batch}"
                         first = (random.Random(811 + 73 * case + repeat // 2 + phase).randrange(2) + repeat) % 2
                         for position, name in enumerate(launch[first:] + launch[:first]):
@@ -84,8 +84,17 @@ if __name__ == "__main__":
     parser.add_argument("--broker-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--rounds-per-phase", type=int, default=300)
+    supported = {f"{reader}/{batch}/{page}": (reader, batch, page)
+                 for reader in ("rust", "java", "native", "fetch_v6", "librdkafka")
+                 for batch in (1, 64) for page in (65536, 1048576)
+                 if reader != "librdkafka" or page == 1048576}
+    parser.add_argument("--case", choices=sorted(supported), action="append",
+                        help="repeat this reader/batch/page case; repeat the flag for more cases")
     args = parser.parse_args()
     if (not __debug__ or args.client_cpu == args.broker_cpu or args.rounds_per_phase < 2 or args.rounds_per_phase % 2
             or not {args.client_cpu, args.broker_cpu}.issubset(os.sched_getaffinity(0))):
         parser.error("enable assertions, select two available CPUs and use complete two-round blocks")
-    run(args)
+    cases = [supported[name] for name in args.case] if args.case else CASES
+    if len(set(cases)) != len(cases):
+        parser.error("choose each tail case once")
+    run(args, cases)

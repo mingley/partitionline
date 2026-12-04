@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "historic": {
+    "source": "5fcc09fdd05e295a56ce4a63e551071cfeca8a20",
+    "operator_sha256": "ebff6ad452c987b3ba119c1bd85be6f8fe423715ebd1aaeaf1bdd453be350142"
+  },
+  "previous": {
+    "source": "046a68a395cfbfee4b3d64c910b00a22a1b2112b",
+    "operator_sha256": "efed24a3fba6eb20c0ffaa61c2b25c5e99b1567ca541b06c0c01a93305997196",
+    "features": "default",
+    "matching_previous_campaign_source": "e1f5db14dd64af4e5fe438135f3891a001f82bb4"
+  },
+  "candidate": {
+    "source": "ec3b0a0441b062c4d00922d1ce605b50cb271c83",
+    "crate": "partitionline-broker 0.1.0",
+    "published": false,
+    "archive_sha256": "228f78aae48765657a4e0ad38a1478993f9733fc8d8a8122cc72d80d3fe9e047",
+    "operator_sha256": "967749b9972d493889227c1022b50a5494c00321134adcc2fde0feb3113e7c8f",
+    "size_bytes": 2648712,
+    "features": "default",
+    "profile": {
+      "lto": "thin",
+      "codegen-units": 1
+    }
+  },
+  "apache": {
+    "release": "4.4.0",
+    "archive_sha256": "5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d",
+    "server_config": "../rf1-client-broker-20261203/server.properties",
+    "jdk": "21.0.12.1"
+  },
+  "readers": {
+    "rust_source": "709369cbe768c20f685e25269cf6d19cc33895c7",
+    "rust_version": "0.2.2 candidate",
+    "rust_binary_sha256": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c",
+    "java": "4.4.0",
+    "java_class_sha256": "d7e014477f7c942ca72dc5797a9921a8d3a79683fb467e08d48b017181339389",
+    "kafka_clients_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "native": "librdkafka 2.16.0",
+    "native_binary_sha256": "1d4496dbf7cb71595447cc8e770472a9a6bd5f3b3ede7060f5982e650e8f435a",
+    "librdkafka_so_sha256": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+    "python_binding": "confluent-kafka 2.16.2"
+  },
+  "compiler": [
+    "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "binary: rustc",
+    "commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "commit-date: 2026-11-25",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.100.1",
+    "LLVM version: 23.1.5",
+    "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  ],
+  "client_runtime_source": {
+    "comparison": [
+      "709369cbe768c20f685e25269cf6d19cc33895c7",
+      "ec3b0a0441b062c4d00922d1ce605b50cb271c83"
+    ],
+    "identical_paths": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "src/"
+    ],
+    "binary_sha256": "bafdbd9679eef10f75a5b78c6ceab76888ed2f9e724e655bf60235139c0b3f1c"
+  },
+  "tests": {
+    "default-tests": {
+      "passed": 832,
+      "failed": 0,
+      "ignored": 4
+    },
+    "all-tests": {
+      "passed": 980,
+      "failed": 0,
+      "ignored": 4
+    },
+    "default-doctests": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "all-doctests": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "checks": {
+    "cargo_fmt": "client and broker passed",
+    "strict_clippy": "broker all targets, all features",
+    "strict_rustdoc": "broker all features, no dependencies, -D warnings",
+    "conformance": {
+      "profiles": [
+        "default",
+        "all-features"
+      ],
+      "source_and_fixture_hashes_checked": true,
+      "produce_golden_cases": 708,
+      "fetch_golden_cases": 366,
+      "compiled_produce_report_checked": true,
+      "compiled_fetch_report_checked": true,
+      "compiled_read_write_api_versions_layouts_checked": 15,
+      "inventory_control_tests": 55
+    },
+    "package_script": "sh scripts/broker-package.sh",
+    "packaged_operators_sha256": {
+      "default": "967749b9972d493889227c1022b50a5494c00321134adcc2fde0feb3113e7c8f",
+      "all-features": "a84527874a614406361426d6a57bac14397f4eb4d888f584de82df3f1877bd10"
+    },
+    "verified_operations": [
+      "init",
+      "register-dir",
+      "assign",
+      "metadata feature levels 2 and 3",
+      "rejected downgrade",
+      "backup",
+      "restore",
+      "byte-identical live and restored journals",
+      "identical restored status"
+    ],
+    "replayed_cli_checks": [
+      "archive-installed operator serve",
+      "external Kafka client checks of receipt, payload and offset"
+    ]
+  }
+}
