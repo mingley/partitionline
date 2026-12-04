@@ -573,7 +573,7 @@ def evaluate_conformance_backlog(cases_data, features, tasks_data, repo_root):
         key = task['id']
         if key in tasks:
             problem('duplicate_task_id', key, 'Task ID repeated')
-        if task.get('status') not in ('pending', 'in_progress', 'done'):
+        if task.get('status') not in ('pending', 'in_progress', 'blocked', 'done'):
             problem('invalid_task_status', key, 'Unknown task status')
         tasks[key] = task.get('status')
 

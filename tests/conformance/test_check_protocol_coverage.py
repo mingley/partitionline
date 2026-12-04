@@ -646,6 +646,14 @@ class TestConformanceBacklogModes(unittest.TestCase):
                 self.case['backlog_tasks'] = value
                 self.issue(self.audit(), kind)
 
+    def test_blocked_task_is_valid_but_does_not_supply_an_open_binding(self):
+        self.tasks['tasks'].append({'id': 'TEST-arm64', 'status': 'blocked'})
+        self.assertTrue(self.audit()['backlog_complete'])
+        self.case['backlog_tasks'] = ['TEST-arm64']
+        result = self.audit()
+        self.issue(result, 'untracked_case')
+        self.assertFalse(result['full_conformance_complete'])
+
     def test_closing_task_does_not_close_failed_or_local_case(self):
         for status in ('failed', 'local_consistency', 'unsupported', 'blocked', 'not_run'):
             with self.subTest(status=status):
