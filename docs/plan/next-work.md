@@ -36,6 +36,25 @@ delivery and verification alongside broker work. Keep the existing end-to-end
 clock, and report an independent native reader as a separate series.
 [Per-workload results, raw data and reproduction](../evidence/perf/rf1-fetch-readback-20261203/README.md)
 
+The Rust consumer's idle socket reader could close a healthy connection
+mid-Fetch. After fixing it, the candidate verified 240/240 scans across
+Apache 4.4.0 and RF1. Published 0.2.0 completed 211/240 and the previous
+main completed 210/240 under the same five-second limit. On Apache with
+single-record batches and 64 KiB pages, throughput rose from 40,102 on
+the previous main to 1,248,791 records/s. Scan p99 fell from 1,046 to
+9.13 ms. The candidate's medians were 1.05–1.90× Java's. Three of eight
+paired intervals excluded a tie. Native librdkafka led in seven of eight.
+[Five readers, two brokers, verified bytes and latency tails](../evidence/perf/client-fetch-pages-20261203/README.md)
+
+Two gaps now have repeatable inputs. First, profile Rust's delivery of
+decoded records. With 64-record batches and 1 MiB pages on RF1, the Rust
+client took 0.503 ms after its first delivery and native librdkafka took
+0.228 ms. Second, profile the RF1 server's single-record-batch Fetch at
+1 MiB. The same patched Rust reader achieved 1,471,596 records/s on RF1
+and 1,720,694 on Apache. Keep the original Python/librdkafka broker target
+and these native-client measurements as separate series.
+[Per-client and per-server comparisons](../evidence/perf/client-fetch-pages-20261203/README.md#where-the-remaining-gap-is-measurable)
+
 | Next measurements | Keep equal and report |
 | --- | --- |
 | RF1 Fetch and readback | Published short scan, fresh consumer versus established connection, small and large Fetch pages, one versus many partitions and payload sizes. Record first delivery, complete verified throughput, p50/p95/p99/p99.9 RPC latency, server CPU, I/O and RSS. |

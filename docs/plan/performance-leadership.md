@@ -16,6 +16,13 @@ clarified on 8 November 2026.
 The [69× engineering goal](next-work.md#the-69-performance-goal) tracks gains
 over pinned Partitionline baselines and compares Java on each matched
 workload. The broker has a separate fixed-client comparison under KL11-50.
+The first native-reader crossover covers two Fetch limits and two batch
+layouts on each of Apache 4.4.0 and RF1. It includes the published and
+candidate Rust clients, Apache Java and native librdkafka, with byte-level
+checks, timeouts, scan tails and paired intervals. Remaining client work
+includes batched delivery, sustained loads, group assignment and secure
+connections.
+[Measured reader matrix and reproduction](../evidence/perf/client-fetch-pages-20261203/README.md)
 
 ## 0. Scope and claim definitions
 
