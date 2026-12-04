@@ -38,6 +38,13 @@ in a balanced six-round run. Independent-host, sustained-load, replicated
 and authenticated comparisons remain open.
 [Broker rates, tail intervals and reproduction](../evidence/perf/rf1-release-profile-20261204/README.md)
 
+At `ec3b0a04` the broker retained a verified 18-workload matrix across both
+RF1 startup orders plus an independent five-client comparison. RF1's 1 MiB
+single-record raw Fetch v6 rate rose from 4.94M to 8.96M records/s. On the
+application clock the fixed Rust reader rose from 1.71M to 2.00M and Apache
+measured 1.98M. The original fresh-clock 69× goal remains open.
+[Current throughput, pinned baselines and tail intervals](../evidence/perf/rf1-journal-readback-20261204/README.md)
+
 ## 0. Scope and claim definitions
 
 This page covers the Kafka client: producer, consumer, groups, share groups,

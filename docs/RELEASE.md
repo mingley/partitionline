@@ -56,17 +56,30 @@ single-record 64 KiB p99 on RF1. The archived measurement includes
 the full Java and native librdkafka comparisons and reproduction commands.
 [0.2.2 performance evidence](https://github.com/mingley/partitionline/blob/32bc95ecdb3cb531541d61370a1895f5f37da410/docs/evidence/perf/capped-consumer-20261204/README.md)
 
+The same 0.2.2 executable was also exercised against the updated RF1
+operator and Apache Kafka 4.4.0 with a fixed broker for each comparison.
+The repeat records rates against the originally pinned and contemporaneous
+published 0.2.0 medians, Java and native librdkafka, with timeout counts.
+[Five-client release comparison](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md#compare-clients-with-the-broker-fixed)
+
 ## Standalone broker release preparation
 
-The source-only 0.1.0 broker builds its release operator with ThinLTO and
-one codegen unit. With Rust 1.100.1 on Linux x86-64 its default executable
-shrank by 27.7%. Both feature profiles installed from the archive, rejected a
-metadata downgrade and restored the original journal and status from backup.
-Local broker tests passed 829 default and 977 all-feature cases. Four cases
-were ignored in each run. The benchmark covers plaintext RF1. The first
-broker crate release still needs a declared support scope and a publication
-workflow. The client 0.2.2 release uses its own qualification gates.
-[Broker builds and package checks](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/builds.json) · [Throughput, tails and remaining coverage](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+The source-only 0.1.0 operator includes bounded journal reads for ordinary
+RF1 Fetch. It verifies disk headers, payload checksums and offset ranges for
+each entry, preserves scan and page bounds, and supports existing journal
+files. The default and all-feature broker suites passed 832
+and 980 cases respectively, with four ignored in each. The fixed-reader
+matrix verified 12,960 scans. The 1 MiB single-record Java and Rust throughput
+intervals include a tie with Apache. Two of nine p99 point estimates stayed
+higher in the follow-up and every interval included a tie. Both feature
+profiles installed from the archive, rejected a metadata downgrade and
+restored the original journal and status from backup. The default release
+operator uses ThinLTO and one codegen unit.
+
+The broker remains `publish = false`. Its registry milestone requires a
+declared support scope and a publishing workflow. The root 0.2.2 candidate
+uses its own source, archive and native CI gates.
+[Operator and real-client release evidence](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
 
 ## 0.2.1 release notes
 

@@ -25,6 +25,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Ordinary RF1 Fetch keeps complete verified journal entries together within
+  the page and watermark. With a fixed Rust consumer on single-record 1 MiB
+  pages, the median rose from 1,708,719 to 2,001,656 records/s. Apache
+  measured 1,976,795, within the comparison's uncertainty. The original
+  fresh Java-written/Python-verified scan reached 1,121,588 records/s on
+  the current broker and 516,383 on Apache in six matched rounds.
+  [Complete throughput, latency and verification results](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+
 - The broker sends short Kafka response tails immediately on accepted TCP
   connections. Ordinary RF1 Fetch coalesces small, adjacent flat-journal
   entries into reads of up to 32 KiB. Each returned entry still passes its

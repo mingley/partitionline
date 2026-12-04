@@ -14,6 +14,16 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
+Start with the 4 December verified journal readback study. It measures
+previous RF1, current RF1 and Apache 4.4.0 with fixed clients, then compares
+three Rust client versions, Java and native librdkafka on each fixed broker.
+Across two broker startup orders, 12,960 measured scans verified. Current
+RF1's median led Apache in all 14 application cells, with intervals spanning
+a tie in the Rust and Java single-record 1 MiB cases. The original
+4,500-record fresh scan reached 11.73× its 95,632 records/s baseline in
+six matched rounds. The 69× target is 6,598,608.
+[Client and broker throughput, latency tails, raw data and commands](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+
 The fixed-Apache study compares published Rust client 0.2.0 with a candidate
 and includes individual Produce acknowledgments. The fixed-Java study compares
 Apache 4.4.0 with the RF1 operator and verifies every unique value with

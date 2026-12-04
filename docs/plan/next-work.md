@@ -24,6 +24,23 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
+**Current RF1 evidence.** At `ec3b0a04`, bounded reads verify each journal
+entry and keep complete visible spans together. The original clock measured
+**1,121,588 records/s on RF1 and 516,383 on Apache** in six matched rounds.
+That is **11.73×** the pinned RF1 rate and leaves another **5.88×** to the goal.
+Four independent fresh pairs gave 1,160,137 and 504,041.
+On single-record 1 MiB pages, the fixed Rust reader rose from 1,708,719 to
+2,001,656. Apache reached 1,976,795. The 18-cell matrix and the separate
+five-client comparison include throughput, p95, p99 and failing attempts.
+[Latest fixed-reader and fixed-broker measurements](../evidence/perf/rf1-journal-readback-20261204/README.md)
+
+In the fixed-broker client runs, 0.2.2 verified 240/240 scans and delivered
+1.83–3.60× the Apache Java client’s median. Published 0.2.0 completed 208/240.
+Two RF1 cases exceeded 69× their pinned 0.2.0 rates. Five measured cases
+with positive baselines remain below target, and timeouts made the eighth
+baseline zero. Keep failures and absolute rates visible for that case.
+[Client rates, pinned targets and timeout counts](../evidence/perf/rf1-journal-readback-20261204/README.md#compare-clients-with-the-broker-fixed)
+
 The archive-installed broker at `ac90a1b9` reached **1,155,494 records/s**
 against Apache’s **632,033** on the original four pairs. On 32 matched
 replays of the same stored RF1 logs, the previous build, candidate and Apache
@@ -47,7 +64,7 @@ median by 12.1% and Rust's single-record 64 KiB median by 10.2%. It also
 reduced the default executable from 3,664,304 to 2,648,184 bytes. The
 matrix includes all 18 fixed-reader cells. In 10,800 more scans, five of
 nine higher p99 estimates persisted. All five intervals included a tie.
-Repeat the two batched Fetch tails on an independent host.
+The earlier campaign flagged both batched Fetch tails for an independent-host repeat.
 [Candidate, previous and Apache rates, tails and build commands](../evidence/perf/rf1-release-profile-20261204/README.md)
 
 The Rust consumer's idle socket reader could close a healthy connection
@@ -75,19 +92,24 @@ The RF1 batched 1 MiB client cell measured 89.24× the concurrently tested
 Read the two series separately when qualifying the 69× objective. The
 broker target remains 6,598,608 on the original fixed external reader.
 
-1. Profile the path from assignment through the first delivered records on
-   1 MiB single-record pages. A wire trace found one data Fetch per scan on
-   each server, v6 on RF1 and v18 on Apache. A same-executable control
-   forcing v6 on Apache gave 0.97× the negotiated throughput (0.91–1.03×).
-   With the current release build and the fixed Rust reader, RF1 reached
-   1,812,292 records/s and Apache reached 2,057,558. Measure the cost of
-   each journal entry and client batch across repeated scans with actual
-   received bytes, CRCs, visible offsets and cancellation checks intact.
-   [Trace controls and source experiments](../evidence/perf/rf1-release-profile-20261204/diagnosis.json)
-2. Repeat the RF1 64 KiB single-record tail on an independent host and run
-   sustained multi-partition and grouped workloads. Match limits, codecs,
-   security and sampling clocks before expanding the comparative claim.
-   [Fixed-reader control and scope](../evidence/perf/capped-consumer-20261204/README.md#compare-brokers-with-the-reader-fixed)
+1. Reduce time to first delivery on the original assignment-to-verification
+   clock. Median first delivery was 2.529 ms on RF1. Verifying the remaining
+   records took 1.588 ms. Track both against the 0.682 ms complete-scan
+   budget. An earlier in-memory control spent 0.607 ms checking already-delivered
+   Python objects. Trace assignment, the first Fetch and delivery into Python
+   separately. Preserve the independent decimal-value and offset checks and keep
+   the native and raw-wire timings separate. On the previously losing Rust
+   1 MiB cell, RF1/Apache is now 0.97–1.05× at 95% confidence. The analogous
+   Java interval also includes a tie.
+   [Per-clock and per-client results](../evidence/perf/rf1-journal-readback-20261204/README.md)
+2. Repeat single-record Java and batched raw Fetch at 1 MiB on independent
+   hardware. Their p99 point estimates stayed higher in 10,800 follow-up
+   scans and all nine repeat intervals crossed 1. Measure sustained
+   multi-partition catch-up alongside tailing and open-loop Produce, then
+   expand to grouped, replicated and authenticated profiles as their serving
+   contracts pass. Pair startup orders, limits, codecs, durability and
+   validation before publishing broader claims.
+   [Paired p99 follow-up and four-partition results](../evidence/perf/rf1-journal-readback-20261204/README.md#dedicated-rf1-tail-follow-up)
 
 | Next measurements | Keep equal and report |
 | --- | --- |

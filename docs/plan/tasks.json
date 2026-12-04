@@ -22024,7 +22024,8 @@
         "new: docs/evidence/perf/claim-audit/",
         "docs/benchmark.md",
         "README.md",
-        "docs/STATUS.md"
+        "docs/STATUS.md",
+        "docs/evidence/perf/rf1-journal-readback-20261204/README.md"
       ],
       "deliverable": "A per-cell verdict (win/loss/tie/unsupported with CIs) against the best peer on the named x86_64 hardware, and the strongest scoped claim the evidence supports.",
       "acceptance": [
@@ -38541,7 +38542,8 @@
       ],
       "files": [
         "benchmarks/servers/",
-        "docs/evidence/server-performance/"
+        "docs/evidence/server-performance/",
+        "docs/evidence/perf/rf1-journal-readback-20261204/README.md"
       ],
       "deliverable": "Equal-hardware/durability/security server workload matrix against relevant pinned peers.",
       "acceptance": [

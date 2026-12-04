@@ -261,10 +261,12 @@ It includes eight verified throughput comparisons, a 3,200-scan tail repeat
 and fixed-version broker Fetch timings.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
-For broker selection, compare Partitionline RF1 with Apache Kafka 4.4.0
-using the same Java, Rust, C or Python reader. The matrix shows throughput,
-p99, the workloads where Apache led and the commands to reproduce each result.
-[Fixed-reader Kafka broker comparison](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+Compare Kafka brokers with the same Rust, Java, C or Python reader, or compare
+five Kafka clients on a fixed broker. On single-record 1 MiB pages, the same
+Rust reader delivered 2.00M records/s on RF1 and 1.98M on Apache. The report
+includes the paired interval, scan p99, four-partition catch-up, pinned 69×
+targets, API ranges and commands to reproduce the runs.
+[Kafka client and broker performance matrix](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
 
 ## Documentation
 

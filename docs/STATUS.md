@@ -192,6 +192,15 @@ wire matrix verified 6,480/6,480 scans. A 10,800-scan RF1 tail repeat gave
 five higher candidate p99 estimates, each with an interval spanning a tie.
 [Full matrix, tail repeat and archive verification](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
 
+The journal readback change at `ec3b0a04` measured 1,121,588 records/s on the
+original fresh clock, versus 1,080,841 on the preceding RF1 build and
+516,383 on Apache. In the 18-cell fixed-reader study, the largest prior
+application deficit closed to a statistical tie. The Rust reader reached
+2,001,656 on single-record 1 MiB pages versus 1,976,795 on Apache. Raw Fetch
+v6 reached 8,960,645 versus 7,643,195 on its RPC clock. See the independent
+five-client comparison, repeated p99 values and seven RF1 API ranges.
+[Verified journal readback and remaining gaps](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+
 The producer queue selection test preserves four million records and its 80 ms
 timer. Six opt-level 1 runs took 4.6–7.6 ms to split the queue. Synchronous
 cleanup of the returned records on the worker took 82–346 ms and delayed the
