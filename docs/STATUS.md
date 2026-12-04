@@ -109,7 +109,15 @@ single-node profile.
 
 ## Broker
 
-- In six fresh Java-written histories on each server, RF1 read back
+- The packaged RF1 operator reopened a 311,296-record store and served its
+  first verified Fetch in 28.95 ms at the median, down from 104.65 ms.
+  After a separate forced exit following two further acknowledgements,
+  Java verified all 311,298 offsets and values. The original fresh scan
+  reached 1,018,091 records/s versus 448,013 on Apache 4.4.0. At 1 MiB
+  all four warm application-throughput intervals included a tie.
+  [Recovery checks, client settings, tails and remaining 69× targets](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
+- In an earlier set of six fresh Java-written histories on each server, RF1 read back
   1,097,984 verified records/s and Apache 4.4.0 read back 494,681. The
   paired rate ratio was 2.22× (95% interval 1.67–4.42×). The original
   external reader took 1.610 ms to return and verify 4,500 already-queued

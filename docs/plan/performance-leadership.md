@@ -29,6 +29,16 @@ authenticated workloads.
 [Latest comparison and reproduction](../evidence/perf/capped-consumer-20261204/README.md) ·
 [Earlier framing study](../evidence/perf/client-fetch-pages-20261203/README.md)
 
+The fixed-client long-history matrix covers single-record and 64-record
+batches with 64 KiB and 1 MiB Fetch pages. In the 64 KiB single-record
+workload, Java and native C measured 84.74× and 99.28× their respective
+historical RF1 pins. The other six remain below 69×. All four 1 MiB
+intervals include equal throughput with Apache. The original short scan
+reached 10.65× its pin, and restart through full verification reached
+4.47× its separate pin. Measure cold storage, concurrent traffic and an
+independent host next.
+[Long-history throughput, restart latency, raw receipts and limits](../evidence/perf/rf1-catchup-20261204/README.md)
+
 The broker release-profile study covers Java, Rust, native C and Python
 against the previous RF1 build, the new RF1 build and Apache 4.4.0. RF1 led
 Apache's median in 12 of 14 end-to-end cells. Ten paired intervals excluded

@@ -168,6 +168,13 @@ the source checkout. At `9ddf4057`, both default and all-feature
 installations from the broker archive refused missing journals and mixed
 snapshot checksums, then passed restored offset and value readback with librdkafka. Its first crate release still needs a defined support
 scope and its own publication workflow.
+The source broker now streams journal recovery for existing RF1 stores. The
+installed candidate passed independent Java readback after forced termination
+and refused corrupted complete entries. Operators can reproduce 24 clean
+restarts per build with the retained stopped stores. Qualifying cold storage,
+power loss and replicated service remains part of the broker milestone.
+[Operator recovery, supported versions and matched benchmark settings](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
 The schema companion has a separate archive and qualification track.
 [Validation status](STATUS.md) · [Broker recovery](broker-operations.md)
 

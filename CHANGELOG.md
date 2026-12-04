@@ -25,6 +25,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- The experimental broker buffers RF1 journal recovery and reuses the record
+  payload allocation. On two partitions containing 311,296 records, median
+  launch to the first verified Fetch fell from 104.65 to 28.95 ms. End-to-end
+  restart and consumption of every record fell from 209.67 to 128.93 ms.
+  Forced process termination after acknowledgement preserved both new offsets.
+  [Measured tails, corruption checks and reproduction](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
 - Ordinary RF1 Fetch keeps complete verified journal entries together within
   the page and watermark. With a fixed Rust consumer on single-record 1 MiB
   pages, the median rose from 1,708,719 to 2,001,656 records/s. Apache

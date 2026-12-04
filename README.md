@@ -269,10 +269,13 @@ and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
 **Compare Kafka brokers.** The original Java-written, Python-verified
-4,500-record workload reached 1,097,984 records/s on Partitionline RF1 and
-494,681 on Apache Kafka 4.4.0 in six fresh rounds. That is 11.48× the
-95,632 records/s Partitionline baseline. The 69× target is 6,598,608.
-[Fresh broker rates, scan latency, reader controls and raw trials](https://github.com/mingley/partitionline/blob/05dcdcbbc335b07bb502e1351e7dd091e6cf8c29/docs/evidence/perf/rf1-reader-queue-20261204/README.md)
+4,500-record scan reached 1,018,091 records/s on Partitionline RF1 and
+448,013 on Apache Kafka 4.4.0 over six fresh histories per server. That is
+10.65× the original 95,632 RF1 baseline against a goal of 6,598,608.
+On a stopped 311,296-record store, time from RF1 launch to the first verified
+Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led
+on 64 KiB pages and the four 1 MiB intervals included a tie with Apache.
+[Kafka broker benchmark, tail latencies, raw data and reproduction commands](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
 
 **Kafka share consumers.** For broker-confirmed delivery on Apache 4.4.0,
 compare `ShareGroup::poll` and `accept` with Java's `KafkaShareConsumer`.

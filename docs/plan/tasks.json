@@ -38547,11 +38547,13 @@
         "benchmarks/servers/",
         "docs/evidence/server-performance/",
         "docs/evidence/perf/rf1-journal-readback-20261204/README.md",
-        "docs/evidence/perf/rf1-reader-queue-20261204/README.md"
+        "docs/evidence/perf/rf1-reader-queue-20261204/README.md",
+        "docs/evidence/perf/rf1-catchup-20261204/study.json"
       ],
       "deliverable": "Equal-hardware/durability/security server workload matrix against relevant pinned peers.",
       "acceptance": [
         "Measure verified useful records/bytes, CPU/RSS/disk and p50/p99/p99.9 at matched offered loads.",
+        "Keep restart through first verified Fetch, restart through verified consumption, warm consumer catch-up and fixed-version wire replay on independent clocks. Recheck acknowledged offsets after forced termination. Publish page sizes, stored batch bytes, cache state, paired ratios and tail regressions.",
         "Track the 69× RF1 readback goal from 95,632 to 6,598,608 verified records/s, the concurrent Apache ratio and each remaining producer/consumer workload independently. Use matching external clients and preserve the original scan clock and verification.",
         "Keep all failures and losing cells with paired confidence intervals. Qualify on named controlled x86_64 hardware and repeat with independent record checks on the same host or an equivalent one.",
         "Record exact tested source, commands, case counts, failures and limitations; do not infer production qualification from a unit test or scaffold."

@@ -141,6 +141,13 @@ builds. On single-record 1 MiB pages, verified Rust readback rose from
 1.71M to 2.00M records/s. Apache reached 1.98M on that workload.
 [Full Kafka broker comparison, tail latencies and reproduction](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
 
+When planning an RF1 restart, include the time to validate the stored
+history. With 311,296 records and a warm OS cache, launch to the first
+verified Fetch took 28.95 ms at the median and 44.49 ms at p99. The
+preceding operator took 104.65 and 173.55 ms. The reproduction guide
+includes forced termination after acknowledgement and damaged-file checks.
+[Kafka broker restart, sustained catch-up and raw results](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
 The [null broker](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/benchmarks/nullbroker/README.md) is a benchmark tool with synthetic
 responses. Use the storage and replication components in this crate when working
 on broker behavior. Production and comparative performance qualification are

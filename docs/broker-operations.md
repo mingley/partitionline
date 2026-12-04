@@ -75,6 +75,13 @@ records. It refuses the affected directory before opening a listener.
 Restore the matching files and verify the checksum. After startup, read an
 acknowledged offset and value through a manually assigned consumer.
 
+On restart the operator streams through the complete journal and checks
+every stored Kafka batch range before serving. With a warm OS cache and two
+partitions totaling 311,296 records, launch to the first verified Fetch took
+28.95 ms at p50 and 44.49 ms at p99 across 24 restarts. Allow for storage
+latency and the size of the actual history when setting readiness timeouts.
+[Reproduce restart, acknowledged-write recovery and damaged-file checks](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
 ### Upgrade an existing RF1 directory
 
 Keep a stopped copy before the first upgrade. On first startup the new

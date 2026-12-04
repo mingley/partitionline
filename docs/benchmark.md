@@ -35,7 +35,14 @@ seconds and resumes a lag monitor after five seconds idle. Rust reached
 the three predeclared 69× goals, tail losses and plaintext controls.
 [Reproduce Kafka SASL_SSL Admin latency and connection counts](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md)
 
-The original broker readback now measures 1,097,984 records/s on RF1 and
+To reproduce broker recovery and sustained Kafka consumer catch-up, use the
+stopped histories and external Java and C drivers. All four 64 KiB cells
+favored RF1 in this run. Every 1 MiB interval included equal throughput
+with Apache. The same study times process launch through verified recovery
+and reruns the original fresh 4,500-record acceptance workload.
+[Commands, pinned binaries, per-scan data and archive verification](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+
+An earlier run of the original broker readback measured 1,097,984 records/s on RF1 and
 494,681 on Apache with fresh, independently verified histories. The goal of
 6,598,608 records/s allows 0.682 ms per scan. Stopping the broker after
 all 4,500 records reached librdkafka's queue left a measured 1.610 ms in

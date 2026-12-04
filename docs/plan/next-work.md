@@ -55,6 +55,21 @@ the complete scan and queued control on independent hardware, and measure
 sustained catch-up separately with fixed native and Java readers.
 [Fresh broker rates, tails and 768 queued-reader trials](../evidence/perf/rf1-reader-queue-20261204/README.md)
 
+At `96b3e6d6` buffered RF1 recovery cut median launch to the first verified
+Fetch from **104.65 to 28.95 ms** on 311,296 acknowledged records. Launch
+through complete independent consumption fell from **209.67 to 128.93 ms**.
+The original 4,500-record scan measured **1,018,091 RF1 vs 448,013 Apache**,
+**10.65×** the original pin and **6.48×** short of the target. RF1 reached
+0.92× the preceding build on this short scan (paired 95% interval 0.66–1.18×).
+Of eight warm broker workloads with fixed Java and C readers, the two
+single-record, 64 KiB cases reached 84.74× and 99.28× their own pins. All
+four 1 MiB intervals overlapped a tie with Apache. Two Java p99 increases
+and a 2.1% C throughput loss in the primary series have balanced repeats
+and an identical-binary control. Next profile 1 MiB response transfer and
+client delivery on another host. Verify cold storage and concurrent writes
+as independent recovery workloads.
+[Per-workload results, tails, matched durability and reproduction](../evidence/perf/rf1-catchup-20261204/README.md)
+
 **Kafka share delivery.** At `f73f32ba`, indexed acknowledgement routing covers
 the last signed offset and yields between long disjoint acquisition ranges.
 On Apache 4.4.0, eight public windows verified 8,200 original records and
@@ -168,10 +183,11 @@ broker target remains 6,598,608 on the original fixed external reader.
 1. Repeat the six fresh histories and the queued-reader control on another
    host. Time socket delivery, native queueing, Python delivery and the
    original offset/payload assertions with the 256-record poll cap. Use
-   the same machine and clocks for each broker. Profile server CPU and I/O
-   during sustained replay of a larger fixed history with Java and native
-   consumers. Keep cold assignment, sustained catch-up and tailing as
-   separate workloads. [Original readback and prequeued controls](../evidence/perf/rf1-reader-queue-20261204/README.md)
+   the same machine and clocks for each broker. The first long-history
+   Java and native comparisons now cover two batch layouts, two page sizes
+   and two CPU pairs on one host. Repeat the 1 MiB wire transfer and consumer
+   profiles on independent hardware, recording socket I/O, CPU, first
+   delivery and p99. [Original readback and prequeued controls](../evidence/perf/rf1-reader-queue-20261204/README.md)
 2. Repeat single-record Java and batched raw Fetch at 1 MiB on independent
    hardware. Their p99 point estimates stayed higher in 10,800 follow-up
    scans and all nine repeat intervals crossed 1. Measure sustained
@@ -309,6 +325,15 @@ fix addresses a separate failure reproduced on main.
 [PR 123](https://github.com/mingley/partitionline/pull/123) ·
 [PR 125](https://github.com/mingley/partitionline/pull/125) ·
 [PR 126](https://github.com/mingley/partitionline/pull/126)
+
+Current broker job logs on the open dependency PRs also show an expired
+Raft leader-write budget on PR 125, five-peer TCP observer/snapshot failures
+on PR 117, and minority-partition and observer/reopen failures on PR 115.
+Track these as separate quorum and timing work. The RF1 journal recovery
+change covers an independent standalone serving path.
+[PR 115](https://github.com/mingley/partitionline/pull/115) ·
+[PR 117](https://github.com/mingley/partitionline/pull/117) ·
+[PR 125](https://github.com/mingley/partitionline/pull/125)
 
 ## Client
 
