@@ -61,12 +61,18 @@ pub struct OffsetClient {
 /// An authenticated Admin socket and the capabilities learned on that connection.
 pub(crate) struct AdminOffsetBootstrap<'a> {
     pub(crate) conn: &'a mut BrokerConn,
+    pub(crate) coordinator: &'a mut Option<BrokerConn>,
     pub(crate) versions: ApiVersionsResponse,
 }
 
-// The fetch already stores up to two owned sockets inline. Borrowing Admin's
-// connection should not add a heap allocation to ordinary OffsetClient dials.
-#[allow(clippy::large_enum_variant)]
+fn reusable_offset_socket(conn: &BrokerConn, max_idle: Duration) -> bool {
+    !conn.idle_expired(max_idle) && !conn.needs_reauth()
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a fetch already holds at most two owned sockets inline; keep ordinary dials allocation-free here"
+)]
 enum FetchSocket<'a> {
     Owned(BrokerConn),
     Admin(&'a mut BrokerConn),
@@ -209,8 +215,9 @@ impl OffsetClient {
         for attempt in 0..3 {
             let tried_admin = admin.is_some();
             let result = async {
+                let source = admin.take().map(|peer| (&mut *peer.conn, &peer.versions));
                 let (mut socket, versions, _) = self
-                    .lookup_bootstrap(api, true, false, deadline, admin.take())
+                    .lookup_bootstrap(api, true, false, deadline, source)
                     .await?;
                 let version = versions
                     .api_version(METADATA)
@@ -565,20 +572,14 @@ impl OffsetClient {
         ids: bool,
         member: bool,
         deadline: Deadline,
-        admin: Option<&'a mut AdminOffsetBootstrap<'_>>,
+        admin: Option<(&'a mut BrokerConn, &'a ApiVersionsResponse)>,
     ) -> Result<(FetchSocket<'a>, Cow<'a, ApiVersionsResponse>, i16)> {
         deadline.check_expired()?;
-        if let Some(peer) = admin.filter(|peer| {
-            !peer.conn.is_closed()
-                && !peer.conn.needs_reauth()
-                && !peer.conn.idle_expired(self.cfg.connections_max_idle)
-        }) {
-            let version = Self::version(&peer.versions, api, ids, member)?;
-            return Ok((
-                FetchSocket::Admin(peer.conn),
-                Cow::Borrowed(&peer.versions),
-                version,
-            ));
+        if let Some((conn, versions)) =
+            admin.filter(|(conn, _)| reusable_offset_socket(conn, self.cfg.connections_max_idle))
+        {
+            let version = Self::version(versions, api, ids, member)?;
+            return Ok((FetchSocket::Admin(conn), Cow::Borrowed(versions), version));
         }
         let (conn, versions, version) = self.bootstrap(api, ids, member, deadline).await?;
         Ok((FetchSocket::Owned(conn), Cow::Owned(versions), version))
@@ -905,8 +906,15 @@ impl OffsetClient {
             .groups
             .iter()
             .any(|group| group.member_id.is_some() || group.member_epoch != -1);
+        let (source, mut coordinator) = match admin {
+            Some(peer) => (
+                Some((&mut *peer.conn, &peer.versions)),
+                Some(&mut *peer.coordinator),
+            ),
+            None => (None, None),
+        };
         let (mut bootstrap, versions, bootstrap_version) = self
-            .lookup_bootstrap(OFFSET_FETCH, options.topic_ids, member, deadline, admin)
+            .lookup_bootstrap(OFFSET_FETCH, options.topic_ids, member, deadline, source)
             .await?;
         let routes = match Self::route_groups(
             bootstrap.connection(),
@@ -928,8 +936,24 @@ impl OffsetClient {
         let mut next_dial = 0usize;
         let mut dialing = tokio::task::JoinSet::<OffsetDial>::new();
         let mut ready = HashMap::new();
+        if let Some(conn) = coordinator.as_deref_mut().and_then(Option::take) {
+            if options.topic_ids
+                && conn.offset_fetch_version == 10
+                && conn.addr() != bootstrap_addr
+                && order.iter().any(|(address, _)| address == conn.addr())
+                && reusable_offset_socket(&conn, self.cfg.connections_max_idle)
+            {
+                let version = conn.offset_fetch_version;
+                let _previous = ready.insert(
+                    conn.addr().to_owned(),
+                    Ok((FetchSocket::Owned(conn), version)),
+                );
+            } else {
+                retire_offset_conn(conn).await;
+            }
+        }
         if order.iter().any(|(address, _)| address == &bootstrap_addr) {
-            let _prev = ready.insert(bootstrap_addr, Ok((bootstrap, bootstrap_version)));
+            let _prev = ready.insert(bootstrap_addr.clone(), Ok((bootstrap, bootstrap_version)));
         } else {
             bootstrap.retire().await;
         }
@@ -1127,11 +1151,23 @@ impl OffsetClient {
                     Ok(())
                 }
                 .await;
-                conn.retire().await;
                 if let Err(error) = fetched {
+                    if coordinator.is_some() {
+                        let _discarded = self.known_versions.remove(&address);
+                    }
+                    conn.retire().await;
                     retire_ready_offsets(&mut ready).await;
                     retire_dialing_offsets(&mut dialing).await;
                     return Err(error);
+                }
+                match (coordinator.as_deref_mut(), conn) {
+                    (Some(slot), FetchSocket::Owned(mut conn))
+                        if order.len() == 1 && version == 10 && address != bootstrap_addr =>
+                    {
+                        conn.offset_fetch_version = version;
+                        *slot = Some(conn);
+                    }
+                    (_, conn) => conn.retire().await,
                 }
                 in_use = 0;
                 while next_dial < order.len() && dialing.len() + ready.len() + in_use < 2 {
@@ -1532,6 +1568,27 @@ mod tests {
         OffsetFetchRequestData, OffsetFetchResponseData, OffsetFetchTopicData,
         OffsetFetchTopicResponseData,
     };
+
+    #[tokio::test]
+    async fn offset_socket_due_for_sasl_reauthentication_is_never_reused() {
+        use crate::net::BrokerConn;
+        use std::time::{Duration, Instant};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let mut conn = BrokerConn::connect(&address, "offset-reauth", Duration::from_secs(2))
+            .await
+            .unwrap();
+        let (_peer, _) = listener.accept().await.unwrap();
+        let now = Instant::now();
+        conn.record_sasl_session_lifetime_at(10_000, now);
+        assert!(super::reusable_offset_socket(&conn, Duration::ZERO));
+        conn.record_sasl_session_lifetime_at(10_000, now - Duration::from_secs(9));
+        assert!(!conn.is_session_expired());
+        assert!(!super::reusable_offset_socket(&conn, Duration::ZERO));
+        conn.record_sasl_session_lifetime_at(10_000, now - Duration::from_secs(11));
+        assert!(conn.is_session_expired());
+        assert!(!super::reusable_offset_socket(&conn, Duration::ZERO));
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn validating_many_fetched_offset_topics_does_not_hold_the_caller() {

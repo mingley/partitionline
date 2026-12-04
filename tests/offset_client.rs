@@ -907,6 +907,135 @@ async fn idle_admin_offset_lookup_negotiates_a_fresh_socket() {
 }
 
 #[tokio::test]
+async fn named_admin_reuses_only_the_advertised_remote_and_closes_every_peer() {
+    let peer = Peer::start().await;
+    {
+        let mut state = peer.state.lock().await;
+        state.bootstrap_is_coordinator = true;
+        state.routes.extend([1, 1, 2, 2, 0]);
+    }
+    for slot in [1, 2] {
+        peer.script(
+            slot,
+            [
+                Reply::Body(fetched(&["group"], 0)),
+                Reply::Body(fetched(&["group"], 0)),
+            ],
+        )
+        .await;
+    }
+    peer.script(0, [Reply::Body(fetched(&["group"], 0))]).await;
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    for connections in [2, 2, 2, 2, 1] {
+        let offsets = admin
+            .list_all_consumer_group_offsets("group")
+            .await
+            .unwrap();
+        assert_eq!(offsets[0].1.offset, 123);
+        assert_eq!(admin.metrics().connections, connections);
+    }
+    admin.close().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while peer.state.lock().await.active_workers != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let frames = peer.close().await;
+    for slot in [0, 1, 2] {
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|f| f.slot == slot && f.api == 18 && f.version == 0)
+                .count(),
+            1
+        );
+    }
+    let owners: Vec<_> = frames
+        .iter()
+        .filter(|f| f.api == 9)
+        .map(|f| f.slot)
+        .collect();
+    assert_eq!(owners, [1, 1, 2, 2, 0]);
+}
+
+#[tokio::test]
+async fn a_disconnected_retained_coordinator_renegotiates_before_another_fetch() {
+    let peer = Peer::start().await;
+    peer.script(1, [Reply::Body(fetched(&["group"], 0)), Reply::Disconnect])
+        .await;
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let first = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(first[0].1.offset, 123);
+    peer.state.lock().await.ranges[1] = Some((8, 9));
+    let result = admin.list_all_consumer_group_offsets("group").await;
+    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+    assert_eq!(admin.metrics().connections, 1);
+    drop(admin);
+    let frames = peer.close().await;
+    assert_eq!(
+        frames
+            .iter()
+            .filter(|f| f.slot == 1 && f.api == 18 && f.version == 0)
+            .count(),
+        2
+    );
+    assert_eq!(
+        frames.iter().filter(|f| f.slot == 1 && f.api == 9).count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn cancelling_a_cached_remote_lookup_discards_its_inflight_connection() {
+    let peer = Peer::start().await;
+    peer.script(
+        1,
+        [
+            Reply::Body(fetched(&["group"], 0)),
+            Reply::Stall,
+            Reply::Body(fetched(&["group"], 0)),
+        ],
+    )
+    .await;
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let first = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(first[0].1.offset, 123);
+    let mut pending = Box::pin(admin.list_all_consumer_group_offsets("group"));
+    tokio::select! {
+        result=&mut pending => panic!("stalled remote fetch finished: {result:?}"),
+        result=tokio::time::timeout(Duration::from_secs(2),async{
+            while peer.state.lock().await.frames.iter().filter(|f| f.slot == 1 && f.api == 9).count()<2 {
+                tokio::task::yield_now().await;
+            }
+        })=>result.unwrap(),
+    }
+    drop(pending);
+    assert_eq!(admin.metrics().connections, 1);
+    let offsets = admin
+        .list_all_consumer_group_offsets("group")
+        .await
+        .unwrap();
+    assert_eq!(offsets[0].1.offset, 123);
+    admin.close().await.unwrap();
+    let frames = peer.close().await;
+    assert_eq!(
+        frames
+            .iter()
+            .filter(|f| f.slot == 1 && f.api == 18 && f.version == 0)
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn named_admin_batches_use_one_uuid_snapshot_and_restore_group_order() {
     let peer = Peer::start().await;
     peer.script(1, [Reply::Body(fetched(&["group", "other"], 0))])

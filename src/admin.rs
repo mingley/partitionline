@@ -2962,6 +2962,9 @@ pub struct Admin {
     describe_delegation_token_version: Option<i16>,
     cluster: Cluster,
     conns: HashMap<i32, AdminOffsetConn>,
+    /// The last remote coordinator used by named OffsetFetch v10. The next
+    /// FindCoordinator must return its exact address before it can be reused.
+    group_offset_reader: Option<BrokerConn>,
     /// ApiVersions learned for a broker address. A later dial skips the handshake.
     peer_versions: HashMap<String, Vec<ApiVersion>>,
     /// Controller broker dropped after `NOT_CONTROLLER`. Dialed again while
@@ -5022,6 +5025,7 @@ impl Admin {
             describe_delegation_token_version,
             cluster: Cluster::default(),
             conns: HashMap::new(),
+            group_offset_reader: None,
             peer_versions,
             controller_redial: None,
             reconnect_fails: HashMap::new(),
@@ -5078,10 +5082,11 @@ impl Admin {
     /// counts every Admin [`BrokerConn::roundtrip`]. `errors` is I/O,
     /// timeout, and protocol failure — not a decoded broker `error_code`
     /// on a valid body. `connections` is the bootstrap socket plus
-    /// per-node sockets.
+    /// per-node sockets and the retained remote OffsetFetch coordinator.
     #[must_use]
     pub fn metrics(&self) -> crate::AdminMetrics {
-        self.stats.snapshot(1 + self.conns.len() as u64)
+        self.stats
+            .snapshot(1 + self.conns.len() as u64 + u64::from(self.group_offset_reader.is_some()))
     }
 
     /// Drop the admin connection.
@@ -5089,6 +5094,9 @@ impl Admin {
     /// Sockets are dropped before this returns. On a current-thread runtime
     /// the broker stays in its read until this caller yields.
     pub async fn close(mut self) -> Result<()> {
+        if let Some(mut peer) = self.group_offset_reader.take() {
+            Self::retire_admin_socket(&mut peer).await;
+        }
         for (_, mut entry) in self.conns.drain() {
             entry.close();
             entry.release_if_closed().await;
@@ -9386,6 +9394,7 @@ impl Admin {
             describe_delegation_token_version: None,
             cluster: Cluster::default(),
             conns: HashMap::new(),
+            group_offset_reader: None,
             peer_versions: HashMap::new(),
             controller_redial: None,
             reconnect_fails: HashMap::new(),

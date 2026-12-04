@@ -376,6 +376,7 @@ impl Admin {
                 .is_some())
         .then(|| AdminOffsetBootstrap {
             conn: &mut self.conn,
+            coordinator: &mut self.group_offset_reader,
             versions: crate::protocol::api::ApiVersionsResponse {
                 api_keys: self.versions.values().cloned().collect(),
                 ..Default::default()
