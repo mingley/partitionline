@@ -514,6 +514,18 @@ struct PartitionIndex {
     overlapped: bool,
 }
 
+impl PartitionIndex {
+    /// Start at the run that can cover `first`, including a run that began earlier.
+    fn covering_starts(
+        &self,
+        first: i64,
+        last: i64,
+    ) -> Option<std::collections::btree_map::Range<'_, i64, usize>> {
+        let (&start, _) = self.by_first.range(..=first).next_back()?;
+        Some(self.by_first.range(start..=last))
+    }
+}
+
 struct TopicRuns {
     runs: Vec<AcquisitionRun>,
     by_partition: HashMap<i32, PartitionIndex>,
@@ -1053,7 +1065,7 @@ fn acquisition_node(map: &AcquisitionMap, topic: &str, partition: i32, offset: i
     acquisition_run(map.get(topic)?, partition, offset).map(|run| run.acquisition.node)
 }
 
-fn acquisition_node_for_range(
+async fn acquisition_node_for_range(
     map: &AcquisitionMap,
     topic: &str,
     partition: i32,
@@ -1064,77 +1076,30 @@ fn acquisition_node_for_range(
         return None;
     }
     let topic_runs = map.get(topic)?;
-    if topic_runs
-        .by_partition
-        .get(&partition)
-        .is_some_and(|part| part.overlapped)
-    {
+    let part = topic_runs.by_partition.get(&partition)?;
+    if part.overlapped {
         return acquisition_node_along_runs(topic_runs, partition, first, last);
     }
-    let mut scan_from = topic_runs.by_partition.get(&partition).and_then(|part| {
-        part.by_first
-            .range(..=first)
-            .next_back()
-            .map(|(&start, _)| start)
-    })?;
     let mut cursor = first;
     let mut node = None;
-    loop {
-        let chunk = covering_run_indexes(topic_runs, partition, scan_from, last, 1024);
-        if chunk.is_empty() {
-            break;
+    for (visited, (_, &index)) in part.covering_starts(first, last)?.enumerate() {
+        if visited != 0 && visited.is_multiple_of(1024) {
+            tokio::task::yield_now().await;
         }
-        for (start, index) in chunk {
-            let run = topic_runs.runs.get(index)?;
-            scan_from = if start == i64::MAX {
-                start
-            } else {
-                start.saturating_add(1)
-            };
-            if run.last < cursor {
-                continue;
-            }
-            if run.first > cursor || cursor > run.last {
-                return None;
-            }
-            if node.is_some_and(|current| current != run.acquisition.node) {
-                return None;
-            }
-            node = Some(run.acquisition.node);
-            if run.last >= last || run.last == i64::MAX {
-                return node;
-            }
-            let next = run.last.saturating_add(1);
-            if next <= run.last {
-                return node;
-            }
-            cursor = next;
+        let run = topic_runs.runs.get(index)?;
+        if run.last < cursor {
+            continue;
         }
-        if scan_from > last || scan_from == i64::MAX {
-            break;
+        if run.first > cursor || node.is_some_and(|current| current != run.acquisition.node) {
+            return None;
         }
+        node = Some(run.acquisition.node);
+        if run.last >= last {
+            return node;
+        }
+        cursor = run.last + 1;
     }
     None
-}
-
-fn covering_run_indexes(
-    topic_runs: &TopicRuns,
-    partition: i32,
-    scan_from: i64,
-    last: i64,
-    limit: usize,
-) -> Vec<(i64, usize)> {
-    topic_runs
-        .by_partition
-        .get(&partition)
-        .map(|part| {
-            part.by_first
-                .range(scan_from..=last)
-                .take(limit)
-                .map(|(&start, &index)| (start, index))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn acquisition_node_along_runs(
@@ -5697,9 +5662,7 @@ impl ShareGroup {
         ack: i8,
         deadline: Instant,
     ) -> Result<()> {
-        if let Some(node) = single_leader_node(partitions, |topic, partition, first, last| {
-            acquisition_node_for_range(&self.acquisitions, topic, partition, first, last)
-        }) {
+        if let Some(node) = single_leader_node(&self.acquisitions, partitions).await {
             return self
                 .acknowledge_single_leader(node, partitions, ack, deadline)
                 .await;
@@ -8032,10 +7995,7 @@ async fn compact_cleared_ack_partitions(partitions: &mut Vec<AckPartition>) {
 /// partition's offsets came from two brokers.
 type AckRoute = BTreeMap<i32, Vec<AckPartition>>;
 
-fn single_leader_node(
-    partitions: &[AckPartition],
-    range_node: impl Fn(&str, i32, i64, i64) -> Option<i32>,
-) -> Option<i32> {
+async fn single_leader_node(map: &AcquisitionMap, partitions: &[AckPartition]) -> Option<i32> {
     if partitions.len() != 1 {
         return None;
     }
@@ -8047,7 +8007,14 @@ fn single_leader_node(
     if batch.types.len() != 1 {
         return None;
     }
-    range_node(topic, *partition, batch.first_offset, batch.last_offset)
+    acquisition_node_for_range(
+        map,
+        topic,
+        *partition,
+        batch.first_offset,
+        batch.last_offset,
+    )
+    .await
 }
 
 fn group_acks_by_acquisition_node(
@@ -8185,15 +8152,16 @@ async fn group_acks_from_acquisitions(
     let mut by_node: AckRoute = BTreeMap::new();
     let mut spare_types = Vec::new();
     for (topic, partition, batches) in partitions {
-        let overlapped = map
-            .get(topic.as_ref())
-            .and_then(|runs| runs.by_partition.get(partition))
-            .is_some_and(|part| part.overlapped);
-        if overlapped {
+        let overlapped = map.get(topic.as_ref()).filter(|runs| {
+            runs.by_partition
+                .get(partition)
+                .is_some_and(|part| part.overlapped)
+        });
+        if let Some(runs) = overlapped {
             let one = [(Arc::clone(topic), *partition, batches.clone())];
             let grouped = group_acks_by_acquisition_node(
                 |name, part, offset| acquisition_node(map, name, part, offset),
-                |name, part, first, last| acquisition_node_for_range(map, name, part, first, last),
+                |_, part, first, last| acquisition_node_along_runs(runs, part, first, last),
                 &one,
             )?;
             for (node, parts) in grouped {
@@ -8252,89 +8220,60 @@ async fn append_ack_batch_from_runs(
     let topic_runs = map
         .get(topic.as_ref())
         .ok_or_else(|| stale_share_ack(topic, partition, batch.first_offset))?;
-    let mut scan_from = topic_runs
+    let starts = topic_runs
         .by_partition
         .get(&partition)
-        .and_then(|part| {
-            part.by_first
-                .range(..=batch.first_offset)
-                .next_back()
-                .map(|(&start, _)| start)
-        })
+        .and_then(|part| part.covering_starts(batch.first_offset, batch.last_offset))
         .ok_or_else(|| stale_share_ack(topic, partition, batch.first_offset))?;
     let mut cursor = batch.first_offset;
     let mut open: Option<(i32, i64)> = None;
-    let mut walked = 0usize;
-    loop {
-        let chunk = covering_run_indexes(topic_runs, partition, scan_from, batch.last_offset, 1024);
-        if chunk.is_empty() {
-            break;
+    for (visited, (_, &index)) in starts.enumerate() {
+        if visited != 0 && visited.is_multiple_of(1024) {
+            tokio::task::yield_now().await;
         }
-        for (start, index) in chunk {
-            let (run_first, run_last, node_id) = {
-                let run = topic_runs
-                    .runs
-                    .get(index)
-                    .ok_or_else(|| stale_share_ack(topic, partition, cursor))?;
-                (run.first, run.last, run.acquisition.node)
-            };
-            scan_from = if start == i64::MAX {
-                start
-            } else {
-                start.saturating_add(1)
-            };
-            if run_last < cursor {
-                continue;
-            }
-            if run_first > cursor || cursor > run_last {
-                return Err(stale_share_ack(topic, partition, cursor));
-            }
-            let end = run_last.min(batch.last_offset);
-            if open.is_some_and(|(node, _)| node != node_id) {
-                if let Some((node, first)) = open.take() {
-                    push_ack_run(
-                        node_batches,
-                        spare_types,
-                        batch,
-                        node,
-                        first,
-                        cursor.saturating_sub(1),
-                        single_type,
-                    )?;
-                }
-            }
-            if open.is_none() {
-                open = Some((node_id, cursor));
-            }
-            if end >= batch.last_offset {
-                if let Some((node, first)) = open.take() {
-                    push_ack_run(
-                        node_batches,
-                        spare_types,
-                        batch,
-                        node,
-                        first,
-                        batch.last_offset,
-                        single_type,
-                    )?;
-                }
-                return Ok(());
-            }
-            let next = end.saturating_add(1);
-            if next <= end {
-                return Err(stale_share_ack(topic, partition, cursor));
-            }
-            cursor = next;
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
+        let run = topic_runs
+            .runs
+            .get(index)
+            .ok_or_else(|| stale_share_ack(topic, partition, cursor))?;
+        let (run_first, run_last, node_id) = (run.first, run.last, run.acquisition.node);
+        if run_last < cursor {
+            continue;
+        }
+        if run_first > cursor {
+            return Err(stale_share_ack(topic, partition, cursor));
+        }
+        let end = run_last.min(batch.last_offset);
+        if open.is_some_and(|(node, _)| node != node_id) {
+            if let Some((node, first)) = open.take() {
+                push_ack_run(
+                    node_batches,
+                    spare_types,
+                    batch,
+                    node,
+                    first,
+                    cursor.saturating_sub(1),
+                    single_type,
+                )?;
             }
         }
-        if scan_from > batch.last_offset || scan_from == i64::MAX {
-            break;
+        if open.is_none() {
+            open = Some((node_id, cursor));
         }
-        tokio::task::yield_now().await;
+        if end >= batch.last_offset {
+            if let Some((node, first)) = open.take() {
+                push_ack_run(
+                    node_batches,
+                    spare_types,
+                    batch,
+                    node,
+                    first,
+                    batch.last_offset,
+                    single_type,
+                )?;
+            }
+            return Ok(());
+        }
+        cursor = end + 1;
     }
     Err(stale_share_ack(topic, partition, cursor))
 }
@@ -9926,6 +9865,90 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn share_ack_routes_the_final_offset_after_a_full_index_chunk() {
+        let topic = crate::consumer::TopicName::from("orders");
+        let first = i64::MAX - 1024;
+        let mut map = AcquisitionMap::new();
+        for index in 0..=1024 {
+            remember_acquisition(
+                &mut map,
+                &topic,
+                0,
+                first + index,
+                Acquisition {
+                    node: 4,
+                    delivery_count: if index % 2 == 0 { 1 } else { 2 },
+                    expires_at: None,
+                },
+            )
+            .await;
+        }
+        let batches = vec![(
+            Arc::<str>::from("orders"),
+            0,
+            vec![AcknowledgementBatch {
+                first_offset: first,
+                last_offset: i64::MAX,
+                types: vec![ACK_ACCEPT],
+            }],
+        )];
+        {
+            use std::future::Future as _;
+            use std::task::{Context, Waker};
+
+            let mut lookup = std::pin::pin!(acquisition_node_for_range(
+                &map,
+                "orders",
+                0,
+                first,
+                i64::MAX
+            ));
+            assert!(lookup
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending());
+            assert_eq!(lookup.await, Some(4));
+        }
+        let grouped = group_acks_from_acquisitions(&map, &batches).await;
+        let route = grouped.expect("every offset is covered");
+        let sent = &route.get(&4).expect("acquiring broker")[0].2;
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            (sent[0].first_offset, sent[0].last_offset),
+            (first, i64::MAX)
+        );
+        assert_eq!(sent[0].types, [ACK_ACCEPT]);
+
+        // The other leader owns only the last offset. Both routes must include it exactly once.
+        remember_acquisition(
+            &mut map,
+            &topic,
+            0,
+            i64::MAX,
+            Acquisition {
+                node: 9,
+                delivery_count: 3,
+                expires_at: None,
+            },
+        )
+        .await;
+        assert_eq!(
+            acquisition_node_for_range(&map, "orders", 0, first, i64::MAX).await,
+            None
+        );
+        let split = group_acks_from_acquisitions(&map, &batches)
+            .await
+            .expect("both leaders cover the range");
+        assert_eq!(split.len(), 2);
+        for (node, start, end) in [(4, first, i64::MAX - 1), (9, i64::MAX, i64::MAX)] {
+            let sent = &split.get(&node).expect("acquiring broker")[0].2;
+            assert_eq!(sent.len(), 1);
+            assert_eq!((sent[0].first_offset, sent[0].last_offset), (start, end));
+            assert_eq!(sent[0].types, [ACK_ACCEPT]);
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn ranging_many_acquisitions_does_not_hold_the_caller() {
         // 200_000 single-offset runs: finding one broker held the caller 114ms.
@@ -9971,10 +9994,10 @@ mod tests {
         .await;
         let started = std::time::Instant::now();
         tokio::select! {
-            node = async { acquisition_node_for_range(&map, "orders", 0, 0, 199_999) } => {
+            node = acquisition_node_for_range(&map, "orders", 0, 0, 199_999) => {
                 assert_eq!(node, Some(4));
-                assert_eq!(acquisition_node_for_range(&map, "orders", 1, 0, 1), None);
-                assert_eq!(acquisition_node_for_range(&map, "orders", 0, 0, 200_000), None);
+                assert_eq!(acquisition_node_for_range(&map, "orders", 1, 0, 1).await, None);
+                assert_eq!(acquisition_node_for_range(&map, "orders", 0, 0, 200_000).await, None);
             }
             () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
@@ -10243,8 +10266,14 @@ mod tests {
         assert_eq!(map.len(), 1);
         assert_eq!(map.get("orders").map(|runs| runs.len()), Some(1));
         assert_eq!(acquisition_count(&map), 2);
-        assert_eq!(acquisition_node_for_range(&map, "orders", 0, 1, 2), Some(2));
-        assert_eq!(acquisition_node_for_range(&map, "orders", 0, 1, 3), None);
+        assert_eq!(
+            acquisition_node_for_range(&map, "orders", 0, 1, 2).await,
+            Some(2)
+        );
+        assert_eq!(
+            acquisition_node_for_range(&map, "orders", 0, 1, 3).await,
+            None
+        );
         assert_eq!(
             acquisition_at(&map, &topic, 0, 1).map(|found| found.node),
             Some(2)
@@ -10267,9 +10296,7 @@ mod tests {
             .and_then(|part| part.2.first())
             .map(|batch| batch.types.as_ptr())
             .expect("ack type");
-        let direct = single_leader_node(&partitions, |topic, partition, first, last| {
-            acquisition_node_for_range(&map, topic, partition, first, last)
-        });
+        let direct = single_leader_node(&map, &partitions).await;
         assert_eq!(direct, Some(2));
         assert_eq!(
             partitions
@@ -10278,7 +10305,9 @@ mod tests {
                 .map(|batch| batch.types.as_ptr()),
             Some(kept)
         );
-        assert!(single_leader_node(&partitions, |_, _, _, _| None).is_none());
+        assert!(single_leader_node(&AcquisitionMap::new(), &partitions)
+            .await
+            .is_none());
     }
 
     #[test]
