@@ -50,6 +50,16 @@ Decoded key, value and header bytes reported by `buffered_bytes()` stay within
 object overhead need separate accounting; a byte gauge does not measure these
 allocations.
 
+With one assigned partition and a poll cap, an eligible contiguous page of
+uncompressed multi-record batches is validated before the first delivery.
+The consumer checks each batch CRC and verifies record boundaries, offsets
+and timestamps throughout the page. It constructs records in whole batches
+covering two polls or at least 1,024 records, and keeps later batches framed.
+If a replay is cancelled before the cursor is applied, a later fetch resumes
+from the last applied position. Single-record batches, transactions, headers,
+compression, offset gaps and pages exceeding the available budget take the
+ordinary decoding path.
+
 Pause retains pending records and framed batches. Seek, unassign, leader
 changes and close discard the applicable pending records and framed batches.
 In `read_committed`, the next broker fetch offset stays within the stable

@@ -269,17 +269,20 @@ and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
 **Compare Kafka consumers.** With committed isolation, a fixed RF1 server,
-64 records per stored batch and an 8,192-record poll, Rust verified
-6,841,293 records/s and Java verified 5,175,715. Median first delivery
-was 16.27 ms in Rust and 3.15 ms in Java. The 16-cell comparison covers
-both isolation levels, two servers, two batch sizes and two poll caps.
-[Client rates, tails and real transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [32-partition readers and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+64 records per batch and an 8,192-record poll, Rust verified 10,977,142
+records/s versus 6,974,641 on preceding Rust and 4,958,213 in Java.
+Rust’s median first delivery fell from 16.82 to 3.01 ms. Java took
+4.34 ms. Java delivered the first 256 records sooner on single-record
+batches at both isolation levels and on both servers.
+[Consumer throughput, first delivery, p99 and raw data](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Real transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [32-partition reads and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
-**Compare Kafka brokers.** The original Java-written, Python-verified
-4,500-record scan reached 918,683 records/s on Partitionline RF1 and
-619,644 on Apache Kafka 4.4.0 over six fresh histories per server. RF1
-reached 9.61× its original 95,632 baseline. The goal is 6,598,608.
-[Fresh broker rates, tails and controls](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md#broker-throughput-with-the-original-external-reader)
+**Compare Kafka brokers.** On the original 4,500-record scan with a fixed
+Java producer and Python/librdkafka verifier, RF1 reached 1,221,761 records/s
+versus 636,263 on Apache Kafka 4.4.0. This is 12.78× the original RF1
+baseline of 95,632. The 69× goal is 6,598,608. A second, native librdkafka
+reader verified 384 scans across six fresh histories per server.
+[Both fixed-reader comparisons, tails and controls](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md#broker-readback)
+
 On a stopped 311,296-record store, time from RF1 launch to the first verified
 Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led
 on 64 KiB pages and the four 1 MiB intervals included a tie with Apache.

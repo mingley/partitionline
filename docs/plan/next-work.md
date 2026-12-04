@@ -24,46 +24,49 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
-**Current Rust consumer candidate.** On `79221f4c`, a committed consumer checks
-a stable uncompressed batch directly when it fits the default retention budget.
-Compacted batch headers can no longer move its cursor past the last stable
-offset. A regression reproduced a cursor of 11 with an advertised stable end
-of 4 on the previous package. A live open/abort/commit sequence agreed
-across Rust, Java 4.4.0 and librdkafka on stock Apache.
+**Current Rust consumer candidate.** At `09daaa3c`, a capped, single-partition
+consumer checks every batch CRC and validates the ordinary contiguous records
+before delivering the first poll. On eligible multi-record pages it constructs
+two polls of records at a time and retains the remaining frames. Pause, seek,
+cancelled replay, byte limits and the last stable offset have regression tests.
+Rust, Java and librdkafka also agreed on live open, aborted and committed
+transaction visibility in the preceding Apache 4.4.0 study.
+[Consumer resource contract](../resource-contract.md#consumer) · [Transaction receipts](../evidence/perf/stable-fetch-20261204/transaction-receipt.json)
 
-With 64 records per batch and an 8,192-record poll on RF1, committed-isolation
-throughput was 6,841,293 records/s in Rust, 5,665,714 on preceding Rust and
-5,175,715 in Java. First delivery was 16.27 ms in Rust and 3.15 ms in Java.
-Across the 16 isolation, broker, batch and poll-cap combinations, Rust had
-higher median throughput than Java in 16, with 14 paired intervals above
-equality. Four committed RF1 0.2.0 pins timed out in all 16 measured attempts.
-The Apache uncommitted one-record-batch, 8,192-poll cell was 90.06× its frozen
-0.2.0 pin and 40.62× concurrent 0.2.0. Retain both comparisons and
-leave incomplete RF1 pins open.
-The uncommitted RF1 64-record-batch, 256-record-poll guard measured
-0.947× (0.852–0.988) against previous Rust. Its independent
-48-round repeat measured 0.995× (0.978–1.012). Preserve this cell when
-changing the decoder.
-[Consumer matrices, tails, published pins and repeat controls](../evidence/perf/stable-fetch-20261204/README.md)
+On RF1 with 64 records per batch and an 8,192-record committed poll, throughput
+rose from 6,974,641 to **10,977,142 records/s**. Java reached 4,958,213. Rust
+first delivery fell from 16.82 to **3.01 ms**, with a 4.17 ms p99. The complete
+262,144-record scan had a 39.05 ms p99. All 2,048 primary scans verified
+each offset and value. Rust led Java on median throughput in 16/16 cells
+and on median first delivery in 12/16. The uncommitted, 8,192-cap, single-record
+Apache workload reached 105.41× its prospective published 0.2.0 pin and 31.19×
+concurrent 0.2.0. Eight RF1 published pin series remain incomplete. An
+independent 48-round repeat on batched RF1 with a cap of 256 gave 1.62×
+preceding Rust (1.58–1.65). Identical candidate processes differed by 5% in
+that cell. These results cover one Linux x86_64 host.
+[Per-cell rates, tails, pins, rejected pilot and repeat](../evidence/perf/poll-window-20261204/README.md)
 
-**Next client acceptance.** Bound decoding before first delivery on a large
-Fetch while preserving the validated batch range and watermarks. The previous
-profile decoded 81,792 records to return 8,192. The present change improves
-eligible per-record work and still traverses the complete page. Measure
-first delivery, full-scan throughput, p99, pending bytes, CRC errors, abort
-intervals, compacted gaps, fetch count, seeks and delivered commits. Measure
-the limiting client cells independently on arm64, then add grouped reads,
-TLS/SASL and a real transactional throughput history.
-[Prior stage timings](../evidence/perf/first-delivery-20261204/README.md#where-first-delivery-spends-time)
+**Next client acceptance.** Java delivered the first 256 records sooner on
+the single-record layout on both servers at both isolation levels. The first
+implementation slowed whole scans on that layout, so it uses the preceding
+decoder. Profile first delivery there, including batch framing and CRC, and
+repeat on independent hardware. Keep both isolations, failed attempts, offset
+and byte verification, first and complete p95/p99, and the 32-partition
+pause/seek case. Exercise compression, group assignment, TLS/SASL and live
+transactional throughput as separate workloads with their own pins.
+[Primary raw data and controls](../evidence/perf/poll-window-20261204/summary.json) · [32-partition comparison](../evidence/perf/consumer-drain-20261204/README.md)
 
-**Separate broker checkpoint.** The original 4,500-record clock now measures
-918,683 RF1 records/s and 619,644 on Apache across six fresh histories per
-server. RF1 is 9.61× its 95,632 pin, with another 7.18× needed for 6,598,608.
-The independent verifier-only control previously needed 1.610 ms on this
-host, above the 0.682 ms whole-scan budget. Repeat both clocks on independent
-hardware. Profile broker send time with a separate fixed native reader and keep
-the original end-to-end acceptance clock intact.
-[Original-reader rates and tails](../evidence/perf/stable-fetch-20261204/broker.json) · [Verifier-only control](../evidence/perf/rf1-reader-queue-20261204/README.md)
+**Separate broker checkpoint.** With the original Java writer and
+Python/librdkafka verifier, RF1 reached **1,221,761 records/s** and Apache
+4.4.0 reached 636,263 over six fresh 4,500-record histories per process.
+That is 12.78× the RF1 pin, with **5.40×** left to the target. The identical
+second RF1 process measured 1,173,544. A separate native librdkafka reader
+verified all 384 scans of the same histories. RF1 / Apache was 1.77×
+(1.58–2.06). Both clocks include client work. Next, time socket writes and
+Fetch queueing in the broker, repeat on independent hardware, and retain
+the original clock. A previous verifier-only control took 1.610 ms at the
+median against a 0.682 ms budget for the full original scan.
+[External-reader results and tails](../evidence/perf/poll-window-20261204/README.md#broker-readback) · [Original verifier-only control](../evidence/perf/rf1-reader-queue-20261204/README.md)
 
 **32-partition client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
 buffered partition runs when one poll is full and allocates once for the

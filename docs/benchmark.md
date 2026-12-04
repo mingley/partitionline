@@ -14,10 +14,14 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
-For committed and uncommitted reads, compare Rust, Apache Java and librdkafka
-on the same server. The current study includes both poll and whole-scan
-tails, published-client baselines, a separate live transaction check, and
-a fixed-external-reader broker comparison. [Reproduce the 16-cell consumer matrix](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
+Compare committed and uncommitted consumer throughput and time to first
+delivery on fixed Apache Kafka 4.4.0 and Partitionline RF1 servers. The
+16-cell matrix covers preceding Rust, the candidate, Java and native
+librdkafka. It records p50/p95/p99, prospective 0.2.0 pins, concurrent
+published-client controls and a rejected optimization. A separate broker
+comparison uses two fixed external readers on the original 4,500-record
+workload. Each report includes commands and individual observations.
+[Reproduce both comparisons](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Live transaction visibility on Apache](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
 
 For consumers that set `max_poll_records`, compare published 0.2.0, the
 preceding main and the candidate on the same broker. The 32-partition

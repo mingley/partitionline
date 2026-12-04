@@ -57,6 +57,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Capped single-partition consumers validate eligible contiguous multi-record
+  Fetch pages before first delivery and construct records in smaller windows.
+  On a committed RF1 scan with 64 records per batch and 8,192 per poll, first
+  delivery fell from 16.82 to 3.01 ms. The full scan rose from 6.97M to 10.98M
+  verified records/s. Both isolation levels are covered.
+  [Workload, latency tails, peer comparisons and controls](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md)
+
 - A committed consumer can read an ordinary, wholly stable uncompressed
   batch directly when its payload fits the retention budget. This removes
   an intermediate record vector for eligible short-key, headerless batches.

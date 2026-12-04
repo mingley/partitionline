@@ -22022,6 +22022,8 @@
         "KL09-69"
       ],
       "files": [
+        "docs/evidence/perf/poll-window-20261204/summary.json",
+        "docs/evidence/perf/poll-window-20261204/broker.json",
         "docs/evidence/perf/stable-fetch-20261204/summary.json",
         "docs/evidence/perf/stable-fetch-20261204/broker.json",
         "docs/evidence/perf/stable-fetch-20261204/transaction-receipt.json",
@@ -22040,6 +22042,7 @@
       "deliverable": "A per-cell verdict (win/loss/tie/unsupported with CIs) against the best peer on the named x86_64 hardware, and the strongest scoped claim the evidence supports.",
       "acceptance": [
         "Every required cell appears with raw artifact links; losing cells are listed by name and each becomes a KL04-13-style card.",
+        "Repeat single-record, 256-record first delivery on both brokers and both isolation levels. Capture broker Fetch queuing and socket output separately on the 4,500-record histories, retain the original verifier and reproduce on independent hardware.",
         "For the 69× engineering goal, report the candidate-to-pinned-Partitionline ratio and the candidate-to-Java ratio per supported workload against the same broker. Include uncertainty, guardrails and incomplete cells.",
         "Claim wording uses only the section 0 claim types whose thresholds are met, names the tested hardware, and cites the KL04-14 separate reproduction and independent record checks.",
         "README/benchmark.md/STATUS edits and any Suite HOLD change require explicit maintainer authorization recorded in evidence; without it, publish the verdict only under docs/evidence/perf/claim-audit/."

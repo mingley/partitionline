@@ -9,6 +9,12 @@ single-node profile.
 
 ## Client
 
+- At `09daaa3c` the capped Rust consumer verified 10,977,142 records/s
+  on committed RF1 with 64 records per batch and 8,192 per poll. Median first
+  delivery fell from 16.82 to 3.01 ms. The 16-cell comparison verified
+  2,048 scans. Java led on first delivery in four single-record cells.
+  [Rates, p95/p99, published pins and independent repeat](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md)
+
 - The 0.2.2 consumer at `79221f4c` kept a compacted partition within its
   last stable offset. On Apache Kafka 4.4.0, Rust, Java and librdkafka
   agreed on open, aborted and committed transaction visibility. The
@@ -121,9 +127,11 @@ single-node profile.
 
 ## Broker
 
-- On the original 4,500-record readback workload, RF1 verified
-  918,683 records/s versus 619,644 on Apache Kafka 4.4.0. The RF1 target
-  is 6,598,608. [Independent fixed-reader checkpoint](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md#broker-throughput-with-the-original-external-reader)
+- The original 4,500-record readback reached 1,221,761 records/s on RF1
+  and 636,263 on Apache 4.4.0, with six fresh histories per process. RF1
+  reached 12.78× its 95,632 baseline. The next 5.40× is still required
+  to reach 6,598,608. A fixed native reader separately measured 2,408,528
+  and 1,243,908 records/s. [Readback settings, raw data and tails](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md#broker-readback)
 
 - The packaged RF1 operator reopened a 311,296-record store and served its
   first verified Fetch in 28.95 ms at the median, down from 104.65 ms.

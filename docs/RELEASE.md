@@ -5,7 +5,8 @@ The next root client candidate is **0.2.2**. The `v0.2.1` tag points to
 The registry reported that it had no Trusted Publishing configuration for
 `mingley/partitionline`. Upload with the workflow's fallback credential then
 returned HTTP 403. Publication requires a working registry authorization.
-The 0.2.2 candidate preserves the last stable offset across compacted
+The 0.2.2 candidate bounds record construction before a capped first poll
+on eligible Fetch pages. It preserves the last stable offset across compacted
 batches, limits retained payload bytes and directly reads eligible stable
 records with the default 32 MiB buffer. Rust, Java and librdkafka verified
 open, aborted and committed offsets against Apache Kafka 4.4.0. The current
@@ -13,7 +14,7 @@ open, aborted and committed offsets against Apache Kafka 4.4.0. The current
 The 69× broker target and full production qualification remain open.
 The patch is eligible for publication when its exact commit passes native
 CI, packaged downstream profiles and registry authorization.
-[0.2.2 compatibility and performance evidence](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
+[0.2.2 performance evidence](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Transaction compatibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
 
 Version 0.2.0 is published. The signed `v0.2.0` tag points to
 `87eb1b824c97943207d3de36c6683402fe52d316`. CI passed on that commit and
@@ -47,6 +48,14 @@ release. Changes to [protocol helpers](api-stability.md) may use a patch if
 the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
+
+A capped `Consumer::fetch` on an eligible, single-partition multi-record
+page verifies all wire data before delivery and builds records for two polls
+at a time. Applications keep their existing configuration. On committed RF1
+with 64 records per batch and a cap of 8,192, median verified throughput
+rose from 6.97M to 10.98M records/s. First delivery fell from 16.82 to
+3.01 ms. Java reached 4.96M records/s and 4.34 ms in that workload.
+[16-cell consumer comparison, tail latency and runnable checks](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md)
 
 Applications using `ConsumerConfig::max_poll_records` can keep their existing
 settings. A poll stops inspecting buffered partition runs once it has enough
