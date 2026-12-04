@@ -57,6 +57,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- A committed consumer can read an ordinary, wholly stable uncompressed
+  batch directly when its payload fits the retention budget. This removes
+  an intermediate record vector for eligible short-key, headerless batches.
+  [Fixed-broker measurements against previous Rust, Java and librdkafka](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
+
 - The Rust consumer moves a single assigned partition's decoded page into
   its empty queue and uses the byte count from decoding. On the RF1 batched
   1 MiB workload with an 8,192-record cap, median first delivery fell from
@@ -100,6 +105,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 ## [0.2.1] - 2026-11-20
 
 ### Fixed
+
+- Read-committed consumers respect the last stable offset when compaction
+  preserves a batch end above its remaining data. An explicit seek beyond
+  that boundary waits for the broker. The consumer also handles record
+  offsets that extend past their batch’s declared end.
 
 - Retained consumer batches keep the Fetch response's high watermark. After
   a memory-limited poll, a subsequent poll delivers offsets below that

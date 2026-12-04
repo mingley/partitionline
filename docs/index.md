@@ -4,7 +4,7 @@ Partitionline is a Rust client for Apache Kafka. This repository also contains
 an experimental Kafka server and a Schema Registry companion. Start with
 the [working local example](../README.md#run-the-client-and-broker-locally),
 the [client and broker support matrix](support.md) or the
-[current work plan](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md).
+[current work plan](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/plan/next-work.md).
 
 ## Use the Rust Kafka client
 
@@ -36,7 +36,7 @@ acceptance criteria. `tests/conformance/features.json` records behavior by
 feature. Follow an evidence link for the source, version, peer and test
 profile behind a result. Readers using a published crate can find newer work
 through `AGENTS.md` on the [repository's default branch](https://github.com/mingley/partitionline).
-[Work plan](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
+[Work plan](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
 
 - **Current results and open production gates.** [Status](STATUS.md) and [roadmap](ROADMAP.md)
 - **Compare Kafka performance.** Find Rust 0.2.2, Java and librdkafka consumer throughput on Apache and RF1, repeated scan tails, verified RF1 readback, group-offset Admin calls and acknowledged producer comparisons. [Client and broker benchmarks](benchmark.md#reproduce-the-client-and-broker-comparisons) · [Measurement rules](benchmark-contract.md)

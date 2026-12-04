@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/4d4e149c8b57d3e59f41bf10ab9d66e4e9b99749/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -268,16 +268,18 @@ benchmark guide records acknowledgment settings, warmup, throughput, tails
 and errors for each published comparison.
 [Benchmark instructions and results](docs/benchmark.md#reproduce-the-client-and-broker-comparisons)
 
-**Compare Kafka consumers.** On a fixed RF1 server with 64 records per stored
-batch, a 1 MiB Fetch and an 8,192-record poll, Rust verified 6,798,136
-records/s and Java verified 5,581,817. Java returned its first poll in
-3.87 ms and Rust in 16.81 ms. Other page layouts, poll caps and servers
-have their own results. [Matched client throughput, first delivery and tails](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md) · [32-partition consumers and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
+**Compare Kafka consumers.** With committed isolation, a fixed RF1 server,
+64 records per stored batch and an 8,192-record poll, Rust verified
+6,841,293 records/s and Java verified 5,175,715. Median first delivery
+was 16.27 ms in Rust and 3.15 ms in Java. The 16-cell comparison covers
+both isolation levels, two servers, two batch sizes and two poll caps.
+[Client rates, tails and real transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [32-partition readers and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
 **Compare Kafka brokers.** The original Java-written, Python-verified
-4,500-record scan reached 1,061,165 records/s on Partitionline RF1 and
-473,936 on Apache Kafka 4.4.0 over six fresh histories per server. That is
-11.10× the original 95,632 RF1 baseline against a goal of 6,598,608. [Fresh broker comparison](https://github.com/mingley/partitionline/blob/737b8a7cd9c3f83da456900f44efebc29191d042/docs/evidence/perf/first-delivery-20261204/README.md#broker-throughput-with-the-original-external-reader)
+4,500-record scan reached 918,683 records/s on Partitionline RF1 and
+619,644 on Apache Kafka 4.4.0 over six fresh histories per server. RF1
+reached 9.61× its original 95,632 baseline. The goal is 6,598,608.
+[Fresh broker rates, tails and controls](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md#broker-throughput-with-the-original-external-reader)
 On a stopped 311,296-record store, time from RF1 launch to the first verified
 Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led
 on 64 KiB pages and the four 1 MiB intervals included a tie with Apache.

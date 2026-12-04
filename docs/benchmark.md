@@ -14,6 +14,11 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
+For committed and uncommitted reads, compare Rust, Apache Java and librdkafka
+on the same server. The current study includes both poll and whole-scan
+tails, published-client baselines, a separate live transaction check, and
+a fixed-external-reader broker comparison. [Reproduce the 16-cell consumer matrix](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
+
 For consumers that set `max_poll_records`, compare published 0.2.0, the
 preceding main and the candidate on the same broker. The 32-partition
 workload verifies per-partition offsets and bytes. The single-partition

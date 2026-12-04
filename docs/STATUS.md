@@ -9,6 +9,12 @@ single-node profile.
 
 ## Client
 
+- The 0.2.2 consumer at `79221f4c` kept a compacted partition within its
+  last stable offset. On Apache Kafka 4.4.0, Rust, Java and librdkafka
+  agreed on open, aborted and committed transaction visibility. The
+  single-partition performance study records 2,048 measured scans across
+  16 cells, plus independent repeats. [Client outcomes and latency tails](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
+
 - The capped consumer at `2aa631ff` completed 192/192 verified catch-ups on
   fixed Apache Kafka 4.4.0 and RF1 brokers. The 32-partition RF1 cell with
   eight records per poll reached 1,125,876 records/s versus 189,584
@@ -114,6 +120,10 @@ single-node profile.
   declares support through v12. [Metadata checks](https://github.com/mingley/partitionline/actions/runs/44648227549)
 
 ## Broker
+
+- On the original 4,500-record readback workload, RF1 verified
+  918,683 records/s versus 619,644 on Apache Kafka 4.4.0. The RF1 target
+  is 6,598,608. [Independent fixed-reader checkpoint](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md#broker-throughput-with-the-original-external-reader)
 
 - The packaged RF1 operator reopened a 311,296-record store and served its
   first verified Fetch in 28.95 ms at the median, down from 104.65 ms.
