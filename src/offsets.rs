@@ -269,6 +269,9 @@ impl OffsetClient {
     }
 
     async fn finish_aborted_offset_dials(mut set: tokio::task::JoinSet<OffsetDial>) {
+        if set.is_empty() {
+            return;
+        }
         set.abort_all();
         let mut extra = 0u32;
         while !set.is_empty() {
@@ -444,7 +447,11 @@ impl OffsetClient {
             Err(last)
         }
         .await;
-        crate::net::settle_closed_socket().await;
+        // A successful fetch retired every coordinator socket and joined or
+        // cancelled its dials. Early errors can still drop a bootstrap socket.
+        if finished.is_err() {
+            crate::net::settle_closed_socket().await;
+        }
         finished
     }
 
@@ -2909,6 +2916,20 @@ mod tests {
             "an aborted offset handshake left the broker blocked in a read"
         );
         peer.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn no_offset_dials_finish_on_the_first_poll() {
+        use super::OffsetClient;
+        use std::future::Future;
+        use std::task::{Context, Waker};
+        let mut cleanup = std::pin::pin!(OffsetClient::finish_aborted_offset_dials(
+            tokio::task::JoinSet::new()
+        ));
+        assert!(cleanup
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_ready());
     }
 
     #[tokio::test(flavor = "current_thread")]

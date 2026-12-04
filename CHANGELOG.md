@@ -54,6 +54,8 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   decoded partitions and moves the selected metadata strings into the result.
   Repeated topic and partition entries retain the last offset and epoch.
   Errors on any returned partition still fail the listing.
+  Successful OffsetFetch requests also finish as soon as their coordinator
+  connections have closed and their outstanding dials have been drained.
 
 - Ordinary read-uncommitted Fetch applies the Kafka timestamp type and leader
   epoch as it delivers short-key records. It reads the checked batch in place
