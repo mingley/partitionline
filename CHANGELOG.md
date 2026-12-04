@@ -25,6 +25,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- RF1 Fetch reads indexed journal windows at their known length and reuses
+  initialized memory between refills. Each full Fetch of six Java-written
+  histories needed nine physical reads, down from 18, with identical response
+  bytes and offsets. The fresh-history median reached 1,125,069 verified
+  records/s versus 548,375 on Apache Kafka 4.4.0. The interval against
+  preceding RF1 included a tie.
+  [External readers, latency tails, recovery and raw observations](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
+
 - The experimental broker buffers RF1 journal recovery and reuses the record
   payload allocation. On two partitions containing 311,296 records, median
   launch to the first verified Fetch fell from 104.65 to 28.95 ms. End-to-end

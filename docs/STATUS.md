@@ -127,6 +127,16 @@ single-node profile.
 
 ## Broker
 
+- At `68eb0310`, RF1 read each of six stopped histories in nine physical
+  journal reads per short Fetch, down from 18. On the original verified
+  readback clock it reached 1,125,069 records/s over 18 histories. The
+  preceding broker reached 1,058,561 and Apache 4.4.0 reached 548,375.
+  The measured 11.76× gain over the original pin leaves another 5.87×
+  to the goal. A native librdkafka trace linked one long poll to its
+  one-second local queue backoff. Apache retained median throughput leads
+  on three primary 1 MiB cells.
+  [Broker comparison, adverse tails, wire versions and raw data](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
+
 - The original 4,500-record readback reached 1,221,761 records/s on RF1
   and 636,263 on Apache 4.4.0, with six fresh histories per process. RF1
   reached 12.78× its 95,632 baseline. The next 5.40× is still required

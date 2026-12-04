@@ -16,6 +16,16 @@ The patch is eligible for publication when its exact commit passes native
 CI, packaged downstream profiles and registry authorization.
 [0.2.2 performance evidence](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Transaction compatibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [0.2.1 release job](https://github.com/mingley/partitionline/actions/runs/47252824225/job/144772599102)
 
+The experimental broker candidate halved physical reads for the measured
+short Fetch. Its default and all-feature packaged operators passed RF1
+restart and corruption checks. The five-node Raft checkpoint test failed
+once on one CPU and passed 24 isolated controls. The preceding hosted root
+no-default-feature job exceeded the 80 ms Admin cancellation bound. A local
+full replay recorded six other responsiveness failures. All seven affected
+filters passed five isolated runs each. Keep aggregate native timing and
+failover checks in release qualification.
+[Broker evidence and exact test counts](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md) · [Hosted Admin failure](https://github.com/mingley/partitionline/actions/runs/47422098571/job/145352996973)
+
 Version 0.2.0 is published. The signed `v0.2.0` tag points to
 `87eb1b824c97943207d3de36c6683402fe52d316`. CI passed on that commit and
 the release workflow confirmed publication on 13 November 2026.

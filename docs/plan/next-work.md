@@ -56,7 +56,32 @@ pause/seek case. Exercise compression, group assignment, TLS/SASL and live
 transactional throughput as separate workloads with their own pins.
 [Primary raw data and controls](../evidence/perf/poll-window-20261204/summary.json) · [32-partition comparison](../evidence/perf/consumer-drain-20261204/README.md)
 
-**Separate broker checkpoint.** With the original Java writer and
+**Current RF1 broker checkpoint.** At `68eb0310`, a known-size journal window
+uses one read when storage can fill it. Short and interrupted reads still
+retry. Across six stopped Java-written histories, each short Kafka Fetch
+went from 18 physical reads to 9, with every verified batch and offset
+unchanged. The original complete-scan clock measured **1,125,069 records/s
+on RF1**, 1,058,561 previously and **548,375 on Apache 4.4.0** over three
+fresh starts and 18 histories per broker. That reaches **11.76×** the RF1
+pin with **5.87×** left. RF1 / Apache was 2.05× (1.42–2.23), falling to
+1.63× (1.30–2.18) on later histories. RF1 / preceding was 1.06× (0.74–1.25).
+[Fixed-reader rates, first delivery, full-scan tails and runnable inputs](../evidence/perf/rf1-window-reads-20261204/README.md)
+
+**Next broker acceptance.** All eight primary client/batch/page intervals
+included a tie against preceding RF1. Apache had higher median throughput
+on three 1 MiB cells. The short Fetch p99 rose from 2.50 to 6.21 ms. An
+identical candidate process reached 2.09 ms. Instrument dispatch through the
+first response write on those histories and repeat across independent hosts.
+In native batched 1 MiB reads, three one-second polls began at offset
+158,208 across preceding and candidate RF1 processes. A separate logged
+reader waited 1,000 ms for its full local queue to become fetchable again.
+Preserve the default external settings and distinguish the next wire request
+from reader backoff when diagnosing these tails.
+Keep the external acceptance clock, both initial and later histories, the
+768 primary scans, the 512-scan repeat and errors visible.
+[Reader intervals and controls](../evidence/perf/rf1-window-reads-20261204/README.md#batched-1-mib-tail-repeat) · [Socket-stage distributions](../evidence/perf/rf1-window-reads-20261204/summary.json)
+
+**Earlier broker checkpoint.** With the original Java writer and
 Python/librdkafka verifier, RF1 reached **1,221,761 records/s** and Apache
 4.4.0 reached 636,263 over six fresh 4,500-record histories per process.
 That is 12.78× the RF1 pin, with **5.40×** left to the target. The identical
@@ -72,10 +97,10 @@ clock. RF1 reached **1,150,560 records/s** and Apache reached **532,599**.
 Apache ran first in the opening round of every campaign. Across the 15 later
 pairs RF1 still led each time, with a median paired rate ratio of **1.72×**.
 The identical RF1 process slots differed by 1.10× across all rounds. The fresh
-benchmark now rotates the first peer with `--order-phase 0/1/2`. Run all three
-phases for identical-binary controls and for the next broker change. Preserve
-each original-clock result, the first-history breakdown, and each stored layout.
-No rotated live series has been qualified yet.
+benchmark now rotates the first peer with `--order-phase 0/1/2`. The current
+checkpoint above exercised all three phases for both identical-binary controls
+and the changed broker. Each original-clock result, first-history breakdown
+and stopped layout is retained.
 [Raw inputs, first and subsequent latency tails, and reproduction](../evidence/perf/rf1-readback-order-20261204/README.md)
 
 **32-partition client measurement.** The 0.2.2 candidate at `2aa631ff` stops scanning
@@ -282,6 +307,18 @@ broker target remains 6,598,608 on the original fixed external reader.
 [Broker and client qualification tasks](tasks.json)
 
 ## Wire and recovery priorities
+
+Two exact installed RF1 build profiles recovered acknowledged offsets after
+forced termination, repaired a torn header and rejected corrupt histories.
+Both returned all 262,144 expected records to the packaged Rust consumer at
+each isolation level. The independent experimental five-voter test observed
+a 41,469-byte checkpoint where its multi-chunk scenario requires more than
+65,536 bytes. A later term held a no-op at the second proposed command's
+index. All 24 focused replays of the identical integration executable and
+the two-CPU full broker suite passed. In the next failover run, associate
+each committed index with its term and command, and verify the image and
+reopened observer against that sequence.
+[Failure receipt and repeated checks](../evidence/perf/rf1-window-reads-20261204/qualification.json)
 
 The registry has 202 cases, including 182 required and 75 independently
 qualified. Another 107 required cases and 145 features still need independent

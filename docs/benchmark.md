@@ -23,6 +23,14 @@ comparison uses two fixed external readers on the original 4,500-record
 workload. Each report includes commands and individual observations.
 [Reproduce both comparisons](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Live transaction visibility on Apache](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md)
 
+For Kafka broker readback, use the same external Java or librdkafka consumer
+on both servers. The rotated short-scan study covers the original acceptance
+clock, eight fixed consumer/batch/page combinations, a same-binary control,
+socket-stage timings and restart checks. Each short Fetch needed 9 journal
+reads after the change and 18 before it. The median throughput ratio on
+freshly produced records was 1.06× the preceding RF1 build (0.74–1.25).
+[Reproduce RF1 and Apache broker reads](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
+
 For consumers that set `max_poll_records`, compare published 0.2.0, the
 preceding main and the candidate on the same broker. The 32-partition
 workload verifies per-partition offsets and bytes. The single-partition

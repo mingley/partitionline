@@ -276,12 +276,15 @@ Rust’s median first delivery fell from 16.82 to 3.01 ms. Java took
 batches at both isolation levels and on both servers.
 [Consumer throughput, first delivery, p99 and raw data](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Real transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [32-partition reads and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
-**Compare Kafka brokers.** On the original 4,500-record scan with a fixed
-Java producer and Python/librdkafka verifier, RF1 reached 1,221,761 records/s
-versus 636,263 on Apache Kafka 4.4.0. This is 12.78× the original RF1
-baseline of 95,632. The 69× goal is 6,598,608. A second, native librdkafka
-reader verified 384 scans across six fresh histories per server.
-[Both fixed-reader comparisons, tails and controls](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md#broker-readback)
+**Compare Kafka brokers.** On the original Java-written, Python-verified
+4,500-record scan, RF1 reached **1,125,069 records/s** and Apache Kafka
+4.4.0 reached **548,375**. The 18 histories per broker covered three fresh
+starts and rotated the execution order. RF1 reached 11.76× its 95,632
+baseline, with another 5.87× to reach 6,598,608. The latest broker change
+halved physical journal read calls per short Fetch. Its complete-scan
+throughput interval overlaps the preceding build. Apache retained leads
+on several 1 MiB reader workloads.
+[Broker throughput, p99, API versions and reproduction](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
 
 On a stopped 311,296-record store, time from RF1 launch to the first verified
 Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led
