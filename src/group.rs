@@ -1,5 +1,6 @@
 //! Consumer-group join / sync / heartbeat / commit.
 mod offsets;
+mod sticky;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -273,11 +274,12 @@ fn cooperative_filter<T: Eq + std::hash::Hash>(
     computed: HashMap<String, Vec<T>>,
     prev: &HashMap<String, Vec<T>>,
 ) -> HashMap<String, Vec<T>> {
-    let mut owner: HashMap<&T, &str> = HashMap::new();
+    let mut owner: HashMap<&T, Option<&str>> = HashMap::new();
     for (member, partitions) in prev {
         for partition in partitions {
-            if let std::collections::hash_map::Entry::Vacant(slot) = owner.entry(partition) {
-                let _ = slot.insert(member.as_str());
+            let claimant = owner.entry(partition).or_insert(Some(member.as_str()));
+            if *claimant != Some(member.as_str()) {
+                *claimant = None;
             }
         }
     }
@@ -287,7 +289,7 @@ fn cooperative_filter<T: Eq + std::hash::Hash>(
         for partition in owned {
             let revoked = owner
                 .get(&partition)
-                .is_some_and(|current| *current != member.as_str());
+                .is_some_and(|current| *current != Some(member.as_str()));
             if !revoked {
                 kept.push(partition);
             }
@@ -319,6 +321,7 @@ pub fn assign_range_topics(
 }
 
 /// Sticky-assign each topic independently across every member, then concatenate.
+/// For a classic group's cross-topic balance, use [`assign_sticky_subscribed`].
 pub fn assign_sticky_topics(
     members: &[String],
     topics: &[(String, Vec<i32>)],
@@ -831,12 +834,15 @@ pub fn resolve_sticky_owned_partitions_cooperative(
     }
 }
 
-/// Sticky-assign each topic among the members subscribed to it.
+/// Sticky-assign eligible partitions using each member's total across all topics.
 pub fn assign_sticky_subscribed(
     member_subs: &[(String, Vec<String>)],
     topics: &[(String, Vec<i32>)],
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
+    if topics.len() > 1 {
+        return sticky::inline(member_subs, topics, prev);
+    }
     let mut out: HashMap<String, Vec<(String, i32)>> = HashMap::new();
     for (m, _) in member_subs {
         let _ = out.insert(m.clone(), Vec::new());
@@ -871,6 +877,9 @@ pub fn assign_sticky_subscribed_cooperative<'a>(
     prev: &'a HashMap<String, Vec<(String, i32)>>,
 ) -> impl std::future::Future<Output = HashMap<String, Vec<(String, i32)>>> + Send + 'a {
     async move {
+        if topics.len() > 1 {
+            return sticky::assign::<true>(member_subs, topics, prev).await;
+        }
         let mut out = open_assignment_members(member_subs).await;
         let members_by_topic = members_by_topic_cooperative(member_subs).await;
         let previous = previous_partitions_by_topic_cooperative(prev).await;
@@ -1018,12 +1027,13 @@ async fn cooperative_filter_cooperative<T: Eq + std::hash::Hash>(
     computed: HashMap<String, Vec<T>>,
     prev: &HashMap<String, Vec<T>>,
 ) -> HashMap<String, Vec<T>> {
-    let mut owner: HashMap<&T, &str> = HashMap::new();
+    let mut owner: HashMap<&T, Option<&str>> = HashMap::new();
     let mut walked = 0usize;
     for (member, partitions) in prev {
         for partition in partitions {
-            if let std::collections::hash_map::Entry::Vacant(slot) = owner.entry(partition) {
-                let _ = slot.insert(member.as_str());
+            let claimant = owner.entry(partition).or_insert(Some(member.as_str()));
+            if *claimant != Some(member.as_str()) {
+                *claimant = None;
             }
             walked = walked.saturating_add(1);
             if walked == 1024 {
@@ -1038,7 +1048,7 @@ async fn cooperative_filter_cooperative<T: Eq + std::hash::Hash>(
         for partition in owned {
             let revoked = owner
                 .get(&partition)
-                .is_some_and(|current| *current != member.as_str());
+                .is_some_and(|current| *current != Some(member.as_str()));
             if !revoked {
                 kept.push(partition);
             }
@@ -1437,7 +1447,7 @@ impl ConsumerGroup {
         Self::join_sticky_topics(cfg, group_id, std::iter::once(topic)).await
     }
 
-    /// Join with the sticky assignor. Several topics, assigned independently.
+    /// Join with the sticky assignor, balancing total partition counts across subscribed topics.
     pub async fn join_sticky_topics(
         cfg: ConsumerConfig,
         group_id: impl Into<String>,
