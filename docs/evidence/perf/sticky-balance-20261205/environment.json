@@ -1,0 +1,83 @@
+{
+  "preceding": "fe2eeccae48a1f02a4076dfa53ca906b57815c45",
+  "pilot": "8eb5d80eb00172e13018e8d3051accb7853ab63a",
+  "candidate": "955f695f046c9f35625ec5e3caaae454a994cc57",
+  "baseline_and_pilot_date_utc": "2026-12-05",
+  "candidate_date_utc": "2026-12-07",
+  "kafka_release": "4.4.0",
+  "apache_distribution_sha512": "f5ceba8a265ab6bb2d68362b1f6859a95e15d60ef92ba83b43fdf065b557dc18e98d6383c15b9977320e25b3a2c8b6f11decb17b0fa6c0f163423793a0eb95cb",
+  "client_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+  "java": "openjdk version \"21.0.12.1\" 2026-08-18\nOpenJDK Runtime Environment (build 21.0.12.1+1-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.12.1+1-1-deb13u1-Debian, mixed mode, sharing)",
+  "python": "3.12.14",
+  "confluent_kafka_python": "2.16.2",
+  "librdkafka": "2.16.0",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cpu_model_final": "AMD EPYC 9V74 80-Core Processor",
+  "linux_allowed_cpus_final": "0-4",
+  "cpu_quota_final": "400000 100000",
+  "assignment_cpus": [
+    0,
+    3,
+    0,
+    3
+  ],
+  "warmup_rounds": 16,
+  "measured_rounds": 40,
+  "source_archives": {
+    "before": {
+      "sha256": "bd2fb5516dcf480497e46461d4c302e285bd2c60e6e98f168a54013505350634",
+      "vcs": {
+        "git": {
+          "sha1": "fe2eeccae48a1f02a4076dfa53ca906b57815c45"
+        },
+        "path_in_vcs": ""
+      }
+    },
+    "pilot": {
+      "sha256": "d2638de4262112d97706763aac1e15e3098247506e5fa0c74cfd285a0ba788a1",
+      "vcs": {
+        "git": {
+          "sha1": "8eb5d80eb00172e13018e8d3051accb7853ab63a"
+        },
+        "path_in_vcs": ""
+      }
+    },
+    "candidate": {
+      "sha256": "42ff8e4a5b8901982cda3d8cbb950c3dadbe12ddb221edf255ecad5aa8b1ab54",
+      "vcs": {
+        "git": {
+          "sha1": "955f695f046c9f35625ec5e3caaae454a994cc57"
+        },
+        "path_in_vcs": ""
+      }
+    }
+  },
+  "executables_sha256": {
+    "before_assignor": "09289218ff8642267b22ff61563c720ad527d4df5d7709ef96041a37e2b17124",
+    "pilot_assignor": "afe754ec12d82be60222c20ce9996227050cdc7d8c140a096335336dfc51b812",
+    "current_assignor": "d8f60c39e7ca7a866642777f4f190f18e82be31a0d97864695b5cc0b5c84201e",
+    "before_group": "ea1b6e9e46e7de9755c1bf1866413f7a01cf2faeb92dbe1e5543daf574ee870e",
+    "pilot_group": "503d3e57ceae317ab29281fb86813561aa08f50e38d618351ad73285484ede45",
+    "current_group": "e26528c2e1f86388addeb6c76a78dd7a2c3a4c051d1cd8280a8218cf5093c23f",
+    "before_replay": "a62b916b7e877e4005bb1944cb39cfeeccd5cef04cb24a989da3fab2b9e060d3",
+    "current_replay": "d55e3226ca37132ecf695b09c52ee4d145621e4db27ec8b1c459e3b0f7a6acaf",
+    "java_assignor_class": "6162b760f3596cb2f1344a6ceb1a49d94ce6d9dd5d92fae60bdbba51848464b6",
+    "java_assignor_case": "7aab9fcfcdff5acb5073a1c9f6db28a3d14c0e264bfc39f28b786eed7e69b159",
+    "java_transfer_class": "955d063f62a476b8c5c131eb1761897e14668ee254fb78655cd706695b7378fd",
+    "java_replay_class": "30f8c4b1b59994a8c933492aff7f2de5b0af6432d9cf785495198d9d1cec658f"
+  },
+  "preceding_dependency_lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8",
+  "candidate_dependency_lock": "74455dc176771e3b6efa9c9132daa567d93428729a135f56c2c72c53b656b9d8",
+  "reference_watch": {
+    "open_issues": 0,
+    "main_before_changes": "fe2eeccae48a1f02a4076dfa53ca906b57815c45",
+    "red_dependency_prs": [
+      126,
+      125,
+      123,
+      118,
+      117,
+      115
+    ]
+  }
+}

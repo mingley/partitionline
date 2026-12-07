@@ -2203,6 +2203,7 @@
       ],
       "files": [
         "src/group.rs",
+        "src/group/sticky.rs",
         "tests/full_surface.rs",
         "tests/common/mod.rs"
       ],
@@ -2217,6 +2218,18 @@
         "cargo test --locked --test consumer_close_commit"
       ],
       "evidence": [
+        {
+          "source_sha": "955f695f046c9f35625ec5e3caaae454a994cc57",
+          "commands": [
+            "cargo test --locked --no-default-features --lib group::sticky::tests",
+            "python3 -B docs/evidence/perf/sticky-balance-20261205/replay.py RAW OUTPUT"
+          ],
+          "artifact": "docs/evidence/perf/sticky-balance-20261205/README.md",
+          "results": "Apache 4.4.0 mixed Rust/Java groups checked revoke/return and committed offsets in both arrival orders, including four RF2/min-ISR-2 planned offsets-leader elections. Preceding Rust settled at 6/2 in all 16 fixed-point replays, and candidate Rust and Java settled at 4/4 in every replay.",
+          "limits": [
+            "Plaintext dynamic classic cooperative-sticky members. Abrupt loss, static identities, authenticated groups and production rebalance p99 require independent histories."
+          ]
+        },
         {
           "source_sha": "3e97b75fc7a3f7f87721b9304c6a30ed58e89130",
           "commands": [

@@ -1,0 +1,155 @@
+{
+  "pilot_source": "8eb5d80eb00172e13018e8d3051accb7853ab63a",
+  "candidate_source": "955f695f046c9f35625ec5e3caaae454a994cc57",
+  "rustfmt": "passed",
+  "all_features_library_clippy_D_warnings": "passed",
+  "commands": [
+    "cargo fmt --all --check",
+    "cargo clippy --locked --all-features --lib -- -D warnings",
+    "cargo test --locked --no-default-features --lib group::sticky::tests",
+    "cargo test --locked --no-default-features --no-run --lib --test protocol_oracles --test fetch_buffer_budget --test fuzz_decode_smoke --message-format=json-render-diagnostics",
+    "taskset -c 3 <each Cargo test executable> --test-threads=1"
+  ],
+  "isolated_command": "taskset -c CPU <preceding or candidate unit executable> --exact TEST --test-threads=1",
+  "source_suites": {
+    "pilot": {
+      "partitionline": {
+        "result": "FAILED. 2357 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 405.96s",
+        "failed_tests": [
+          "protocol::fetch::tests::decoding_many_aborted_transactions_does_not_hold_the_caller"
+        ],
+        "failure_details": [
+          "decoding aborted transactions held the caller for 185.327736ms"
+        ]
+      },
+      "fuzz_decode_smoke": {
+        "result": "ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+        "failed_tests": [],
+        "failure_details": []
+      },
+      "protocol_oracles": {
+        "result": "ok. 39 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.25s",
+        "failed_tests": [],
+        "failure_details": []
+      },
+      "fetch_buffer_budget": {
+        "result": "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.01s",
+        "failed_tests": [],
+        "failure_details": []
+      }
+    },
+    "final": {
+      "partitionline": {
+        "result": "FAILED. 2358 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 370.01s",
+        "failed_tests": [
+          "producer::tests::matching_many_produce_acks_does_not_hold_the_caller"
+        ],
+        "failure_details": [
+          "matching produce acks held the caller for 166.510017ms"
+        ]
+      },
+      "fuzz_decode_smoke": {
+        "result": "ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+        "failed_tests": [],
+        "failure_details": []
+      },
+      "protocol_oracles": {
+        "result": "ok. 39 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "failed_tests": [],
+        "failure_details": []
+      },
+      "fetch_buffer_budget": {
+        "result": "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s",
+        "failed_tests": [],
+        "failure_details": []
+      }
+    }
+  },
+  "focused_sticky_tests": {
+    "result": "ok. 5 passed; 0 failed; 0 ignored; 0 measured; 2354 filtered out; finished in 0.02s",
+    "failed_tests": [],
+    "failure_details": []
+  },
+  "public_integration": {
+    "full-surface-cooperative": {
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 337 filtered out; finished in 1.15s",
+      "failed_tests": [],
+      "failure_details": []
+    },
+    "consumer-close-commit": {
+      "result": "ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s",
+      "failed_tests": [],
+      "failure_details": []
+    }
+  },
+  "isolated_tests": {
+    "cases": [
+      "producer::tests::matching_many_produce_acks_does_not_hold_the_caller",
+      "protocol::fetch::tests::decoding_many_aborted_transactions_does_not_hold_the_caller"
+    ],
+    "runs": 32,
+    "failures": [
+      {
+        "name": "producer::tests::matching_many_produce_acks_does_not_hold_the_caller",
+        "cpu": 0,
+        "round": 0,
+        "peer": "before",
+        "exit": 101,
+        "elapsed_ns": 4617186595,
+        "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2353 filtered out; finished in 4.56s",
+        "failure": [
+          "thread 'producer::tests::matching_many_produce_acks_does_not_hold_the_caller' (34667) panicked at src/producer.rs:17386:9:"
+        ]
+      }
+    ]
+  },
+  "replay_negative_controls": {
+    "rehashed_ineligible_owner": {
+      "outcome": "rejected",
+      "error": "transferred without prior revocation"
+    },
+    "unchanged_coordinator": {
+      "outcome": "rejected"
+    },
+    "missing_java_commit_replies": {
+      "outcome": "rejected",
+      "replies_removed": 3
+    }
+  },
+  "main_before_changes": {
+    "source": "fe2eeccae48a1f02a4076dfa53ca906b57815c45",
+    "ci": "https://github.com/mingley/partitionline/actions/runs/47446662799/job/145438063608",
+    "ci_failure": "macOS ARM64 Admin grouping_many_replica_dirs_does_not_hold_the_caller exceeded 80 ms",
+    "broker": "https://github.com/mingley/partitionline/actions/runs/47446662819/job/145437743037",
+    "broker_failures": [
+      "actual_five_peer_tcp_observer_multichunk_image_install_reopen_and_join",
+      "actual_three_node_tcp_minority_partition_late_ack_image_restart_and_removal"
+    ]
+  },
+  "open_pr_signals_2026_12_07": {
+    "issues": 0,
+    "open_dependency_prs_with_failed_jobs": [
+      126,
+      125,
+      123,
+      118,
+      117,
+      115
+    ],
+    "126": {
+      "files": [
+        "Cargo.lock"
+      ],
+      "failure": "offsets::tests::validating_many_commits_does_not_hold_the_caller",
+      "job": "https://github.com/mingley/partitionline/actions/runs/44653605266/job/136036782999"
+    },
+    "117": {
+      "files": [
+        "Cargo.lock"
+      ],
+      "failure": "raft::runtime::tests::actual_five_peer_tcp_observer_multichunk_image_install_reopen_and_join",
+      "job": "https://github.com/mingley/partitionline/actions/runs/43683856882/job/132731978311"
+    }
+  },
+  "release_scope": "0.2.2 root candidate. Exact publication requires native CI, packaged consumer checks and registry authorization. Broker 0.1.0 and schema 0.0.0 are marked publish=false."
+}

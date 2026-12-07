@@ -1,6 +1,6 @@
 # Next work
 
-Updated 4 December 2026. Use the latest stable Rust. The
+Updated 7 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
@@ -23,6 +23,33 @@ from assignment through the last byte and offset check for that history. The
 historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
+
+### Classic sticky assignment and original RF1 readback
+
+The 0.2.2 client at `955f695f` fixes a Kafka compatibility defect. With
+four A and four B partitions, a Rust member subscribed to A+B and a Java
+member subscribed to A can now converge at 4/4. Preceding Rust settled at
+6/2 in all 16 direct replays. The candidate and Kafka 4.4.0 Java both
+settled at 4/4 in all 16. Cooperative moves wait for the previous owner to
+revoke. The real two-member checks cover both member arrival orders,
+committed resume offsets and planned coordinator movement with two in-sync
+replicas on Apache. The standalone RF1 operator still lacks group coordination.
+[Membership, offset transfer and actual API versions](../evidence/perf/sticky-balance-20261205/README.md#live-ownership-and-coordinator-movement)
+
+| What ran | Latest evidence | Next acceptance check |
+| --- | --- | --- |
+| Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
+| Broker readback, same external writer and verifier | RF1 1,254,492 records/s, Apache 610,995, second process of the same RF1 binary 1,158,685. Across 54 verified scans RF1 reached 13.12× its original pin. | Close the remaining 5.26× to 6,598,608 records/s. Start with the already-queued external reader on a second host and measure Fetch through final verified offset. Preserve the original clock and extend fixed-reader and batch-size coverage. |
+| Next crate milestone | Prepare the root 0.2.2 archive and release notes with this client change. The preceding main's native CI and broker checks failed. Both companions are unpublished. | Require exact-candidate native CI, downstream package profiles and registry authorization. Track the independent RF1 broker milestone against recovery, replication, group/transaction coordinators, authentication and metrics. |
+
+The candidate passed 2,358 of 2,359 no-default unit tests locally. Matching
+two million producer acknowledgements exceeded the 80 ms caller budget in
+the full run and once in eight isolated preceding-client runs. The candidate
+passed all eight isolated producer checks and eight aborted-transaction Fetch
+checks. Preserve the deadline and profile both paths on native CI.
+[Source qualification and red dependency PR signals](../evidence/perf/sticky-balance-20261205/qualification.json)
+
+[Per-input rates, independent broker control and replay commands](../evidence/perf/sticky-balance-20261205/README.md) · [Protocol/API and operations matrix](../support.md#what-the-standalone-broker-accepts) · [Release qualification](../RELEASE.md)
 
 **Current Rust consumer candidate.** At `09daaa3c`, a capped, single-partition
 consumer checks every batch CRC and validates the ordinary contiguous records
@@ -66,18 +93,16 @@ candidate process reached 18.97 ms. Java had the lower one-topic p99.
 Keep the seven prospective per-input pins and their 69× targets distinct
 from record throughput. Next, measure per-partition topic clones and
 per-assignor metadata copies before JoinGroup, profile shuffled ownership,
-and repeat those tails on independent hosts. Extend the one-member Kafka
-4.4.0 rejoin check to mixed Rust/Java members transferring partitions
-during a coordinator move.
-Verify owner and generation from the coordinator, plus every delivered
-key, value, offset and final commit.
+and repeat those tails on independent hosts. The mixed-member study above
+extends the one-member rejoin check through planned coordinator elections.
+Next exercise repeated abrupt coordinator loss and ambiguous commits under load.
 Both full no-default client runs passed the changed group checks. Elsewhere,
 the runs exceeded the 80 ms budget in four paths and one path respectively.
 The five affected tests passed all 80 isolated before/current replays. Trace
 their executor polls and cancellation in a whole-suite run, preserving the
 original deadlines. [Rates, raw samples, pacing and real group behavior](../evidence/perf/group-subscription-20261204/README.md) · [Release-test failures](../evidence/perf/group-subscription-20261204/qualification.json)
 
-**Original broker repeat.** The unchanged installed RF1 operator and a second
+**Earlier 4 December broker repeat.** The unchanged installed RF1 operator and a second
 process of that executable reached 1,169,331 and 1,273,431 records/s. Apache 4.4.0
 reached 642,111 with the same Java producer and Python/librdkafka verifier.
 Each process read 18 fresh histories across three starts. That is

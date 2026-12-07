@@ -1,0 +1,1351 @@
+{
+  "assignment": {
+    "scope": "one public assignor call with decoded metadata, keyed complete ownership validation after the clock",
+    "phases": 4,
+    "measured_calls": 3200,
+    "pin_calls": 400,
+    "interval_order": [
+      "median ratio",
+      "paired p2.5",
+      "paired p97.5"
+    ],
+    "cases": {
+      "one": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3208200,
+          "ms_p50_p95_p99_max": [
+            2.55346,
+            2.78278,
+            3.05852,
+            3.41705
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2802274,
+            "ms_p50_p95_p99_max": [
+              2.92334,
+              7.16902,
+              8.81601,
+              51.87445
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 10938024,
+            "ms_p50_p95_p99_max": [
+              0.74895,
+              1.01864,
+              2.3799,
+              9.01929
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 10726451,
+            "ms_p50_p95_p99_max": [
+              0.76372,
+              0.97258,
+              1.67739,
+              16.04241
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4885801,
+            "ms_p50_p95_p99_max": [
+              1.6767,
+              6.06239,
+              12.30804,
+              23.022
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            3.9033,
+            3.8101,
+            3.9672
+          ],
+          "after_over_copy": [
+            1.0197,
+            0.9961,
+            1.0357
+          ],
+          "after_over_java": [
+            2.2387,
+            2.1265,
+            2.3448
+          ]
+        },
+        "over_own_pin": 3.4094,
+        "own_target_partitions_s": 221365800
+      },
+      "steady": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3047765,
+          "ms_p50_p95_p99_max": [
+            2.68787,
+            3.03587,
+            3.54315,
+            3.65953
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2692575,
+            "ms_p50_p95_p99_max": [
+              3.04244,
+              7.20889,
+              8.13637,
+              8.61048
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 8127395,
+            "ms_p50_p95_p99_max": [
+              1.00795,
+              1.38242,
+              2.33428,
+              8.96014
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 8110349,
+            "ms_p50_p95_p99_max": [
+              1.01007,
+              1.23078,
+              1.87455,
+              2.91747
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2904774,
+            "ms_p50_p95_p99_max": [
+              2.82018,
+              8.24617,
+              13.77579,
+              32.54512
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            3.0184,
+            2.9723,
+            3.0791
+          ],
+          "after_over_copy": [
+            1.0021,
+            0.9864,
+            1.0136
+          ],
+          "after_over_java": [
+            2.7979,
+            2.6732,
+            2.9421
+          ]
+        },
+        "over_own_pin": 2.6667,
+        "own_target_partitions_s": 210295785
+      },
+      "cold": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 5472338,
+          "ms_p50_p95_p99_max": [
+            1.49698,
+            1.66151,
+            1.80777,
+            1.82875
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5230985,
+            "ms_p50_p95_p99_max": [
+              1.56605,
+              2.08344,
+              5.56487,
+              9.55875
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 22000628,
+            "ms_p50_p95_p99_max": [
+              0.37235,
+              0.50731,
+              0.61083,
+              1.21114
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 21573280,
+            "ms_p50_p95_p99_max": [
+              0.37973,
+              0.56187,
+              0.75145,
+              1.06187
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 15599397,
+            "ms_p50_p95_p99_max": [
+              0.52515,
+              2.7991,
+              6.36019,
+              6.65432
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            4.2058,
+            4.121,
+            4.2872
+          ],
+          "after_over_copy": [
+            1.0198,
+            0.9834,
+            1.0431
+          ],
+          "after_over_java": [
+            1.4104,
+            1.2223,
+            1.5143
+          ]
+        },
+        "over_own_pin": 4.0203,
+        "own_target_partitions_s": 377591322
+      },
+      "restricted": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            2048
+          ],
+          "complete_partitions_per_s": null,
+          "ms_p50_p95_p99_max": [
+            2.78284,
+            2.97145,
+            3.09555,
+            3.10025
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              2048
+            ],
+            "complete_partitions_per_s": null,
+            "ms_p50_p95_p99_max": [
+              2.97363,
+              7.46923,
+              15.74534,
+              41.24974
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 20514439,
+            "ms_p50_p95_p99_max": [
+              0.39933,
+              0.54228,
+              1.0869,
+              2.06175
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 21018629,
+            "ms_p50_p95_p99_max": [
+              0.38975,
+              0.59637,
+              1.27824,
+              2.1993
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4085792,
+            "ms_p50_p95_p99_max": [
+              2.005,
+              7.68038,
+              17.67055,
+              29.34956
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_copy": [
+            0.976,
+            0.9522,
+            1.0031
+          ],
+          "after_over_java": [
+            5.0209,
+            4.6117,
+            5.2835
+          ]
+        },
+        "over_own_pin": null,
+        "own_target_partitions_s": null
+      },
+      "singleton": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3340788,
+          "ms_p50_p95_p99_max": [
+            2.45212,
+            2.79656,
+            3.21096,
+            4.18685
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 3185877,
+            "ms_p50_p95_p99_max": [
+              2.57135,
+              6.77903,
+              8.06894,
+              8.59118
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 18051966,
+            "ms_p50_p95_p99_max": [
+              0.4538,
+              0.6998,
+              1.95306,
+              18.23332
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 18324511,
+            "ms_p50_p95_p99_max": [
+              0.44705,
+              0.65676,
+              1.47951,
+              16.16942
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4317582,
+            "ms_p50_p95_p99_max": [
+              1.89736,
+              6.66755,
+              8.93136,
+              16.49846
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            5.6662,
+            5.5762,
+            5.7544
+          ],
+          "after_over_copy": [
+            0.9851,
+            0.9648,
+            1.0055
+          ],
+          "after_over_java": [
+            4.181,
+            4.0729,
+            4.3578
+          ]
+        },
+        "over_own_pin": 5.4035,
+        "own_target_partitions_s": 230514372
+      }
+    }
+  },
+  "pilot_assignment": {
+    "scope": "one public assignor call with decoded metadata, keyed complete ownership validation after the clock",
+    "phases": 4,
+    "measured_calls": 3200,
+    "pin_calls": 400,
+    "interval_order": [
+      "median ratio",
+      "paired p2.5",
+      "paired p97.5"
+    ],
+    "cases": {
+      "one": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3208200,
+          "ms_p50_p95_p99_max": [
+            2.55346,
+            2.78278,
+            3.05852,
+            3.41705
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2775637,
+            "ms_p50_p95_p99_max": [
+              2.95139,
+              7.99493,
+              11.79504,
+              13.20747
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2707400,
+            "ms_p50_p95_p99_max": [
+              3.02578,
+              8.03099,
+              26.88118,
+              151.57337
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2739261,
+            "ms_p50_p95_p99_max": [
+              2.99059,
+              8.63843,
+              17.90771,
+              38.37487
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4520744,
+            "ms_p50_p95_p99_max": [
+              1.81209,
+              16.03469,
+              28.31583,
+              131.3245
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            0.9754,
+            0.9512,
+            0.9941
+          ],
+          "after_over_copy": [
+            0.9884,
+            0.9688,
+            1.0097
+          ],
+          "after_over_java": [
+            0.5989,
+            0.5595,
+            0.6303
+          ]
+        },
+        "over_own_pin": 0.8439,
+        "own_target_partitions_s": 221365800
+      },
+      "steady": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3047765,
+          "ms_p50_p95_p99_max": [
+            2.68787,
+            3.03587,
+            3.54315,
+            3.65953
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2629546,
+            "ms_p50_p95_p99_max": [
+              3.11537,
+              8.97306,
+              14.0873,
+              25.76857
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 3925507,
+            "ms_p50_p95_p99_max": [
+              2.08686,
+              7.01662,
+              17.8445,
+              24.85526
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 3906487,
+            "ms_p50_p95_p99_max": [
+              2.09702,
+              6.30817,
+              10.69331,
+              20.62657
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 2830270,
+            "ms_p50_p95_p99_max": [
+              2.89442,
+              16.85717,
+              36.47687,
+              43.0856
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            1.4928,
+            1.4527,
+            1.5279
+          ],
+          "after_over_copy": [
+            1.0049,
+            0.9891,
+            1.0314
+          ],
+          "after_over_java": [
+            1.387,
+            1.33,
+            1.4662
+          ]
+        },
+        "over_own_pin": 1.288,
+        "own_target_partitions_s": 210295785
+      },
+      "cold": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 5472338,
+          "ms_p50_p95_p99_max": [
+            1.49698,
+            1.66151,
+            1.80777,
+            1.82875
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5232046,
+            "ms_p50_p95_p99_max": [
+              1.56574,
+              3.28567,
+              6.36451,
+              11.84551
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 6953038,
+            "ms_p50_p95_p99_max": [
+              1.17819,
+              2.52578,
+              5.838,
+              10.28768
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 6948874,
+            "ms_p50_p95_p99_max": [
+              1.1789,
+              1.61626,
+              3.31451,
+              4.88936
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 16783463,
+            "ms_p50_p95_p99_max": [
+              0.4881,
+              4.5182,
+              9.82274,
+              14.43034
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            1.3289,
+            1.3102,
+            1.3459
+          ],
+          "after_over_copy": [
+            1.0006,
+            0.9857,
+            1.0154
+          ],
+          "after_over_java": [
+            0.4143,
+            0.3576,
+            0.4577
+          ]
+        },
+        "over_own_pin": 1.2706,
+        "own_target_partitions_s": 377591322
+      },
+      "restricted": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            2048
+          ],
+          "complete_partitions_per_s": null,
+          "ms_p50_p95_p99_max": [
+            2.78284,
+            2.97145,
+            3.09555,
+            3.10025
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              2048
+            ],
+            "complete_partitions_per_s": null,
+            "ms_p50_p95_p99_max": [
+              3.05008,
+              8.79968,
+              13.00852,
+              16.77897
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5861116,
+            "ms_p50_p95_p99_max": [
+              1.39769,
+              3.348,
+              7.94674,
+              11.09459
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5726231,
+            "ms_p50_p95_p99_max": [
+              1.43061,
+              4.49341,
+              7.8665,
+              13.65108
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4286934,
+            "ms_p50_p95_p99_max": [
+              1.91092,
+              11.31624,
+              27.27963,
+              31.91116
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_copy": [
+            1.0236,
+            1.004,
+            1.0481
+          ],
+          "after_over_java": [
+            1.3672,
+            1.2395,
+            1.5189
+          ]
+        },
+        "over_own_pin": null,
+        "own_target_partitions_s": null
+      },
+      "singleton": {
+        "prior_pin": {
+          "calls": 80,
+          "withheld": [
+            0
+          ],
+          "complete_partitions_per_s": 3340788,
+          "ms_p50_p95_p99_max": [
+            2.45212,
+            2.79656,
+            3.21096,
+            4.18685
+          ]
+        },
+        "peers": {
+          "before": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 3113152,
+            "ms_p50_p95_p99_max": [
+              2.63142,
+              7.98682,
+              22.86562,
+              200.34849
+            ]
+          },
+          "after": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5455876,
+            "ms_p50_p95_p99_max": [
+              1.5015,
+              3.72055,
+              11.82659,
+              17.98228
+            ]
+          },
+          "copy": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 5493525,
+            "ms_p50_p95_p99_max": [
+              1.49121,
+              5.08561,
+              9.46654,
+              13.77337
+            ]
+          },
+          "java": {
+            "calls": 160,
+            "withheld": [
+              0
+            ],
+            "complete_partitions_per_s": 4162870,
+            "ms_p50_p95_p99_max": [
+              1.96787,
+              11.69498,
+              18.67788,
+              48.59536
+            ]
+          }
+        },
+        "comparison": {
+          "after_over_before": [
+            1.7525,
+            1.7297,
+            1.792
+          ],
+          "after_over_copy": [
+            0.9931,
+            0.9772,
+            1.0252
+          ],
+          "after_over_java": [
+            1.3106,
+            1.2544,
+            1.3902
+          ]
+        },
+        "over_own_pin": 1.6331,
+        "own_target_partitions_s": 230514372
+      }
+    }
+  },
+  "fixed_points": {
+    "preceding-rust": 16,
+    "current-rust": 16,
+    "apache-4.4.0": 16
+  },
+  "single_broker_groups": {
+    "histories": 8,
+    "verified_records": 344,
+    "final_offsets": 64,
+    "rust_to_java_and_back_partitions": 28,
+    "by_cell": [
+      {
+        "rust": "after",
+        "first": "java-first",
+        "counts": [
+          4,
+          4
+        ]
+      },
+      {
+        "rust": "after",
+        "first": "rust-first",
+        "counts": [
+          4,
+          4
+        ]
+      },
+      {
+        "rust": "before",
+        "first": "java-first",
+        "counts": [
+          4,
+          4
+        ]
+      },
+      {
+        "rust": "before",
+        "first": "rust-first",
+        "counts": [
+          2,
+          2
+        ]
+      }
+    ]
+  },
+  "planned_coordinator_moves": {
+    "before-rust-first": {
+      "coordinators": [
+        1,
+        2
+      ],
+      "transferred_partitions": 2,
+      "final_offsets": 8,
+      "verified_records": 40,
+      "wire_versions": {
+        "rust": {
+          "8": [
+            10
+          ],
+          "9": [
+            10
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        },
+        "java": {
+          "8": [
+            9
+          ],
+          "9": [
+            9
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        }
+      }
+    },
+    "before-java-first": {
+      "coordinators": [
+        1,
+        2
+      ],
+      "transferred_partitions": 4,
+      "final_offsets": 8,
+      "verified_records": 44,
+      "wire_versions": {
+        "rust": {
+          "8": [
+            10
+          ],
+          "9": [
+            10
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        },
+        "java": {
+          "8": [
+            9
+          ],
+          "9": [
+            9
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        }
+      }
+    },
+    "after-rust-first": {
+      "coordinators": [
+        2,
+        1
+      ],
+      "transferred_partitions": 4,
+      "final_offsets": 8,
+      "verified_records": 44,
+      "wire_versions": {
+        "java": {
+          "8": [
+            9
+          ],
+          "9": [
+            9
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        },
+        "rust": {
+          "8": [
+            10
+          ],
+          "9": [
+            10
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        }
+      }
+    },
+    "after-java-first": {
+      "coordinators": [
+        1,
+        2
+      ],
+      "transferred_partitions": 4,
+      "final_offsets": 8,
+      "verified_records": 44,
+      "wire_versions": {
+        "rust": {
+          "8": [
+            10
+          ],
+          "9": [
+            10
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        },
+        "java": {
+          "8": [
+            9
+          ],
+          "9": [
+            9
+          ],
+          "10": [
+            6
+          ],
+          "11": [
+            9
+          ],
+          "12": [
+            4
+          ],
+          "14": [
+            5
+          ]
+        }
+      }
+    }
+  },
+  "corrupted_return_marker": "correctly_rejected",
+  "fixed_broker_readback": {
+    "pin_records_s": 95632,
+    "target_records_s": 6598608,
+    "operator_sha256": "9e37c610d7ab2bd09764c291ebd08b7e6730dae6a7fa1199bc7ce88e8cd618e8",
+    "scans": 54,
+    "verified_records": 243000,
+    "samples": {
+      "all": {
+        "before": {
+          "scans": 18,
+          "records_s": 1158685,
+          "scan_ms": [
+            3.88404,
+            4.63919,
+            4.71367,
+            4.73229
+          ],
+          "first_batch_ms": [
+            2.302,
+            2.52184,
+            2.59246,
+            2.61012
+          ]
+        },
+        "candidate": {
+          "scans": 18,
+          "records_s": 1254492,
+          "scan_ms": [
+            3.58715,
+            3.92243,
+            4.01428,
+            4.03725
+          ],
+          "first_batch_ms": [
+            2.10043,
+            2.30669,
+            2.36494,
+            2.3795
+          ]
+        },
+        "apache": {
+          "scans": 18,
+          "records_s": 610995,
+          "scan_ms": [
+            7.38195,
+            55.62658,
+            57.55763,
+            58.04039
+          ],
+          "first_batch_ms": [
+            5.64934,
+            54.19546,
+            56.11921,
+            56.60014
+          ]
+        },
+        "over_original_pin": 13.1179,
+        "remaining": 5.26,
+        "over_before": [
+          1.0827,
+          0.9765,
+          1.1189
+        ],
+        "over_apache": [
+          2.0532,
+          1.6272,
+          2.3757
+        ]
+      },
+      "first": {
+        "before": {
+          "scans": 3,
+          "records_s": 1142525,
+          "scan_ms": [
+            3.93865,
+            4.55435,
+            4.60908,
+            4.62276
+          ],
+          "first_batch_ms": [
+            2.42149,
+            2.49778,
+            2.50456,
+            2.50626
+          ]
+        },
+        "candidate": {
+          "scans": 3,
+          "records_s": 1164576,
+          "scan_ms": [
+            3.86407,
+            3.89836,
+            3.90141,
+            3.90217
+          ],
+          "first_batch_ms": [
+            2.27164,
+            2.36872,
+            2.37734,
+            2.3795
+          ]
+        },
+        "apache": {
+          "scans": 3,
+          "records_s": 81521,
+          "scan_ms": [
+            55.20061,
+            57.75641,
+            57.9836,
+            58.04039
+          ],
+          "first_batch_ms": [
+            53.7711,
+            56.31724,
+            56.54356,
+            56.60014
+          ]
+        },
+        "over_original_pin": 12.1777,
+        "remaining": 5.6661,
+        "over_before": [
+          1.0193,
+          null,
+          null
+        ],
+        "over_apache": [
+          14.2856,
+          null,
+          null
+        ]
+      },
+      "later": {
+        "before": {
+          "scans": 15,
+          "records_s": 1169391,
+          "scan_ms": [
+            3.84816,
+            4.30326,
+            4.64648,
+            4.73229
+          ],
+          "first_batch_ms": [
+            2.2706,
+            2.49982,
+            2.58806,
+            2.61012
+          ]
+        },
+        "candidate": {
+          "scans": 15,
+          "records_s": 1258750,
+          "scan_ms": [
+            3.57497,
+            3.8306,
+            3.99592,
+            4.03725
+          ],
+          "first_batch_ms": [
+            2.07514,
+            2.27089,
+            2.28925,
+            2.29384
+          ]
+        },
+        "apache": {
+          "scans": 15,
+          "records_s": 683611,
+          "scan_ms": [
+            6.58269,
+            8.62079,
+            8.66591,
+            8.67719
+          ],
+          "first_batch_ms": [
+            4.69146,
+            7.14297,
+            7.18698,
+            7.19798
+          ]
+        },
+        "over_original_pin": 13.1624,
+        "remaining": 5.2422,
+        "over_before": [
+          1.0764,
+          0.9842,
+          1.129
+        ],
+        "over_apache": [
+          1.8413,
+          1.4646,
+          2.2876
+        ]
+      }
+    }
+  },
+  "future_restricted_pin": {
+    "complete_partitions_per_s": 21756855,
+    "target_partitions_per_s": 1501222995,
+    "calls": 80,
+    "p99_ms": 7.56116
+  }
+}
