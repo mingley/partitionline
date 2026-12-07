@@ -1,6 +1,6 @@
 # Status
 
-Updated 4 December 2026. The published client is
+Updated 7 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
 The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
 [Patch notes and registry status](RELEASE.md) The broker and Schema
@@ -8,6 +8,14 @@ Registry companion are unpublished. The standalone broker serves a plaintext,
 single-node profile.
 
 ## Client
+
+- At `955f695f`, the Rust client and Apache Kafka 4.4.0's Java assignor
+  agreed on the 4/4 split in all 16 restricted-subscription replays.
+  Across eight single-broker mixed groups and four RF2 coordinator moves,
+  both client revisions and Java verified 516 records and 96 final offsets.
+  The candidate's median assignment rate was 1.41× to 5.02× Java across
+  five 8,192-partition inputs. Authenticated groups and abrupt loss remain
+  open. [Source, rates, p99 and member receipts](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md)
 
 - On Kafka 4.4.0, the current client at `61ef9753`, preceding Rust and Java
   each completed four cooperative-sticky joins, forced rebalances and

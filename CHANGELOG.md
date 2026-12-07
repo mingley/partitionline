@@ -71,6 +71,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [0.2.2] - Unreleased
 
+### Fixed
+
+- Classic sticky and cooperative-sticky groups balance eligible owners
+  across topics. A mixed Rust/Java group that previously settled at 6/2
+  now settles at 4/4 while preserving revocation and committed resume offsets.
+  [Kafka 4.4.0 assignment, wire and coordinator-move checks](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md)
+
 ### Performance
 
 - Capped single-partition consumers validate eligible contiguous multi-record

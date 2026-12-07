@@ -80,6 +80,13 @@ histories and checks four groups' committed offsets and zero lag. A missing
 API or a disabled required feature fails the profile. The commit marker is
 observed within five seconds, without running the transaction again.
 
+Two-member classic cooperative-sticky groups with different subscriptions
+completed planned offsets-leader moves on Apache 4.4.0 with RF2/minimum ISR 2.
+Both Rust and Java used FindCoordinator v6, JoinGroup v9, Heartbeat v4
+and SyncGroup v5. Rust used OffsetCommit/OffsetFetch v10 and Java used v9.
+Both brokers remained online. The standalone RF1 operator still omits group
+coordination. [Ownership, wire versions and verified offsets](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md#live-ownership-and-coordinator-movement)
+
 Classic cooperative-sticky JoinGroup used subscription metadata v3 on Kafka
 4.4.0 in the 0.2.2 candidate check. The external coordinator reported the
 preceding generation and all four owned partitions after an enforced

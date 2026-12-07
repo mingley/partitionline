@@ -1,6 +1,12 @@
 # Releases
 
-The next root client candidate is **0.2.2**. The `v0.2.1` tag points to
+The next root client candidate is **0.2.2**. The sticky assignment change
+passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
+The local no-default suite exceeded the producer acknowledgement responsiveness
+budget once. That case also failed an isolated preceding-client replay.
+[Exact assignment test scope and release signals](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md#test-and-release-scope)
+
+The `v0.2.1` tag points to
 `75986193`. Its release workflow passed source checks on 4 December 2026.
 The registry reported that it had no Trusted Publishing configuration for
 `mingley/partitionline`. Upload with the workflow's fallback credential then
@@ -58,6 +64,14 @@ release. Changes to [protocol helpers](api-stability.md) may use a patch if
 the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
+
+Classic sticky and cooperative-sticky group leaders now balance partitions
+across topics with different subscriber sets. With four A and four B
+partitions, a Rust member subscribed to A+B and a Java member subscribed
+to A converge at 4/4. The previous Rust leader could settle at 6/2.
+Cooperative transfers still wait for revocation. Both member arrival orders
+resumed from the committed offsets after planned Apache coordinator moves.
+[Reproduce assignment, ownership transfer and wire versions](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md)
 
 Classic `ConsumerGroup` joins now build and order their owned partitions
 cooperatively. In release builds the initial poll for two million owned

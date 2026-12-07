@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -239,6 +239,13 @@ those APIs. To verify a stopped broker backup before restarting it, use
 `consume_intercept`.
 
 ## Performance
+
+Classic Kafka consumer groups with different topic subscriptions now
+balance across all eligible owners. A Rust and Java group that could
+settle at six partitions versus two now reaches four each. Both clients
+resumed at their committed offsets after planned coordinator elections.
+For 8,192-partition assignments, the Rust candidate measured 1.41× to
+5.02× Java across five shapes. [Group assignment throughput, p99 and real offset transfers](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md)
 
 Applications using classic cooperative-sticky consumer groups can check the
 cost of rejoining with a large assignment. With 65,536 owned partitions on

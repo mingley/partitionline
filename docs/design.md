@@ -50,6 +50,12 @@ An owned, nonblocking delivery API has been proposed and is not implemented. It 
 | `join_cooperative_sticky_topics` | Cooperative-sticky (KIP-429). Owners keep partitions until they revoke them, then rejoin. |
 | `join_consumer_topics` | KIP-848 server-side assignment. |
 
+Classic sticky assignment retains eligible ownership and balances total
+partitions per member across subscribed topics. The cooperative variant
+withholds a partition moving between members until the former owner has
+revoked it. An A-only subscriber can therefore take all four A partitions
+when its peer also owns four B partitions. [Mixed-client example](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md#live-ownership-and-coordinator-movement)
+
 `subscribe_matching` and the `join_*_matching` methods follow Java `subscribe(Pattern)`. Topic names that start with `__` are skipped. The pattern is re-evaluated when `metadata.max.age.ms` elapses.
 
 `group_instance_id` is static membership (`group.instance.id`) on JoinGroup, Heartbeat, and KIP-848. `rack` is also sent on KIP-848 and share-group heartbeats.
