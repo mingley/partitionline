@@ -841,7 +841,7 @@ pub fn assign_sticky_subscribed(
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
     if topics.len() > 1 {
-        return sticky::inline(member_subs, topics, prev);
+        return sticky::inline(member_subs, topics, prev).assignment;
     }
     let mut out: HashMap<String, Vec<(String, i32)>> = HashMap::new();
     for (m, _) in member_subs {
@@ -878,7 +878,9 @@ pub fn assign_sticky_subscribed_cooperative<'a>(
 ) -> impl std::future::Future<Output = HashMap<String, Vec<(String, i32)>>> + Send + 'a {
     async move {
         if topics.len() > 1 {
-            return sticky::assign::<true>(member_subs, topics, prev).await;
+            return sticky::assign::<true>(member_subs, topics, prev)
+                .await
+                .assignment;
         }
         let mut out = open_assignment_members(member_subs).await;
         let members_by_topic = members_by_topic_cooperative(member_subs).await;
@@ -1010,7 +1012,7 @@ pub fn assign_cooperative_sticky_subscribed(
     topics: &[(String, Vec<i32>)],
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
-    cooperative_filter(assign_sticky_subscribed(member_subs, topics, prev), prev)
+    sticky::inline(member_subs, topics, prev).cooperative(prev)
 }
 
 /// [`assign_cooperative_sticky_subscribed`], yielding while partitions are assigned.
@@ -1019,8 +1021,10 @@ pub async fn assign_cooperative_sticky_subscribed_cooperative(
     topics: &[(String, Vec<i32>)],
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
-    let computed = assign_sticky_subscribed_cooperative(member_subs, topics, prev).await;
-    cooperative_filter_cooperative(computed, prev).await
+    sticky::assign::<true>(member_subs, topics, prev)
+        .await
+        .cooperative_async(prev)
+        .await
 }
 
 async fn cooperative_filter_cooperative<T: Eq + std::hash::Hash>(

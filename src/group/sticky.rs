@@ -59,6 +59,21 @@ impl Unassigned {
         }
         available
     }
+
+    async fn distribute<const C: bool>(self, mut place: impl FnMut(i32), budget: &mut Budget<C>) {
+        for (index, used) in self.claimed.into_iter().enumerate() {
+            if !used {
+                if let Ok(partition) = i32::try_from(index) {
+                    place(partition);
+                }
+            }
+            budget.step().await;
+        }
+        for partition in self.sparse {
+            place(partition);
+            budget.step().await;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -73,31 +88,66 @@ impl<'a> Topic<'a> {
         if remaining.count == 0 || self.by_member.is_empty() {
             return;
         }
-        let mut load = BTreeSet::new();
-        for &member in self.by_member.keys() {
-            let _ = load.insert((totals.get(member).copied().unwrap_or(0), member));
+        let mut buckets = Vec::with_capacity(self.by_member.len());
+        let mut smallest = usize::MAX;
+        let mut largest = 0;
+        for (&member, parts) in &mut self.by_member {
+            let count = totals.get(member).copied().unwrap_or(0);
+            smallest = smallest.min(count);
+            largest = largest.max(count);
+            buckets.push((member, count, parts));
             budget.step().await;
         }
-        let mut place = |partition| {
-            if let Some((count, member)) = load.pop_first() {
-                if let Some(bucket) = self.by_member.get_mut(member) {
-                    bucket.push(partition);
-                }
-                let _ = totals.insert(member, count + 1);
-                let _ = load.insert((count + 1, member));
+        if smallest == largest {
+            // With equal group totals, repeated least-loaded selection is a
+            // round robin in member-id order. Keep the per-member buckets
+            // borrowed while placing, then update global totals once.
+            let mut next = 0;
+            let member_count = buckets.len();
+            let per_member = remaining.count / member_count;
+            let extra = remaining.count % member_count;
+            remaining
+                .distribute(
+                    |partition| {
+                        if let Some((_, _, parts)) = buckets.get_mut(next) {
+                            parts.push(partition);
+                        }
+                        next += 1;
+                        if next == member_count {
+                            next = 0;
+                        }
+                    },
+                    budget,
+                )
+                .await;
+            for (index, (member, count, _)) in buckets.into_iter().enumerate() {
+                let _ = totals.insert(member, count + per_member + usize::from(index < extra));
+                budget.step().await;
             }
-        };
-        for (index, used) in remaining.claimed.into_iter().enumerate() {
-            if !used {
-                if let Ok(partition) = i32::try_from(index) {
-                    place(partition);
-                }
+        } else {
+            let mut load = BTreeSet::new();
+            for (index, (_, count, _)) in buckets.iter().enumerate() {
+                let _ = load.insert((*count, index));
+                budget.step().await;
             }
-            budget.step().await;
-        }
-        for partition in remaining.sparse {
-            place(partition);
-            budget.step().await;
+            remaining
+                .distribute(
+                    |partition| {
+                        if let Some((count, index)) = load.pop_first() {
+                            if let Some((_, total, parts)) = buckets.get_mut(index) {
+                                parts.push(partition);
+                                *total = count + 1;
+                                let _ = load.insert((*total, index));
+                            }
+                        }
+                    },
+                    budget,
+                )
+                .await;
+            for (member, count, _) in buckets {
+                let _ = totals.insert(member, count);
+                budget.step().await;
+            }
         }
     }
 
@@ -138,15 +188,15 @@ impl<'a> Topic<'a> {
             let _ = recipients.remove(&heavy);
             let _ = donors.remove(&light);
             let _ = donors.remove(&heavy);
-            let lighter = (heavy.0 - 1, heavy.1);
-            let heavier = (light.0 + 1, light.1);
-            let _ = totals.insert(lighter.1, lighter.0);
-            let _ = totals.insert(heavier.1, heavier.0);
-            let _ = recipients.insert(lighter);
-            let _ = recipients.insert(heavier);
-            let _ = donors.insert(heavier);
+            let donor_after = (heavy.0 - 1, heavy.1);
+            let recipient_after = (light.0 + 1, light.1);
+            let _ = totals.insert(donor_after.1, donor_after.0);
+            let _ = totals.insert(recipient_after.1, recipient_after.0);
+            let _ = recipients.insert(donor_after);
+            let _ = recipients.insert(recipient_after);
+            let _ = donors.insert(recipient_after);
             if still_donates {
-                let _ = donors.insert(lighter);
+                let _ = donors.insert(donor_after);
             }
             moved = true;
             budget.step().await;
@@ -155,11 +205,34 @@ impl<'a> Topic<'a> {
     }
 }
 
+pub(super) struct Plan {
+    pub(super) assignment: Assignment,
+    check_revocations: bool,
+}
+
+impl Plan {
+    pub(super) fn cooperative(self, previous: &Assignment) -> Assignment {
+        if self.check_revocations {
+            super::cooperative_filter(self.assignment, previous)
+        } else {
+            self.assignment
+        }
+    }
+
+    pub(super) async fn cooperative_async(self, previous: &Assignment) -> Assignment {
+        if self.check_revocations {
+            super::cooperative_filter_cooperative(self.assignment, previous).await
+        } else {
+            self.assignment
+        }
+    }
+}
+
 pub(super) fn inline(
     members: &[(String, Vec<String>)],
     metadata: &[(String, Vec<i32>)],
     previous: &Assignment,
-) -> Assignment {
+) -> Plan {
     // This specialization has no suspension points or runtime dependencies.
     let mut computation = std::pin::pin!(assign::<false>(members, metadata, previous));
     let mut context = Context::from_waker(Waker::noop());
@@ -174,7 +247,7 @@ pub(super) async fn assign<const COOPERATIVE: bool>(
     members: &[(String, Vec<String>)],
     metadata: &[(String, Vec<i32>)],
     previous: &Assignment,
-) -> Assignment {
+) -> Plan {
     let mut budget = Budget::<COOPERATIVE>::default();
     let mut topics = BTreeMap::<&str, Topic<'_>>::new();
     for (name, partitions) in metadata {
@@ -199,6 +272,7 @@ pub(super) async fn assign<const COOPERATIVE: bool>(
     }
     // Retain all valid prior ownership before assigning any new partition.
     // Member order also breaks ties deterministically in raw duplicate claims.
+    let mut retained = 0usize;
     for (&member, count) in &mut totals {
         if let Some(owned) = previous.get(member) {
             for (name, partition) in owned {
@@ -213,8 +287,19 @@ pub(super) async fn assign<const COOPERATIVE: bool>(
                 budget.step().await;
             }
         }
+        retained += *count;
         budget.step().await;
     }
+
+    let mut prior_claims = 0usize;
+    for parts in previous.values() {
+        prior_claims = prior_claims.saturating_add(parts.len());
+        budget.step().await;
+    }
+    // If every previous claim was retained, each newly placed partition was
+    // genuinely unclaimed. Only a rejected claim or a balancing move can
+    // then require comparing the result against old owners for KIP-429.
+    let mut check_revocations = retained != prior_claims;
 
     // Place partitions with the fewest eligible members first. A later move
     // in an overlapping topic may make an earlier topic transferable again.
@@ -249,6 +334,7 @@ pub(super) async fn assign<const COOPERATIVE: bool>(
         if !moved {
             break;
         }
+        check_revocations |= prior_claims != 0;
     }
 
     let mut result = Assignment::new();
@@ -270,7 +356,10 @@ pub(super) async fn assign<const COOPERATIVE: bool>(
         }
         budget.step().await;
     }
-    result
+    Plan {
+        assignment: result,
+        check_revocations,
+    }
 }
 
 #[cfg(test)]
@@ -336,6 +425,35 @@ mod tests {
                 &members, &topics, &settled
             )),
             expected
+        );
+    }
+
+    #[tokio::test]
+    async fn single_topic_keeps_valid_claims_and_waits_for_ineligible_owners() {
+        let members = vec![
+            ("active".into(), vec!["a".into()]),
+            ("unsubscribed".into(), Vec::new()),
+        ];
+        let topics = vec![("a".into(), vec![0, 1, 2])];
+        let previous = Assignment::from([
+            ("active".into(), vec![("a".into(), 0)]),
+            ("unsubscribed".into(), vec![("a".into(), 1)]),
+            ("departed".into(), vec![("a".into(), 2)]),
+        ]);
+        let first = assign_cooperative_sticky_subscribed(&members, &topics, &previous);
+        assert_eq!(ownership(&first), BTreeMap::from([(("a", 0), "active")]));
+        assert_eq!(
+            first,
+            assign_cooperative_sticky_subscribed_cooperative(&members, &topics, &previous).await
+        );
+        let settled = assign_cooperative_sticky_subscribed(&members, &topics, &first);
+        assert_eq!(
+            ownership(&settled),
+            (0..3).map(|p| (("a", p), "active")).collect()
+        );
+        assert_eq!(
+            settled,
+            assign_cooperative_sticky_subscribed_cooperative(&members, &topics, &settled).await
         );
     }
 
