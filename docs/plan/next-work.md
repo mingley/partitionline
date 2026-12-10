@@ -1,6 +1,6 @@
 # Next work
 
-Updated 7 December 2026. Use the latest stable Rust. The
+Updated 10 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
@@ -39,8 +39,8 @@ replicas on Apache. The standalone RF1 operator still lacks group coordination.
 | What ran | Latest evidence | Next acceptance check |
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
-| Broker readback, same external writer and verifier | RF1 1,254,492 records/s, Apache 610,995, second process of the same RF1 binary 1,158,685. Across 54 verified scans RF1 reached 13.12× its original pin. | Close the remaining 5.26× to 6,598,608 records/s. Start with the already-queued external reader on a second host and measure Fetch through final verified offset. Preserve the original clock and extend fixed-reader and batch-size coverage. |
-| Next crate milestone | Prepare the root 0.2.2 archive and release notes with this client change. The preceding main's native CI and broker checks failed. Both companions are unpublished. | Require exact-candidate native CI, downstream package profiles and registry authorization. Track the independent RF1 broker milestone against recovery, replication, group/transaction coordinators, authentication and metrics. |
+| Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
+| Next crate milestone | The 0.2.2 dry run and four downstream feature profiles passed at `bad32522`. Hosted macOS Admin exceeded 80 ms and default capabilities reported an incomplete count. Both companions are unpublished. | Qualify the exact release commit, identify the failing capability suite, obtain native timing for decoder polls, timer wakeup and cancellation cleanup, and confirm registry authorization. [Release checks](../RELEASE.md) |
 
 The candidate passed 2,358 of 2,359 no-default unit tests locally. Matching
 two million producer acknowledgements exceeded the 80 ms caller budget in
