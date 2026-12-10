@@ -6,6 +6,14 @@ The local no-default suite exceeded the producer acknowledgement responsiveness
 budget once. That case also failed an isolated preceding-client replay.
 [Exact assignment test scope and release signals](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md#test-and-release-scope)
 
+At `bad32522` the root archive passed the Cargo publication dry run and
+downstream builds with default, tracing, zstd and all features. On macOS
+ARM64 the million-result AlterConfigs check took 97.25 ms against an 80 ms
+limit. The hosted default-capabilities job reported an incomplete case
+count. The full local default run passed all 93 cases and verified 234
+Streams export files. Both hosted failures remain release blockers for that commit.
+[macOS Admin failure](https://github.com/mingley/partitionline/actions/runs/47839519633/job/146699192049) · [Default-capabilities failure](https://github.com/mingley/partitionline/actions/runs/47839519640/job/146699191328)
+
 The `v0.2.1` tag points to
 `75986193`. Its release workflow passed source checks on 4 December 2026.
 The registry reported that it had no Trusted Publishing configuration for
@@ -264,6 +272,16 @@ The schema companion has a separate archive and qualification track.
 
 The rehearsal uses local substitutes. Its success does not establish a real
 registry upload, authentication, index confirmation or release-note creation.
+
+A failed capability run prints the affected suites, verified pass counts,
+test names for failed or ignored cases, and any failed commands. To read
+the same summary from a downloaded `client-capabilities-report` artifact,
+extract its `validation.json` and run the following from the repository root.
+The command exits 1 for a failed report and 0 for a passing report.
+
+```sh
+python3 -B scripts/client-capability-cases.py path/to/validation.json
+```
 
 ## Publish
 

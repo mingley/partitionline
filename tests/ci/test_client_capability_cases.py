@@ -61,6 +61,34 @@ class CapabilityCaseTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(CASES.CaseExecutionError):
                 self.execution(lines)
 
+    def test_execution_error_names_missing_unexpected_and_duplicate_cases(self):
+        lines = ['test case_b ... ok', 'test case_b ... ok', 'test surprise ... ok']
+        with self.assertRaises(CASES.CaseExecutionError) as caught:
+            self.execution(lines)
+        self.assertIn("missing=['case_a']", str(caught.exception))
+        self.assertIn("unexpected=['surprise']", str(caught.exception))
+        self.assertIn("duplicates=['case_b']", str(caught.exception))
+
+    def test_summary_identifies_bad_cases_fixture_errors_and_nonzero_commands(self):
+        result = self.execution(['test case_a ... FAILED', 'test case_b ... ignored'],
+                                'FAILED. 0 passed; 1 failed; 1 ignored;', exit_code=101)
+        problem = {'type': 'FixtureError', 'detail': 'fixture command failed'}
+        report = {
+            'passed': False, 'failure': {'stage': 'aggregate', 'detail': 'focused tests failed'},
+            'actual_passed_tests': 0, 'expected_unique_tests': 2,
+            'suites': [dict(result, suite='partitioner', expected_count=2), {'suite': 'other', 'passed': True}],
+            'commands': [{'name': 'discovery', 'exit_code': 0, 'trigger': None},
+                         {'name': 'control', 'exit_code': 101, 'trigger': None, 'environment_additions': {}}],
+            'java_fixture_setup_failure': problem,
+        }
+        summary = CASES.diagnostic_summary(report)
+        self.assertEqual(summary['stage'], 'aggregate')
+        self.assertEqual(summary['java_fixture_setup_failure'], problem)
+        self.assertEqual(summary['failed_commands'], [{'name': 'control', 'exit_code': 101, 'trigger': None}])
+        self.assertEqual(summary['failed_suites'], [
+            {'suite': 'partitioner', 'command_name': 'control', 'expected_count': 2, 'actual_passed': 0,
+             'case_results': {'case_a': 'FAILED', 'case_b': 'ignored'}}])
+
     def test_required_ignored_failed_or_nonzero_exit_never_pass(self):
         self.assertFalse(self.execution(['test case_a ... ok', 'test case_b ... ignored'],
                                         'ok. 1 passed; 0 failed; 1 ignored;')['passed'])
@@ -135,6 +163,22 @@ class CapabilityCaseTests(unittest.TestCase):
             self.assertEqual(report['commands'], [])
             self.assertIn('assertions enabled', report['failure']['detail'])
 
+    def test_runner_includes_the_failed_command_in_its_job_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, 'GIT_CEILING_DIRECTORIES': str(Path(directory).parent)}
+            for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'RUSTFLAGS',
+                        'CARGO_ENCODED_RUSTFLAGS', 'PARTITIONLINE_CAPABILITY_PEER_DIR'):
+                env.pop(key, None)
+            result = subprocess.run(
+                [sys.executable, '-B', str(ROOT / 'scripts/ci-client-capabilities.py'),
+                 '--toolchain', 'stable', '--features', 'default'],
+                cwd=directory, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 1)
+            logged = json.loads(result.stderr)
+            self.assertEqual(logged['stage'], 'provenance')
+            self.assertEqual([row['name'] for row in logged['failed_commands']], ['source-commit'])
+            self.assertNotEqual(logged['failed_commands'][0]['exit_code'], 0)
+
     def test_helper_import_failure_retains_an_unpassed_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -150,6 +194,7 @@ class CapabilityCaseTests(unittest.TestCase):
             self.assertFalse(report['passed'])
             self.assertEqual(report['commands'], [])
             self.assertEqual(report['failure']['detail'], 'broken case helper')
+            self.assertEqual(json.loads(result.stderr), report['failure'])
 
 
 if __name__ == '__main__':

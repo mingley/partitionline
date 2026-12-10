@@ -274,8 +274,9 @@ def export_inventory():
 try:
     if not __debug__:
         raise RuntimeError('capability proof requires Python assertions enabled')
-    CASES = importlib.util.module_from_spec(CASE_SPEC)
-    CASE_SPEC.loader.exec_module(CASES)
+    case_helpers = importlib.util.module_from_spec(CASE_SPEC)
+    CASE_SPEC.loader.exec_module(case_helpers)
+    CASES = case_helpers
     assert not (os.getenv('RUSTFLAGS') or os.getenv('CARGO_ENCODED_RUSTFLAGS'))
     assert not os.getenv('PARTITIONLINE_CAPABILITY_PEER_DIR'), 'SDK probe opt-in must be unset'
     SOURCE_SHA = checked('source-commit', ['git', 'rev-parse', 'HEAD']).decode().strip()
@@ -457,5 +458,6 @@ finally:
                'export_transfer_modes_preserved_in_tar': True}
     (CELL / 'artifact-manifest.json').write_text(json.dumps(wrapper, indent=2) + '\n')
 if FAILURE is not None:
-    print(json.dumps(FAILURE), file=sys.stderr)
+    diagnostic = CASES.diagnostic_summary(report) if CASES is not None else FAILURE
+    print(json.dumps(diagnostic), file=sys.stderr)
     sys.exit(1)

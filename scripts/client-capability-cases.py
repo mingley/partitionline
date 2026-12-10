@@ -1,6 +1,9 @@
 """Exact focused Rust cases, with external peer server tests kept separate."""
+import argparse
 import json
 import re
+from collections import Counter
+from pathlib import Path
 
 
 class CaseInventoryError(ValueError):
@@ -68,8 +71,15 @@ def verify_execution(row, data, errors, names):
     summaries = re.findall(r'^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;', text, re.M)
     reported = re.findall(r'^test ([A-Za-z_][A-Za-z_0-9:]*) \.\.\. (ok|FAILED|ignored(?:, [^\r\n]+)?)$', text, re.M)
     executed = [(name, status.split(', ', 1)[0]) for name, status in reported]
-    if len(names) != len(set(names)) or len(executed) != len(names) or {n for n, _ in executed} != set(names):
-        raise CaseExecutionError('executed case identities differ from the selection')
+    expected = set(names)
+    if len(names) != len(expected):
+        raise CaseExecutionError('the selection contains duplicate case names')
+    counts = Counter(name for name, _ in executed)
+    duplicates = sorted(name for name, count in counts.items() if count > 1)
+    if expected != counts.keys() or duplicates:
+        raise CaseExecutionError(
+            f'executed case identities differ: missing={sorted(expected - counts.keys())}, '
+            f'unexpected={sorted(counts.keys() - expected)}, duplicates={duplicates}')
     passed = sum(s == 'ok' for _, s in executed)
     failed = sum(s == 'FAILED' for _, s in executed)
     ignored = sum(s == 'ignored' for _, s in executed)
@@ -89,3 +99,38 @@ def execution_flags(suite):
     for probe in suite['external_probes']:
         flags.extend(['--skip', probe])
     return flags
+
+
+def diagnostic_summary(report):
+    """Summarize the saved proof without reclassifying any case or command."""
+    summary = dict(report['failure'] or {})
+    summary.update(passed=report['passed'], actual_passed_tests=report['actual_passed_tests'],
+                   expected_unique_tests=report['expected_unique_tests'])
+    if report['passed']:
+        return summary
+    summary['failed_suites'] = []
+    for suite in report['suites']:
+        if suite['passed']:
+            continue
+        fields = ('suite', 'command_name', 'expected_count', 'actual_passed',
+                  'setup_failure', 'detail', 'java_reverse_failure')
+        detail = {key: suite[key] for key in fields if key in suite}
+        detail['case_results'] = {name: status for name, status in suite['actual_results'] if status != 'ok'}
+        summary['failed_suites'].append(detail)
+    summary['failed_commands'] = [
+        {key: row[key] for key in ('name', 'exit_code', 'trigger')}
+        for row in report['commands'] if row['exit_code'] != 0 or row['trigger']
+    ]
+    if report.get('java_fixture_setup_failure'):
+        summary['java_fixture_setup_failure'] = report['java_fixture_setup_failure']
+    if (report.get('java_fixture_proof') or {}).get('final_failure'):
+        summary['java_fixture_final_failure'] = report['java_fixture_proof']['final_failure']
+    return summary
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Show the result of a saved client capability validation report.')
+    parser.add_argument('validation_json', type=Path)
+    report = json.loads(parser.parse_args().validation_json.read_text())
+    print(json.dumps(diagnostic_summary(report), indent=2))
+    raise SystemExit(0 if report['passed'] else 1)
