@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,

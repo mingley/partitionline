@@ -7,6 +7,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Changed
+
+- The source checkout now locks `getrandom` 0.4.4 consistently across the
+  client, broker, schema companion, benchmarks, fuzz and interoperability
+  projects. The public API and minimum Rust version are unchanged.
+
 ### Fixed
 
 - The experimental RF1 broker refuses startup if partition files remain

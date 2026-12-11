@@ -1,6 +1,6 @@
 # Status
 
-Updated 7 December 2026. The published client is
+Updated 11 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
 The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
 [Patch notes and registry status](RELEASE.md) The broker and Schema
@@ -292,6 +292,20 @@ sibling timer. The release regression now keeps the returned queue alive.
 
 ## Release gates
 
+At `bc8f150c`, [root CI](https://github.com/mingley/partitionline/actions/runs/48481312459)
+and [default capabilities](https://github.com/mingley/partitionline/actions/runs/48481312601)
+passed. The [five-node test](https://github.com/mingley/partitionline/actions/runs/48481312470/job/148929330807)
+sent a proposal to a node that returned `NotLeader`. The updated test checks
+leadership after a peer exits and again after it restarts. On Linux, the broker
+library passed 512 default and 556 all-feature tests, with four ignored in each
+run. All 12 TCP tests passed in each configuration. A separate forced election
+exposed a timeout during a second partition. This remains open.
+
+The [producer experiment](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/evidence/perf/producer-full-drain-20261103/hosted/README.md)
+passed its local correctness checks on the refreshed baseline. The allocation
+swap remains experimental. See the [release guide](RELEASE.md) for the
+remaining 0.2.2 checks.
+
 On Linux, the framing fix at `7b4f00a3` passed 69 transport tests and
 192 Fetch, network deadline and TLS integration tests. One live
 Fetch-session case requires an external fixture. The full default library
@@ -306,7 +320,7 @@ administration, live bearer tokens and credential rotation, 24-hour fault qualif
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/e625aaca09c67e8e7e5a52d6e9e78bbd81942bee/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).

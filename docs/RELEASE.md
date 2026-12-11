@@ -1,6 +1,13 @@
 # Releases
 
-The next root client candidate is **0.2.2**. The sticky assignment change
+**0.2.2 remains on hold.** At `bc8f150c` all 27 required root jobs, the
+artifact check and default capabilities passed. Repeat native CI and
+downstream package checks on the exact release commit and confirm registry
+authorization before publishing. The separate producer experiment measures a
+client against a validating null broker. Its candidate stays outside the crate.
+[Root CI](https://github.com/mingley/partitionline/actions/runs/48481312459) · [Capabilities](https://github.com/mingley/partitionline/actions/runs/48481312601) · [Current gates](STATUS.md#release-gates)
+
+The sticky assignment change
 passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
 The local no-default suite exceeded the producer acknowledgement responsiveness
 budget once. That case also failed an isolated preceding-client replay.
@@ -177,6 +184,12 @@ published 0.2.0 medians, Java and native librdkafka, with timeout counts.
 [Five-client release comparison](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md#compare-clients-with-the-broker-fixed)
 
 ## Standalone broker release preparation
+
+The local RF1 quickstart recovered the first acknowledged value after a
+forced process exit. Apache's Java client verified both offsets after the next
+write. The separate Raft test cluster still needs investigation of a five-node
+election timeout after a second partition. The single-node operator has no
+replicated serving mode. [Failover checks and open work](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md)
 
 The source-only 0.1.0 operator includes bounded journal reads for ordinary
 RF1 Fetch. It verifies disk headers, payload checksums and offset ranges for
