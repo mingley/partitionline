@@ -12,6 +12,8 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - The source checkout now locks `getrandom` 0.4.4 consistently across the
   client, broker, schema companion, benchmarks, fuzz and interoperability
   projects. The public API and minimum Rust version are unchanged.
+- The broker, schema, benchmark and interoperability lockfiles that used
+  yanked Serde 1.0.229 packages now select 1.0.230.
 
 ### Fixed
 
@@ -83,6 +85,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 ## [0.2.2] - Unreleased
 
 ### Fixed
+
+- Producer retries that start a new batch now count time since the original
+  enqueue toward `linger`. A retriable error after a full linger could
+  previously make the record wait through a second interval. Retry backoff,
+  throttling and delivery deadlines still apply.
 
 - Classic sticky and cooperative-sticky groups balance eligible owners
   across topics. A mixed Rust/Java group that previously settled at 6/2

@@ -1,10 +1,11 @@
 # Releases
 
-**0.2.2 remains on hold.** On `f2d1335a`, Windows and Apache 4.1.2 stopped
-during setup. The macOS Admin share-offset decoder check exceeded its 80 ms
-caller budget. Qualify the exact release commit on native CI and downstream
-package profiles, and confirm registry authorization before publishing.
-[Current release gates](STATUS.md#release-gates) · [Root CI](https://github.com/mingley/partitionline/actions/runs/48864368534)
+**0.2.2 remains on hold.** Apache Kafka 4.1.2 passed on `be29160d`.
+The three-node broker test lost leadership before its first write. Require
+the updated broker checks, native Windows and macOS checks, including the
+80 ms Admin budget, and downstream packages on the exact release revision.
+Confirm registry authorization before publishing.
+[Current release gates](STATUS.md#release-gates) · [Root CI](https://github.com/mingley/partitionline/actions/runs/48870543516)
 
 The sticky assignment change passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
 The local no-default suite exceeded the producer acknowledgement responsiveness
@@ -77,6 +78,12 @@ release. Changes to [protocol helpers](api-stability.md) may use a patch if
 the changelog describes them. [Client release history](../CHANGELOG.md)
 
 ## 0.2.2 release notes
+
+**Producer retry fix.** A retried record at the head of a new batch keeps
+its original enqueue time for `linger`. Applications using long linger
+intervals can avoid a second batching delay after a retriable failure.
+Backoff, quotas and delivery timeouts still apply. No configuration change
+is required.
 
 Classic sticky and cooperative-sticky group leaders now balance partitions
 across topics with different subscriber sets. With four A and four B

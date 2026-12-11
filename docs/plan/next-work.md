@@ -40,7 +40,18 @@ replicas on Apache. The standalone RF1 operator still lacks group coordination.
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
 | Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
-| Next crate milestone | At `f2d1335a` the [broker](https://github.com/mingley/partitionline/actions/runs/48864368535), [capabilities](https://github.com/mingley/partitionline/actions/runs/48864368541), feature matrix and cargo-deny passed. [Root CI](https://github.com/mingley/partitionline/actions/runs/48864368534) failed Windows OpenSSL selection, Apache 4.1.2 setup and macOS Admin responsiveness. | Keep 0.2.2 on hold. Check the latest exact candidate on native runners, validate the package profiles and confirm registry authorization. [Release checks](../RELEASE.md) |
+| Next crate milestone | At `be29160d` the [Apache 4.1.2 run](https://github.com/mingley/partitionline/actions/runs/48870543516/job/150285517148) passed after the previous setup failure. The [three-node broker test](https://github.com/mingley/partitionline/actions/runs/48870543004/job/150285513749) lost its first leader before submission. | Keep 0.2.2 on hold. Require the native client, full broker and package checks on the exact candidate. Preserve the macOS 80 ms Admin deadline and confirm registry authorization. [Release checks](../RELEASE.md) |
+
+**Producer retry latency.** The [immediate-flush adapter](../../tests/conformance/librdkafka/README.md#check-producer-retries-against-the-rf1-broker)
+exposed a second 10-second linger after the first connection closed. A local
+trace showed the batch ready to retry at 10.11 seconds and sent at 20.11.
+The worker now uses the first retried record's original enqueue time.
+On the same Linux RF1 process profile with the adapter lock held fixed,
+two previous runs took 20.11 and 20.03 seconds. Two updated runs took
+11.05 and 10.02 seconds. All four verified 100 offsets, keys and payloads
+with librdkafka. These are individual pass/fail checks with one-second
+polling. Measure retry latency distributions separately on Apache and RF1,
+including idempotent sends, large batches and throttled traffic.
 
 **RF1 storage and recovery.** The [operator](../broker-operations.md#capacity)
 now exposes store count and per-journal index limits. Two existing journals
@@ -56,7 +67,11 @@ Throughput and tails still need matched trials on Apache and RF1.
 [Original workload](../evidence/perf/consumer-drain-20261204/prepare_multipart.py) · [Process regression](../../partitionline-broker/tests/operator_server.rs)
 
 **Broker failover.** The [TCP histories](../../partitionline-broker/tests/common/raft_runtime.rs)
-check leadership after process exit and restart. A forced election after two
+check leadership after process exit and restart. Forcing a change between
+initial selection and the first proposal reproduced `NotLeader` with three
+and five voters. Both histories passed after requiring all startup voters to
+publish the same committed election barrier before the first write. The
+proposal is still sent once. A forced election after two
 writes reproduced a checkpoint at index 4 with the second write at index 3.
 The updated test verifies the committed term and index, both 40 KiB values,
 empty election barriers and the observer's checkpoint after restart. The

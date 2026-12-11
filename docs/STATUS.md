@@ -292,6 +292,14 @@ sibling timer. The release regression now keeps the returned queue alive.
 
 ## Release gates
 
+On `be29160d` the [Apache Kafka 4.1.2 check](https://github.com/mingley/partitionline/actions/runs/48870543516/job/150285517148)
+passed. In the [all-feature broker run](https://github.com/mingley/partitionline/actions/runs/48870543004/job/150285513749),
+node 2 rejected the first proposal after node 1 took leadership. The test
+now waits for a common committed election barrier on all initial voters
+before sending that proposal once. With forced turnover, three- and
+five-node local histories reproduced the rejection before the change and
+passed afterward. This changes test coordination only.
+
 At `f2d1335a` the [broker checks](https://github.com/mingley/partitionline/actions/runs/48864368535)
 and [producer diagnostic](https://github.com/mingley/partitionline/actions/runs/48864368553)
 passed. The latter uses a null broker. The allocation swap remains experimental.
