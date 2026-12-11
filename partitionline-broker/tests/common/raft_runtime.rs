@@ -958,7 +958,34 @@ impl Cluster {
         );
         Ok(())
     }
+    // At startup all genesis voters are connected. A ready leader can lose
+    // its term while the other children are still publishing their first
+    // states. Require one common committed barrier before sending any data.
+    fn startup_barrier(&self, candidate: usize) -> bool {
+        let Ok((term, role, last, committed, prefix)) = self.state(candidate) else {
+            return false;
+        };
+        if role != "Leader"
+            || last != committed
+            || committed == 0
+            || prefix.split(';').next_back() != Some(format!("{term}:{committed}:1:").as_str())
+        {
+            return false;
+        }
+        (0..self.active).filter(|&id| id != candidate).all(|id| {
+            self.state(id).is_ok_and(|s| {
+                s.0 == term && s.1 == "Follower" && s.2 == last && s.3 == committed && s.4 == prefix
+            })
+        })
+    }
     async fn leader(&mut self, excluded: &[usize]) -> TestResult<usize> {
+        self.leader_when(excluded, |_, _| true).await
+    }
+    async fn leader_when(
+        &mut self,
+        excluded: &[usize],
+        accept: fn(&Self, usize) -> bool,
+    ) -> TestResult<usize> {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let candidates = (0..self.processes.len())
@@ -976,7 +1003,7 @@ impl Cluster {
                     }) && self.ready_to_write(*i).unwrap_or(false)
                 })
                 .collect::<Vec<_>>();
-            if candidates.len() == 1 {
+            if candidates.len() == 1 && accept(self, candidates[0]) {
                 return Ok(candidates[0]);
             }
             if Instant::now() >= deadline {
@@ -1474,7 +1501,7 @@ async fn actual_five_peer_tcp_observer_multichunk_image_install_reopen_and_join(
 
 async fn fault_history(count: usize) -> TestResult {
     let mut cluster = Cluster::start(count).await?;
-    let leader = cluster.leader(&[]).await?;
+    let leader = cluster.leader_when(&[], Cluster::startup_barrier).await?;
     let answer = cluster
         .command(
             leader,
