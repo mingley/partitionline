@@ -76,6 +76,32 @@ cleanliness, compiler versions, binary hashes, shim hashes and native library pi
 The runner verifies those hashes before execution. Use a new output directory for
 every attempt; files are exclusively created and no prior attempt is overwritten.
 
+## Check producer retries against the RF1 broker
+
+Start the [local operator](../../../README.md#run-the-client-and-broker-locally).
+In a second terminal at the repository root, give the Rust adapter a fresh
+single-partition topic and a new output file.
+
+```sh
+export KAFKA_BOOTSTRAP=127.0.0.1:9092
+export KAFKA_TOPIC="flush-check-$(date +%s)"
+export EVENTS_PATH="$(mktemp -d)/events.jsonl"
+cargo run --locked --example admin
+VARIANT=normal cargo run --locked --manifest-path tests/conformance/librdkafka/rust/Cargo.toml
+grep -E '"event":"(timing_assertion|result)"' "$EVENTS_PATH"
+```
+
+The first 50 records wait for a 10-second linger. The next 50 are flushed
+explicitly. Require the adapter to exit successfully, with 100 callbacks,
+zero errors and both timing checks passing. The first batch can reach the
+RF1 connection read deadline as it becomes ready. A retried batch should
+retain the original enqueue time instead of starting a second linger.
+The socket race is timing-dependent. To confirm a retry in a diagnostic
+build, sample `Producer::retries_in_flight()` while delivery is pending.
+A positive count confirms a retry. A zero sample can miss a short retry.
+This local check exercises only the Rust adapter.
+Use the paired runner above for native C and Apache Kafka comparisons.
+
 ## Deliberately failing controls
 
 The runner executes both clients normally and with **omit-flush**. For the

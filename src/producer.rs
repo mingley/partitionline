@@ -7987,6 +7987,18 @@ impl Worker {
         }
     }
 
+    fn new_linger_start(&self) -> Option<Instant> {
+        self.pending.first().map(|first| {
+            // retry_one already waited for the retry backoff. A new worker
+            // must not charge the same record another full linger interval.
+            if first.retry > 0 {
+                first.queued_at
+            } else {
+                Instant::now()
+            }
+        })
+    }
+
     fn linger_expired(&self, start: Option<Instant>) -> bool {
         let linger = self.shared.cfg.linger;
         if self.pending.is_empty() {
@@ -8051,21 +8063,15 @@ impl Worker {
             self.pull_ready();
             self.purge_expired_pending().await;
             self.requeue_displaced_sticky().await;
-            if self.pending.is_empty() {
-                linger_start = None;
-            } else if linger_start.is_none() {
-                linger_start = Some(Instant::now());
+            if self.pending.is_empty() || linger_start.is_none() {
+                linger_start = self.new_linger_start();
             }
             if self.can_fire(linger_start).await {
                 if let Err(e) = self.fire().await {
                     self.note_fail(e);
                 }
                 self.purge_expired_pending().await;
-                linger_start = if self.pending.is_empty() {
-                    None
-                } else {
-                    Some(Instant::now())
-                };
+                linger_start = self.new_linger_start();
                 continue;
             }
 
@@ -8134,8 +8140,8 @@ impl Worker {
                         break;
                     }
                     self.purge_expired_pending().await;
-                    if linger_start.is_none() && !self.pending.is_empty() {
-                        linger_start = Some(Instant::now());
+                    if linger_start.is_none() {
+                        linger_start = self.new_linger_start();
                     }
                 }
                 c = self.ctrl.recv() => {
@@ -15883,6 +15889,26 @@ mod tests {
             _live: live,
         };
         (worker, receivers)
+    }
+
+    #[tokio::test]
+    async fn retry_linger_uses_the_original_enqueue_time() {
+        let (mut worker, _receipts) = drain_pending_fixture(1).await;
+        let now = Instant::now();
+        let queued = now - worker.shared.cfg.linger;
+        worker.pending[0].queued_at = queued;
+        // A fresh record still starts its usual worker-local linger.
+        let fresh = worker.new_linger_start();
+        assert!(fresh.is_some_and(|start| start >= now));
+
+        worker.pending[0].retry = 1;
+        assert_eq!(worker.new_linger_start(), Some(queued));
+        assert!(worker.can_fire(worker.new_linger_start()).await);
+
+        // An early retry only consumes the time already spent in the queue.
+        let recent = Instant::now();
+        worker.pending[0].queued_at = recent;
+        assert_eq!(worker.new_linger_start(), Some(recent));
     }
 
     async fn check_cancelled_drain(count: usize, total: usize) {
