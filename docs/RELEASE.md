@@ -1,14 +1,12 @@
 # Releases
 
-**0.2.2 remains on hold.** At `bc8f150c` all 27 required root jobs, the
-artifact check and default capabilities passed. Repeat native CI and
-downstream package checks on the exact release commit and confirm registry
-authorization before publishing. The separate producer experiment measures a
-client against a validating null broker. Its candidate stays outside the crate.
-[Root CI](https://github.com/mingley/partitionline/actions/runs/48481312459) · [Capabilities](https://github.com/mingley/partitionline/actions/runs/48481312601) · [Current gates](STATUS.md#release-gates)
+**0.2.2 remains on hold.** On `f2d1335a`, Windows and Apache 4.1.2 stopped
+during setup. The macOS Admin share-offset decoder check exceeded its 80 ms
+caller budget. Qualify the exact release commit on native CI and downstream
+package profiles, and confirm registry authorization before publishing.
+[Current release gates](STATUS.md#release-gates) · [Root CI](https://github.com/mingley/partitionline/actions/runs/48864368534)
 
-The sticky assignment change
-passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
+The sticky assignment change passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
 The local no-default suite exceeded the producer acknowledgement responsiveness
 budget once. That case also failed an isolated preceding-client replay.
 [Exact assignment test scope and release signals](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md#test-and-release-scope)
@@ -185,11 +183,17 @@ published 0.2.0 medians, Java and native librdkafka, with timeout counts.
 
 ## Standalone broker release preparation
 
+The RF1 operator adds `--max-stores` and `--max-index-entries`. Existing
+defaults stay at 64 stores and 65,536 index entries per journal. The offline
+checksum command covers all supported store counts without extra flags.
+Preserve the serving options on restart and check the [capacity table](broker-operations.md#capacity)
+before changing a directory with existing data.
+
 The local RF1 quickstart recovered the first acknowledged value after a
 forced process exit. Apache's Java client verified both offsets after the next
 write. The separate Raft test cluster still needs investigation of a five-node
 election timeout after a second partition. The single-node operator has no
-replicated serving mode. [Failover checks and open work](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md)
+replicated serving mode. [Failover checks and open work](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md)
 
 The source-only 0.1.0 operator includes bounded journal reads for ordinary
 RF1 Fetch. It verifies disk headers, payload checksums and offset ranges for

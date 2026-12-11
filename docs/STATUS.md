@@ -292,19 +292,21 @@ sibling timer. The release regression now keeps the returned queue alive.
 
 ## Release gates
 
-At `bc8f150c`, [root CI](https://github.com/mingley/partitionline/actions/runs/48481312459)
-and [default capabilities](https://github.com/mingley/partitionline/actions/runs/48481312601)
-passed. The [five-node test](https://github.com/mingley/partitionline/actions/runs/48481312470/job/148929330807)
-sent a proposal to a node that returned `NotLeader`. The updated test checks
-leadership after a peer exits and again after it restarts. On Linux, the broker
-library passed 512 default and 556 all-feature tests, with four ignored in each
-run. All 12 TCP tests passed in each configuration. A separate forced election
-exposed a timeout during a second partition. This remains open.
+At `f2d1335a` the [broker checks](https://github.com/mingley/partitionline/actions/runs/48864368535)
+and [producer diagnostic](https://github.com/mingley/partitionline/actions/runs/48864368553)
+passed. The latter uses a null broker. The allocation swap remains experimental.
+Three [client CI](https://github.com/mingley/partitionline/actions/runs/48864368534)
+jobs failed.
 
-The [producer experiment](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/evidence/perf/producer-full-drain-20261103/hosted/README.md)
-passed its local correctness checks on the refreshed baseline. The allocation
-swap remains experimental. See the [release guide](RELEASE.md) for the
-remaining 0.2.2 checks.
+- [Windows](https://github.com/mingley/partitionline/actions/runs/48864368534/job/150263517196) selected OpenSSL 3.6.5 in PowerShell and failed its next version check in Git Bash. The updated driver selects OpenSSL 3 for each phase. Native verification remains open.
+- [Apache 4.1.2](https://github.com/mingley/partitionline/actions/runs/48864368534/job/150263517524) stopped during prerequisites. Its exact cause remains unconfirmed. The driver now identifies image-pull failures separately. The 4.2.1 and 4.3.1 cells passed.
+- [macOS ARM64](https://github.com/mingley/partitionline/actions/runs/48864368534/job/150263517605) passed 2,358 of 2,359 library tests. Decoding a million altered share offsets held the caller for 100.43 ms against the unchanged 80 ms limit. Separate decoder work, timer wakeup and cancellation cleanup on that platform.
+
+The updated [RF1 operator](broker-operations.md#capacity) and Raft test
+changes passed 837 default and 985 all-feature broker tests on Linux, with
+four ignored in each profile. A forced election verified the checkpoint after
+an extra barrier. A separate five-node timeout during a second partition
+remains open. See the [release guide](RELEASE.md) for 0.2.2 requirements.
 
 On Linux, the framing fix at `7b4f00a3` passed 69 transport tests and
 192 Fetch, network deadline and TLS integration tests. One live
@@ -320,7 +322,7 @@ administration, live bearer tokens and credential rotation, 24-hour fault qualif
 and seven-day continuity. All 12 required client peer cases are still
 `not_run`. Performance leadership requires matched x86_64 comparisons
 and independent record checks in a separate reproduction.
-[Work plan](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
+[Work plan](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md) · [Benchmark contract](benchmark-contract.md)
 
 Earlier desktop CI failures and resource evidence are in the
 [previous status](https://github.com/mingley/partitionline/blob/b6d6d44ead84a6aacc183b570a26100f751ef77a/docs/STATUS.md).

@@ -2,7 +2,7 @@
 
 Partitionline is an asynchronous Rust client for Apache Kafka. It provides
 producer, consumer-group, transaction and Admin APIs. The same repository
-contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/partitionline-broker/README.md)
+contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/partitionline-broker/README.md)
 and a [Schema Registry companion](docs/schema-companion.md).
 
 [Run a client and broker locally](#run-the-client-and-broker-locally) ·
@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/d4f44525e486f6b9c29b958d9ec726a759f036b5/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -227,6 +227,11 @@ cargo run --locked --example roundtrip
 The first command creates the one-partition topic `partitionline`. The second
 produces a record and fetches its value by the acknowledged offset. A fresh
 topic prints `ok partitionline-0@0 bytes=14`. Stop the listener with Ctrl-C.
+
+The broker defaults to 64 partition journals. To write to 128 partitions on
+a fresh directory, add `--max-stores 128` to the server command and keep it on
+restart. [Storage limits and Kafka error 56](docs/broker-operations.md#capacity)
+
 For an existing Kafka cluster, set `KAFKA_BOOTSTRAP` and `KAFKA_TOPIC` on
 the client commands. Group and transaction examples require a broker with
 those APIs. To verify a stopped broker backup before restarting it, use

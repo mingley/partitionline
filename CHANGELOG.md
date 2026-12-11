@@ -24,6 +24,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Added
 
+- The experimental RF1 server accepts `--max-stores` and
+  `--max-index-entries` to size partition storage within the existing disk
+  and index limits. Defaults remain unchanged. The offline checksum command
+  now supports larger directories. [Capacity and restart guidance](docs/broker-operations.md#capacity)
+
 - The experimental broker's `operator snapshot-checksum` reads stopped RF1
   serving data and verifies a restored copy against its original SHA-256
   digest. This detects mixed generations and a journal lost along with its
