@@ -1,6 +1,6 @@
 //! Fingerprint an offline RF1 serving snapshot under the listener's ownership lock.
 
-use partitionline_broker::produce;
+use super::serve;
 use sha2::{Digest, Sha256};
 use std::{
     fmt::Write,
@@ -57,14 +57,11 @@ fn fingerprint(data: &Path) -> Result<String, String> {
         .map_err(|e| format!("serve.identity: {e}"))?;
     if identity_bytes.len() > 512
         || !identity_bytes.starts_with(b"partitionline-rf1-v1\n")
-        || !identity_bytes.ends_with(super::serve::INVENTORY_MARKER)
+        || !identity_bytes.ends_with(serve::INVENTORY_MARKER)
     {
         return Err("start and stop the RF1 operator once to register its journals".into());
     }
-    let partitions = data.join("partitions");
-    let files = produce::Config::new(partitions)
-        .registered_partition_journals()
-        .map_err(|e| format!("partition inventory: {e}"))?;
+    let files = serve::registered_journals(data.join("partitions"))?;
     let mut digest = Sha256::new();
     digest.update(DOMAIN);
     let mut buffer = [0u8; 32 * 1024];

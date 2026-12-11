@@ -38,9 +38,14 @@ fn args(data: &Path, port: u16, cluster: &str) -> Vec<String> {
 }
 
 fn start(data: &Path, port: u16) -> Process {
+    start_with(data, port, &[])
+}
+
+fn start_with(data: &Path, port: u16, options: &[&str]) -> Process {
     let mut child = Command::new(env!("CARGO_BIN_EXE_operator"))
         .args(args(data, port, "operator-test"))
         .args(["--sync-concurrency", "2"])
+        .args(options)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -111,7 +116,7 @@ fn exchange(port: u16, payload: &[u8]) -> Vec<u8> {
     response
 }
 
-fn create_alpha() -> Vec<u8> {
+fn create_alpha(partitions: i32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&19i16.to_be_bytes()); // CreateTopics v4
     b.extend_from_slice(&4i16.to_be_bytes());
@@ -120,7 +125,7 @@ fn create_alpha() -> Vec<u8> {
     b.extend_from_slice(&1i32.to_be_bytes());
     b.extend_from_slice(&5i16.to_be_bytes());
     b.extend_from_slice(b"alpha");
-    b.extend_from_slice(&2i32.to_be_bytes());
+    b.extend_from_slice(&partitions.to_be_bytes());
     b.extend_from_slice(&1i16.to_be_bytes());
     b.extend_from_slice(&0i32.to_be_bytes()); // explicit assignments
     b.extend_from_slice(&0i32.to_be_bytes()); // topic configs
@@ -231,7 +236,7 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
     assert!(!conflicting.status.success());
     assert!(String::from_utf8_lossy(&conflicting.stderr).contains("locked"));
 
-    let create = exchange(port, &create_alpha());
+    let create = exchange(port, &create_alpha(2));
     assert_eq!(&create[..4], &77i32.to_be_bytes());
     let name_len = u16::from_be_bytes(create[12..14].try_into().unwrap()) as usize;
     assert_eq!(
@@ -389,5 +394,120 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
     let incomplete = checksum(&data, Some(latest_digest));
     assert!(!incomplete.status.success());
     assert!(String::from_utf8_lossy(&incomplete.stderr).contains("checksum mismatch"));
+    fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test checks the stopped directory"
+)]
+fn rf1_store_budget_bounds_first_writes_and_preserves_recovery() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-store-budget-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let refuse = |options: &[&str], message: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_operator"))
+            .args(args(&data, port, "operator-test"))
+            .args(options)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+    };
+    for invalid in ["0", "129", "1025", "NaN", "18446744073709551616"] {
+        refuse(&["--max-stores", invalid], "--max-stores");
+    }
+    refuse(&["--max-stores", "1", "--max-stores", "2"], "duplicate");
+    for invalid in ["0", "65537", "NaN"] {
+        refuse(&["--max-index-entries", invalid], "--max-index-entries");
+    }
+    refuse(
+        &["--max-stores", "130", "--max-index-entries", "64528"],
+        "--max-index-entries",
+    );
+    assert!(!data.exists());
+    drop(occupied);
+
+    // Change only the partition index in Apache's Produce v3 and Fetch v4 requests.
+    let append = |partition: i32, error: i16, offset: i64| {
+        let mut request = *include_bytes!("fixtures/produce/4.1.2/produce-v3-acks1.request.bin");
+        request[47..51].copy_from_slice(&partition.to_be_bytes());
+        let response = exchange(port, &request);
+        assert_eq!(&response[19..23], &partition.to_be_bytes());
+        assert_eq!(
+            &response[23..25],
+            &error.to_be_bytes(),
+            "partition {partition}"
+        );
+        assert_eq!(&response[25..33], &offset.to_be_bytes());
+    };
+    let server = start(&data, port);
+    let created = exchange(port, &create_alpha(131));
+    assert_eq!(&created[19..21], &0i16.to_be_bytes());
+    for partition in 0..64 {
+        append(partition, 0, 0);
+    }
+    append(64, 56, -1);
+    stop(server);
+
+    let server = start_with(&data, port, &["--max-stores", "128"]);
+    append(64, 0, 0);
+    stop(server);
+
+    let expanded = ["--max-stores", "130", "--max-index-entries", "64527"];
+    let mut server = start_with(&data, port, &expanded);
+    for partition in 65..130 {
+        append(partition, 0, 0);
+    }
+    append(130, 56, -1);
+    server.0.kill().unwrap();
+    server.0.wait().unwrap();
+    let snapshot = checksum(&data, None);
+    assert!(snapshot.status.success(), "{snapshot:?}");
+    let digest = String::from_utf8(snapshot.stdout).unwrap();
+    let occupied = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    refuse(&[], "--max-stores");
+    refuse(&["--max-stores", "128"], "--max-stores");
+    assert!(checksum(&data, Some(digest.trim())).status.success());
+    drop(occupied);
+
+    let server = start_with(&data, port, &expanded);
+    let batch = &include_bytes!("fixtures/produce/4.1.2/produce-v3-acks1.request.bin")[71..];
+    for partition in 0i32..130 {
+        let mut request = *include_bytes!("fixtures/fetch/4.1.2/fetch-v4-offset0.request.bin");
+        request[54..58].copy_from_slice(&partition.to_be_bytes());
+        let response = exchange(port, &request);
+        assert_eq!(&response[23..27], &partition.to_be_bytes());
+        assert_eq!(&response[27..29], &0i16.to_be_bytes());
+        assert_eq!(&response[29..37], &1i64.to_be_bytes());
+        assert!(response.ends_with(batch), "partition {partition}");
+    }
+    append(129, 0, 1);
+    append(130, 56, -1);
+    stop(server);
+    let snapshot = checksum(&data, None);
+    assert!(snapshot.status.success());
+    let digest = String::from_utf8(snapshot.stdout).unwrap();
+    let occupied = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    refuse(
+        &["--max-stores", "130", "--max-index-entries", "1"],
+        "IndexBudgetExceeded",
+    );
+    assert!(checksum(&data, Some(digest.trim())).status.success());
+    drop(occupied);
+    let server = start_with(&data, port, &expanded);
+    append(129, 0, 2);
+    stop(server);
     fs::remove_dir_all(data).unwrap();
 }

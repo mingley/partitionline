@@ -1,6 +1,6 @@
 //! Standalone ordinary single-node listener. This is not a Kafka cluster.
 
-use partitionline_broker::{catalog, fetch, metadata, produce, quotas, transport};
+use partitionline_broker::{catalog, fetch, journal, metadata, produce, quotas, transport};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -17,7 +17,7 @@ struct Config {
     advertised_port: u16,
     cluster: String,
     broker_id: i32,
-    sync_concurrency: Option<usize>,
+    storage: produce::Config,
     produce_quota: Option<quotas::ProduceQuota>,
 }
 
@@ -36,6 +36,8 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 | "--advertise-port"
                 | "--cluster"
                 | "--broker-id"
+                | "--max-stores"
+                | "--max-index-entries"
                 | "--sync-concurrency"
                 | "--produce-quota"
                 | "--produce-quota-clients"
@@ -81,6 +83,21 @@ fn parse(args: &[String]) -> Result<Config, String> {
     if broker_id < 0 {
         return Err("broker ID must be nonnegative".into());
     }
+    let limit = |name: &str| {
+        options
+            .get(name)
+            .map(|value| {
+                value
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid {name}"))
+            })
+            .transpose()
+    };
+    let mut storage = storage_config(
+        data.join("partitions"),
+        limit("--max-stores")?,
+        limit("--max-index-entries")?,
+    )?;
     let sync_concurrency = options
         .get("--sync-concurrency")
         .map(|value| {
@@ -91,6 +108,9 @@ fn parse(args: &[String]) -> Result<Config, String> {
         .transpose()?;
     if sync_concurrency.is_some_and(|value| !(1..=produce::MAX_SYNC_CONCURRENCY).contains(&value)) {
         return Err("sync concurrency must be between 1 and 64".into());
+    }
+    if let Some(concurrency) = sync_concurrency {
+        storage.max_sync_concurrency = concurrency;
     }
     let produce_quota = options
         .get("--produce-quota")
@@ -106,7 +126,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
         advertised_port,
         cluster,
         broker_id,
-        sync_concurrency,
+        storage,
         produce_quota,
     })
 }
@@ -131,6 +151,55 @@ fn parse_produce_quota(value: &str, clients: Option<&str>) -> Result<quotas::Pro
         .collect();
     quotas::ProduceQuota::new(rate, burst, delay, &client_ids)
         .map_err(|error| format!("Produce quota: {error}"))
+}
+
+// The flat backend charges 1 GiB per file and 64 bytes per index entry.
+// Respect the existing 1 TiB file and 512 MiB index limits before opening data.
+const MAX_STORES: usize = 1024;
+const INDEX_ENTRY_BYTES: usize = 64;
+const TOTAL_ENTRIES: usize = (512 << 20) / INDEX_ENTRY_BYTES;
+
+fn storage_config(
+    directory: PathBuf,
+    stores: Option<usize>,
+    entries: Option<usize>,
+) -> Result<produce::Config, String> {
+    let mut config = produce::Config::new(directory);
+    let limits = config.journal_limits;
+    let stores = stores.unwrap_or(config.max_stores);
+    if !(1..=MAX_STORES).contains(&stores) {
+        return Err(format!("--max-stores must be between 1 and {MAX_STORES}"));
+    }
+    let entries = entries.unwrap_or(limits.max_index_entries());
+    let allowed = limits.max_index_entries().min(TOTAL_ENTRIES / stores);
+    if !(1..=allowed).contains(&entries) {
+        return Err(format!(
+            "--max-stores {stores} requires --max-index-entries between 1 and {allowed}"
+        ));
+    }
+    config.journal_limits = journal::Limits::new(
+        limits.max_entry_bytes(),
+        limits.max_file_bytes(),
+        entries,
+        limits.max_fetch_bytes(),
+    )
+    .map_err(|error| format!("journal limits: {error}"))?;
+    config.max_stores = stores;
+    config.max_disk_bytes = limits.max_file_bytes() * stores as u64;
+    config.max_index_bytes = entries * INDEX_ENTRY_BYTES * stores;
+    Ok(config)
+}
+
+// Offline checks list registrations without opening indexes. Bound the list
+// by the widest supported directory, regardless of the last serving options.
+pub(super) fn registered_journals(directory: PathBuf) -> Result<Vec<String>, String> {
+    storage_config(
+        directory,
+        Some(MAX_STORES),
+        Some(TOTAL_ENTRIES / MAX_STORES),
+    )?
+    .registered_partition_journals()
+    .map_err(|error| format!("partition inventory: {error}"))
 }
 
 pub(super) const INVENTORY_MARKER: &[u8] = b"partition-inventory-v1\n";
@@ -282,10 +351,7 @@ async fn serve(config: Config) -> Result<(), String> {
         config.advertised_port,
         config.cluster,
     );
-    let mut produce_config = produce::Config::new(config.data.join("partitions"));
-    if let Some(concurrency) = config.sync_concurrency {
-        produce_config.max_sync_concurrency = concurrency;
-    }
+    let produce_config = config.storage;
     let catalog_path = config.data.join("catalog.journal");
     if directory.new_catalog {
         // Publish the catalog before the inventory directory exists. A crash
@@ -298,7 +364,13 @@ async fn serve(config: Config) -> Result<(), String> {
     } else {
         produce_config.verify_partition_inventory()
     }
-    .map_err(|error| format!("partition inventory: {error}"))?;
+    .map_err(|error| match error {
+        produce::Error::ResourceLimit => format!(
+            "partition inventory exceeds --max-stores {} (maximum {MAX_STORES})",
+            produce_config.max_stores
+        ),
+        error => format!("partition inventory: {error}"),
+    })?;
     let (router, recovery) = metadata::Router::open_with_read_store(
         catalog_path,
         router_config,
