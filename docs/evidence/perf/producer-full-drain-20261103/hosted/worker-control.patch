@@ -1,7 +1,7 @@
 --- a/src/producer.rs
 +++ b/src/producer.rs
-@@ -11518,6 +11518,153 @@
-     use super::*;
+@@ -12562,6 +12562,153 @@
+     }
  
      #[tokio::test(flavor = "current_thread")]
 +    async fn worker_drain_preserves_accounting_and_delivery_ownership() {

@@ -1,20 +1,23 @@
 --- a/src/producer.rs
 +++ b/src/producer.rs
-@@ -9395,7 +9395,12 @@
+@@ -9641,8 +9641,13 @@
  fn fill_spare(spare: &mut Vec<Pending>, pending: &mut Vec<Pending>, n: usize) -> Vec<Pending> {
-     let mut batch = std::mem::take(spare);
-     batch.clear();
--    batch.extend(pending.drain(..n));
-+    if n != 0 && n == pending.len() && batch.capacity() == pending.capacity() {
+     spare.clear();
+-    // Reserve before creating the drain, whose destructor removes the prefix.
+-    spare.reserve(n);
+-    spare.extend(pending.drain(..n));
++    if n != 0 && n == pending.len() && spare.capacity() == pending.capacity() {
 +        // Transfer the whole allocation when both sides retain their capacity.
-+        std::mem::swap(&mut batch, pending);
++        std::mem::swap(spare, pending);
 +    } else {
-+        batch.extend(pending.drain(..n));
++        // Reserve before creating the drain, whose destructor removes the prefix.
++        spare.reserve(n);
++        spare.extend(pending.drain(..n));
 +    }
-     batch
+     std::mem::take(spare)
  }
  
-@@ -16101,6 +16106,117 @@
+@@ -17735,6 +17740,117 @@
      }
  
      #[test]

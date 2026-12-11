@@ -1,10 +1,12 @@
 import copy
 import importlib.util
+import io
 import tempfile
 import unittest
-from unittest import mock
-from types import SimpleNamespace
+from contextlib import redirect_stderr
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("drain_harness", Path(__file__).with_name("run.py"))
 harness = importlib.util.module_from_spec(spec)
@@ -106,6 +108,30 @@ class ResultValidation(unittest.TestCase):
         self.assertEqual(harness.missing_test_successes(partial), [harness.REQUIRED_TESTS[0]])
         self.assertEqual(harness.missing_test_successes("0 tests"), list(harness.REQUIRED_TESTS))
 
+    def test_correctness_gate_reports_command_failure_and_missing_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            log = tree / "candidate-2.log"
+            cmd = ["cargo", "+stable", "test"]
+            successes = [f"test producer::tests::{name} ... ok\n" for name in harness.REQUIRED_TESTS]
+            for exited_ok, lines in ((False, successes), (True, successes[1:]), (True, successes)):
+                with self.subTest(exited_ok=exited_ok, controls=len(lines)):
+                    log.write_text("outside the tail\n" + "\n" * 32 + "".join(lines) + "end of log\n")
+                    output = io.StringIO()
+                    with mock.patch.object(harness, "run_logged", return_value=exited_ok), redirect_stderr(output):
+                        gate = harness.run_correctness_gate("candidate", cmd, tree, log, {}, check_tests=True)
+                    missing = [] if len(lines) == len(successes) else [harness.REQUIRED_TESTS[0]]
+                    self.assertEqual(gate["passed"], exited_ok and not missing)
+                    self.assertEqual(gate["missing_test_successes"], missing)
+                    if gate["passed"]:
+                        self.assertEqual(output.getvalue(), "")
+                    else:
+                        self.assertIn("cargo +stable test (artifact gates/candidate-2.log)", output.getvalue())
+                        self.assertIn("end of log", output.getvalue())
+                        self.assertNotIn("outside the tail", output.getvalue())
+                        if missing:
+                            self.assertIn("without success: " + missing[0], output.getvalue())
+
     def test_disk_floor_and_running_process_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -156,6 +182,28 @@ class ResultValidation(unittest.TestCase):
             work.mkdir()
             with self.assertRaises(RuntimeError):
                 harness.owned_paths(workspace, work, out, env)
+
+    def test_phase_log_reuses_the_checked_snapshot_after_the_timer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "examples").mkdir()
+            example = root / "examples/bench_produce.rs"
+            example.write_text(
+                "        if failure.is_none() {\n"
+                "            let phase_metrics = producer.metrics();\n"
+                "            check(&phase_metrics);\n"
+                "        }\n"
+                "        if measuring {\n"
+                "            elapsed = start.elapsed().as_secs_f64();\n"
+                "        }\n"
+            )
+            harness.record_phase_boundaries(root, root, "baseline")
+            source = example.read_text()
+            self.assertEqual(source.count("producer.metrics()"), 1)
+            self.assertLess(source.index("check(&phase_metrics)"), source.index("start.elapsed()"))
+            self.assertLess(source.index("start.elapsed()"), source.index("phase_end"))
+            with self.assertRaises(RuntimeError):
+                harness.record_phase_boundaries(root, root, "baseline")
 
     def test_instrumentation_requires_unique_anchors(self):
         with tempfile.TemporaryDirectory() as tmp:

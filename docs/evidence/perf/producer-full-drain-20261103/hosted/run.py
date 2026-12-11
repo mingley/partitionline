@@ -10,6 +10,7 @@ import os
 import platform
 import random
 import selectors
+import shlex
 import shutil
 import signal
 import subprocess
@@ -17,11 +18,12 @@ import sys
 import tarfile
 import time
 import types
+from collections import deque
 from pathlib import Path
 
-BASE = "45cbff24de76490594970fc962cd04e7be9fafb1"
-PATCH_SHA = "aab17e656ec58d263f084bf60055da99e35e4c506317ad8b5042eded1a80491a"
-WORKER_PATCH_SHA = "cc21e5d9dde0a076cfbb1f092a4f556ea79eecdd91764affa61f9370d8b8884f"
+BASE = "bc8f150c9b0b5e5d5d5bec63897d9af17b1a225a"
+PATCH_SHA = "8d393a83ead83b7675f7df43c9451370a1ab2925b82b046f6af1cd825961346c"
+WORKER_PATCH_SHA = "8a268bc243c3d4096b242b1a9194f562c334ffe2e5cc86ae766260397ed5a2e6"
 MIN_FREE_BYTES = 3 * 1024**3 // 2
 STOP_FREE_BYTES = 2 * 1024**3
 HELPER_SHA = "34ddbf04a4bbead974fad4a451d30c7a56818248bd5b58c88c87bdfc41896da9"
@@ -29,8 +31,8 @@ OWNER = None
 WATCH_PATHS: list[Path] = []
 JOB_DEADLINE = float("inf")
 RUN_OUT: Path | None = None
-BASE_PRODUCER_SHA = "4f461c00864e3da5e20925796c1f489580a4046202cffd86fefeb64cbd145a32"
-CANDIDATE_PRODUCER_SHA = "298d0c6a7a1ea0513d7008a9a492354aa42becc89d89dcb1fbcf495707652c04"
+BASE_PRODUCER_SHA = "de59eb4ee4ba4547460bb7c2d9f94ad0dfc86154f406908c2696626de4ba66cc"
+CANDIDATE_PRODUCER_SHA = "5d8e28341876e34b51e836bebdc7f9ba14984e9446a03d8103b1d0afa7a22c64"
 REQUIRED_TESTS = (
     "full_batch_drain_preserves_order_and_delivery_ownership",
     "other_batch_drains_preserve_queue_storage_and_order",
@@ -63,12 +65,17 @@ CENSUS_NAMES = [
     "eligible_1", "eligible_2_8", "eligible_9_64", "eligible_65_512",
     "eligible_513_4096", "eligible_4097_plus",
 ]
-BASE_BODY = '''    batch.extend(pending.drain(..n));\n'''
-CANDIDATE_BODY = '''    if n != 0 && n == pending.len() && batch.capacity() == pending.capacity() {
+BASE_BODY = '''    // Reserve before creating the drain, whose destructor removes the prefix.
+    spare.reserve(n);
+    spare.extend(pending.drain(..n));
+'''
+CANDIDATE_BODY = '''    if n != 0 && n == pending.len() && spare.capacity() == pending.capacity() {
         // Transfer the whole allocation when both sides retain their capacity.
-        std::mem::swap(&mut batch, pending);
+        std::mem::swap(spare, pending);
     } else {
-        batch.extend(pending.drain(..n));
+        // Reserve before creating the drain, whose destructor removes the prefix.
+        spare.reserve(n);
+        spare.extend(pending.drain(..n));
     }
 '''
 HELPER = "fn fill_spare(spare: &mut Vec<Pending>, pending: &mut Vec<Pending>, n: usize) -> Vec<Pending> {\n"
@@ -256,6 +263,22 @@ def missing_test_successes(log: str) -> list[str]:
             if not any(line.startswith(f"test producer::tests::{name} ") and line.endswith(" ... ok") for line in lines)]
 
 
+def run_correctness_gate(
+    arm: str, cmd: list[str], tree: Path, log: Path, env: dict[str, str], *, check_tests: bool
+) -> dict:
+    command_ok = run_logged(cmd, tree, log, env=env)
+    missing = missing_test_successes(log.read_text(errors="replace")) if check_tests else []
+    passed = command_ok and not missing
+    if not passed:
+        print(f"Failed {arm} gate: {shlex.join(cmd)} (artifact gates/{log.name})", file=sys.stderr)
+        if missing:
+            print(f"Required producer tests without success: {', '.join(missing)}", file=sys.stderr)
+        with log.open(errors="replace") as lines:
+            for line in deque(lines, maxlen=32):
+                print(f"  | {line.rstrip()}", file=sys.stderr)
+    return {"arm": arm, "command": cmd, "passed": passed, "missing_test_successes": missing}
+
+
 def trial_order(seed: int = 0x45CB, pairs: int = 5) -> list[tuple[str, int, str]]:
     rng = random.Random(seed)
     plan = []
@@ -330,38 +353,22 @@ def make_trees(repo: Path, work: Path, out: Path) -> dict[str, Path]:
     return trees
 
 
-def strengthen_phase_boundaries(tree: Path, out: Path, arm: str) -> None:
+def record_phase_boundaries(tree: Path, out: Path, arm: str) -> None:
     path = tree / "examples/bench_produce.rs"
     before = path.read_text()
-    old = '''        if phase == "warmup" {
-            warmup_count = sent;
-            warmup_elapsed = start.elapsed().as_secs_f64();
-        } else {
-            measured_count = sent;
-            elapsed = start.elapsed().as_secs_f64();
-        }
-        if failure.is_some() {
+    # Reuse the exact snapshot checked by bench_produce before it stops the clock.
+    old = '''        if failure.is_none() {
+            let phase_metrics = producer.metrics();
 '''
     new = '''        let phase_metrics = producer.metrics();
-        if failure.is_none()
-            && (phase_metrics.records_acked != next_id || phase_metrics.produce_errors != 0)
-        {
-            failure = Some(partitionline::Error::protocol(
-                "phase ended before accepted records were acknowledged without errors",
-            ));
-        }
-        if phase == "warmup" {
-            warmup_count = sent;
-            warmup_elapsed = start.elapsed().as_secs_f64();
-        } else {
-            measured_count = sent;
-            elapsed = start.elapsed().as_secs_f64();
-        }
-        println!("{{\\"kind\\":\\"phase_end\\",\\"phase\\":\\"{}\\",\\"accepted_total\\":{},\\"acknowledged_total\\":{},\\"produce_errors\\":{}}}",
-            phase, next_id, phase_metrics.records_acked, phase_metrics.produce_errors);
-        if failure.is_some() {
+        if failure.is_none() {
 '''
-    after = replace_once(before, old, new, "phase-end acknowledgements")
+    after = replace_once(before, old, new, "phase metrics scope")
+    timer_end = '            elapsed = start.elapsed().as_secs_f64();\n        }\n'
+    snapshot = '''        println!("{{\\"kind\\":\\"phase_end\\",\\"phase\\":\\"{}\\",\\"accepted_total\\":{},\\"acknowledged_total\\":{},\\"produce_errors\\":{}}}",
+            phase, next_id, phase_metrics.records_acked, phase_metrics.produce_errors);
+'''
+    after = replace_once(after, timer_end, timer_end + snapshot, "phase-end acknowledgements")
     path.write_text(after)
     (out / f"{arm}-phase-boundary.diff").write_text("".join(difflib.unified_diff(
         before.splitlines(keepends=True), after.splitlines(keepends=True),
@@ -561,12 +568,7 @@ def main() -> int:
         ]
         for index, cmd in enumerate(commands):
             log = out / "gates" / f"{arm}-{index}.log"
-            passed = run_logged(cmd, tree, log, env=env)
-            missing = []
-            if index >= 2:
-                missing = missing_test_successes(log.read_text())
-                passed = passed and not missing
-            gates.append({"arm": arm, "command": cmd, "passed": passed, "missing_test_successes": missing})
+            gates.append(run_correctness_gate(arm, cmd, tree, log, env, check_tests=index >= 2))
     write_json(out / "gates.json", gates)
     if not all(x["passed"] for x in gates):
         status = "incomplete" if time.monotonic() >= JOB_DEADLINE else "correctness_gate_failed"
@@ -574,7 +576,7 @@ def main() -> int:
         return 1
     binaries: dict[tuple[str, str], Path] = {}
     for arm, tree in trees.items():
-        strengthen_phase_boundaries(tree, out, arm)
+        record_phase_boundaries(tree, out, arm)
     if (out / "baseline-phase-boundary.diff").read_bytes() != (out / "candidate-phase-boundary.diff").read_bytes():
         raise RuntimeError("benchmark phase-boundary transforms differ between arms")
     for arm, tree in trees.items():
