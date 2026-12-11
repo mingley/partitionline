@@ -17,6 +17,11 @@ export PL_WINDOWS_BASH_EXECUTABLE="$(cygpath -m "$BASH")"
 # package scripts use python3; do not copy an exe away from its installed stdlib.
 python3() { command python "$@"; }
 export -f python3
+# Each phase starts fresh in Git Bash. Restore OpenSSL 3 ahead of any bundled
+# version for both the native Python identity check and Cargo's TLS fixtures.
+openssl_dir="$(python3 -B scripts/report-windows.py openssl-dir)"
+openssl_dir="$(cygpath -u "$openssl_dir")"
+export PATH="$openssl_dir:$PATH"
 report="${PL_WINDOWS_REPORT_DIR:-$ROOT/target/windows/$toolchain}"
 mkdir -p "$report"
 run_log() {

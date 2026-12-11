@@ -38,10 +38,30 @@ def validate_versions(data):
         raise ValueError('exact platform or certificate-tool identity missing')
 
 
+def openssl_directory():
+    """Git Bash can prepend another openssl ahead of the runner's OpenSSL 3."""
+    for directory in os.get_exec_path():
+        if not os.path.isabs(directory):
+            continue
+        executable = shutil.which(os.path.join(directory, 'openssl'))
+        if not executable:
+            continue
+        try:
+            version = BASE.command(executable, 'version')
+        except (OSError, BASE.subprocess.CalledProcessError):
+            continue
+        if version.startswith('OpenSSL 3.'):
+            return str(Path(executable).parent)
+    raise ValueError('OpenSSL 3 certificate-tool prerequisite missing on PATH')
+
+
 def capture(toolchain):
     bash_executable = os.environ.get('PL_WINDOWS_BASH_EXECUTABLE')
     if not bash_executable:
         raise ValueError('driver-selected native Git Bash executable missing')
+    openssl = shutil.which('openssl')
+    if not openssl:
+        raise ValueError('OpenSSL executable missing on PATH')
     rustc = BASE.command('rustc', '-vV')
     fields = dict(line.split(': ', 1) for line in rustc.splitlines() if ': ' in line)
     data = {
@@ -57,8 +77,8 @@ def capture(toolchain):
         'requested_toolchain': toolchain, 'rustc_verbose': rustc,
         'rustc_release': fields['release'], 'rustc_host': fields['host'],
         'cargo_version': BASE.command('cargo', '--version'),
-        'openssl_version': BASE.command('openssl', 'version'),
-        'openssl_executable': shutil.which('openssl'),
+        'openssl_version': BASE.command(openssl, 'version'),
+        'openssl_executable': openssl,
         'source_sha': BASE.command('git', 'rev-parse', 'HEAD'),
     }
     validate_versions(data)
@@ -102,6 +122,9 @@ def finish(directory):
 
 def main():
     try:
+        if sys.argv[1:] == ['openssl-dir']:
+            print(openssl_directory())
+            return 0
         if len(sys.argv) == 5 and sys.argv[1] == 'diagnose':
             lines = Path(sys.argv[2]).read_text(errors='replace').splitlines()
             errors = [line for line in lines if re.search(r'error(?:\[|:)|doc-examples:|package-docs:|ci-crate-consumer:|Traceback|Error:', line)]

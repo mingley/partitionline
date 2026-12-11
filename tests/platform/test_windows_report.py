@@ -2,6 +2,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     'windows_report', Path(__file__).resolve().parents[2] / 'scripts/report-windows.py')
@@ -21,6 +22,23 @@ def versions():
 
 
 class WindowsReportTest(unittest.TestCase):
+    def test_openssl_selection_survives_git_bash_path_shadowing(self):
+        directories = [str(Path.cwd() / d) for d in ('Git', 'broken', 'Program Files/OpenSSL')]
+
+        def locate(path):
+            return path + '.exe'
+
+        with (mock.patch.object(REPORT.os, 'get_exec_path', return_value=directories),
+              mock.patch.object(REPORT.shutil, 'which', side_effect=locate),
+              mock.patch.object(REPORT.BASE, 'command') as command):
+            command.side_effect = ['OpenSSL 4.0.0', OSError('broken'), 'OpenSSL 3.6.5']
+            self.assertEqual(REPORT.openssl_directory(), directories[-1])
+            command.assert_called_with(str(Path(directories[-1]) / 'openssl.exe'), 'version')
+            command.side_effect = None
+            command.return_value = 'LibreSSL 3.3.6'
+            with self.assertRaisesRegex(ValueError, 'OpenSSL 3'):
+                REPORT.openssl_directory()
+
     def test_valid_native_fixture_and_artifact_identity(self):
         data = versions()
         REPORT.validate_versions(data)

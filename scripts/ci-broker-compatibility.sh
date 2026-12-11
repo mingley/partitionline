@@ -36,13 +36,17 @@ cleanup() {
   if [[ "$result" -ne 0 ]]; then
     python3 - "$report" "$phase" "$result" <<'PY'
 from pathlib import Path
-import sys
+import re,sys
 root=Path(sys.argv[1]); details=[]
 names=('runtime.log','build.log','readiness.log','features.log','report-validation.log','broker.log')
+if sys.argv[2]=='broker-image-pull': names=('pull.log',)
 if sys.argv[2]=='required-live-verifiable-scenario': names=('verifiable-validation.log',)
 for name in names:
  path=root/name
- if path.is_file(): details.append(name+':\n'+path.read_text(encoding='utf-8',errors='replace')[-4000:])
+ if path.is_file():
+  text=path.read_text(encoding='utf-8',errors='replace')
+  if name=='pull.log': text=re.sub(r'https?://\S+', '<url>', text)
+  details.append(name+':\n'+text[-4000:])
 message=f'{sys.argv[2]} exited {sys.argv[3]}\n'+'\n'.join(details)
 message=message[-14000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
 print('::error title=Required broker compatibility::'+message)
@@ -54,6 +58,7 @@ trap cleanup EXIT
 rustc -Vv >"$report/rustc.log"
 cargo -V >"$report/cargo.log"
 if ! docker image inspect "$reference" >/dev/null 2>&1; then
+  phase=broker-image-pull
   docker pull "$reference" >"$report/pull.log" 2>&1
 fi
 phase=broker-start
