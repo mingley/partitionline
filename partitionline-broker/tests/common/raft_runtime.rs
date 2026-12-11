@@ -1299,6 +1299,62 @@ fn observer_failure_sample_checks_identity_and_bounds_output() -> TestResult {
     Ok(())
 }
 
+// Before adding the observer the only entries are the two known data writes
+// and empty barriers at the start of elected terms. Verify the installed
+// prefix through the precise checkpoint, excluding the later voter change.
+fn verify_observer_prefix(
+    prefix: &str,
+    expected: &[(u64, u64, u8); 2],
+    base_term: u64,
+    base: u64,
+) -> TestResult {
+    let mut records = prefix.split(';');
+    let mut term = 0;
+    let mut writes = 0;
+    for index in 1..=base {
+        let entry = records.next().ok_or("missing observer image entry")?;
+        let (raw_term, body) = entry.split_once(':').ok_or("malformed observer image")?;
+        let actual_term = raw_term.parse::<u64>()?;
+        if let Some(&(want_term, _, byte)) = expected.get(writes).filter(|e| e.1 == index) {
+            if actual_term != want_term
+                || actual_term != term
+                || body != format!("{index}:0:{}", hex(&vec![byte; 40 * 1024])?)
+            {
+                return Err(format!("observer data mismatch at index {index}").into());
+            }
+            writes += 1;
+        } else if actual_term > term && body == format!("{index}:1:") {
+            term = actual_term;
+        } else {
+            return Err(format!("unexpected observer image entry at index {index}").into());
+        }
+    }
+    if term != base_term || writes != expected.len() {
+        return Err("observer image term or data count mismatch".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn observer_image_allows_only_election_barriers_around_exact_writes() -> TestResult {
+    let first = hex(&vec![71_u8; 40 * 1024])?;
+    let second = hex(&vec![72_u8; 40 * 1024])?;
+    let expected = [(2, 2, 71), (2, 3, 72)];
+    let data = format!("2:1:1:;2:2:0:{first};2:3:0:{second}");
+    verify_observer_prefix(&data, &expected, 2, 3)?;
+    let elected = format!("{data};4:4:1:;4:5:2:ab");
+    verify_observer_prefix(&elected, &expected, 4, 4)?;
+    assert!(verify_observer_prefix(&data, &expected, 2, 2).is_err());
+    assert!(verify_observer_prefix(&data, &expected, 4, 4).is_err());
+    assert!(verify_observer_prefix(&elected, &expected, 3, 4).is_err());
+    let replaced = format!("2:1:1:;2:2:0:{first};2:3:0:{first};4:4:1:");
+    assert!(verify_observer_prefix(&replaced, &expected, 4, 4).is_err());
+    for bad in ["4:4:0:aa", "4:4:2:aa", "4:4:1:aa", "2:4:1:", "4:5:1:"] {
+        assert!(verify_observer_prefix(&format!("{data};{bad}"), &expected, 4, 4).is_err());
+    }
+    Ok(())
+}
+
 async fn observer_image_history(total: usize) -> TestResult {
     let genesis = total - 1;
     let observer = genesis;
@@ -1308,7 +1364,6 @@ async fn observer_image_history(total: usize) -> TestResult {
     // The observer route is configured but outside genesis. No ordinary peer
     // preparation is eligible before feature negotiation starts admission.
     assert_eq!(cluster.state(observer)?.3, 0);
-    let mut committed = 0;
     let mut expected = [(0_u64, 0_u64, 0_u8); 2];
     for (slot, byte) in [71u8, 72u8].into_iter().enumerate() {
         let answer = cluster
@@ -1320,18 +1375,21 @@ async fn observer_image_history(total: usize) -> TestResult {
             proposal_position_response(&answer),
         )?;
         expected[slot] = (term, index, byte);
-        committed = index;
         cluster
-            .commit("observer-prefix-on-genesis", committed, &voters)
+            .commit("observer-prefix-on-genesis", index, &voters)
             .await?;
     }
+    // An election can commit a barrier after the last data proposal. Bind
+    // the checkpoint and observer admission to the current committed leader.
+    let leader = cluster.leader(&[observer]).await?;
+    let (term, _, _, committed, _) = cluster.state(leader)?;
     let checkpoint = cluster.command(leader, "checkpoint 62").await?;
     let (base_term, base, image_bytes) = cluster.response(
         leader,
         "observer-prefix-checkpoint",
         image_response(&checkpoint),
     )?;
-    if image_bytes <= 64 * 1024 || base != committed {
+    if image_bytes <= 64 * 1024 || (base_term, base) != (term, committed) {
         let sample = match cluster.state(leader) {
             Ok((term, role, last, committed, prefix)) => format!(
                 "term={term} role={} last={last} committed={committed} {}",
@@ -1348,7 +1406,7 @@ async fn observer_image_history(total: usize) -> TestResult {
         );
     }
     assert!(image_bytes > 64 * 1024, "real transfer must exceed 64KiB");
-    assert_eq!(base, committed);
+    assert_eq!((base_term, base), (term, committed));
     assert_eq!(cluster.image_base(observer)?.1, 0);
     let added = cluster.command(leader, &format!("add {observer}")).await?;
     let (_, addition, _) = cluster
@@ -1359,12 +1417,13 @@ async fn observer_image_history(total: usize) -> TestResult {
         .commit("observer-addition-all", addition, &all)
         .await?;
     assert_eq!(
-        cluster.image_base(observer)?.1,
-        base,
+        cluster.image_base(observer)?,
+        (base_term, base),
         "catch-up must select a durable image, not merely append its prefix"
     );
     cluster.require_completed_image_frames(leader, observer)?;
     let prefix = cluster.state(observer)?.4;
+    verify_observer_prefix(&prefix, &expected, base_term, base)?;
     cluster.crash(observer).await?;
     cluster.spawn(observer)?;
     cluster.ready().await?;
@@ -1372,8 +1431,8 @@ async fn observer_image_history(total: usize) -> TestResult {
         .commit("observer-addition-reopen-all", addition, &all)
         .await?;
     assert_eq!(
-        cluster.image_base(observer)?.1,
-        base,
+        cluster.image_base(observer)?,
+        (base_term, base),
         "reopen must recover the selected generation"
     );
     assert_eq!(
