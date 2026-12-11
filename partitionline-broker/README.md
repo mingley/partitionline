@@ -45,6 +45,15 @@ port. `--sync-concurrency` limits simultaneous partition syncs per storage actor
 the actor shuts down. A single partition syncs on the actor. Each helper
 requests a 256 KiB stack, with up to three helpers at the default setting.
 
+The listener defaults to **64 partition stores** across the directory. A new
+partition consumes a store on its first write. For 128 stores add
+`--max-stores 128`. If two journals already exist and 128 more are needed,
+use `--max-stores 130 --max-index-entries 64527`. Repeat the flags on restart.
+The maximum is 1,024 stores at 8,192 index entries each. Each journal is
+limited to 1 GiB. The store count times the per-journal entry limit cannot
+exceed 8,388,608. Lowering the entry limit below an existing journal's entry
+count prevents recovery. Keep a stopped backup before changing these limits.
+
 For a Kafka backup, stop the listener and copy the entire data directory,
 including hidden entries. Run `operator snapshot-checksum --data DIR`
 before the copy. Keep its output separately. Before starting the restored

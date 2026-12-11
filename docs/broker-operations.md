@@ -101,12 +101,39 @@ The operator's admin journal uses entries of up to 8,192 bytes. The table
 above describes the configured assignment, directory, and feature limits.
 Serving capacity depends on separate listener and storage settings.
 
-The ordinary `operator serve` profile admits **64 partition stores across the
-data directory**. A topic can be created with more partitions than the
-remaining store budget. In a 128-partition test with two existing stores,
-Apache Kafka wrote all partitions. RF1 opened 62 additional journals and
-returned Kafka storage error 56 on a first write. The serving CLI exposes
-sync concurrency and Produce quotas. Its aggregate disk, index and partition
-store budgets use the embedded broker defaults. Size this profile by the
-number of partitions that will receive data, including existing journals.
-[Observed write error and stopped journal counts](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md#rf1-serving-capacity)
+The RF1 listener opens a partition journal on the first write. Count every
+journal in the data directory, including old topic IDs retained after deletion.
+Creating a topic does not reserve space. Once the store or journal limit is
+reached, a write can return Kafka error 56 (`KAFKA_STORAGE_ERROR`). Check the
+filesystem and descriptor limits as well as the configured budgets.
+
+| Serving profile | Flags to add to `operator serve` | Aggregate journal limit |
+| --- | --- | --- |
+| Default, 64 stores | None | 64 GiB |
+| 128 stores on a fresh directory | `--max-stores 128` | 128 GiB |
+| 128 new partitions and two existing journals | `--max-stores 130 --max-index-entries 64527` | 130 GiB |
+| 1,024 stores with shorter histories | `--max-stores 1024 --max-index-entries 8192` | 1 TiB |
+
+Each store has a 1 GiB file limit. `--max-stores` accepts 1 through 1,024.
+`--max-index-entries` bounds journal entries **per partition**. One entry can
+contain many Kafka records. Its default and maximum are 65,536. The product
+of both flags must be at most 8,388,608 entries because the broker charges
+64 bytes per entry against its 512 MiB index limit. The server rejects invalid
+combinations before opening the data directory and gives the allowed range.
+These limits do not reserve disk or bound total process memory.
+
+**Before increasing capacity**, make a [stopped backup](#back-up-and-verify-a-stopped-kafka-server).
+On Unix, allow two idle file descriptors per journal and headroom for sockets,
+catalog files and concurrent writes. Keep the flags in the service configuration
+and pass them again on restart. An undersized store count or a journal with
+more entries than the new cap prevents startup. Restore sufficient limits
+before retrying. The offline checksum command needs no capacity flags.
+
+From the broker crate directory, exercise the write boundary, forced restart,
+insufficient budget and checksum checks with
+
+```sh
+cargo test --locked --test operator_server rf1_store_budget_bounds_first_writes_and_preserves_recovery -- --exact
+```
+
+[Original 64-store failure and Apache control](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md#rf1-serving-capacity)

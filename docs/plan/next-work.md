@@ -40,25 +40,35 @@ replicas on Apache. The standalone RF1 operator still lacks group coordination.
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
 | Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
-| Next crate milestone | At `bc8f150c` the root release profile passed all 27 required jobs and its artifact check. Native macOS default and tracing passed the parallel-dial test, and default capabilities passed. The five-node broker test returned `NotLeader` on node 2 after a peer restart. | Keep 0.2.2 on hold pending qualification of the exact source and package, and registry authorization. Track broker failover separately. [Root CI](https://github.com/mingley/partitionline/actions/runs/48481312459) · [Broker failure](https://github.com/mingley/partitionline/actions/runs/48481312470/job/148929330807) · [Release checks](../RELEASE.md) |
+| Next crate milestone | At `f2d1335a` the [broker](https://github.com/mingley/partitionline/actions/runs/48864368535), [capabilities](https://github.com/mingley/partitionline/actions/runs/48864368541), feature matrix and cargo-deny passed. [Root CI](https://github.com/mingley/partitionline/actions/runs/48864368534) failed Windows OpenSSL selection, Apache 4.1.2 setup and macOS Admin responsiveness. | Keep 0.2.2 on hold. Check the latest exact candidate on native runners, validate the package profiles and confirm registry authorization. [Release checks](../RELEASE.md) |
 
-**Broker failover.** The [TCP history](../../partitionline-broker/tests/common/raft_runtime.rs)
-now checks the leader after both process exit and restart. It submits the
-delayed proposal once and verifies its term, index and payload on every voter. A local control that forced an election
-after restart reproduced the old refusal on three and five nodes. The all-feature suite also caught a stale leader
-between peer exit and the next command. Both revised
-histories verified the delayed write. One five-node run then timed out electing
-a leader during a second partition. Three repeats passed. Reproduce that
-sequence with the restarted peer elected first and trace quorum contact and
-commit progress before changing any deadline. The normal tests passed locally.
-This exercises the Raft test cluster. The standalone RF1 operator is single-node.
+**RF1 storage and recovery.** The [operator](../broker-operations.md#capacity)
+now exposes store count and per-journal index limits. Two existing journals
+left room for only 62 new ones under the default budget. Running with
+`--max-stores 130 --max-index-entries 64527` admitted all 128 new partitions.
+On Linux, confluent-kafka 2.16.2 with librdkafka 2.16.0 acknowledged 32,768
+records. After a forced exit, Apache Java 4.3.1 verified every new value and
+offset with CRC checks and both watermarks. Both previous records survived.
+At 1,024 stores and 8,192 entries per journal the same check covered 65,536
+records on a fresh directory. The stopped checksums matched across each
+read-only restart. Both runs used local debug binaries and manual assignment.
+Throughput and tails still need matched trials on Apache and RF1.
+[Original workload](../evidence/perf/consumer-drain-20261204/prepare_multipart.py) · [Process regression](../../partitionline-broker/tests/operator_server.rs)
 
-**Producer drain.** The 10 December comparison used the November client.
-On Linux the diagnostic pinned to `bc8f150c` passed all eight checks across
-both implementations, including 136 producer tests in each feature set.
-Review the eligible drain counts and paired results before proposing a runtime
-change. Verify delivery and p99 separately against real Kafka.
-[Producer commands, source pins and failure logs](../evidence/perf/producer-full-drain-20261103/hosted/README.md)
+**Broker failover.** The [TCP histories](../../partitionline-broker/tests/common/raft_runtime.rs)
+check leadership after process exit and restart. A forced election after two
+writes reproduced a checkpoint at index 4 with the second write at index 3.
+The updated test verifies the committed term and index, both 40 KiB values,
+empty election barriers and the observer's checkpoint after restart. The
+separate five-node timeout on a second partition remains open. Reproduce it
+with the restarted peer elected first and trace quorum contact and commit
+progress. The standalone RF1 operator remains single-node.
+
+**Producer drain.** The [refreshed diagnostic](https://github.com/mingley/partitionline/actions/runs/48864368553/job/150263516165)
+passed on the pinned `bc8f150c` client. Inspect the [raw trials and eligibility counts](https://github.com/mingley/partitionline/actions/runs/48864368553/artifacts/16564954801)
+before deciding on the allocation swap. The experiment uses a validating null
+broker. Verify delivery and p99 separately against real Kafka.
+[Commands, source pins and failure logs](../evidence/perf/producer-full-drain-20261103/hosted/README.md)
 
 The earlier sticky assignment candidate passed 2,358 of 2,359 no-default unit tests locally. Matching
 two million producer acknowledgements exceeded the 80 ms caller budget in
@@ -190,10 +200,9 @@ in a two-reader confirmation. The same confirmation gave 30.13× against
 concurrent 0.2.0. Each cell remains below 69× its preceding-main pin.
 On RF1 with a cap of eight the larger repeat gave 1.01× previous main
 (0.99–1.04×). Next, qualify multi-partition tails on a second host and exercise consumer
-groups, TLS and concurrent writers. The default RF1 operator reached its 64
-store limit while seeding 128 partitions. Give operators a validated storage
-budget and exercise first writes and restarts beyond 64 stores before extending
-that matrix.
+groups, TLS and concurrent writers. The [RF1 storage controls](../broker-operations.md#capacity)
+now cover the 128-partition setup. Repeat the timed client comparison with
+the larger history, keeping the original 32-partition baseline separate.
 [Verified client rates, p99, failures and reproduction](../evidence/perf/consumer-drain-20261204/README.md)
 
 **RF1 journal change.** At `ec3b0a04`, bounded reads verify each journal
