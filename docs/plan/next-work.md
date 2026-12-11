@@ -1,13 +1,13 @@
 # Next work
 
-Updated 10 December 2026. Use the latest stable Rust. The
+Updated 11 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
 The goal is the fastest fully featured, production-ready Kafka client **and**
 broker. Track client interoperability, broker recovery and comparative
-performance independently. Published client baseline: 0.2.0. The 0.2.1 tag pins `75986193`. Main
-prepares 0.2.2. Qualify each small crate update on its exact candidate.
+performance independently. The published client is 0.2.0. The 0.2.1 tag pins
+`75986193`. Main prepares 0.2.2. Qualify each small crate update on its exact candidate.
 
 ## The 69× performance goal
 
@@ -40,9 +40,27 @@ replicas on Apache. The standalone RF1 operator still lacks group coordination.
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
 | Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
-| Next crate milestone | The 0.2.2 dry run and four downstream feature profiles passed at `bad32522`. Hosted macOS Admin exceeded 80 ms and default capabilities reported an incomplete count. Both companions are unpublished. | Qualify the exact release commit, identify the failing capability suite, obtain native timing for decoder polls, timer wakeup and cancellation cleanup, and confirm registry authorization. [Release checks](../RELEASE.md) |
+| Next crate milestone | At `bc8f150c` the root release profile passed all 27 required jobs and its artifact check. Native macOS default and tracing passed the parallel-dial test, and default capabilities passed. The five-node broker test returned `NotLeader` on node 2 after a peer restart. | Keep 0.2.2 on hold pending qualification of the exact source and package, and registry authorization. Track broker failover separately. [Root CI](https://github.com/mingley/partitionline/actions/runs/48481312459) · [Broker failure](https://github.com/mingley/partitionline/actions/runs/48481312470/job/148929330807) · [Release checks](../RELEASE.md) |
 
-The candidate passed 2,358 of 2,359 no-default unit tests locally. Matching
+**Broker failover.** The [TCP history](../../partitionline-broker/tests/common/raft_runtime.rs)
+now checks the leader after both process exit and restart. It submits the
+delayed proposal once and verifies its term, index and payload on every voter. A local control that forced an election
+after restart reproduced the old refusal on three and five nodes. The all-feature suite also caught a stale leader
+between peer exit and the next command. Both revised
+histories verified the delayed write. One five-node run then timed out electing
+a leader during a second partition. Three repeats passed. Reproduce that
+sequence with the restarted peer elected first and trace quorum contact and
+commit progress before changing any deadline. The normal tests passed locally.
+This exercises the Raft test cluster. The standalone RF1 operator is single-node.
+
+**Producer drain.** The 10 December comparison used the November client.
+On Linux the diagnostic pinned to `bc8f150c` passed all eight checks across
+both implementations, including 136 producer tests in each feature set.
+Review the eligible drain counts and paired results before proposing a runtime
+change. Verify delivery and p99 separately against real Kafka.
+[Producer commands, source pins and failure logs](../evidence/perf/producer-full-drain-20261103/hosted/README.md)
+
+The earlier sticky assignment candidate passed 2,358 of 2,359 no-default unit tests locally. Matching
 two million producer acknowledgements exceeded the 80 ms caller budget in
 the full run and once in eight isolated preceding-client runs. The candidate
 passed all eight isolated producer checks and eight aborted-transaction Fetch

@@ -1427,6 +1427,9 @@ async fn fault_history(count: usize) -> TestResult {
     cluster.commit("fault-initial-all", index, &all).await?;
     let follower = (leader + 1) % count;
     cluster.crash(follower).await?;
+    // A minority exit can overlap a new term. The previous leader may
+    // already be a follower when the child process has finished exiting.
+    let leader = cluster.leader(&[follower]).await?;
     let answer = cluster
         .command(
             leader,
@@ -1453,17 +1456,45 @@ async fn fault_history(count: usize) -> TestResult {
     cluster
         .commit("fault-restarted-follower-all", after, &all)
         .await?;
-    // One delayed old response crosses its source RPC deadline and a reconnect.
-    // Actual proxy packets and owner ACKs distinguish forward attempts from receipts.
-    cluster.gate.delay[leader * count + follower].store(800, Ordering::Release);
+    // A caught-up peer can win an election during restart. Choose the route
+    // before issuing the command once, since a refusal can be ambiguous.
+    let previous_leader = leader;
+    let leader = cluster.leader(&[]).await?;
+    let delayed_peer = if leader == follower {
+        previous_leader
+    } else {
+        follower
+    };
+    let route = leader * count + delayed_peer;
+    let payload = hex(b"reordered-late-ack")?;
+    cluster.gate.delay[route].store(800, Ordering::Release);
     let answer = cluster
-        .command(leader, &format!("propose {}", hex(b"reordered-late-ack")?))
+        .command(leader, &format!("propose {payload}"))
         .await?;
-    let reordered =
-        cluster.proposal_position(leader, "fault-delayed-old-reply-proposal", &answer)?;
+    let (term, reordered) = cluster.response(
+        leader,
+        "fault-delayed-old-reply-proposal",
+        proposal_position_response(&answer),
+    )?;
     cluster
         .commit("fault-delayed-old-reply-all", reordered, &all)
         .await?;
+    assert_eq!(
+        cluster.gate.delay[route].load(Ordering::Acquire),
+        0,
+        "proxy saw no reply on route {leader} -> {delayed_peer}"
+    );
+    // A later leader's barrier at the same index can also produce equal prefixes.
+    let expected = format!("{term}:{reordered}:0:{payload}");
+    let slot = usize::try_from(reordered - 1)?;
+    for &id in &all {
+        let prefix = cluster.state(id)?.4;
+        assert_eq!(
+            prefix.split(';').nth(slot),
+            Some(expected.as_str()),
+            "node{id} committed a different record from leader {leader} at {term}/{reordered}"
+        );
+    }
     // Isolate the prior leader bidirectionally. Majority elects autonomously;
     // the isolated writer cannot gain a committed divergent prefix.
     for id in 0..count {
