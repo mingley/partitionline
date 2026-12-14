@@ -1331,7 +1331,7 @@ fn observer_failure_sample_checks_identity_and_bounds_output() -> TestResult {
 // prefix through the precise checkpoint, excluding the later voter change.
 fn verify_observer_prefix(
     prefix: &str,
-    expected: &[(u64, u64, u8); 2],
+    expected: &[(u64, u64, u8)],
     base_term: u64,
     base: u64,
 ) -> TestResult {
@@ -1368,6 +1368,9 @@ fn observer_image_allows_only_election_barriers_around_exact_writes() -> TestRes
     let second = hex(&vec![72_u8; 40 * 1024])?;
     let expected = [(2, 2, 71), (2, 3, 72)];
     let data = format!("2:1:1:;2:2:0:{first};2:3:0:{second}");
+    let displaced = format!("2:1:1:;2:2:0:{first};8:3:1:");
+    verify_observer_prefix(&displaced, &expected[..1], 2, 2)?;
+    assert!(verify_observer_prefix(&displaced, &expected, 8, 3).is_err());
     verify_observer_prefix(&data, &expected, 2, 3)?;
     let elected = format!("{data};4:4:1:;4:5:2:ab");
     verify_observer_prefix(&elected, &expected, 4, 4)?;
@@ -1405,6 +1408,13 @@ async fn observer_image_history(total: usize) -> TestResult {
         cluster
             .commit("observer-prefix-on-genesis", index, &voters)
             .await?;
+        // A proposal position is local. A later term can commit a barrier
+        // at that index, even when every voter reports the same prefix.
+        for &id in &voters {
+            let prefix = cluster.state(id)?.4;
+            verify_observer_prefix(&prefix, &expected[..=slot], term, index)
+                .map_err(|error| format!("genesis voter {id} proposal {term}/{index}: {error}"))?;
+        }
     }
     // An election can commit a barrier after the last data proposal. Bind
     // the checkpoint and observer admission to the current committed leader.

@@ -1,6 +1,6 @@
 # Next work
 
-Updated 11 December 2026. Use the latest stable Rust. The
+Updated 14 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
@@ -40,7 +40,7 @@ replicas on Apache. The standalone RF1 operator still lacks group coordination.
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
 | Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
-| Next crate milestone | At `be29160d` the [Apache 4.1.2 run](https://github.com/mingley/partitionline/actions/runs/48870543516/job/150285517148) passed after the previous setup failure. The [three-node broker test](https://github.com/mingley/partitionline/actions/runs/48870543004/job/150285513749) lost its first leader before submission. | Keep 0.2.2 on hold. Require the native client, full broker and package checks on the exact candidate. Preserve the macOS 80 ms Admin deadline and confirm registry authorization. [Release checks](../RELEASE.md) |
+| Next crate milestone | At `f90a1737` [client CI](https://github.com/mingley/partitionline/actions/runs/48874509224) passed, including native Windows, macOS, Cargo Deny and Apache 4.1.2, 4.2.1 and 4.3.1. Two five-node [broker histories](https://github.com/mingley/partitionline/actions/runs/48874509148/job/150299547966) failed. | Keep 0.2.2 on hold. Resolve both histories below and qualify the exact candidate before publishing. [Release checks](../RELEASE.md) |
 
 **Producer retry latency.** The [immediate-flush adapter](../../tests/conformance/librdkafka/README.md#check-producer-retries-against-the-rf1-broker)
 exposed a second 10-second linger after the first connection closed. A local
@@ -65,6 +65,27 @@ records on a fresh directory. The stopped checksums matched across each
 read-only restart. Both runs used local debug binaries and manual assignment.
 Throughput and tails still need matched trials on Apache and RF1.
 [Original workload](../evidence/perf/consumer-drain-20261204/prepare_multipart.py) · [Process regression](../../partitionline-broker/tests/operator_server.rs)
+
+**Five-node failures on `f90a1737`.** The three-node fault history passed.
+Run both timing-sensitive histories serially with
+`cargo test --locked --manifest-path partitionline-broker/Cargo.toml --test raft_runtime actual_five -- --test-threads=1 --nocapture`.
+
+- After the partition, node 2 rejected the majority proposal with
+  `NotLeader`. The diagnostic sampled node 0 as leader in term 5. Trace the
+  surviving voters' terms between selection and submission. Preserve the
+  single write and the existing election deadline.
+- The observer checkpoint contained 41,469 bytes. Index 3 held a term 8
+  election barrier where the fixture expected its second 40 KiB data
+  proposal from term 2. Matching committed indexes across voters can miss
+  that substitution. The fixture now checks the term, index, entry kind
+  and payload on every initial voter after each commit wait. The new
+  negative case rejects the term 8 barrier before checkpointing. Keep
+  the image requirement above 64 KiB. A [local proposal position](../../partitionline-broker/src/raft/runtime.rs)
+  alone cannot establish that a committed write was lost.
+
+The 13 default-feature integration tests passed locally on Linux with
+Rust 1.100.1. This strengthens the test only. Capture the election and
+commit sequence on a failing run before changing replication behavior.
 
 **Broker failover.** The [TCP histories](../../partitionline-broker/tests/common/raft_runtime.rs)
 check leadership after process exit and restart. Forcing a change between
