@@ -316,6 +316,85 @@ fn checksum(data: &Path, expected: Option<&str>) -> std::process::Output {
     command.output().unwrap()
 }
 
+fn create_topics_reply(results: &[(&str, i16)], detail: &str) -> Vec<u8> {
+    let mut expected = vec![0, 0, 0, 77, 0, 0, 0, 0]; // correlation and throttle
+    expected.extend_from_slice(&(results.len() as i32).to_be_bytes());
+    for &(name, code) in results {
+        expected.extend_from_slice(&(name.len() as i16).to_be_bytes());
+        expected.extend_from_slice(name.as_bytes());
+        expected.extend_from_slice(&code.to_be_bytes());
+        let message = match code {
+            0 => {
+                expected.extend_from_slice(&(-1i16).to_be_bytes());
+                continue;
+            }
+            17 | 44 => detail,
+            36 => "Topic already exists.",
+            37 => "Number of partitions was set to an invalid non-positive value.",
+            42 if name == "__cluster_metadata" => {
+                "Creation of internal topic __cluster_metadata is prohibited."
+            }
+            42 => "Duplicate topic name.",
+            _ => unreachable!(),
+        };
+        expected.extend_from_slice(&(message.len() as i16).to_be_bytes());
+        expected.extend_from_slice(message.as_bytes());
+    }
+    expected
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test owns no async executor"
+)]
+fn rf1_create_topics_only_successful_siblings_reserve_names() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-siblings-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    drop(held);
+    let process = start(&data, port);
+    let catalog = data.join("catalog.journal");
+    let empty = fs::read(&catalog).unwrap();
+    let mixed = [("a.b", 0, 0), ("a_b", 1, 0)];
+    let valid = [("c.d", 1, 0), ("c_d", 1, 0)];
+    let collision = "Topic name collides with an existing topic.";
+    let check = |version, validate, topics: &[(&str, i32, i32); 2], codes: [i16; 2]| {
+        let results = [(topics[0].0, codes[0]), (topics[1].0, codes[1])];
+        assert_eq!(
+            exchange(port, &create_topics(version, validate, topics)),
+            create_topics_reply(&results, collision),
+            "CreateTopics v{version} validate_only={validate} topics={topics:?}"
+        );
+    };
+    for version in 2..=4 {
+        check(version, true, &mixed, [37, 0]);
+        check(version, true, &valid, [0, 17]);
+    }
+    assert_eq!(fs::read(&catalog).unwrap(), empty);
+    check(4, false, &mixed, [37, 0]);
+    check(4, false, &valid, [0, 17]);
+    stop(process);
+
+    // Only a_b and c.d survived. Retrying must leave the catalog unchanged.
+    let persisted = fs::read(&catalog).unwrap();
+    let process = start(&data, port);
+    for version in 2..=4 {
+        check(version, false, &mixed, [17, 36]);
+        check(version, false, &valid, [36, 17]);
+    }
+    stop(process);
+    assert_eq!(fs::read(catalog).unwrap(), persisted);
+    fs::remove_dir_all(data).unwrap();
+}
+
 #[test]
 #[allow(
     clippy::disallowed_methods,
@@ -337,32 +416,10 @@ fn rf1_create_topics_checks_the_partition_limit_before_any_mutation() {
     let catalog = data.join("catalog.journal");
     let empty = fs::read(&catalog).unwrap();
     let check =
-        |version, validate, topics: &[(&str, i32, i32)], results: &[(&str, i16)], policy: &str| {
-            let mut expected = vec![0, 0, 0, 77, 0, 0, 0, 0]; // correlation and throttle
-            expected.extend_from_slice(&(results.len() as i32).to_be_bytes());
-            for &(name, code) in results {
-                expected.extend_from_slice(&(name.len() as i16).to_be_bytes());
-                expected.extend_from_slice(name.as_bytes());
-                expected.extend_from_slice(&code.to_be_bytes());
-                let message = match code {
-                    0 => {
-                        expected.extend_from_slice(&(-1i16).to_be_bytes());
-                        continue;
-                    }
-                    42 if name == "__cluster_metadata" => {
-                        "Creation of internal topic __cluster_metadata is prohibited."
-                    }
-                    42 => "Duplicate topic name.",
-                    17 => "Invalid topic name.",
-                    44 => policy,
-                    _ => unreachable!(),
-                };
-                expected.extend_from_slice(&(message.len() as i16).to_be_bytes());
-                expected.extend_from_slice(message.as_bytes());
-            }
+        |version, validate, topics: &[(&str, i32, i32)], results: &[(&str, i16)], detail: &str| {
             assert_eq!(
                 exchange(port, &create_topics(version, validate, topics)),
-                expected,
+                create_topics_reply(results, detail),
                 "CreateTopics v{version} validate_only={validate} topics={topics:?}"
             );
         };
@@ -417,7 +474,7 @@ fn rf1_create_topics_checks_the_partition_limit_before_any_mutation() {
         true,
         &[("alpha", 9999, 0), ("bad name", 1, 0)],
         &[("alpha", 0), ("bad name", 17)],
-        "",
+        "Invalid topic name.",
     );
     stop(process);
     assert_eq!(fs::read(catalog).unwrap(), empty);

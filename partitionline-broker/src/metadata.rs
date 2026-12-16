@@ -2920,7 +2920,8 @@ fn create(
                 },
             }
         };
-        if let Some(key) = folded {
+        // A rejected topic cannot reserve a name against a later sibling.
+        if let Some(key) = folded.filter(|_| error.code == 0) {
             let _ = folded_names.insert(key);
         }
         results.push((topic.name, error));
