@@ -70,6 +70,19 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 5.11 to 15.51 ms, with 8.25 ms on a repeat of the same experimental binary.
 [Patch, checks and measurements](../evidence/perf/fetch-reserve-20261216/README.md)
 
+### 16 December follow-up measurements
+
+- [Client Admin offset listings](../evidence/perf/admin-offset-batch-20261216/README.md) used four groups
+  with 16 offsets each. At 100 calls/s the candidate p50 was 74–77% of
+  Java's. The p99 ratios were 5.00 and 0.61 across placements. Both miss
+  the 0.50 target. The two serial throughput intervals against Java start
+  at 1.89× and 1.85×. Measure capacity under a shared p99 limit next.
+- [Broker Fetch v6](../evidence/perf/rf1-fetch-connection-20261216/README.md) measured 13,716 scans through
+  `operator serve` against the previous RF1 implementation. Inlining
+  reduced warm median time. First scans were inconclusive and the 1 MiB
+  p99 rose on one placement. Keep this separate from Apache comparisons
+  and the application readback goal.
+
 ## Progress against historical baselines
 
 The [69× engineering goal](next-work.md#the-69-performance-goal) tracks gains

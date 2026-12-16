@@ -9,6 +9,15 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Multi-group Admin offset listings now reuse live connections with
+  OffsetFetch v10. Each call still resolves current topic IDs and group
+  coordinators. A split batch releases the cached remote connection so it
+  can reach the other brokers.
+  [Four-group benchmark and routing tests](https://github.com/mingley/partitionline/blob/8e8d9abf62e831562ab3a927e9e096b40eb27e81/docs/evidence/perf/admin-offset-batch-20261216/README.md)
+- The experimental RF1 broker inlines two per-entry checks when serving
+  Fetch. Warm reads improved on the tested histories. First reads were
+  inconclusive and one 1 MiB p99 increased.
+  [Fetch timings and controls](https://github.com/mingley/partitionline/blob/8e8d9abf62e831562ab3a927e9e096b40eb27e81/docs/evidence/perf/rf1-fetch-connection-20261216/README.md)
 - The source checkout now locks `getrandom` 0.4.4 consistently across the
   client, broker, schema companion, benchmarks, fuzz and interoperability
   projects. The public API and minimum Rust version are unchanged.
