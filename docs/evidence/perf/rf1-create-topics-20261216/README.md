@@ -6,6 +6,52 @@ Both ran on Linux x86-64 over loopback PLAINTEXT with broker ID 7 and
 one default partition. These checks cover API 19 and ordinary RF1 topics
 without config overrides. They measure correctness only.
 
+## When one topic fails validation
+
+A failed name used to block a later topic in the same request when their
+names differed only by a period and an underscore. For example, create
+`a.b` with zero partitions followed by `a_b` with one partition. Both
+request one replica. Check each result before retrying.
+
+| Operation | RF1 `43dc478e` | RF1 `fc2ab7e5` and Apache Kafka 4.4.0 |
+| --- | --- | --- |
+| Validate only | 37, 17 | 37, 0 |
+| Create | 37, 17 | 37, 0 |
+| Retry creation | 37, 17 | 17, 36 |
+
+Error 37 rejects the partition count. The valid topic can now succeed.
+On retry, `a.b` conflicts with the persisted name (17) and `a_b` already
+exists (36). RF1 still prevents two valid siblings from reserving the
+same normalized name. The [operator test](../../../../partitionline-broker/tests/operator_server.rs)
+checks that local rule, restarts after creation and compares the catalog
+journal before and after retries.
+
+The [Rust Admin probe](siblings.rs) verified those codes against fresh
+local servers. [Nine additional calls per server](siblings.json) used
+distinct name pairs for each wire version. Six validation and creation
+frames matched Apache byte for byte after the fix. The three retry
+responses have the same per-topic codes but different text. Apache
+names the conflicting topics. RF1 gives a generic description. The
+probe used the release client and original release server from
+`43dc478e` and a debug build of the fixed server. It measures no timing.
+
+From the repository root, `python3 -B docs/evidence/perf/rf1-create-topics-20261216/siblings.py`
+checks the saved responses offline. For a fresh comparison, set `K` to the
+Apache Kafka 4.4.0 distribution, then run these Bash commands.
+
+```sh
+here=docs/evidence/perf/rf1-create-topics-20261216
+out=$(mktemp -d)
+git archive 43dc478ea6f340085d5d2823879e6ab0a1a57973 Cargo.toml Cargo.lock clippy.toml README.md src examples partitionline-broker | tar xf - -C "$out"
+cp "$here/siblings.rs" "$out/examples/"
+CARGO_TARGET_DIR="$out/c" cargo build --locked --release --manifest-path "$out/Cargo.toml" --example siblings
+CARGO_TARGET_DIR="$out/b" cargo build --locked --release --manifest-path "$out/partitionline-broker/Cargo.toml" --bin operator
+mkdir "$out/fixed"
+git archive fc2ab7e5ca064fbd970ac44c8ce697afa14e503d partitionline-broker | tar xf - -C "$out/fixed"
+CARGO_TARGET_DIR="$out/a" cargo build --locked --manifest-path "$out/fixed/partitionline-broker/Cargo.toml" --bin operator
+K="$K" python3 -B "$here/siblings.py" "$out/b/release/operator" "$out/a/debug/operator" "$out/c/release/examples/siblings"
+```
+
 ## How to size a batch
 
 Kafka has two limits. First, the
