@@ -1,0 +1,318 @@
+{
+  "processes": 40,
+  "bodies": 192,
+  "cells": [
+    {
+      "version": 9,
+      "assignors": [
+        "range"
+      ],
+      "partitions": 257,
+      "bodies_per_process": 5,
+      "framed_sha256": "f16bde1f260653e6d02e38a0a12cc19264ccb98537e1de577e7bec0d2c2e0418",
+      "predicted_calls": 16,
+      "predicted_bytes": 3517,
+      "median_saved_calls": 16.0,
+      "median_saved_bytes": 3517.0,
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "old",
+          "malloc_old": 17021,
+          "malloc_new": 17005,
+          "saved_calls": 16,
+          "requested_old": 2515406,
+          "requested_new": 2511889,
+          "saved_bytes": 3517,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 2,
+          "first": "new",
+          "malloc_old": 17021,
+          "malloc_new": 17005,
+          "saved_calls": 16,
+          "requested_old": 2515406,
+          "requested_new": 2511889,
+          "saved_bytes": 3517,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 3,
+          "first": "old",
+          "malloc_old": 17021,
+          "malloc_new": 17005,
+          "saved_calls": 16,
+          "requested_old": 2515406,
+          "requested_new": 2511889,
+          "saved_bytes": 3517,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 4,
+          "first": "new",
+          "malloc_old": 17021,
+          "malloc_new": 17005,
+          "saved_calls": 16,
+          "requested_old": 2515406,
+          "requested_new": 2511889,
+          "saved_bytes": 3517,
+          "residual_histogram": {}
+        }
+      ]
+    },
+    {
+      "version": 9,
+      "assignors": [
+        "range",
+        "roundrobin"
+      ],
+      "partitions": 257,
+      "bodies_per_process": 5,
+      "framed_sha256": "0585e2febab408b7600a54b2bc41d55c54d97c98a7e7558370c548effb801c0a",
+      "predicted_calls": 24,
+      "predicted_bytes": 7054,
+      "median_saved_calls": 24.0,
+      "median_saved_bytes": 7054.0,
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "old",
+          "malloc_old": 17055,
+          "malloc_new": 17031,
+          "saved_calls": 24,
+          "requested_old": 2532693,
+          "requested_new": 2525639,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 2,
+          "first": "new",
+          "malloc_old": 17055,
+          "malloc_new": 17031,
+          "saved_calls": 24,
+          "requested_old": 2532693,
+          "requested_new": 2525639,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 3,
+          "first": "old",
+          "malloc_old": 17055,
+          "malloc_new": 17031,
+          "saved_calls": 24,
+          "requested_old": 2532693,
+          "requested_new": 2525639,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 4,
+          "first": "new",
+          "malloc_old": 17055,
+          "malloc_new": 17031,
+          "saved_calls": 24,
+          "requested_old": 2532693,
+          "requested_new": 2525639,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        }
+      ]
+    },
+    {
+      "version": 9,
+      "assignors": [
+        "range",
+        "roundrobin",
+        "cooperative-sticky"
+      ],
+      "partitions": 257,
+      "bodies_per_process": 5,
+      "framed_sha256": "b701468c4699f350d9571b8d7ea0d398065f7110f3901776e74175a5df159b19",
+      "predicted_calls": 32,
+      "predicted_bytes": 10623,
+      "median_saved_calls": 32.0,
+      "median_saved_bytes": 10623.0,
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "old",
+          "malloc_old": 17089,
+          "malloc_new": 17057,
+          "saved_calls": 32,
+          "requested_old": 2550140,
+          "requested_new": 2539517,
+          "saved_bytes": 10623,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 2,
+          "first": "new",
+          "malloc_old": 17089,
+          "malloc_new": 17057,
+          "saved_calls": 32,
+          "requested_old": 2550140,
+          "requested_new": 2539517,
+          "saved_bytes": 10623,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 3,
+          "first": "old",
+          "malloc_old": 17089,
+          "malloc_new": 17057,
+          "saved_calls": 32,
+          "requested_old": 2550140,
+          "requested_new": 2539517,
+          "saved_bytes": 10623,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 4,
+          "first": "new",
+          "malloc_old": 17089,
+          "malloc_new": 17057,
+          "saved_calls": 32,
+          "requested_old": 2550140,
+          "requested_new": 2539517,
+          "saved_bytes": 10623,
+          "residual_histogram": {}
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "assignors": [
+        "range",
+        "roundrobin"
+      ],
+      "partitions": 257,
+      "bodies_per_process": 4,
+      "framed_sha256": "7f584badd29eaf5dc170a5ddd17072282b19fc44b8d3501c15c57b010d97dd25",
+      "predicted_calls": 24,
+      "predicted_bytes": 7054,
+      "median_saved_calls": 24.0,
+      "median_saved_bytes": 7054.0,
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "old",
+          "malloc_old": 17013,
+          "malloc_new": 16989,
+          "saved_calls": 24,
+          "requested_old": 2528040,
+          "requested_new": 2520986,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 2,
+          "first": "new",
+          "malloc_old": 17013,
+          "malloc_new": 16989,
+          "saved_calls": 24,
+          "requested_old": 2528040,
+          "requested_new": 2520986,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 3,
+          "first": "old",
+          "malloc_old": 17013,
+          "malloc_new": 16989,
+          "saved_calls": 24,
+          "requested_old": 2528040,
+          "requested_new": 2520986,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 4,
+          "first": "new",
+          "malloc_old": 17013,
+          "malloc_new": 16989,
+          "saved_calls": 24,
+          "requested_old": 2528040,
+          "requested_new": 2520986,
+          "saved_bytes": 7054,
+          "residual_histogram": {}
+        }
+      ]
+    },
+    {
+      "version": 9,
+      "assignors": [
+        "range",
+        "roundrobin"
+      ],
+      "partitions": 2049,
+      "bodies_per_process": 5,
+      "framed_sha256": "7b420d63582b2f9f5933d36a113c98ae79bcbc071b07dbc4c8228078e456ac43",
+      "predicted_calls": 24,
+      "predicted_bytes": 50062,
+      "median_saved_calls": 24.0,
+      "median_saved_bytes": 50062.0,
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "old",
+          "malloc_old": 122979,
+          "malloc_new": 122945,
+          "saved_calls": 34,
+          "requested_old": 17154861,
+          "requested_new": 17104709,
+          "saved_bytes": 50152,
+          "residual_histogram": {
+            "3": 2,
+            "5": 2,
+            "8": 2,
+            "13": 2,
+            "16": 2
+          }
+        },
+        {
+          "pair": 2,
+          "first": "new",
+          "malloc_old": 122969,
+          "malloc_new": 122945,
+          "saved_calls": 24,
+          "requested_old": 17154771,
+          "requested_new": 17104709,
+          "saved_bytes": 50062,
+          "residual_histogram": {}
+        },
+        {
+          "pair": 3,
+          "first": "old",
+          "malloc_old": 122969,
+          "malloc_new": 122950,
+          "saved_calls": 19,
+          "requested_old": 17154771,
+          "requested_new": 17104754,
+          "saved_bytes": 50017,
+          "residual_histogram": {
+            "3": -1,
+            "5": -1,
+            "8": -1,
+            "13": -1,
+            "16": -1
+          }
+        },
+        {
+          "pair": 4,
+          "first": "new",
+          "malloc_old": 122969,
+          "malloc_new": 122945,
+          "saved_calls": 24,
+          "requested_old": 17154771,
+          "requested_new": 17104709,
+          "saved_bytes": 50062,
+          "residual_histogram": {}
+        }
+      ]
+    }
+  ]
+}

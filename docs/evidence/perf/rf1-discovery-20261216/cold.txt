@@ -1,0 +1,14 @@
+ApiVersionsRequest 22d9d577e79f6088f3cc3a23f88bf7536021473f7ebbc1ccfe7ddd14035df18d
+ApiVersionsResponse ddd7e266763919dd68dbd900b6f8521bc5316cf2ea3ffefeeee99d3f91d68428
+1 after 127.0.0.1:47727
+verified cluster, topic, ack and assigned read at offset 0
+exit 0 verified Rust classic group generation 1 -> 2, committed offset 1 and leave
+2 before 127.0.0.1:57679
+verified cluster, topic, ack and assigned read at offset 0
+exit 1 Error: Broker { code: 16, message: "JoinGroup" }
+3 before 127.0.0.1:53121
+verified cluster, topic, ack and assigned read at offset 0
+exit 1 Error: Broker { code: 16, message: "JoinGroup" }
+4 after 127.0.0.1:58607
+verified cluster, topic, ack and assigned read at offset 0
+exit 0 verified Rust classic group generation 1 -> 2, committed offset 1 and leave

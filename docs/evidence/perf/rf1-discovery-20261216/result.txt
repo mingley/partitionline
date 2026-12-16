@@ -1,0 +1,41 @@
+ApiVersionsRequest 22d9d577e79f6088f3cc3a23f88bf7536021473f7ebbc1ccfe7ddd14035df18d
+ApiVersionsResponse ddd7e266763919dd68dbd900b6f8521bc5316cf2ea3ffefeeee99d3f91d68428
+before 127.0.0.1:55115
+bootstrap id=-124199 v5->v0 error=35 keys=8 range=0-4
+unsupported id=-124198 v6->v0 error=35 keys=8 range=0-4
+retry id=-124197 v4->v4 error=0 keys=8 range=0-4
+verified cluster, topic, ack and assigned read at offset 0
+before 12 ApiVersions requests verified
+after 127.0.0.1:50033
+bootstrap id=-124199 v5->v5 error=0 keys=8 range=0-5
+exact id=-124198 v5->v5 error=0 keys=8 range=0-5
+tagged id=-124197 v5->v5 error=0 keys=8 range=0-5
+cluster-only id=-124196 v5->v5 error=42 keys=0 range=-
+node-only id=-124195 v5->v5 error=42 keys=0 range=-
+wrong-cluster id=-124194 v5->v5 error=129 keys=0 range=-
+wrong-node id=-124193 v5->v5 error=129 keys=0 range=-
+negative-node id=-124192 v5->v5 error=129 keys=0 range=-
+empty-cluster id=-124191 v5->v5 error=129 keys=0 range=-
+bad-name id=-124190 v5->v5 error=42 keys=0 range=-
+bad-version-first id=-124189 v5->v5 error=42 keys=0 range=-
+unsupported id=-124188 v6->v0 error=35 keys=1 range=0-5
+retry id=-124187 v4->v4 error=0 keys=8 range=0-5
+verified cluster, topic, ack and assigned read at offset 0
+after 6 ApiVersions requests verified
+apache 127.0.0.1:55371
+bootstrap id=-124199 v5->v5 error=0 keys=77 range=0-5
+exact id=-124198 v5->v5 error=0 keys=77 range=0-5
+tagged id=-124197 v5->v5 error=0 keys=77 range=0-5
+cluster-only id=-124196 v5->v5 error=42 keys=0 range=-
+node-only id=-124195 v5->v5 error=42 keys=0 range=-
+wrong-cluster id=-124194 v5->v5 error=129 keys=0 range=-
+wrong-node id=-124193 v5->v5 error=129 keys=0 range=-
+negative-node id=-124192 v5->v5 error=129 keys=0 range=-
+empty-cluster id=-124191 v5->v5 error=129 keys=0 range=-
+bad-name id=-124190 v5->v5 error=42 keys=0 range=-
+bad-version-first id=-124189 v5->v5 error=42 keys=0 range=-
+unsupported id=-124188 v6->v0 error=35 keys=1 range=0-5
+retry id=-124187 v4->v4 error=0 keys=77 range=0-5
+verified cluster, topic, ack and assigned read at offset 0
+apache 6 ApiVersions requests verified
+verified Rust classic group generation 1 -> 2, committed offset 1 and leave

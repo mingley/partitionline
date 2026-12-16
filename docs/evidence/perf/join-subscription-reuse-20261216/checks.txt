@@ -1,0 +1,39 @@
+8c487a89436d2c387ccde9692fa0647fd927891a9c38410c3210ac33ab4bfbae  old
+a5f3b3d74606ff9250031e44983f62ae29908c47173c7b63fb0250b350b075b2  new
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+cc (Debian 14.2.0-19) 14.2.0
+45f3c2a39a62ef72eb019429017b68d9d2256fedd8f8c8f7f927209e98b06b20  base.rs
+870de59c501b84ccf71063afafa7f14d0fcf93410fa29a719094923b41f5380f  src/group.rs
+f530033e6dd35dd32cd0ca14c5104f610f50db0d34b569b66195fd4edacef32a  Cargo.lock
+0e4d79e01c4807905e00107a4b7a68db662f1e5bace3a6aab6462348b7f7f3dd  tests/common/mod.rs
+    Finished `test` profile [unoptimized] target(s) in 28.62s
+     Running tests/client_api.rs (target/debug/build/partitionline/d9c53de5b8aa86a3/out/client_api-d9c53de5b8aa86a3)
+
+running 6 tests
+test auto_commit_on_poll_then_rejoin ... ok
+test classic_group_join_topics_fetches_both ... ok
+test classic_group_mixed_subscriptions_stay_on_own_topics ... ok
+test classic_join_sends_group_instance_id ... ok
+test enforce_rebalance_rejoins_on_next_poll ... ok
+test join_empty_group_id_and_assignors_match_java ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 112 filtered out; finished in 0.50s
+
+     Running tests/full_surface.rs (target/debug/build/partitionline/1e73f55adcca31ee/out/full_surface-1e73f55adcca31ee)
+
+running 3 tests
+test consumer_group_join_fetch_commit ... ok
+test join_group_negotiates_below_v9_when_broker_caps ... ok
+test join_with_assignors_sends_protocols_of_n ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 335 filtered out; finished in 0.10s
+
+    Checking partitionline v0.2.2 (ARCHIVE)
+    Finished `dev` profile [unoptimized] target(s) in 31.51s

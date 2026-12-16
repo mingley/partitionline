@@ -1,0 +1,3 @@
+set -eu
+source ./env
+taskset -c 0,1 cargo test --locked --offline --test full_surface --test client_api -- --exact consumer_group_join_fetch_commit join_with_assignors_sends_protocols_of_n join_group_negotiates_below_v9_when_broker_caps classic_join_sends_group_instance_id enforce_rebalance_rejoins_on_next_poll join_empty_group_id_and_assignors_match_java classic_group_join_topics_fetches_both classic_group_mixed_subscriptions_stay_on_own_topics auto_commit_on_poll_then_rejoin
