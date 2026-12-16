@@ -984,3 +984,76 @@ async fn close_finishes_control_tasks_before_returning() {
         "close returned while a control task was still alive"
     );
 }
+
+/// Once close has taken ownership of control handles, cancellation must
+/// not strand the remaining tasks outside the producer's registry.
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_close_does_not_detach_control_tasks() {
+    use std::future::{poll_fn, Future};
+    use std::task::Poll;
+
+    let mock = common::Mock::start().await;
+    let producer = Producer::new(ProducerConfig::bootstrap([mock.addr.clone()]))
+        .await
+        .unwrap();
+    let observer = producer.clone();
+    let tasks = producer.test_control_tasks();
+    assert_eq!(tasks.len(), 3);
+
+    let mut close = Box::pin(producer.close());
+    poll_fn(|cx| {
+        let result = close.as_mut().poll(cx);
+        if observer.test_control_tasks().is_empty() {
+            Poll::Ready(())
+        } else {
+            assert!(result.is_pending());
+            Poll::Pending
+        }
+    })
+    .await;
+    drop(close);
+    for _ in 0..32 {
+        tokio::task::yield_now().await;
+    }
+    assert!(tasks.iter().all(|task| task.is_finished()));
+    drop(observer);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn close_releases_all_warm_worker_sockets() {
+    for timed in [false, true] {
+        let mock = common::Mock::start().await;
+        mock.set_topic_partitions("t", 3);
+        let producer = Producer::new(
+            ProducerConfig::bootstrap([mock.addr.clone()])
+                .connections(3)
+                .linger(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        for partition in 0..3 {
+            let ack = producer
+                .send(
+                    ProduceRecord::to("t")
+                        .partition(partition)
+                        .value(&b"warm"[..]),
+                )
+                .await
+                .unwrap();
+            assert_eq!((ack.partition, ack.offset), (partition, 0));
+        }
+        let tasks = producer.test_worker_tasks();
+        assert_eq!(tasks.len(), 3);
+        assert_eq!(mock.open_conns(), 4);
+        if timed {
+            producer
+                .close_timeout(Duration::from_secs(5))
+                .await
+                .unwrap();
+        } else {
+            producer.close().await.unwrap();
+        }
+        assert!(tasks.iter().all(|task| task.is_finished()));
+        assert_eq!(mock.open_conns(), 0);
+    }
+}

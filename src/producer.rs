@@ -1335,27 +1335,35 @@ impl<T> std::future::Future for AbortOnDrop<T> {
     }
 }
 
-/// Let an aborted task reach its next await before close returns.
-///
-/// Abort only schedules cancellation. On a current-thread runtime the task
-/// stays alive until this caller yields. Broker waits stop at `deadline`.
-/// A few extra turns let a task already at an await notice the abort, and
-/// let the idle watch drop the broker socket after that task finishes.
-async fn wait_until_finished(handle: &tokio::task::JoinHandle<()>, deadline: Option<Instant>) {
-    let mut turns = 0u32;
-    while !handle.is_finished() {
-        let deadline_open = deadline.is_none_or(|deadline| Instant::now() < deadline);
-        if !deadline_open && turns >= 8 {
-            break;
-        }
-        if turns >= 64 {
-            break;
-        }
-        turns = turns.saturating_add(1);
-        tokio::task::yield_now().await;
+/// Signal every task in a shutdown phase before yielding. Dropping the
+/// close future during a wait must not detach the remaining tasks after
+/// their handles have been removed from the producer.
+async fn abort_and_wait<'a>(
+    tasks: impl Iterator<Item = &'a tokio::task::JoinHandle<()>> + Clone,
+    deadline: Option<Instant>,
+) {
+    let mut any = false;
+    for task in tasks.clone() {
+        task.abort();
+        any = true;
     }
-    // The abort drops the broker socket when the task is polled. The idle
-    // watch then has to run before that broker sees the close.
+    if !any {
+        return;
+    }
+    // Abort schedules cancellation. Preserve each task's bounded chance
+    // to finish, including on a current-thread runtime after the deadline.
+    for task in tasks {
+        let mut turns = 0u32;
+        while !task.is_finished() {
+            let deadline_open = deadline.is_none_or(|deadline| Instant::now() < deadline);
+            if (!deadline_open && turns >= 8) || turns >= 64 {
+                break;
+            }
+            turns = turns.saturating_add(1);
+            tokio::task::yield_now().await;
+        }
+    }
+    // Idle socket watchers for the entire phase can run in the same turn.
     crate::net::settle_closed_socket().await;
 }
 
@@ -4274,17 +4282,15 @@ impl Producer {
     /// await notice the abort.
     async fn finish_metadata_refreshes(&self, deadline: Option<Instant>) {
         let tasks = std::mem::take(&mut *self.inner.shared.metadata_refreshes.lock());
+        let live = &self.inner.shared.live_metadata_refreshes;
+        if tasks.is_empty() && live.load(Ordering::SeqCst) == 0 {
+            return;
+        }
         for task in &tasks {
             task.abort();
         }
         let mut extra = 0u32;
-        while self
-            .inner
-            .shared
-            .live_metadata_refreshes
-            .load(Ordering::SeqCst)
-            > 0
-        {
+        while live.load(Ordering::SeqCst) > 0 {
             let open = deadline.is_none_or(|deadline| Instant::now() < deadline);
             if !open {
                 if extra >= 8 {
@@ -4364,10 +4370,7 @@ impl Producer {
             }
             tasks
         };
-        for task in control_tasks {
-            task.abort();
-            wait_until_finished(&task, deadline).await;
-        }
+        abort_and_wait(control_tasks.iter().map(Arc::as_ref), deadline).await;
         // Connect can publish a worker until it has actually stopped. Snapshot
         // after that so a handle inserted during shutdown is aborted too.
         let published: Vec<WorkerHandle> = self
@@ -4383,14 +4386,14 @@ impl Producer {
         self.inner.shared.nodes.lock().clear();
         self.inner.shared.fast.write().clear();
         let reconnect_tasks = std::mem::take(&mut *self.inner.shared.reconnect_tasks.lock());
-        for task in reconnect_tasks {
-            task.abort();
-            wait_until_finished(&task, deadline).await;
-        }
-        for w in &published {
-            w.task.abort();
-            wait_until_finished(&w.task.handle, deadline).await;
-        }
+        abort_and_wait(
+            reconnect_tasks
+                .iter()
+                .map(Arc::as_ref)
+                .chain(published.iter().map(|w| w.task.handle.as_ref())),
+            deadline,
+        )
+        .await;
         let mut extra = 0u32;
         while self.inner.shared.live_workers.load(Ordering::SeqCst) > 0 {
             let open = deadline.is_none_or(|deadline| Instant::now() < deadline);
@@ -19078,7 +19081,7 @@ mod rediscover_stop_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn waiting_for_a_stopped_worker_lets_the_broker_leave() {
-        use super::wait_until_finished;
+        use super::abort_and_wait;
         use crate::net::BrokerConn;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::AsyncReadExt;
@@ -19114,8 +19117,7 @@ mod rediscover_stop_tests {
         for _ in 0..8 {
             tokio::task::yield_now().await;
         }
-        task.abort();
-        wait_until_finished(&task, None).await;
+        abort_and_wait(std::iter::once(&task), None).await;
         assert_eq!(
             open.load(Ordering::SeqCst),
             0,
