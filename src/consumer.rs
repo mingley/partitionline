@@ -9285,10 +9285,13 @@ impl Consumer {
                             return Err(Error::protocol("fetch cursor overflow"));
                         }
                         if let Some(meta) = visited.filter(|_| !outside_stable_range) {
-                            let over_budget = budget > 0
+                            let decoded_bytes = mark_bytes.saturating_add(added);
+                            // A paused partition can still own pending records
+                            // when we revisit a held batch for another partition.
+                            if budget > 0
                                 && !is_first_batch
-                                && mark_bytes.saturating_add(added) > budget;
-                            if over_budget {
+                                && self.buffered_bytes.saturating_add(decoded_bytes) > budget
+                            {
                                 out.truncate(mark);
                                 *out_bytes = mark_bytes;
                                 self.retain_held(
@@ -9299,7 +9302,7 @@ impl Consumer {
                                 *budget_reached = true;
                                 break;
                             }
-                            *out_bytes = mark_bytes.saturating_add(added);
+                            *out_bytes = decoded_bytes;
                             if added_records > 0 {
                                 topic_records = topic_records.saturating_add(added_records);
                                 topic_bytes = topic_bytes

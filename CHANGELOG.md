@@ -73,6 +73,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- `Consumer::fetch` now counts paused records against `buffer_memory`
+  when decoding short, uncompressed records in `read_uncommitted`.
+  A batch that would exceed the remaining budget waits for space without
+  advancing its fetch cursor.
 - RF1 Fetch v4–6 now honors the requested wait on live partitions when
   other keys are missing. Requests with only missing keys still return
   immediately. Storage errors consistently map to error 6 through v5.

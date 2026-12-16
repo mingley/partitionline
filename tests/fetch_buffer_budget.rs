@@ -1017,6 +1017,73 @@ async fn batch_past_budget_is_not_decompressed() {
 }
 
 #[tokio::test]
+async fn retained_short_batch_counts_paused_records_against_the_buffer_budget() {
+    async fn check_page(consumer: &mut Consumer, partition: i32, start: i64) {
+        let records = consumer.fetch().await.unwrap();
+        assert_eq!(records.len(), 256);
+        for (offset, record) in (start..start + 256).zip(records.iter()) {
+            assert_eq!((record.partition, record.offset), (partition, offset));
+        }
+        assert_eq!(consumer.position("t", partition).unwrap(), start + 256);
+    }
+
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 2, |_, attempt| {
+        assert_eq!(attempt, 0, "both batches came from the first Fetch");
+        let partitions = (0..2)
+            .map(|partition| {
+                let mut part = FetchedPartition::partition_response(partition, 0);
+                part.high_watermark = 768;
+                part.records = vec![build_batch_with_record_sizes(0, 768, 1)];
+                part
+            })
+            .collect();
+        vec![FetchedTopic {
+            topic: "t".into(),
+            topic_id: [0; 16],
+            partitions,
+        }]
+    })
+    .await;
+    let config = broker
+        .config()
+        .isolation(partitionline::IsolationLevel::ReadUncommitted)
+        .max_poll_records(256)
+        .buffer_memory(768);
+    let mut consumer = Consumer::new(config).await.unwrap();
+    consumer
+        .assign_many([(("t", 0), 0), (("t", 1), 0)])
+        .await
+        .unwrap();
+
+    check_page(&mut consumer, 0, 0).await;
+    assert_eq!(consumer.buffered_bytes(), 512);
+    consumer.pause([("t", 0)]);
+    // The retained batch fits by itself, but the paused queue still owns 512 bytes.
+    // Its presence rules out the oversized first-batch exception.
+    let page = consumer.fetch().await.unwrap();
+    assert_eq!(consumer.buffered_bytes(), 512);
+    assert!(page.is_empty());
+    assert_eq!(consumer.position("t", 0).unwrap(), 256);
+    assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 768);
+    assert_eq!(consumer.position("t", 1).unwrap(), 0);
+    assert_eq!(consumer.fetch_cursor("t", 1).unwrap(), 0);
+
+    consumer.resume([("t", 0)]);
+    check_page(&mut consumer, 0, 256).await;
+    check_page(&mut consumer, 0, 512).await;
+    assert_eq!(consumer.buffered_bytes(), 0);
+    // Avoid requesting more records from the partition we just drained.
+    consumer.pause([("t", 0)]);
+    check_page(&mut consumer, 1, 0).await;
+    check_page(&mut consumer, 1, 256).await;
+    check_page(&mut consumer, 1, 512).await;
+    assert_eq!(consumer.buffered_bytes(), 0);
+    assert_eq!(broker.attempt_count(), 1);
+    consumer.close().await.unwrap();
+    broker.shutdown().await;
+}
+
+#[tokio::test]
 async fn capped_pending_large_paused_partition_releases_only_sought_buffers() {
     let mut broker =
         fetch_fixture::FixtureBroker::start_with_handler("t", 2, |_topics, attempt| {

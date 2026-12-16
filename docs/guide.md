@@ -884,14 +884,17 @@ cursor does not move until that decode. Every fetched batch is framed and
 CRC-checked when the response arrives, and decompressed only when it is
 applied. Retained framed bytes are capped by the larger of `buffer_memory`
 and `max_bytes`. One batch that does not fit is still kept, so it is not
-downloaded again. Decoded payload stays within `buffer_memory`.
+downloaded again.
 
-Pause keeps that queue. Seek, unassign, and a leader change drop it together
-with the decoded pending records.
+Paused partitions still count against the shared budget. If the next batch
+on another partition cannot fit, `fetch` can return an empty page. Resume
+and drain the paused records to free space. The waiting batch keeps its
+original offset. Seek, unassign, and a leader change drop that partition's
+framed batches and decoded pending records.
 
-A valid first batch larger than `max_partition_fetch_bytes` or
-`buffer_memory` is still accepted (KIP-74), so the consumer can make
-progress. The hard decode ceiling is 64 MiB
+With no pending records, a valid first batch larger than
+`max_partition_fetch_bytes` or `buffer_memory` is still accepted
+(KIP-74), so the consumer can make progress. The hard decode ceiling is 64 MiB
 (`DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES`).
 
 | Call | Effect on the buffer |
