@@ -1358,6 +1358,91 @@ async fn capped_large_fetch_drains_checked_batches_without_refetching() {
 }
 
 #[tokio::test]
+async fn seek_across_three_byte_offset_deltas_drains_the_retained_batch() {
+    for isolation in [
+        partitionline::IsolationLevel::ReadUncommitted,
+        partitionline::IsolationLevel::ReadCommitted,
+    ] {
+        let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
+            assert_eq!(topics[0].partitions[0].fetch_offset, 8_191);
+            window_fixture(topics, 16_384, 32_768)
+        })
+        .await;
+        // One batch of eight-byte values fits. The second must stay framed
+        // until the partial first batch has drained.
+        let config = broker
+            .config()
+            .max_poll_records(256)
+            .buffer_memory(16_384 * 8)
+            .isolation(isolation);
+        let mut reader = Consumer::new(config).await.unwrap();
+        reader.assign("t", 0, 0).await.unwrap();
+        reader.seek("t", 0, 8_191).unwrap();
+        let mut next = 8_191_i64;
+        for end in [16_384_i64, 32_768] {
+            while next < end {
+                let page = reader.fetch().await.unwrap();
+                assert_eq!(page.len(), usize::try_from((end - next).min(256)).unwrap());
+                for record in page.iter() {
+                    assert_eq!((record.partition, record.offset), (0, next));
+                    assert_eq!(record.value(), Some(next.to_be_bytes().as_slice()));
+                    next += 1;
+                }
+                assert_eq!(reader.position("t", 0).unwrap(), next);
+                assert_eq!(reader.fetch_cursor("t", 0).unwrap(), end);
+                assert_eq!(
+                    reader.buffered_bytes(),
+                    usize::try_from(end - next).unwrap() * 8
+                );
+                assert_eq!(broker.attempt_count(), 1);
+            }
+        }
+        reader.close().await.unwrap();
+        broker.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn late_header_after_three_byte_offset_discards_the_partial_visit() {
+    use partitionline::protocol::records::Header;
+
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
+        let mut response = window_fixture(topics, 8_194, 8_194);
+        // A valid header forces a full decode after visiting offsets 8,191 and 8,192.
+        let batch = &mut response[0].partitions[0].records[0];
+        batch.records[8_193].headers.push(Header::new("h", "v"));
+        response
+    })
+    .await;
+    let mut reader = Consumer::new(broker.config().max_poll_records(2))
+        .await
+        .unwrap();
+    reader.assign("t", 0, 8_191).await.unwrap();
+    let first = reader.fetch().await.unwrap();
+    assert_eq!(first.len(), 2);
+    for (record, offset) in first.iter().zip([8_191_i64, 8_192]) {
+        assert_eq!(record.offset, offset);
+        assert_eq!(record.value(), Some(offset.to_be_bytes().as_slice()));
+        assert!(record.headers.is_empty());
+    }
+    assert_eq!(reader.position("t", 0).unwrap(), 8_193);
+    assert_eq!(reader.fetch_cursor("t", 0).unwrap(), 8_194);
+    assert_eq!(reader.buffered_bytes(), 8 + 2);
+    let last = reader.fetch().await.unwrap();
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].offset, 8_193);
+    assert_eq!(last[0].value(), Some(8_193_i64.to_be_bytes().as_slice()));
+    assert_eq!(last[0].headers, [Header::new("h", "v")]);
+    assert_eq!(reader.position("t", 0).unwrap(), 8_194);
+    assert_eq!(reader.buffered_bytes(), 0);
+    let metrics = reader.metrics();
+    assert_eq!((metrics.records_fetched, metrics.bytes_fetched), (3, 24));
+    assert_eq!(broker.attempt_count(), 1);
+    reader.close().await.unwrap();
+    broker.shutdown().await;
+}
+
+#[tokio::test]
 async fn cancelling_a_retained_window_refetches_from_the_delivered_offset() {
     let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
         window_fixture(topics, 2, 8192)

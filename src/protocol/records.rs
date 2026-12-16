@@ -4007,7 +4007,9 @@ impl EncodedBatch {
         }
         let (header, records) = self.body.split_first_chunk::<49>()?;
         let count = usize::try_from(i32::from_be_bytes(*header.last_chunk()?)).ok()?;
-        (count <= records.len()).then_some((header, count))
+        // Keep the same record-data limit as the full uncompressed decoder.
+        (count <= records.len() && records.len() <= DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES)
+            .then_some((header, count))
     }
 
     fn start_short_visit(&self) -> Option<ShortVisit<'_>> {
@@ -4942,6 +4944,22 @@ fn read_short_zigzag_i32(chunk: &[u8], index: usize) -> Option<(i32, usize)> {
     Some((buf::unzigzag_varint(raw), index.saturating_add(2)))
 }
 
+/// Contiguous batches reach a three-byte zigzag delta at offset 8,192.
+/// Keep visiting them without restarting the batch in the full decoder.
+fn read_offset_delta(chunk: &[u8], index: usize) -> Option<(i32, usize)> {
+    if let Some(short) = read_short_zigzag_i32(chunk, index) {
+        return Some(short);
+    }
+    // With three bytes available the short reader can only have stopped
+    // because the first two bytes both have their continuation bits set.
+    let &[first, second, third] = chunk.get(index..)?.first_chunk()?;
+    if third & 0x80 != 0 {
+        return None;
+    }
+    let raw = u32::from(first & 0x7f) | (u32::from(second & 0x7f) << 7) | (u32::from(third) << 14);
+    Some((buf::unzigzag_varint(raw), index.saturating_add(3)))
+}
+
 fn read_short_zigzag_i64(chunk: &[u8], index: usize) -> Option<(i64, usize)> {
     let first = *chunk.get(index)?;
     if first & 0x80 == 0 {
@@ -4980,7 +4998,7 @@ fn try_plain_record(buf: &mut Bytes, base_offset: i64, base_timestamp: i64) -> O
     index = index.saturating_add(1);
     let (timestamp_delta, next) = read_short_zigzag_i64(chunk, index)?;
     index = next;
-    let (offset_delta, next) = read_short_zigzag_i32(chunk, index)?;
+    let (offset_delta, next) = read_offset_delta(chunk, index)?;
     index = next;
     let (key_len, next) = read_short_zigzag_i32(chunk, index)?;
     index = next;
@@ -5142,7 +5160,7 @@ fn try_plain_short_key<const MATERIALIZE: bool>(
     index = index.saturating_add(1);
     let (timestamp_delta, next) = read_short_zigzag_i64(chunk, index)?;
     index = next;
-    let (offset_delta, next) = read_short_zigzag_i32(chunk, index)?;
+    let (offset_delta, next) = read_offset_delta(chunk, index)?;
     index = next;
     let (key_len, next) = read_short_zigzag_i32(chunk, index)?;
     index = next;
@@ -7535,6 +7553,69 @@ mod tests {
     }
 
     #[test]
+    fn short_offset_deltas_match_the_generic_reader_through_three_bytes() {
+        for delta in [
+            i32::MIN,
+            -1_048_577,
+            -1_048_576,
+            -8_193,
+            -8_192,
+            -64,
+            0,
+            63,
+            64,
+            8_191,
+            8_192,
+            1_048_575,
+            1_048_576,
+            i32::MAX,
+        ] {
+            let mut wire = BytesMut::from(&b"prefix"[..]);
+            let start = wire.len();
+            buf::put_varint(&mut wire, delta);
+            for end in start..wire.len() {
+                assert_eq!(read_offset_delta(&wire[..end], start), None);
+            }
+            let mut cursor = &wire[start..];
+            let expected = buf::get_varint(&mut cursor).unwrap();
+            assert!(cursor.is_empty());
+            assert_eq!(
+                read_offset_delta(&wire, start),
+                (wire.len() - start <= 3).then_some((expected, wire.len()))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn three_byte_offset_deltas_keep_contiguous_batches_on_the_short_visit() {
+        let record = Record {
+            offset: 0,
+            timestamp: 7,
+            key: None,
+            value: Some(Bytes::from_static(b"v")),
+            headers: Vec::new(),
+        };
+        let batch = RecordBatch::from_records(vec![record; 16_384]);
+        let mut wire = BytesMut::new();
+        encode_record_batch(&mut wire, &batch).unwrap();
+        let frame = next_framed_batch(&mut wire.freeze()).unwrap().unwrap();
+        assert_eq!(frame.checked_plain_end(0, 16_384).await, Some(16_384));
+        assert_eq!(frame.checked_plain_end(0, 16_383).await, None);
+        let mut next = 0;
+        let result = frame
+            .try_visit_short_keys_cooperative(|record, _| {
+                assert_eq!(record.offset, next);
+                assert_eq!(record.timestamp, 7);
+                assert_eq!(record.value.as_deref(), Some(&b"v"[..]));
+                next += 1;
+            })
+            .await
+            .unwrap();
+        assert!(result.is_some());
+        assert_eq!(next, 16_384);
+    }
+
+    #[test]
     fn short_key_visits_match_plain_records_at_one_byte_boundaries() {
         fn compare(bytes: &[u8], base: i64, time: i64) {
             let mut source = BytesMut::from(&b"prefix"[..]);
@@ -7573,7 +7654,17 @@ mod tests {
             Some(&[42; 57][..]),
             Some(&[42; 58][..]),
         ] {
-            for (offset, timestamp) in [(63, -64), (-64, 63), (64, 0), (0, -65)] {
+            for (offset, timestamp) in [
+                (63, -64),
+                (-64, 63),
+                (64, 0),
+                (0, -65),
+                (8191, 0),
+                (8192, 0),
+                (-8193, 0),
+                (1_048_575, 0),
+                (1_048_576, 0),
+            ] {
                 let mut encoded = BytesMut::new();
                 let record = EncodeRecord {
                     timestamp,
