@@ -1,0 +1,86 @@
+--- a/src/consumer.rs
++++ b/src/consumer.rs
+@@ -9170,29 +9170,26 @@
+                     let is_control = encoded.is_control_batch();
+                     let is_first_batch = out.is_empty() && self.pending.is_empty();
+                     let budget = self.cfg.buffer_memory;
++                    let charged = self.buffered_bytes.saturating_add(*out_bytes);
+                     // Already over budget: keep the framed batch and decode it
+                     // after the application drains pending records.
+-                    if budget > 0
+-                        && !is_first_batch
+-                        && !is_control
+-                        && self.buffered_bytes.saturating_add(*out_bytes) > budget
+-                    {
++                    if budget > 0 && !is_first_batch && !is_control && charged > budget {
+                         self.retain_held(&name, part, std::iter::once(encoded).chain(encoded_iter));
+                         *budget_reached = true;
+                         break;
+                     }
++                    // Paused records still count when we revisit a held batch.
++                    let remaining = if budget == 0 || is_first_batch {
++                        usize::MAX
++                    } else {
++                        budget.saturating_sub(charged)
++                    };
+                     // The short-record visitor accepts only uncompressed batches.
+                     // Their entire frame bounds their decoded key and value bytes.
+                     // Near the retention limit use exact accounting in the full decoder.
+                     let stable_plain = plain_committed
+                         && encoded.wholly_before(header_end, visible_end)
+-                        && (budget == 0
+-                            || is_first_batch
+-                            || self
+-                                .buffered_bytes
+-                                .saturating_add(*out_bytes)
+-                                .saturating_add(encoded.framed_len())
+-                                <= budget);
++                        && encoded.framed_len() <= remaining;
+                     if !is_control
+                         && !encoded.is_transactional()
+                         && (isolation == crate::IsolationLevel::ReadUncommitted || stable_plain)
+@@ -9237,7 +9234,9 @@
+                                 included_next = Some(
+                                     included_next.map_or(advanced, |current| current.max(advanced)),
+                                 );
+-                                if reserve_error.is_some() {
++                                // Finish validating the batch, but stop building
++                                // records once we know it must stay framed.
++                                if reserve_error.is_some() || added > remaining {
+                                     return;
+                                 }
+                                 if let Err(error) = grow_fetch_records(out, &mut metadata) {
+@@ -9285,13 +9284,7 @@
+                             return Err(Error::protocol("fetch cursor overflow"));
+                         }
+                         if let Some(meta) = visited.filter(|_| !outside_stable_range) {
+-                            let decoded_bytes = mark_bytes.saturating_add(added);
+-                            // A paused partition can still own pending records
+-                            // when we revisit a held batch for another partition.
+-                            if budget > 0
+-                                && !is_first_batch
+-                                && self.buffered_bytes.saturating_add(decoded_bytes) > budget
+-                            {
++                            if added > remaining {
+                                 out.truncate(mark);
+                                 *out_bytes = mark_bytes;
+                                 self.retain_held(
+@@ -9302,7 +9295,7 @@
+                                 *budget_reached = true;
+                                 break;
+                             }
+-                            *out_bytes = decoded_bytes;
++                            *out_bytes = mark_bytes.saturating_add(added);
+                             if added_records > 0 {
+                                 topic_records = topic_records.saturating_add(added_records);
+                                 topic_bytes = topic_bytes
+@@ -9345,8 +9338,7 @@
+                     };
+                     if budget > 0 && !is_first_batch && !is_control {
+                         let batch_bytes = batch_records_bytes(&batch.records);
+-                        let current_total = self.buffered_bytes.saturating_add(*out_bytes);
+-                        if current_total.saturating_add(batch_bytes) > budget {
++                        if batch_bytes > remaining {
+                             self.retain_held(
+                                 &name,
+                                 part,

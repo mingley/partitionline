@@ -1,0 +1,30 @@
+{
+  "host": "AMD EPYC 9V74 80-Core Processor",
+  "cpu_quota": "400000 100000",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "profile": "release",
+  "fixture_sha256": "edc22a97be2141091b774fa844619d389f35a8d77101ef4dc7d316f44af9ee53",
+  "lock_sha256": "f530033e6dd35dd32cd0ca14c5104f610f50db0d34b569b66195fd4edacef32a",
+  "builds": {
+    "original": {
+      "consumer_sha256": "b24e52ce7178a264a0c41aac4733520923b8e6e2e9d9b01ee5db74427e16b303",
+      "paused_binary_sha256": "c7b16407baa192acb22ce8247f8dc307e5f2f383db17d07a3cd7170158b27642",
+      "control_binary_sha256": "f729edb74d62305d98205dc1edd4b3ba053147a9a3e28cb67b17a286ed8d2cc4"
+    },
+    "skip": {
+      "consumer_sha256": "7df246d9c1b03396e25afdcf7e587bd70ffd8aad1f4b36de6f2605352f942c84",
+      "paused_binary_sha256": "edae903f0d9bf93acddba43348a1d167e7d49d81482e210e245c31db28ceaa8e",
+      "control_binary_sha256": "d713b7651e8fcc301cdb3789d36c9630bd73bc31cceb24db1ec18040e1c5f0e8"
+    },
+    "held": {
+      "consumer_sha256": "65cd60c66d6ebdbbb0b384b94acc27810ea9c869d6da3333c18eaba15bb3af1a",
+      "paused_binary_sha256": "27232c382fb9627b22bb16cba10ca3fe9bc8d9b14339e45d9c8eb41d10bb7838",
+      "control_binary_sha256": "3795e48dd83fac11a065d93c98381a5ac8c7d297e6d6f41bc7b26ff10d908724"
+    },
+    "final": {
+      "consumer_sha256": "c5e7c0207c1b3fd0852fb670ed1019014747904acd7cf25c468520fedce42a0a",
+      "paused_binary_sha256": "7d5ccf9a455eb26ace8bc43e9f03d2ecb8877e8c2c558302938e944fa3ceb6d6",
+      "control_binary_sha256": "011543a5ec8303ed3159c7a8ba778f1dd41bd57ff4cace20d2932bff5bb79a00"
+    }
+  }
+}
