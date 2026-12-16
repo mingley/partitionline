@@ -6480,7 +6480,6 @@ impl Consumer {
                 })
                 .await;
                 let topics = offset_for_leader_epoch_topics(&self.cluster, fetched, &parts).await;
-                let timeout = remaining_offset_timeout(deadline, Instant::now());
                 let mut encoded = bytes::BytesMut::new();
                 encode_borrowed_offset_for_leader_epoch_topics_cooperative(
                     &mut encoded,
@@ -6489,15 +6488,17 @@ impl Consumer {
                 )
                 .await?;
                 let body = {
+                    let request_deadline = crate::net::Deadline::from_std(deadline);
+                    request_deadline.check_expired()?;
                     let conn = self.broker_conn_mut(node)?;
-                    conn.roundtrip(
+                    conn.roundtrip_deadline(
                         OFFSET_FOR_LEADER_EPOCH,
                         version,
                         |buf| {
                             buf.extend_from_slice(&encoded);
                             Ok(())
                         },
-                        timeout,
+                        request_deadline,
                     )
                     .await
                 };
@@ -6579,7 +6580,6 @@ impl Consumer {
             })
             .await;
             let topics = offset_for_leader_epoch_topics(&self.cluster, &fetched, &parts).await;
-            let timeout = remaining_offset_timeout(deadline, Instant::now());
             let mut payload = bytes::BytesMut::new();
             encode_borrowed_offset_for_leader_epoch_topics_cooperative(
                 &mut payload,
@@ -6600,17 +6600,16 @@ impl Consumer {
                 version,
                 indexes: Vec::new(),
                 payload: payload.freeze(),
-                timeout,
                 uses_bootstrap,
             });
         }
-        let mut flights = self.exchange_list_offsets(prepared).await;
+        let mut flights = self.exchange_list_offsets(prepared, deadline).await;
         flights.sort_by_key(|flight| flight.node);
         for flight in flights {
             let Some(parts) = parts_of.remove(&flight.node) else {
                 continue;
             };
-            let body = match flight.body {
+            let body = match flight.body.ok_or(Error::Timeout)? {
                 Ok(body) => body,
                 Err(error) if error.is_retriable() => {
                     self.drop_broker_conn(flight.node).await;
@@ -10478,6 +10477,7 @@ impl Consumer {
                     continue;
                 }
             };
+            let topics = list_offset_topic_groups(queries, &indexes, &self.cluster).await;
             let timeout = deadline.saturating_duration_since(Instant::now());
             if timeout.is_zero() {
                 for index in &indexes {
@@ -10489,7 +10489,6 @@ impl Consumer {
                 }
                 continue;
             }
-            let topics = list_offset_topic_groups(queries, &indexes, &self.cluster).await;
             let mut payload = bytes::BytesMut::new();
             if let Err(error) = encode_list_offsets_named_topics_cooperative(
                 &mut payload,
@@ -10521,18 +10520,22 @@ impl Consumer {
                 version,
                 indexes,
                 payload: payload.freeze(),
-                timeout,
                 uses_bootstrap,
             });
         }
         if prepared.is_empty() {
             return;
         }
-        let flights = self.exchange_list_offsets(prepared).await;
+        let flights = self.exchange_list_offsets(prepared, deadline).await;
         let mut fenced = Vec::new();
         let mut fenced_indexes = Vec::new();
         for flight in flights {
-            match flight.body {
+            let Some(body) = flight.body else {
+                // The task first ran after expiry. Leave these slots unresolved
+                // for the caller's deadline check and keep the untouched socket.
+                continue;
+            };
+            match body {
                 Err(error) if error.is_retriable() => {
                     self.drop_broker_conn(flight.node).await;
                 }
@@ -10592,7 +10595,9 @@ impl Consumer {
     async fn exchange_list_offsets(
         &mut self,
         prepared: Vec<PreparedListOffsets>,
+        deadline: Instant,
     ) -> Vec<ListOffsetFlight> {
+        let deadline = crate::net::Deadline::from_std(deadline);
         let mut dedicated: Vec<(PreparedListOffsets, Option<BrokerConn>)> = Vec::new();
         let mut bootstrap = None;
         for item in prepared {
@@ -10611,51 +10616,18 @@ impl Consumer {
                     node: item.node,
                     version: item.version,
                     indexes: item.indexes,
-                    body: Err(Error::protocol("missing broker conn")),
+                    body: Some(Err(Error::protocol("missing broker conn"))),
                 });
                 continue;
             };
-            let node = item.node;
-            let api_key = item.api_key;
-            let version = item.version;
-            let indexes = item.indexes;
-            let payload = item.payload;
-            let timeout = item.timeout;
             let _ = set.spawn(async move {
-                let body = conn
-                    .roundtrip(
-                        api_key,
-                        version,
-                        |buf| {
-                            buf.extend_from_slice(&payload);
-                            Ok(())
-                        },
-                        timeout,
-                    )
-                    .await;
-                (node, version, indexes, conn, body)
+                let flight = item.exchange(&mut conn, deadline).await;
+                (flight, conn)
             });
         }
         let bootstrap_flight = async {
             let item = bootstrap?;
-            let body = self
-                .conn
-                .roundtrip(
-                    item.api_key,
-                    item.version,
-                    |buf| {
-                        buf.extend_from_slice(&item.payload);
-                        Ok(())
-                    },
-                    item.timeout,
-                )
-                .await;
-            Some(ListOffsetFlight {
-                node: item.node,
-                version: item.version,
-                indexes: item.indexes,
-                body,
-            })
+            Some(item.exchange(&mut self.conn, deadline).await)
         };
         let (flights, returned) = {
             let mut bootstrap_fut = std::pin::pin!(bootstrap_flight);
@@ -10669,14 +10641,9 @@ impl Consumer {
                         bootstrap_done = Some(done);
                     }
                     joined = set.join_next(), if !set.is_empty() => {
-                        if let Some(Ok((node, version, indexes, conn, body))) = joined {
-                            returned.push((node, conn));
-                            flights.push(ListOffsetFlight {
-                                node,
-                                version,
-                                indexes,
-                                body,
-                            });
+                        if let Some(Ok((flight, conn))) = joined {
+                            returned.push((flight.node, conn));
+                            flights.push(flight);
                         }
                     }
                 }
@@ -13036,15 +13003,48 @@ struct PreparedListOffsets {
     version: i16,
     indexes: Vec<usize>,
     payload: Bytes,
-    timeout: Duration,
     uses_bootstrap: bool,
+}
+
+impl PreparedListOffsets {
+    async fn exchange(
+        self,
+        conn: &mut BrokerConn,
+        deadline: crate::net::Deadline,
+    ) -> ListOffsetFlight {
+        // Encoding other leaders and waiting in the task queue consume the
+        // caller's budget. Do not start a round trip on an expired request.
+        let body = if deadline.is_expired() {
+            None
+        } else {
+            Some(
+                conn.roundtrip_deadline(
+                    self.api_key,
+                    self.version,
+                    |buf| {
+                        buf.extend_from_slice(&self.payload);
+                        Ok(())
+                    },
+                    deadline,
+                )
+                .await,
+            )
+        };
+        ListOffsetFlight {
+            node: self.node,
+            version: self.version,
+            indexes: self.indexes,
+            body,
+        }
+    }
 }
 
 struct ListOffsetFlight {
     node: i32,
     version: i16,
     indexes: Vec<usize>,
-    body: Result<Bytes>,
+    /// None if the deadline expired before the first send.
+    body: Option<Result<Bytes>>,
 }
 
 struct ListOffsetRead {

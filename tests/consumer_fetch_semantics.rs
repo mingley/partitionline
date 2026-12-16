@@ -6282,6 +6282,58 @@ async fn list_offsets_dials_known_leaders_while_loading_metadata() {
     consumer.close().await.unwrap();
 }
 
+/// Hold the executor after both remote requests have been queued, before
+/// either task can write. Queueing time counts against the original deadline.
+#[test]
+fn list_offsets_queued_leaders_do_not_restart_the_callers_timeout() {
+    use std::future::{poll_fn, Future};
+    use std::task::Poll;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let keys = [("queued", 0), ("queued", 1)];
+    let (mock, mut consumer, warm) = runtime.block_on(async {
+        let mock = common::Mock::start_three_node().await;
+        mock.set_topic_partitions("queued", 2);
+        mock.set_partition_leader("queued", 0, 2);
+        mock.set_partition_leader("queued", 1, 3);
+        let mut consumer = Consumer::connect(mock.addr.clone()).await.unwrap();
+        let warm = consumer.end_offsets(keys).await.unwrap();
+        (mock, consumer, warm)
+    });
+    let sent = mock.list_offsets_calls();
+    let handshakes = mock.api_versions_versions().len();
+    assert_eq!(sent, 2);
+    let budget = Duration::from_millis(250);
+    let tasks = runtime.metrics().num_alive_tasks();
+    let mut lookup = Box::pin(consumer.end_offsets_timeout(keys, budget));
+    runtime.block_on(poll_fn(|cx| {
+        assert!(lookup.as_mut().poll(cx).is_pending());
+        if runtime.metrics().num_alive_tasks() == tasks + 2 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
+    // The single-thread runtime is stopped. No task can make progress.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "outside the runtime to simulate scheduling delay"
+    )]
+    std::thread::sleep(budget);
+    let result = runtime.block_on(lookup);
+    assert_eq!(mock.list_offsets_calls(), sent, "sent expired ListOffsets");
+    assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+    runtime.block_on(async {
+        assert_eq!(consumer.end_offsets(keys).await.unwrap(), warm);
+        assert_eq!(mock.list_offsets_calls(), sent + 2);
+        assert_eq!(mock.api_versions_versions().len(), handshakes);
+        consumer.close().await.unwrap();
+    });
+}
+
 /// ListOffsets handshakes leaders that are not the bootstrap broker together.
 #[tokio::test]
 async fn list_offsets_dials_leaders_together() {
