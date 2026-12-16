@@ -143,6 +143,76 @@ fn header(api: i16, version: i16) -> Vec<u8> {
     request
 }
 
+fn assert_api_versions_identity(port: u16, classic: &[u8]) {
+    let request = |version, cluster: Option<&str>, node: i32| {
+        let mut bytes = header(18, version);
+        bytes.extend_from_slice(b"\0\x05test\x03v1"); // header tags, software name and version
+        if version >= 5 {
+            if let Some(cluster) = cluster {
+                bytes.push((cluster.len() + 1) as u8);
+                bytes.extend_from_slice(cluster.as_bytes());
+            } else {
+                bytes.push(0);
+            }
+            bytes.extend_from_slice(&node.to_be_bytes());
+        }
+        bytes.push(0); // body tags
+        bytes
+    };
+
+    // Use the checked v0 profile, with compact count and per-entry tags.
+    let mut success = classic[..6].to_vec();
+    success.push(9);
+    for api in classic[10..].as_chunks::<6>().0 {
+        success.extend_from_slice(api);
+        success.push(0);
+    }
+    success.extend_from_slice(&[0; 5]); // throttle and body tags
+    let cluster = Some("operator-test");
+    assert_eq!(exchange(port, &request(4, None, -1)), success);
+    assert_eq!(exchange(port, &request(5, None, -1)), success);
+    let matched = request(5, cluster, 0);
+    assert_eq!(exchange(port, &matched), success);
+    let mut tagged = matched.clone();
+    tagged.pop();
+    tagged.extend_from_slice(&[1, 23, 2, 0xab, 0xcd]);
+    assert_eq!(exchange(port, &tagged), success);
+
+    // Invalid software takes priority over the broker identity mismatch.
+    let mut invalid = request(5, cluster, 1);
+    invalid[12] = b'_';
+    assert_eq!(
+        exchange(port, &invalid),
+        [0, 0, 0, 77, 0, 42, 1, 0, 0, 0, 0, 0],
+    );
+
+    for (id, node, error) in [
+        (Some("other"), 0, 129),
+        (Some(""), 0, 129),
+        (cluster, 1, 129),
+        (cluster, -2, 129), // only -1 means absent
+        (cluster, -1, 42),
+        (None, 0, 42),
+    ] {
+        assert_eq!(
+            exchange(port, &request(5, id, node)),
+            [0, 0, 0, 77, 0, error, 1, 0, 0, 0, 0, 0],
+            "ApiVersions v5 cluster={id:?} node={node}"
+        );
+    }
+
+    // Unsupported requests use v0, with only the listener's ApiVersions range.
+    assert_eq!(
+        exchange(port, &request(6, cluster, 0)),
+        [0, 0, 0, 77, 0, 35, 0, 0, 0, 1, 0, 18, 0, 0, 0, 5]
+    );
+    let legacy = partitionline_broker::protocol::ApiVersionsHandler::default();
+    assert_eq!(
+        legacy.respond(&matched).unwrap(),
+        [0, 0, 0, 77, 0, 35, 0, 0, 0, 1, 0, 18, 0, 0, 0, 4]
+    );
+}
+
 fn assert_advertised_profile(port: u16) {
     let versions = exchange(port, &header(18, 0));
     assert_eq!(&versions[..4], &77i32.to_be_bytes());
@@ -169,12 +239,14 @@ fn assert_advertised_profile(port: u16) {
             (1, 4, 6),
             (2, 1, 3),
             (3, 0, 13),
-            (18, 0, 4),
+            (18, 0, 5),
             (19, 2, 4),
             (20, 1, 6),
             (60, 0, 2)
         ]
     );
+    assert_api_versions_identity(port, &versions);
+
     let mut metadata_request = header(3, 1);
     metadata_request.extend_from_slice(&(-1i32).to_be_bytes());
     let response = exchange(port, &metadata_request);

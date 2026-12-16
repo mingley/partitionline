@@ -11,6 +11,7 @@
 //! The explicit [`Router::open_with_store`] profile adds ordinary Produce,
 //! and [`Router::open_with_read_store`] adds persisted Fetch/ListOffsets and
 //! DescribeCluster0..2 for the single RF1 broker endpoint.
+//! [`Router::open_rf1`] also enables ApiVersions v5 identity checks.
 //! [`Router::open_with_retention_store`] explicitly adds DeleteRecords and
 //! bounded policy sweeps to ordinary RF1 rolling storage.
 //! [`Router::open_with_compaction_store`] enables explicit ordinary keyed
@@ -54,6 +55,14 @@ pub(crate) const DESCRIBE_CLUSTER: protocol::ApiVersion = protocol::ApiVersion {
     api_key: 60,
     min_version: 0,
     max_version: 2,
+};
+
+/// The `operator serve` profile adds ApiVersions v5 to the read/write listener.
+pub static RF1_API_VERSIONS: [protocol::ApiVersion; 8] = {
+    let mut versions = fetch::DATA_API_VERSIONS;
+    assert!(versions[4].api_key == protocol::RF1_NEGOTIATION.api_key);
+    versions[4] = protocol::RF1_NEGOTIATION;
+    versions
 };
 
 /// One reachable controller endpoint in an explicit metadata-only quorum.
@@ -326,6 +335,7 @@ pub struct Router {
     failed: AtomicBool,
     task: Mutex<Option<JoinHandle<()>>>,
     data: bool,
+    check_broker_identity: bool,
     data_slots: Arc<Semaphore>,
     reads: Option<fetch::Limits>,
     retention: Option<retention::Config>,
@@ -416,6 +426,23 @@ impl Router {
             None,
         )
         .await
+    }
+    /// Open the RF1 listener used by `operator serve`.
+    ///
+    /// Storage and admission follow [`Self::open_with_read_store`]. In addition,
+    /// ApiVersions v5 checks the same cluster ID and node ID as Metadata and
+    /// DescribeCluster. Clients may omit both on their bootstrap connection.
+    /// A mismatched pair requests rebootstrap. This check does not authenticate
+    /// a peer. See [`RF1_API_VERSIONS`] for all advertised ranges.
+    pub async fn open_rf1(
+        path: impl Into<PathBuf>,
+        config: Config,
+        store: produce::Config,
+        reads: fetch::Limits,
+    ) -> Result<(Self, journal::Recovery), Error> {
+        let (mut router, recovery) = Self::open_with_read_store(path, config, store, reads).await?;
+        router.check_broker_identity = true;
+        Ok((router, recovery))
     }
     /// Open the explicit rolling RF1 read/write/retention profile, adding API21.
     ///
@@ -721,6 +748,7 @@ impl Router {
                 failed: AtomicBool::new(false),
                 task: Mutex::new(Some(task)),
                 data,
+                check_broker_identity: false,
                 data_slots,
                 reads,
                 retention,
@@ -978,7 +1006,12 @@ impl Router {
         }
         let (key, _) = prefix(&request, &self.config)?;
         if key == 18 {
-            let handler = if self.retention.is_some() {
+            let identity = self
+                .check_broker_identity
+                .then_some((self.config.cluster_id.as_str(), self.config.broker_id));
+            let handler = if identity.is_some() {
+                ApiVersionsHandler::with_advertised(self.config.protocol_limits, &RF1_API_VERSIONS)
+            } else if self.retention.is_some() {
                 ApiVersionsHandler::with_advertised(
                     self.config.protocol_limits,
                     &retention::DATA_API_VERSIONS,
@@ -996,7 +1029,7 @@ impl Router {
             } else {
                 ApiVersionsHandler::composed(self.config.protocol_limits)
             };
-            let response = handler.respond(&request)?;
+            let response = handler.respond_at(&request, identity)?;
             if response.len() > self.config.max_response_bytes {
                 return Err(Error::ResponseLimit);
             }
@@ -3748,6 +3781,7 @@ mod tests {
         });
         (
             Arc::new(Router {
+                check_broker_identity: false,
                 config,
                 sender,
                 stopping,
@@ -3862,6 +3896,7 @@ mod tests {
         });
         (
             Arc::new(Router {
+                check_broker_identity: false,
                 config,
                 sender,
                 stopping,

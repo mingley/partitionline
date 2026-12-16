@@ -1,7 +1,8 @@
 //! Bounded Kafka request headers and implementation-specific ApiVersions negotiation.
 //!
 //! Apache Kafka 4.1.2/4.2.1/4.3.1 golden bytes pin this initial API18/0..4
-//! contract. ApiVersions always uses response header0, including flexible bodies.
+//! contract. The RF1 operator also checks cluster and broker identity with
+//! ApiVersions v5. Responses always use header v0, including flexible bodies.
 //! Unknown APIs close the connection through the transport handler error path.
 //! The composed metadata router selects the expanded compiled registry; standalone
 //! negotiation advertises only API18. Inventory alone never confers support.
@@ -49,6 +50,10 @@ pub const IMPLEMENTED_API_VERSIONS: [ApiVersion; 4] = [
         max_version: 6,
     },
 ];
+pub(crate) const RF1_NEGOTIATION: ApiVersion = ApiVersion {
+    max_version: 5,
+    ..IMPLEMENTED_API_VERSIONS[1]
+};
 const NEGOTIATION_ONLY: [ApiVersion; 1] = [IMPLEMENTED_API_VERSIONS[1]];
 
 /// Positive request bound and per-block tag-count bound.
@@ -135,8 +140,7 @@ impl<'a> RequestHeader<'a> {
         };
         let api_key = reader.i16()?;
         let api_version = reader.i16()?;
-        let correlation_id =
-            i32::from_be_bytes(reader.take(4)?.try_into().map_err(|_| Error::Truncated)?);
+        let correlation_id = reader.i32()?;
         let length = reader.i16()?;
         let client_id = match length {
             -1 => None,
@@ -213,6 +217,11 @@ impl<'a> Reader<'a> {
             self.take(2)?.try_into().map_err(|_| Error::Truncated)?,
         ))
     }
+    fn i32(&mut self) -> Result<i32, Error> {
+        Ok(i32::from_be_bytes(
+            self.take(4)?.try_into().map_err(|_| Error::Truncated)?,
+        ))
+    }
     fn varint(&mut self) -> Result<u32, Error> {
         let mut value = 0u32;
         for shift in [0, 7, 14, 21, 28] {
@@ -234,8 +243,14 @@ impl<'a> Reader<'a> {
         std::str::from_utf8(self.take(length)?).map_err(|_| Error::InvalidUtf8)
     }
     fn compact_string(&mut self) -> Result<&'a str, Error> {
-        let length = self.varint()?.checked_sub(1).ok_or(Error::InvalidLength)?;
+        self.compact_nullable_string()?.ok_or(Error::InvalidLength)
+    }
+    fn compact_nullable_string(&mut self) -> Result<Option<&'a str>, Error> {
+        let Some(length) = self.varint()?.checked_sub(1) else {
+            return Ok(None);
+        };
         self.string(usize::try_from(length).map_err(|_| Error::InvalidLength)?)
+            .map(Some)
     }
     fn tags(&mut self) -> Result<usize, Error> {
         let count = usize::try_from(self.varint()?).map_err(|_| Error::TooManyTags)?;
@@ -292,6 +307,14 @@ impl ApiVersionsHandler {
     /// invalidity returns error42 in the requested body version with an empty
     /// API list. Structural failures close the affected connection instead.
     pub fn respond(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        self.respond_at(request, None)
+    }
+
+    pub(crate) fn respond_at(
+        &self,
+        request: &[u8],
+        identity: Option<(&str, i32)>,
+    ) -> Result<Vec<u8>, Error> {
         if request.len() > self.limits.max_request_bytes {
             return Err(Error::RequestTooLarge);
         }
@@ -306,29 +329,53 @@ impl ApiVersionsHandler {
         let version = prefix.i16()?;
         let (header, body) =
             RequestHeader::parse(request, if version >= 3 { 2 } else { 1 }, self.limits)?;
-        if !(0..=4).contains(&version) {
-            return response(header.correlation_id, 0, 35, self.advertised);
+        let negotiation = if identity.is_some() {
+            RF1_NEGOTIATION
+        } else {
+            NEGOTIATION_ONLY[0]
+        };
+        if !(negotiation.min_version..=negotiation.max_version).contains(&version) {
+            // KIP-1242 listeners advertise only key 18 in the v0 fallback.
+            let keys = if identity.is_some() {
+                std::slice::from_ref(&negotiation)
+            } else {
+                self.advertised
+            };
+            return response(header.correlation_id, 0, 35, keys);
         }
         let mut reader = Reader {
             remaining: body,
             limits: self.limits,
         };
-        let valid = if version >= 3 {
+        let mut error = 0;
+        if version >= 3 {
             let name = reader.compact_string()?;
-            let version = reader.compact_string()?;
+            let software_version = reader.compact_string()?;
+            if !valid_software(name) || !valid_software(software_version) {
+                error = 42; // INVALID_REQUEST
+            }
+            if version >= 5 {
+                let cluster = reader.compact_nullable_string()?;
+                let node = reader.i32()?;
+                // Kafka validates the pair and software before comparing identity.
+                if cluster.is_some() != (node != -1) {
+                    error = 42;
+                } else if let Some(id) = cluster {
+                    if error == 0 && Some((id, node)) != identity {
+                        error = 129; // REBOOTSTRAP_REQUIRED
+                    }
+                }
+            }
             let _ = reader.tags()?;
-            valid_software(name) && valid_software(version)
-        } else {
-            true
-        };
+        }
         if !reader.remaining.is_empty() {
             return Err(Error::TrailingBytes);
         }
         response(
             header.correlation_id,
             version,
-            if valid { 0 } else { 42 },
-            if valid { self.advertised } else { &[] },
+            error,
+            if error == 0 { self.advertised } else { &[] },
         )
     }
 }

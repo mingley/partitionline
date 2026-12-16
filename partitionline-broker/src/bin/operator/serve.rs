@@ -371,7 +371,7 @@ async fn serve(config: Config) -> Result<(), String> {
         ),
         error => format!("partition inventory: {error}"),
     })?;
-    let (router, recovery) = metadata::Router::open_with_read_store(
+    let (router, recovery) = metadata::Router::open_rf1(
         catalog_path,
         router_config,
         produce_config,

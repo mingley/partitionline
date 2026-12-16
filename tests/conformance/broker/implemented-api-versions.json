@@ -25,7 +25,7 @@
     }
   ],
   "protocol_source": "partitionline-broker/src/protocol.rs",
-  "protocol_source_sha256": "a23b008a6bd0964c97b3cd7ee5de74b749bac7da19d101d0938007d23c7b97e1",
+  "protocol_source_sha256": "7a891bf27d7eb8b30e25853ef19fd876c5763d1098c32e314d0828c93beb1d93",
   "test_source": "partitionline-broker/tests/protocol.rs",
   "test_source_sha256": "a7ecc9ea9f1eb46cf26e20f96f91e3ba738d78dde1a298cc5329615d28923f23",
   "fixture_root": "partitionline-broker/tests/fixtures/protocol",
@@ -176,7 +176,7 @@
     }
   ],
   "metadata_source": "partitionline-broker/src/metadata.rs",
-  "metadata_source_sha256": "3c6fc21e125edc0f1f1a76f81a388ba43b7f0a81c99c273556aa18824c8d4882",
+  "metadata_source_sha256": "4e1ffdd93e7e655579feb7e037aaa7ffcbb0581f756ccaf16dbcf57aa45f4f99",
   "metadata_test_source": "partitionline-broker/tests/metadata.rs",
   "metadata_test_source_sha256": "a500a6cbc819d9fdef11a9bce27ef03153ddde39221a15b5442e3ae9b7aba17c",
   "metadata_fixture_root": "partitionline-broker/tests/fixtures/metadata",
