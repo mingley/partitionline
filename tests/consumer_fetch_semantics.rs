@@ -6394,6 +6394,45 @@ async fn refused_bootstrap_fetch_leader_negotiates_the_retry() {
     consumer.close().await.unwrap();
 }
 #[tokio::test]
+async fn metadata_refresh_keeps_the_preferred_replica_until_the_epoch_changes() {
+    let mock = common::Mock::start_two_node().await;
+    mock.set_topic_partitions("t", 1);
+    mock.set_partition_leader("t", 0, 2);
+    mock.set_preferred_read_replica("t", 0, 1);
+    // The leader can redirect a poll to the preferred replica. Count
+    // requests naming the partition, excluding session cleanup frames.
+    mock.enable_fetch_sessions([2]);
+    let leader_reads = || {
+        mock.fetch_session_requests()
+            .iter()
+            .filter(|r| r.4.iter().any(|topic| !topic.partitions.is_empty()))
+            .count()
+    };
+    let mut consumer = Consumer::new(
+        ConsumerConfig::bootstrap([mock.addr.clone()])
+            .metadata_max_age(Duration::ZERO)
+            .max_wait_ms(10)
+            .rack("r1"),
+    )
+    .await
+    .unwrap();
+    consumer.assign("t", 0, 0).await.unwrap();
+    assert!(consumer.fetch().await.unwrap().is_empty());
+    assert_eq!(leader_reads(), 1);
+    let accepted = mock.fetch_nodes().len();
+    assert_eq!(consumer.partitions_for("t").await.unwrap().len(), 1);
+    assert!(consumer.fetch().await.unwrap().is_empty());
+    assert_eq!(mock.fetch_nodes().get(accepted), Some(&1));
+    assert_eq!(leader_reads(), 1);
+
+    let _ = mock.bump_leader_epoch("t", 0);
+    assert_eq!(consumer.partitions_for("t").await.unwrap().len(), 1);
+    assert!(consumer.fetch().await.unwrap().is_empty());
+    assert_eq!(leader_reads(), 2, "{:?}", mock.fetch_session_requests());
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn preferred_bootstrap_replica_reuses_api_versions() {
     let mock = common::Mock::start_two_node().await;
     mock.set_topic_partitions("t", 1);

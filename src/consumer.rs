@@ -2026,22 +2026,27 @@ fn preferred_chunk() -> usize {
     1024
 }
 
+type PreferredEpochs = (TopicName, SlotList<(i32, i32)>);
+
 /// Preferred partitions and the leader epoch cached for each one.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, grouping
-/// 2,000,000 preferred partitions held the caller for 861 milliseconds.
-///
-/// A long topic name keeps its allocation. A short name is copied inline.
+/// Pause every 1,024 partitions. Keep a single replica inline so canceling
+/// a refresh need not free one allocation per single-partition topic.
 async fn snapshot_preferred_epochs(
     preferred: &PartitionMap<i32>,
     cluster: &Cluster,
-) -> Vec<(TopicName, Vec<(i32, i32)>)> {
+) -> Vec<PreferredEpochs> {
     let mut out = Vec::with_capacity(preferred.topics.len());
     let mut walked = 0usize;
     for (topic, partitions) in &preferred.topics {
-        let mut rows = Vec::with_capacity(partitions.len());
+        let epochs = cluster.leader_epochs_of(topic.as_str());
+        let mut rows = if partitions.len() <= 1 {
+            SlotList::Empty
+        } else {
+            SlotList::Many(Vec::with_capacity(partitions.len()))
+        };
         for partition in partitions.keys().copied() {
-            rows.push((partition, cluster.leader_epoch(topic.as_str(), partition)));
+            rows.push((partition, cached_epoch(epochs, partition)));
             walked = walked.saturating_add(1);
             if walked == preferred_chunk() {
                 walked = 0;
@@ -2055,18 +2060,17 @@ async fn snapshot_preferred_epochs(
 
 /// Drop a preferred replica when its leader epoch changed.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, checking
-/// 4,000,000 preferred replicas held the caller for 165 milliseconds.
-/// Finished slices stay dropped.
+/// Pause every 1,024 partitions. Finished slices stay dropped.
 async fn drop_stale_preferred(
     preferred: &mut PartitionMap<i32>,
     cluster: &Cluster,
-    watched: &[(TopicName, Vec<(i32, i32)>)],
+    watched: &[PreferredEpochs],
 ) {
     let mut walked = 0usize;
     for (topic, rows) in watched {
+        let epochs = cluster.leader_epochs_of(topic.as_str());
         for &(partition, previous) in rows {
-            if cluster.leader_epoch(topic.as_str(), partition) != previous {
+            if cached_epoch(epochs, partition) != previous {
                 let _removed = preferred.remove(topic.as_str(), partition);
             }
             walked = walked.saturating_add(1);
@@ -19955,7 +19959,10 @@ mod tests {
         let stored = Arc::as_ptr(stored);
         let _ = preferred.insert_owned(long, 0, 4);
         let _ = preferred.insert_owned(TopicName::from("nb-fetch"), 1, 1);
-        let cluster = Cluster::default();
+        let _ = preferred.insert_owned(TopicName::from("nb-fetch"), 2, 2);
+        let mut cluster = Cluster::default();
+        cluster.set_leader_epoch("nb-fetch", 1, 4);
+        cluster.set_leader_epoch("nb-fetch", 2, 7);
         let watched = snapshot_preferred_epochs(&preferred, &cluster).await;
         let long_group = watched.iter().find(|(topic, _)| topic.as_str().len() > 23);
         let Some((topic, rows)) = long_group else {
@@ -19965,15 +19972,16 @@ mod tests {
             panic!("long topic was copied");
         };
         assert_eq!(Arc::as_ptr(shared), stored);
-        assert_eq!(
-            rows.as_slice(),
-            [(0, crate::RecordBatch::NO_PARTITION_LEADER_EPOCH)]
-        );
+        assert!(matches!(
+            rows,
+            SlotList::One((0, crate::RecordBatch::NO_PARTITION_LEADER_EPOCH))
+        ));
         drop_stale_preferred(&mut preferred, &cluster, &watched).await;
         assert_eq!(preferred.get("nb-fetch", 1).copied(), Some(1));
-        let changed = vec![(TopicName::from("nb-fetch"), vec![(1, 4)])];
-        drop_stale_preferred(&mut preferred, &cluster, &changed).await;
+        cluster.set_leader_epoch("nb-fetch", 1, 5);
+        drop_stale_preferred(&mut preferred, &cluster, &watched).await;
         assert!(preferred.get("nb-fetch", 1).is_none());
+        assert_eq!(preferred.get("nb-fetch", 2).copied(), Some(2));
         assert_eq!(
             preferred
                 .get("topic-name-longer-than-twenty-three", 0)
