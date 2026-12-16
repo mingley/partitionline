@@ -5092,21 +5092,24 @@ impl Admin {
             .snapshot(1 + self.conns.len() as u64 + u64::from(self.group_offset_reader.is_some()))
     }
 
-    /// Drop the admin connection.
-    ///
-    /// Sockets are dropped before this returns. On a current-thread runtime
-    /// the broker stays in its read until this caller yields.
+    fn sockets_mut(&mut self) -> impl Iterator<Item = &mut BrokerConn> {
+        self.group_offset_reader
+            .iter_mut()
+            .chain(self.conns.values_mut().map(|peer| &mut peer.inner))
+            .chain(std::iter::once(&mut self.conn))
+    }
+
+    /// Close all Admin sockets, including cached broker and offset connections.
     pub async fn close(mut self) -> Result<()> {
-        if let Some(mut peer) = self.group_offset_reader.take() {
-            Self::retire_admin_socket(&mut peer).await;
+        // Wake every idle watch before waiting for any one stream lock.
+        for conn in self.sockets_mut() {
+            conn.close();
         }
-        for (_, mut entry) in self.conns.drain() {
-            entry.close();
-            entry.release_if_closed().await;
+        for conn in self.sockets_mut() {
+            conn.shutdown_closed_transport().await;
         }
-        self.conn.close();
-        self.conn.release_if_closed().await;
-        drop(self);
+        // Keep the plaintext watchers alive to drain pending peer writes.
+        // One scheduler wait covers the whole set of terminal shutdowns.
         crate::net::settle_closed_socket().await;
         Ok(())
     }
@@ -19339,6 +19342,57 @@ mod tests {
             "stopping a leader exchange left the broker blocked in a read"
         );
         peer.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn admin_close_signals_all_sockets_before_waiting_for_a_busy_one() {
+        use tokio::io::AsyncReadExt;
+        use tokio::net::{TcpListener, TcpStream};
+        use tokio::sync::oneshot;
+
+        async fn pair() -> (BrokerConn, TcpStream) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let conn = BrokerConn::connect(&addr, "admin-close", Duration::from_secs(2))
+                .await
+                .unwrap();
+            (conn, listener.accept().await.unwrap().0)
+        }
+
+        let (bootstrap, mut first) = pair().await;
+        let (dedicated, mut second) = pair().await;
+        let (offsets, mut third) = pair().await;
+        let (held, acquired) = oneshot::channel();
+        let (release, wait) = oneshot::channel();
+        let holder = tokio::spawn(offsets.test_hold_stream(held, wait));
+        acquired.await.unwrap();
+
+        let mut admin = Admin::test_holding(bootstrap);
+        admin.group_offset_reader = Some(offsets);
+        let _previous = admin
+            .conns
+            .insert(2, super::offsets::AdminOffsetConn::test_holding(dedicated));
+        let closing = tokio::spawn(admin.close());
+        let budget = Duration::from_secs(2);
+        tokio::time::timeout(budget, async {
+            let mut byte = [0u8];
+            assert_eq!(first.read(&mut byte).await.unwrap(), 0);
+            assert_eq!(second.read(&mut byte).await.unwrap(), 0);
+        })
+        .await
+        .expect("a busy offset socket delayed shutdown of independent broker sockets");
+        assert!(!closing.is_finished());
+        release.send(()).unwrap();
+        holder.await.unwrap();
+        tokio::time::timeout(budget, closing)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let read = tokio::time::timeout(budget, third.read(&mut [0u8]))
+            .await
+            .unwrap();
+        assert_eq!(read.unwrap(), 0);
     }
 
     #[tokio::test(flavor = "current_thread")]

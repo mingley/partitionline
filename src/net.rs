@@ -1940,6 +1940,16 @@ impl BrokerConn {
         if !self.is_closed() {
             return;
         }
+        self.shutdown_closed_transport().await;
+        // Shutdown only schedules the FIN. Let the peer observe it before the
+        // caller continues.
+        settle_closed_socket().await;
+    }
+
+    /// Shut down a marked socket. A caller closing several connections can
+    /// keep the watches alive and settle all sockets together afterwards.
+    pub(crate) async fn shutdown_closed_transport(&mut self) {
+        debug_assert!(self.is_closed());
         let mut rearm = Rearm::arm(Arc::clone(&self.idle_arm));
         let stream = Arc::clone(&self.stream);
         let mut stream = stream.lock().await;
@@ -1953,9 +1963,6 @@ impl BrokerConn {
         }
         self.release_stream(stream);
         rearm.disarm();
-        // Shutdown only schedules the FIN. Let the peer observe it before the
-        // caller continues.
-        settle_closed_socket().await;
     }
 
     /// Broker session lifetime in milliseconds, if negotiated via SaslAuthenticate v1+ (KIP-368).

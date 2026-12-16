@@ -1974,6 +1974,27 @@ async fn admin_close_closes_the_bootstrap_socket() {
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn admin_close_releases_every_listing_socket() {
+    let mock = common::Mock::start_three_node().await;
+    let mut admin = Admin::connect(mock.addr.clone()).await.unwrap();
+    let _rows = admin.list_transactions_all().await.unwrap();
+    assert_eq!(mock.open_conns(), 3);
+    admin.close().await.unwrap();
+    assert_eq!(mock.open_conns(), 0);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn admin_close_releases_the_tls_socket() {
+    let (mock, tls) = common::Mock::start_tls().await;
+    let admin = Admin::new(AdminConfig::bootstrap([mock.addr.clone()]).tls(tls))
+        .await
+        .unwrap();
+    assert_eq!(mock.open_conns(), 1);
+    admin.close_timeout(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(mock.open_conns(), 0);
+}
+
 /// A consumer-protocol coordinator that closes during the interval is dialed again.
 #[tokio::test(flavor = "current_thread")]
 async fn consumer_protocol_heartbeat_reconnects_when_the_coordinator_closes() {
