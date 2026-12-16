@@ -70,6 +70,11 @@ combined. A larger batch can fail with `POLICY_VIOLATION` (44) even in
 validation mode. Split it before retrying. Local resource limits can be
 lower. [Batch boundaries and Apache 4.4.0 wire comparison](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
 
+RF1 caps Produce, Fetch and ListOffsets at 1,024 partition entries per
+request by default. For larger calls see [request limits and Fetch timeouts](broker-operations.md#request-limits-and-fetch-timeouts).
+The listener can return empty before the requested maximum wait to
+finish within the handler deadline.
+
 With RF1 Fetch v4–6, a missing partition alone returns error 3 immediately.
 If the request also includes a live partition, its `min_bytes` and
 `max_wait_ms` still apply. Match replies by topic and partition. Apache
@@ -222,7 +227,7 @@ These notes describe the working source. They do not by themselves qualify a liv
 | Area | What the source does | What is not qualified |
 |---|---|---|
 | Produce v13 | Topic ids. Checked against Apache 4.1.2, 4.2.1, and 4.3.1 serialization, live Java decode, topic recreation, a frozen identity snapshot, missing ids, delivery-budget retries, and the v3–v12 fallback. Transaction version 1 stays at Produce v11. Finalized `transaction.version` of 2 or higher, with EndTxn v5, enables v12 and v13. That choice is fixed when the producer starts. | A live multi-broker deployment |
-| ListOffsets v1–v11 | Includes earliest pending upload, `-6`. An unsupported selector or isolation level is rejected before the request. The deadline covers metadata, connect, negotiation, the RPC, and retries. | A live tiered-storage deployment and the pending-upload boundary |
+| ListOffsets v1–v11 | Includes earliest pending upload, `-6`. An unsupported selector or isolation level is rejected before the request. The deadline covers metadata, connect, negotiation, the RPC, and retries. [Consumer retry backoff and leader lookup tests](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/consumer-leader-lookups-20261216/README.md) | A live tiered-storage deployment and the pending-upload boundary |
 | ListTransactions v0–v2 | Complete and per-broker listings. A nonempty ID pattern requires v2. [Fresh discovery, socket reuse, retries and address changes](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/admin-list-transactions-20261216/README.md) | Live multi-broker transaction recovery |
 | Metadata v0 and GROUP FindCoordinator v0 | Spoken. A named v0 metadata request requires automatic topic creation. Missing controller, UUID, and rack fields keep their sentinels. The current Java Metadata builder refuses v0. | |
 | OffsetCommit and OffsetFetch v10 | The high-level Admin and group APIs resolve topic names to UUIDs for v10. Older wire versions encode names. The typed `OffsetClient` can require a UUID and refuses a coordinator without v10. Planned coordinator moves and post-idle SASL_SSL reads passed on Apache 4.4.0 RF2. [Named offset listings, versions and TLS evidence](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md) | Abrupt coordinator loss during a live request, concurrent group changes and credential rotation |

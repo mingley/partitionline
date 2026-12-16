@@ -1062,7 +1062,7 @@ Credential rules are in [security.md](security.md).
 | A share group receives nothing | Share feature level or group start position | Check the finalized share feature level and the group’s starting offset in [Consumer groups](#consumer-groups). |
 | A KIP-848 join returns `INVALID_REQUEST` | The join carried topic partitions | This client sends an empty array. See [Consumer groups](#consumer-groups). |
 | Produce or fetch fails after the SASL session lifetime | Client loops do not reauthenticate on a timer. The connection closes when the session expires. | An owned `OidcTokenManager` refreshes its token. The shared connect-time cache does not. See [token lifecycle](auth-refresh.md). GSSAPI is not available. |
-| The client keeps reconnecting | The broker or the network is down | Retries use `reconnect.backoff`. Tested brokers are in [support.md](support.md). |
+| The client keeps reconnecting | Connection attempts fail or a broker closes an established socket | Failed connects use `reconnect.backoff`. If small ListOffsets calls succeed, check [RF1 request limits](broker-operations.md#request-limits-and-fetch-timeouts). Consumer batch retries and scalar ListOffsets transport retries use `retry.backoff` within the original deadline. |
 
 If the symptom persists, record the metric snapshot, broker version and
 client version, then check [support.md](support.md) for what is covered.

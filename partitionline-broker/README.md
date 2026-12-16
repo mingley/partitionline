@@ -44,6 +44,13 @@ cargo run --locked --bin operator -- \
   --advertise-host 127.0.0.1 --cluster local-cluster --broker-id 0
 ```
 
+The listener accepts up to 1,024 partition entries per Produce, Fetch or
+ListOffsets request by default. To handle larger lookups, add
+`--max-request-partitions 4096` on each start. The range is 1–4,096.
+The count spans topic blocks. The listener closes an over-limit request.
+`--max-stores` separately limits journals.
+[Client retries and the 4,096-partition example](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/consumer-leader-lookups-20261216/README.md)
+
 For Apache Kafka's ListOffsets v1–3 handling, add
 `--list-offsets-mode kafka` on each start. This combines topic fragments
 and returns error 42 once per repeated topic-partition. Other keys still
@@ -69,6 +76,11 @@ appears during the wait. Requests with only missing keys return immediately.
 Set `max_wait_ms` to zero for an immediate snapshot. A mixed wait can keep
 up to 4 KiB of partition flags outside the logical request and response
 budget. [Compare with Apache Kafka 4.4.0](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
+
+The 30-second handler deadline includes queueing. RF1 reserves up to
+one second for the final snapshot, so a Fetch with a longer maximum wait
+can return empty after about 29 seconds or earlier. A slow final read can
+still exhaust the deadline. [Wire replies and page timings](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/rf1-fetch-pages-20261216/README.md)
 
 Check the advertised address with Kafka Admin `describeCluster` or, from the
 repository root, `cargo run --locked --example describe_cluster`. The

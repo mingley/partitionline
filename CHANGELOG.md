@@ -9,6 +9,16 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The consumer skips duplicate leader lookups on metadata misses and
+  applies configured retry backoff to unresolved ListOffsets batches and
+  scalar transport retries. Completed partitions keep their results.
+- RF1 `operator serve` now accepts `--max-request-partitions` from 1 to
+  4,096 for Produce, Fetch and ListOffsets. The default remains 1,024.
+  [Retry counts and large offset lookups](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/consumer-leader-lookups-20261216/README.md)
+- RF1 reserves time for a final Fetch snapshot before the handler deadline.
+  In a local check, a 31-second empty Fetch returned after 29 seconds
+  and kept the TCP connection open. [Wire replies and comparison with Kafka 4.4.0](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/rf1-fetch-pages-20261216/README.md)
+
 - The experimental RF1 server accepts interleaved topic blocks in Kafka
   Fetch v4–6. Distinct partitions keep request order and byte priority.
   True duplicate keys still get error 42.

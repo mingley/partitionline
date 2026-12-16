@@ -237,6 +237,10 @@ The broker defaults to 64 partition journals. To write to 128 partitions on
 a fresh directory, add `--max-stores 128` to the server command and keep it on
 restart. [Storage limits and Kafka error 56](docs/broker-operations.md#capacity)
 
+For large offset lookups, RF1 accepts 1,024 partition entries per request
+by default. See [request limits and Fetch timeouts](docs/broker-operations.md#request-limits-and-fetch-timeouts)
+for lookups of up to 4,096 entries without increasing journal capacity.
+
 For an existing Kafka cluster, set `KAFKA_BOOTSTRAP` and `KAFKA_TOPIC` on
 the client commands. Group and transaction examples require a broker with
 those APIs. To verify a stopped broker backup before restarting it, use

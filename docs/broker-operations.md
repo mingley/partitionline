@@ -19,6 +19,29 @@ Before switching, split earliest and latest queries on 0.2.0 clients.
 The current source client does this automatically within the original
 timeout. [Wire results and reproduction](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md)
 
+## Request limits and Fetch timeouts
+
+If a large ListOffsets call keeps reconnecting while a single partition
+works, check the number of partition entries sent to each broker. RF1
+counts all topic blocks together, including repeats. It closes the
+connection above the configured count. ApiVersions does not advertise it.
+
+| Setting for `operator serve` | Default | What it limits |
+| --- | --- | --- |
+| `--max-request-partitions` | 1,024 | Entries in one Produce, Fetch or ListOffsets request, from 1 to 4,096 |
+| `--max-stores` | 64 | Active and historical partition journals. See [capacity](#capacity). |
+
+Split requests or add `--max-request-partitions 4096` at each start.
+This increases the amount of per-request work the listener accepts.
+Existing byte, scan, descriptor and journal limits still apply. Reading
+offsets for empty partitions needs no new journals. Writing to them does.
+[Verified Rust calls in both ListOffsets modes](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/consumer-leader-lookups-20261216/README.md)
+
+A long Fetch can return an empty reply before its requested maximum wait.
+The 30-second handler budget includes time waiting for a permit. RF1
+reserves a quarter of the remaining budget, up to one second, for a
+final snapshot. A stalled read can still time out. [Apache comparison and socket reuse](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/rf1-fetch-pages-20261216/README.md)
+
 ## Build
 
 Run these commands from the broker crate directory, either in the repository
