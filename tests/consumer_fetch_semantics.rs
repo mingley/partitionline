@@ -7309,6 +7309,55 @@ async fn group_leave_closes_fetch_sessions_while_leaving() {
     );
 }
 
+/// The heartbeat's private lookup can stop before its first heartbeat is sent.
+#[tokio::test(flavor = "current_thread")]
+async fn leaving_cancels_heartbeat_discovery_without_forcing_an_abort() {
+    for kip848 in [false, true] {
+        let mock = common::Mock::start().await;
+        mock.enable_wire_trace(128);
+        mock.set_topic_partitions("t", 1);
+        mock.set_cg_heartbeat_interval_ms(25);
+        let cfg = ConsumerConfig::bootstrap([mock.addr.clone()]);
+        let mut group = if kip848 {
+            ConsumerGroup::join_consumer(cfg, "lookup", "t")
+                .await
+                .unwrap()
+        } else {
+            ConsumerGroup::join(cfg, "lookup", "t").await.unwrap()
+        };
+        // On this runtime the newly spawned worker cannot run until we yield.
+        // Hold its ApiVersions reply while the member socket stays usable.
+        let gate = mock.hold_api_versions_responses();
+        let since = mock.wire_trace().len();
+        common::wait_pred("heartbeat coordinator handshake", || {
+            mock.wire_trace().iter().skip(since).any(|event| {
+                matches!(
+                    event.kind,
+                    common::WireEventKind::Request {
+                        api_key: API_VERSIONS,
+                        ..
+                    }
+                )
+            })
+        })
+        .await;
+        let task = group.test_heartbeat_task().expect("heartbeat task");
+        if kip848 {
+            group.unsubscribe().await.unwrap();
+            assert_eq!(mock.cg_heartbeat_assignors().last(), Some(&(-1, None)));
+        } else {
+            group.leave().await.unwrap();
+            assert_eq!(mock.last_leave_group_node(), Some(1));
+        }
+        gate.close();
+        assert!(task.is_finished());
+        Arc::try_unwrap(task)
+            .expect("worker handle released")
+            .await
+            .expect("lookup should stop cooperatively before the abort deadline");
+    }
+}
+
 /// Leave waits until the heartbeat task has actually stopped.
 #[tokio::test(flavor = "current_thread")]
 async fn leave_finishes_the_heartbeat_task() {

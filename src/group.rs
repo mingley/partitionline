@@ -4887,29 +4887,22 @@ impl ConsumerGroup {
                     continue;
                 }
                 let deadline = Instant::now() + cfg.request_timeout;
-                if conn.is_none() {
-                    if let Some(known) = remembered.take() {
-                        conn = Box::pin(rediscover_known_coord(
-                            &cfg,
-                            &group_id,
-                            COORDINATOR_GROUP,
-                            &known,
-                            &mut prior_coords,
-                        ))
-                        .await
-                        .ok();
-                    }
-                }
-                reopen_idle_coordinator(
+                if !prepare_heartbeat_coordinator(
+                    &mut stop,
                     &mut conn,
+                    &mut remembered,
+                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
                     &bootstrap_keys,
                     &address_keys,
-                    &mut prior_coords,
                 )
-                .await;
+                .await
+                {
+                    *hb_deadline.lock() = None;
+                    break;
+                }
                 let Some(c) = conn.as_mut() else {
                     let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));
                     next_hb_deadline = Instant::now() + retry_delay;
@@ -5162,29 +5155,21 @@ impl ConsumerGroup {
                     break;
                 }
                 let deadline = Instant::now() + cfg.request_timeout;
-                if conn.is_none() {
-                    if let Some(known) = remembered.take() {
-                        conn = Box::pin(rediscover_known_coord(
-                            &cfg,
-                            &group_id,
-                            COORDINATOR_GROUP,
-                            &known,
-                            &mut prior_coords,
-                        ))
-                        .await
-                        .ok();
-                    }
-                }
-                reopen_idle_coordinator(
+                if !prepare_heartbeat_coordinator(
+                    &mut stop,
                     &mut conn,
+                    &mut remembered,
+                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
                     &bootstrap_keys,
                     &address_keys,
-                    &mut prior_coords,
                 )
-                .await;
+                .await
+                {
+                    break;
+                }
                 let Some(c) = conn.as_mut() else {
                     continue;
                 };
@@ -5257,6 +5242,56 @@ impl ConsumerGroup {
                 }
             }
         }))
+    }
+}
+
+/// Return false if shutdown interrupts the worker's private coordinator lookup.
+/// No heartbeat has been sent yet. Once sent, its response must still be handled
+/// before leave so a KIP-848 member ID rotation is observed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "both heartbeat protocols use the same coordinator and per-address version caches"
+)]
+async fn prepare_heartbeat_coordinator(
+    stop: &mut watch::Receiver<bool>,
+    conn: &mut Option<BrokerConn>,
+    remembered: &mut Option<KnownCoord>,
+    prior: &mut HashMap<String, KnownCoord>,
+    cfg: &ConsumerConfig,
+    group_id: &str,
+    deadline: Instant,
+    bootstrap_keys: &[ApiVersion],
+    address_keys: &HashMap<String, Vec<ApiVersion>>,
+) -> bool {
+    let lookup = async {
+        if conn.is_none() {
+            if let Some(known) = remembered.take() {
+                *conn = Box::pin(rediscover_known_coord(
+                    cfg,
+                    group_id,
+                    COORDINATOR_GROUP,
+                    &known,
+                    prior,
+                ))
+                .await
+                .ok();
+            }
+        }
+        reopen_idle_coordinator(
+            conn,
+            cfg,
+            group_id,
+            deadline,
+            bootstrap_keys,
+            address_keys,
+            prior,
+        )
+        .await;
+    };
+    tokio::select! {
+        biased;
+        _ = stop.wait_for(|stopped| *stopped) => false,
+        () = lookup => true,
     }
 }
 

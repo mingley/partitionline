@@ -1,10 +1,12 @@
 # Releases
 
-Root `Cargo.toml` and [`CHANGELOG.md`](../CHANGELOG.md#022---2026-12-16) are
-prepared for **`partitionline` 0.2.2** (including KIP-848 assignor selection,
-cold coordinator retries, cancelled handshake cleanup, leave/heartbeat
-ordering, and Fetch framing); cutting `v0.2.2` requires a green exact-SHA
-`main` CI run. [Release notes](../CHANGELOG.md#022---2026-12-16) ·
+**Client 0.2.2 is on hold.** The `v0.2.2` tag points to `df7b4892`.
+Both [Linux CI](https://github.com/mingley/partitionline/actions/runs/49723166177/job/153171333270)
+and the [tag workflow](https://github.com/mingley/partitionline/actions/runs/49725010526/job/153177317984)
+exceeded the 400 ms limit for leaving a group after a coordinator move.
+The tag workflow stopped before publication. The pending lookup cancellation
+fix is on `main` after that tag. Qualify the exact candidate before publishing.
+[Release notes](../CHANGELOG.md#022---2026-12-16) ·
 [Current release gates](STATUS.md#release-gates)
 
 At `9c5262d0` the [client run](https://github.com/mingley/partitionline/actions/runs/49325683674)
@@ -69,7 +71,7 @@ on Rust 1.100.0.
 
 | Crate | Current publication state |
 | --- | --- |
-| `partitionline` | [0.2.0 on crates.io](https://crates.io/crates/partitionline/0.2.0). Tagged 0.2.1, next candidate 0.2.2 |
+| `partitionline` | [0.2.0 on crates.io](https://crates.io/crates/partitionline/0.2.0). Tags 0.2.1 and 0.2.2 remain unpublished. |
 | `partitionline-broker` | Experimental, `publish = false` |
 | `partitionline-schema` | Companion under development, `publish = false` |
 

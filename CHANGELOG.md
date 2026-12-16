@@ -17,6 +17,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- Consumer group `leave` and `unsubscribe` now cancel a pending background
+  coordinator lookup. This avoids spending up to 250 ms waiting for a
+  handshake during shutdown. A heartbeat already sent to Kafka still has
+  time to return a new member ID before the client leaves.
 - The experimental RF1 broker refuses startup if partition files remain
   without their catalog, or a catalog remains without its partition directory.
   The latter case previously let a producer receive an already acknowledged
