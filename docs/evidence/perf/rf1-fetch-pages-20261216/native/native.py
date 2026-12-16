@@ -10,7 +10,6 @@ import random
 import runpy
 
 PERF = Path("docs/evidence/perf")
-STUDY = runpy.run_path(str(PERF / "consumer-drain-20261204/measure.py"))
 BROKERS = ("rf1", "apache")
 CLIENTS = ("plain", "traced")
 TOPIC = "catchup-b1"
@@ -30,32 +29,33 @@ def plan():
 
 
 def run(args):
+    study = runpy.run_path(str(PERF / "consumer-drain-20261204/measure.py"))
     layout = json.loads((args.results / "layout.json").read_text())
-    assert json.loads(json.dumps(STUDY["single"]["verify_stopped"](args.results))) == layout
+    assert json.loads(json.dumps(study["single"]["verify_stopped"](args.results))) == layout
     assert layout["apache"] == layout["rf1"] and layout["rf1"][TOPIC]["records"] == COUNT
     assert "log.retention.ms=-1" in (args.results / "server.properties").read_text().splitlines()
     files = dict(plain=args.plain, traced=args.traced, operator=args.operator,
                  library=args.library, header=args.header,
                  apache=args.kafka / "libs/kafka_2.13-4.4.0.jar")
-    identity = dict(sha256={k: STUDY["sha"](p) for k, p in files.items()},
+    identity = dict(sha256={k: study["sha"](p) for k, p in files.items()},
                     layout=layout["rf1"][TOPIC], topic=TOPIC, page=PAGE,
                     seed=SEED, warmups=WARMUPS, isolation="read_committed",
                     broker_cpu=args.broker_cpu, client_cpu=args.client_cpu,
                     quota=Path("/sys/fs/cgroup/cpu.max").read_text().strip())
     os.environ["PL_READER_ISOLATION"] = identity["isolation"]
-    with STUDY["serve_copies"](args) as (addresses, servers), ExitStack() as stack:
+    with study["serve_copies"](args) as (addresses, servers), ExitStack() as stack:
         (args.output / "identity.json").write_text(json.dumps(identity, indent=2) + "\n")
         readers = {}
         for broker, reader in itertools.product(BROKERS, CLIENTS):
             command = ["taskset", "-c", str(args.client_cpu), files[reader], addresses[broker]]
-            proc = STUDY["study"]["Reader"](command, args.output / f"{broker}-{reader}.log")
+            proc = study["study"]["Reader"](command, args.output / f"{broker}-{reader}.log")
             readers[broker, reader] = proc
             stack.callback(proc.log.close)
             stack.callback(proc.stop, False)
         log = stack.enter_context(gzip.open(args.output / "scans.jsonl.gz", "xt"))
         for case in plan():
             broker, reader = case["broker"], case["reader"]
-            row = STUDY["study"]["scan"](readers[broker, reader], servers[broker].pid,
+            row = study["study"]["scan"](readers[broker, reader], servers[broker].pid,
                                          TOPIC, PAGE, count=COUNT, limit=case["cap"], lifecycle_timeout=35)
             print(json.dumps({**case, **row}, separators=(",", ":")), file=log)
             log.flush()
