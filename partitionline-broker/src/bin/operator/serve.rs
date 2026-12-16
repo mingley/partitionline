@@ -38,6 +38,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 | "--cluster"
                 | "--broker-id"
                 | "--list-offsets-mode"
+                | "--max-request-partitions"
                 | "--max-stores"
                 | "--max-index-entries"
                 | "--sync-concurrency"
@@ -100,6 +101,15 @@ fn parse(args: &[String]) -> Result<Config, String> {
         limit("--max-stores")?,
         limit("--max-index-entries")?,
     )?;
+    if let Some(count) = limit("--max-request-partitions")? {
+        if !(1..=produce::MAX_REQUEST_PARTITIONS).contains(&count) {
+            return Err(format!(
+                "--max-request-partitions must be between 1 and {}",
+                produce::MAX_REQUEST_PARTITIONS
+            ));
+        }
+        storage.max_partitions = count;
+    }
     let sync_concurrency = options
         .get("--sync-concurrency")
         .map(|value| {

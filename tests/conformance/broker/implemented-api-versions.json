@@ -2297,7 +2297,7 @@
   "controller_implementation_gate": "KL11-13",
   "produce_fixture_root": "partitionline-broker/tests/fixtures/produce",
   "produce_source": "partitionline-broker/src/produce.rs",
-  "produce_source_sha256": "b2509d50dd9399a54604ae111c2a4994ac346212a1ff28cbf4b943e1c2ec6c0d",
+  "produce_source_sha256": "eb59a60b39051050256c36ba27681f8d712e3870494309d91e62a8147da86ff2",
   "produce_inventory_source": "partitionline-broker/src/produce/inventory.rs",
   "produce_inventory_source_sha256": "525ea0d6abb5b205694f6582ad612b976e0f7b9084f24c5ef66c314993f17aed",
   "produce_sync_source": "partitionline-broker/src/produce/sync.rs",

@@ -652,6 +652,21 @@ fn rf1_store_budget_bounds_first_writes_and_preserves_recovery() {
             "{output:?}"
         );
     };
+    for invalid in ["0", "4097", "NaN", "18446744073709551616"] {
+        refuse(
+            &["--max-request-partitions", invalid],
+            "--max-request-partitions",
+        );
+    }
+    refuse(
+        &[
+            "--max-request-partitions",
+            "1",
+            "--max-request-partitions",
+            "2",
+        ],
+        "duplicate",
+    );
     for invalid in ["0", "129", "1025", "NaN", "18446744073709551616"] {
         refuse(&["--max-stores", invalid], "--max-stores");
     }
@@ -792,5 +807,74 @@ fn rf1_kafka_list_offsets_folds_topic_fragments_on_the_wire() {
     }
     assert_eq!(exchange(port, &request), expected);
     stop(process);
+    fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test owns no async executor"
+)]
+fn rf1_request_budget_is_independent_of_stores_and_resets_on_restart() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-request-budget-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let server = start_with(
+        &data,
+        port,
+        &["--max-request-partitions", "4096", "--max-stores", "1"],
+    );
+    let created = exchange(port, &create_alpha(4096));
+    assert_eq!(&created[19..21], &0i16.to_be_bytes());
+
+    // ListOffsets v3 latest on an empty topic needs no partition journals.
+    let frames = |count: i32| {
+        let mut request = header(2, 3);
+        request.extend_from_slice(&(-1i32).to_be_bytes());
+        request.push(1);
+        request.extend_from_slice(&1i32.to_be_bytes());
+        let mut expected = vec![0, 0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 1];
+        for frame in [&mut request, &mut expected] {
+            frame.extend_from_slice(b"\x00\x05alpha");
+            frame.extend_from_slice(&count.to_be_bytes());
+        }
+        for index in 0..count {
+            request.extend_from_slice(&index.to_be_bytes());
+            request.extend_from_slice(&(-1i64).to_be_bytes());
+            expected.extend_from_slice(&index.to_be_bytes());
+            expected.extend_from_slice(&0i16.to_be_bytes());
+            expected.extend_from_slice(&(-1i64).to_be_bytes());
+            expected.extend_from_slice(&0i64.to_be_bytes());
+        }
+        (request, expected)
+    };
+    let (request, expected) = frames(4096);
+    assert_eq!(exchange(port, &request), expected);
+    stop(server);
+
+    let server = start(&data, port);
+    let (over, _) = frames(1025);
+    let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    socket
+        .write_all(&(over.len() as i32).to_be_bytes())
+        .unwrap();
+    socket.write_all(&over).unwrap();
+    assert_eq!(socket.read(&mut [0u8; 1]).unwrap(), 0);
+    let (request, expected) = frames(1024);
+    assert_eq!(exchange(port, &request), expected);
+    stop(server);
     fs::remove_dir_all(data).unwrap();
 }

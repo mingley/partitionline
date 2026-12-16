@@ -40,6 +40,9 @@ pub static DATA_API_VERSIONS: [protocol::ApiVersion; 5] = [
     protocol::IMPLEMENTED_API_VERSIONS[3],
 ];
 
+/// Maximum configurable partition entries across a Produce, Fetch or ListOffsets request.
+pub const MAX_REQUEST_PARTITIONS: usize = 4096;
+
 /// The maximum configurable number of concurrent partition syncs per actor.
 pub const MAX_SYNC_CONCURRENCY: usize = 64;
 
@@ -140,7 +143,7 @@ impl Config {
             }
         }
         if !(1..=4096).contains(&self.max_stores)
-            || !(1..=4096).contains(&self.max_partitions)
+            || !(1..=MAX_REQUEST_PARTITIONS).contains(&self.max_partitions)
             || !(1..=MAX_SYNC_CONCURRENCY).contains(&self.max_sync_concurrency)
             || !(1..=64 * 1024 * 1024).contains(&self.max_normalized_bytes)
             || self.directory.as_os_str().is_empty()
