@@ -804,6 +804,7 @@ struct State {
     cg_heartbeat_drop_left: u32,
     cg_heartbeat_corrupt_left: u32,
     cg_heartbeat_acks: Vec<(String, i32, Option<Vec<i32>>)>,
+    cg_heartbeat_assignors: Vec<(i32, Option<String>)>,
     last_share_group_heartbeat_version: Option<i16>,
     offset_commit_not_coordinator: u32,
     offset_commit_error: Option<i16>,
@@ -1332,6 +1333,7 @@ fn new_state(
         cg_heartbeat_drop_left: 0,
         cg_heartbeat_corrupt_left: 0,
         cg_heartbeat_acks: Vec::new(),
+        cg_heartbeat_assignors: Vec::new(),
         last_share_group_heartbeat_version: None,
         offset_commit_not_coordinator: 0,
         offset_commit_error: None,
@@ -3990,6 +3992,11 @@ impl Mock {
     /// (no assignment echo). Partition lists are sorted (KL03-15).
     pub fn cg_heartbeat_acks(&self) -> Vec<(String, i32, Option<Vec<i32>>)> {
         self.state.lock().cg_heartbeat_acks.clone()
+    }
+
+    /// Member epoch and ServerAssignor for each decoded KIP-848 heartbeat.
+    pub fn cg_heartbeat_assignors(&self) -> Vec<(i32, Option<String>)> {
+        self.state.lock().cg_heartbeat_assignors.clone()
     }
 
     /// Force OffsetCommit to fail without persisting the attempted offsets.
@@ -8823,6 +8830,8 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                     st.last_consumer_group_heartbeat_version = Some(header.api_version);
                     st.last_group_instance_id = req.instance_id.clone();
                     st.last_group_rack = req.rack_id.clone();
+                    st.cg_heartbeat_assignors
+                        .push((req.member_epoch, req.server_assignor));
                     let n = st.hb_by_node.entry(node_id).or_insert(0);
                     *n = n.saturating_add(1);
                     let acked = req.topic_partitions.as_ref().map(|tps| {

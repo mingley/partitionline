@@ -3711,6 +3711,31 @@ fn startup_remaining(deadline: Instant) -> Result<Duration> {
     }
 }
 
+/// An aborted idle watcher may keep the socket until the runtime polls it
+/// again. Retire an unfinished handshake even when its caller is cancelled.
+struct PendingConsumerHandshake<'a> {
+    conn: &'a mut BrokerConn,
+    ready: bool,
+}
+
+impl<'a> PendingConsumerHandshake<'a> {
+    fn new(conn: &'a mut BrokerConn) -> Self {
+        Self { conn, ready: false }
+    }
+
+    fn complete(mut self) {
+        self.ready = true;
+    }
+}
+
+impl Drop for PendingConsumerHandshake<'_> {
+    fn drop(&mut self) {
+        if !self.ready {
+            let _retired = self.conn.try_retire_physical();
+        }
+    }
+}
+
 impl Consumer {
     pub(crate) fn bootstrap_addr(&self) -> &str {
         self.conn.addr()
@@ -3805,19 +3830,20 @@ impl Consumer {
             )
             .await
             .map_err(|_| Error::Timeout)??;
+            let handshake = PendingConsumerHandshake::new(&mut conn);
             let remaining = startup_remaining(deadline)?;
             let resp = tokio::time::timeout(
                 remaining,
-                crate::protocol::api::negotiate_api_versions(&mut conn, remaining),
+                crate::protocol::api::negotiate_api_versions(handshake.conn, remaining),
             )
             .await
             .map_err(|_| Error::Timeout)??;
-            sasl::apply_api_keys(&mut conn, &resp.api_keys);
+            sasl::apply_api_keys(handshake.conn, &resp.api_keys);
             let remaining = startup_remaining(deadline)?;
             tokio::time::timeout(
                 remaining,
                 sasl::authenticate(
-                    &mut conn,
+                    handshake.conn,
                     cfg.sasl_plain.as_ref(),
                     cfg.sasl_scram.as_ref(),
                     cfg.sasl_scram_sha512.as_ref(),
@@ -3828,6 +3854,7 @@ impl Consumer {
             )
             .await
             .map_err(|_| Error::Timeout)??;
+            handshake.complete();
             Ok((conn, resp))
         }
         .await;
@@ -5672,19 +5699,20 @@ impl Consumer {
             )
             .await
             .map_err(|_| Error::Timeout)??;
+            let handshake = PendingConsumerHandshake::new(&mut conn);
             let remaining = startup_remaining(deadline)?;
             let versions_resp = tokio::time::timeout(
                 remaining,
-                crate::protocol::api::negotiate_api_versions(&mut conn, remaining),
+                crate::protocol::api::negotiate_api_versions(handshake.conn, remaining),
             )
             .await
             .map_err(|_| Error::Timeout)??;
-            configure_fetch_conn(&mut conn, &versions_resp);
+            configure_fetch_conn(handshake.conn, &versions_resp);
             let remaining = startup_remaining(deadline)?;
             tokio::time::timeout(
                 remaining,
                 sasl::authenticate(
-                    &mut conn,
+                    handshake.conn,
                     sasl_plain,
                     sasl_scram,
                     sasl_scram_sha512,
@@ -5695,6 +5723,7 @@ impl Consumer {
             )
             .await
             .map_err(|_| Error::Timeout)??;
+            handshake.complete();
             Ok((conn, versions_resp))
         }
         .await;
@@ -14004,10 +14033,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    async fn stall_after_api_versions(
-        mut socket: tokio::net::TcpStream,
-        saw_sasl: Arc<std::sync::atomic::AtomicBool>,
-    ) {
+    async fn read_sasl_handshake(mut socket: tokio::net::TcpStream) -> tokio::net::TcpStream {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         async fn frame(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
             let size = socket.read_i32().await.unwrap();
@@ -14054,9 +14080,7 @@ mod tests {
         socket.write_all(&body).await.unwrap();
         let request = frame(&mut socket).await;
         assert_eq!(i16::from_be_bytes(request[0..2].try_into().unwrap()), 17);
-        saw_sasl.store(true, std::sync::atomic::Ordering::SeqCst);
-        let mut buf = [0; 64];
-        while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
+        socket
     }
 
     use std::collections::{HashMap, HashSet};
@@ -16828,11 +16852,46 @@ mod tests {
         peer.abort();
     }
 
+    #[test]
+    fn cancelling_consumer_startup_retires_the_socket_without_another_poll() {
+        use std::io::Read;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut peer = runtime.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut cfg = ConsumerConfig::bootstrap([listener.local_addr().unwrap().to_string()]);
+            cfg.sasl_plain = Some(("user".to_owned(), "pass".to_owned()));
+            let handshake = async {
+                let (socket, _) = listener.accept().await.unwrap();
+                read_sasl_handshake(socket).await
+            };
+            tokio::select! {
+                _ = Consumer::new(cfg) => panic!("startup finished before the SASL response"),
+                peer = tokio::time::timeout(Duration::from_secs(2), handshake) => {
+                    peer.unwrap().into_std().unwrap()
+                }
+            }
+        });
+        // Leave the runtime parked. An aborted idle watcher holding the last
+        // socket reference cannot release it by running on a later turn.
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        match peer.read(&mut [0]) {
+            Ok(0) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+            other => panic!("expected EOF or reset on startup cancellation, got {other:?}"),
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn sasl_handshake_timeout_closes_the_socket() {
         use crate::protocol::api::ApiVersion;
         use crate::protocol::api_keys::{SASL_AUTHENTICATE, SASL_HANDSHAKE};
         use std::sync::atomic::AtomicUsize;
+        use tokio::io::AsyncReadExt;
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -16843,7 +16902,10 @@ mod tests {
         let peer = tokio::spawn(async move {
             let (sock, _) = listener.accept().await.unwrap();
             let _started = open_flag.fetch_add(1, Ordering::SeqCst);
-            stall_after_api_versions(sock, peer_saw_sasl).await;
+            let mut sock = read_sasl_handshake(sock).await;
+            peer_saw_sasl.store(true, Ordering::SeqCst);
+            let mut buf = [0; 64];
+            while matches!(sock.read(&mut buf).await, Ok(n) if n > 0) {}
             let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
         });
         let keys = [

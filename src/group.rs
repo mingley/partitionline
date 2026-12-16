@@ -48,6 +48,8 @@ pub use crate::protocol::group::CoordinatorType;
 
 pub(crate) type TopicMatch = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+const MAX_COORDINATOR_STARTUP_ATTEMPTS: u32 = 8;
+
 type AsyncOffsetCommitCallback =
     Box<dyn FnOnce(Result<Vec<(TopicPartition, OffsetAndMetadata)>>) + Send>;
 type PendingAsyncCommit = (
@@ -1358,6 +1360,8 @@ pub struct ConsumerGroup {
     protocol: String,
     /// Assignors advertised on JoinGroup (Java `partition.assignment.strategy`).
     assignors: Vec<String>,
+    /// KIP-848 `group.remote.assignor`, sent on each epoch-zero join.
+    server_assignor: Option<String>,
     kip848: bool,
     prev_assignment: HashMap<String, Vec<(String, i32)>>,
     hb_err: Arc<AtomicI16>,
@@ -1580,6 +1584,7 @@ impl ConsumerGroup {
                 last_match_refresh: Instant::now(),
                 protocol,
                 assignors,
+                server_assignor: None,
                 kip848: false,
                 prev_assignment: HashMap::new(),
                 hb_err,
@@ -1687,6 +1692,9 @@ impl ConsumerGroup {
     }
 
     /// KIP-848 `group.protocol=consumer`. Several topics.
+    ///
+    /// The coordinator selects its default assignor. To request a particular
+    /// server-side assignor, use [`Self::join_consumer_with_assignor`].
     pub async fn join_consumer_topics(
         cfg: ConsumerConfig,
         group_id: impl Into<String>,
@@ -1695,7 +1703,45 @@ impl ConsumerGroup {
         let group_id = group_id.into();
         reject_java_empty_group_id(&group_id)?;
         let topics = collect_topics(topics)?;
-        Box::pin(Self::join_consumer_list(cfg, group_id, topics, None)).await
+        Box::pin(Self::join_consumer_list(cfg, group_id, topics, None, None)).await
+    }
+
+    /// Join a KIP-848 consumer group with Kafka's `group.remote.assignor`.
+    ///
+    /// Pass one or more topic names and a server-side assignor name such as
+    /// `"range"` or `"uniform"`. The coordinator validates the name against
+    /// `group.consumer.assignors` and may return [`error::UNSUPPORTED_ASSIGNOR`].
+    /// This preference persists across rejoins and subscription changes.
+    /// [`Self::join_consumer_topics`] leaves the choice to the coordinator.
+    ///
+    /// ```no_run
+    /// # use partitionline::{ConsumerConfig, ConsumerGroup, Error};
+    /// # async fn run() -> Result<(), Error> {
+    /// let cfg = ConsumerConfig::bootstrap(["localhost:9092"]);
+    /// let group = ConsumerGroup::join_consumer_with_assignor(
+    ///     cfg, "workers", ["orders", "payments"], "range",
+    /// ).await?;
+    /// group.leave().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn join_consumer_with_assignor(
+        cfg: ConsumerConfig,
+        group_id: impl Into<String>,
+        topics: impl IntoIterator<Item = impl Into<String>>,
+        server_assignor: impl Into<String>,
+    ) -> Result<Self> {
+        let group_id = group_id.into();
+        reject_java_empty_group_id(&group_id)?;
+        let topics = collect_topics(topics)?;
+        Box::pin(Self::join_consumer_list(
+            cfg,
+            group_id,
+            topics,
+            None,
+            Some(server_assignor.into()),
+        ))
+        .await
     }
 
     /// [`Self::join_consumer`] with a topic predicate (Java `subscribe(Pattern)`).
@@ -1709,6 +1755,7 @@ impl ConsumerGroup {
             group_id.into(),
             Vec::new(),
             Some(Arc::new(matches)),
+            None,
         ))
         .await
     }
@@ -1718,6 +1765,7 @@ impl ConsumerGroup {
         group_id: String,
         topics: Vec<String>,
         topic_match: Option<TopicMatch>,
+        server_assignor: Option<String>,
     ) -> Result<Self> {
         reject_java_empty_group_id(&group_id)?;
         let mut cfg = cfg;
@@ -1763,6 +1811,7 @@ impl ConsumerGroup {
             last_match_refresh: Instant::now(),
             protocol: "consumer".into(),
             assignors: Vec::new(),
+            server_assignor,
             kip848: true,
             prev_assignment: HashMap::new(),
             hb_err,
@@ -1797,7 +1846,33 @@ impl ConsumerGroup {
             g.topics = g.matching_topic_names_within(started).await?;
             g.last_match_refresh = Instant::now();
         }
-        g.heartbeat_join_within(started).await?;
+        // A cold __consumer_offsets can outlast the coordinator RPC's one
+        // immediate rediscovery. Retry only before membership is established,
+        // keeping the original deadline, generated member ID and static identity.
+        let mut attempt = 0;
+        loop {
+            match g.heartbeat_join_within(started).await {
+                Err(err)
+                    if g.generation_id
+                        == ConsumerGroupHeartbeatRequest::JOIN_GROUP_MEMBER_EPOCH
+                        && err.broker_code().is_some_and(error::coordinator_retriable)
+                        && attempt + 1 < MAX_COORDINATOR_STARTUP_ATTEMPTS =>
+                {
+                    crate::config::sleep_retry_backoff(
+                        cfg.retry_backoff.max(Duration::from_millis(1)),
+                        cfg.retry_backoff_max.max(Duration::from_millis(1)),
+                        attempt,
+                        started,
+                    )
+                    .await;
+                    attempt += 1;
+                }
+                result => {
+                    result?;
+                    break;
+                }
+            }
+        }
         g.hb_task = Some(g.spawn_heartbeat_consumer(hb_rx));
         Ok(g)
     }
@@ -3860,7 +3935,7 @@ impl ConsumerGroup {
             },
             subscribed_topic_names: Some(clone_names(&self.topics).await),
             subscribed_topic_regex: None,
-            server_assignor: None,
+            server_assignor: self.server_assignor.clone(),
             // Broker rejects null TopicPartitions on join ("must be empty when
             // (re-)joining"); send an empty array instead of null/unchanged.
             topic_partitions: Some(Vec::new()),
@@ -4677,6 +4752,7 @@ impl ConsumerGroup {
         let hb_assignment = self.hb_assignment.clone();
         let hb_ack = self.hb_ack.clone();
         let hb_topics = self.hb_topics.clone();
+        let server_assignor = self.server_assignor.clone();
         let hb_interval_ms = self.hb_interval_ms.clone();
         let hb_deadline = self.hb_deadline.clone();
         let last_poll = self.last_poll.clone();
@@ -4857,6 +4933,7 @@ impl ConsumerGroup {
                 heartbeat.member_epoch = epoch;
                 heartbeat.rebalance_timeout_ms = rebalance_timeout_ms;
                 if joining {
+                    heartbeat.server_assignor.clone_from(&server_assignor);
                     reuse_topic_names_locked(&mut heartbeat.subscribed_topic_names, &hb_topics)
                         .await;
                     if heartbeat
@@ -4867,6 +4944,7 @@ impl ConsumerGroup {
                         heartbeat.topic_partitions = Some(Vec::new());
                     }
                 } else {
+                    heartbeat.server_assignor = None;
                     heartbeat.subscribed_topic_names = None;
                     reuse_topic_partitions_locked(&mut heartbeat.topic_partitions, &hb_ack).await;
                 }
@@ -7525,7 +7603,7 @@ pub(crate) async fn discover_coord_with_versions(
         }
         let mut attempt = 0u32;
         loop {
-            if attempt >= 8 {
+            if attempt >= MAX_COORDINATOR_STARTUP_ATTEMPTS {
                 return Err(Error::protocol("coordinator discovery retry limit"));
             }
             if Instant::now() >= deadline {

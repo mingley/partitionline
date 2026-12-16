@@ -35,8 +35,8 @@
 //! - `--assignment-strategy` accepts the `RangeAssignor` (default), sticky,
 //!   and cooperative-sticky Java class names; anything else (e.g.
 //!   `RoundRobinAssignor`) fails closed with exit 1.
-//! - `--group-remote-assignor` must be the default `uniform` (the KIP-848
-//!   join performs server-side assignment and sends no assignor name).
+//! - With `--group-protocol consumer`, `--group-remote-assignor` requests
+//!   a server-side assignor. Omit it to use the coordinator's default.
 //! - `--consumer.config` honors the Java ordering: CLI wins over the file.
 //! - Unknown config keys warn on stderr; invalid values of known keys exit 1.
 //! - SIGINT/SIGTERM wakes the consumer, which closes and prints
@@ -68,8 +68,9 @@ Pinned contract: Apache Kafka 3.9.1 VerifiableConsumer.
   --broker-list LIST         Deprecated alias of --bootstrap-server.
   --group-protocol P         Group protocol: classic (default) or consumer
                              (KIP-848); anything else behaves as classic.
-  --group-remote-assignor A  Remote assignor for consumer protocol; must be
-                             uniform (adapter sends no assignor name).
+  --group-remote-assignor A  Server-side assignor for consumer protocol
+                             (e.g. range or uniform). Defaults to the
+                             coordinator's choice. Ignored for classic.
   --group-instance-id ID     Static-membership instance id.
   --max-messages N           Consume this many messages (-1 = until killed).
   --session-timeout MS       Consumer session timeout (default 30000).
@@ -85,8 +86,8 @@ Pinned contract: Apache Kafka 3.9.1 VerifiableConsumer.
 Supported consumer.config keys: bootstrap.servers, group.id, client.id,
 enable.auto.commit, auto.offset.reset (earliest/latest/none),
 session.timeout.ms, max.poll.records, fetch.max.wait.ms,
-heartbeat.interval.ms, group.instance.id, partition.assignment.strategy,
-request.timeout.ms.
+heartbeat.interval.ms, group.instance.id, group.remote.assignor,
+partition.assignment.strategy, request.timeout.ms.
 Unknown keys warn on stderr.";
 
 /// Classic-protocol assignor selected by `--assignment-strategy`.
@@ -133,6 +134,7 @@ struct FileOverrides {
     reset: Option<AutoOffsetReset>,
     autocommit: Option<bool>,
     strategy: Option<String>,
+    remote_assignor: Option<String>,
 }
 
 /// Apply one `--consumer.config` property (Java ordering: caller applies the
@@ -173,6 +175,7 @@ fn apply_property(
         }
         "heartbeat.interval.ms" => cfg.heartbeat_interval = ms_duration(value, key)?,
         "group.instance.id" => cfg.group_instance_id = Some(value.to_string()),
+        "group.remote.assignor" => overrides.remote_assignor = Some(value.to_string()),
         "partition.assignment.strategy" => overrides.strategy = Some(value.to_string()),
         "request.timeout.ms" => cfg.request_timeout = ms_duration(value, key)?,
         _ => eprintln!(
@@ -228,9 +231,15 @@ async fn join_group(
     topic: &str,
     consumer_protocol: bool,
     assignor: Assignor,
+    remote_assignor: Option<&str>,
 ) -> Result<ConsumerGroup, Error> {
     if consumer_protocol {
-        ConsumerGroup::join_consumer(cfg, group_id, topic).await
+        match remote_assignor {
+            Some(name) => {
+                ConsumerGroup::join_consumer_with_assignor(cfg, group_id, [topic], name).await
+            }
+            None => ConsumerGroup::join_consumer(cfg, group_id, topic).await,
+        }
     } else {
         match assignor {
             Assignor::Range => ConsumerGroup::join(cfg, group_id, topic).await,
@@ -383,16 +392,6 @@ async fn main() {
     let group_protocol = args.get("group-protocol").unwrap_or("classic");
     // Java: CONSUMER (case-insensitive) selects KIP-848, anything else is classic.
     let consumer_protocol = group_protocol.eq_ignore_ascii_case("consumer");
-    let remote_assignor = args.get("group-remote-assignor").unwrap_or("uniform");
-    if !remote_assignor.eq_ignore_ascii_case("uniform") {
-        exit_usage(
-            "verifiable_consumer",
-            HELP,
-            &format!(
-                "argument --group-remote-assignor: unsupported assignor '{remote_assignor}' (adapter performs server-side assignment; use uniform)"
-            ),
-        );
-    }
 
     // Java ordering: file first, CLI wins.
     let mut cfg = ConsumerConfig::bootstrap(["127.0.0.1:9"]);
@@ -430,6 +429,9 @@ async fn main() {
         cfg.group_instance_id = Some(id.to_string());
     }
     let strategy_src = cli_strategy.or(overrides.strategy);
+    let remote_assignor = args
+        .get("group-remote-assignor")
+        .or(overrides.remote_assignor.as_deref());
     let assignor = match strategy_src.as_deref() {
         None => Assignor::Range,
         Some(s) => {
@@ -469,12 +471,19 @@ async fn main() {
     );
 
     Event::new("startup_complete").emit();
-    let mut group = join_group(cfg, &group_id, topic, consumer_protocol, assignor)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("verifiable_consumer: error: cannot join group: {e}");
-            std::process::exit(1);
-        });
+    let mut group = join_group(
+        cfg,
+        &group_id,
+        topic,
+        consumer_protocol,
+        assignor,
+        remote_assignor,
+    )
+    .await
+    .unwrap_or_else(|e| {
+        eprintln!("verifiable_consumer: error: cannot join group: {e}");
+        std::process::exit(1);
+    });
 
     // Signal task wakes the consumer so an in-flight poll returns Wakeup.
     let wakeup = group.wakeup_handle();

@@ -10,8 +10,9 @@ use partitionline::error;
 use partitionline::net::BrokerConn;
 use partitionline::protocol::api_keys::{
     ALLOCATE_PRODUCER_IDS, ALTER_SHARE_GROUP_OFFSETS, API_VERSIONS, ASSIGN_REPLICAS_TO_DIRS,
-    CONSUMER_GROUP_DESCRIBE, DELETE_SHARE_GROUP_OFFSETS, DESCRIBE_SHARE_GROUP_OFFSETS,
-    GET_TELEMETRY_SUBSCRIPTIONS, LIST_CONFIG_RESOURCES, PUSH_TELEMETRY, SHARE_GROUP_DESCRIBE,
+    CONSUMER_GROUP_DESCRIBE, CONSUMER_GROUP_HEARTBEAT, DELETE_SHARE_GROUP_OFFSETS,
+    DESCRIBE_SHARE_GROUP_OFFSETS, GET_TELEMETRY_SUBSCRIPTIONS, LIST_CONFIG_RESOURCES,
+    PUSH_TELEMETRY, SHARE_GROUP_DESCRIBE,
 };
 use partitionline::protocol::records::Records;
 use partitionline::{
@@ -821,7 +822,138 @@ async fn kip848_join_sends_instance_id_and_rack() {
     assert_eq!(group.group_protocol(), GroupProtocol::Consumer);
     assert_eq!(mock.last_group_instance_id().as_deref(), Some("worker-2"));
     assert_eq!(mock.last_group_rack().as_deref(), Some("az1"));
+    assert_eq!(mock.cg_heartbeat_assignors().first(), Some(&(0, None)));
     group.leave().await.unwrap();
+}
+
+#[tokio::test]
+async fn kip848_remote_assignor_is_sent_only_on_joins_and_rejoins() {
+    for version in [0, 1] {
+        let mock = common::Mock::start().await;
+        mock.set_api_max(CONSUMER_GROUP_HEARTBEAT, version);
+        mock.set_cg_heartbeat_interval_ms(25);
+        mock.set_topic_partitions("orders", 1);
+        mock.set_topic_partitions("payments", 1);
+        let mut group = ConsumerGroup::join_consumer_with_assignor(
+            ConsumerConfig::bootstrap([mock.addr.clone()]),
+            "workers",
+            ["orders", "payments"],
+            "range",
+        )
+        .await
+        .unwrap();
+        assert_eq!(mock.last_consumer_group_heartbeat_version(), Some(version));
+        group.subscribe(["payments"]).await.unwrap();
+        mock.set_cg_heartbeat_error_times(error::FENCED_MEMBER_EPOCH, 1);
+        // No poll here. The background task must rejoin and then resume
+        // sending null for the unchanged server-side assignor.
+        common::wait_pred("normal heartbeat after the fenced member rejoins", || {
+            let beats = mock.cg_heartbeat_assignors();
+            beats.iter().filter(|(epoch, _)| *epoch == 0).count() >= 3
+                && beats.last().is_some_and(|(epoch, _)| *epoch > 0)
+        })
+        .await;
+        group.leave().await.unwrap();
+        let beats = mock.cg_heartbeat_assignors();
+        assert_eq!(beats.last(), Some(&(-1, None)));
+        for (epoch, name) in beats {
+            assert_eq!(
+                name.as_deref(),
+                (epoch == 0).then_some("range"),
+                "v{version}, epoch {epoch}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn kip848_cold_coordinator_retries_keep_the_same_member_and_assignor() {
+    for code in [
+        error::NOT_COORDINATOR,
+        error::COORDINATOR_NOT_AVAILABLE,
+        error::COORDINATOR_LOAD_IN_PROGRESS,
+    ] {
+        let mock = common::Mock::start().await;
+        mock.set_cg_heartbeat_error_times(code, 4);
+        let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+            .group_instance_id("worker-1")
+            .retry_backoff(Duration::from_millis(5))
+            .retry_backoff_max(Duration::from_millis(10));
+        let group = ConsumerGroup::join_consumer_with_assignor(cfg, "cold", ["t"], "range")
+            .await
+            .unwrap();
+        let requests = mock.cg_heartbeat_acks();
+        let id = &requests[0].0;
+        assert!(!id.is_empty());
+        assert_eq!(
+            requests.iter().filter(|(_, epoch, _)| *epoch == 0).count(),
+            5
+        );
+        assert!(requests.iter().all(|(member, _, _)| member == id));
+        assert_eq!(mock.last_group_instance_id().as_deref(), Some("worker-1"));
+        assert!(mock
+            .cg_heartbeat_assignors()
+            .iter()
+            .take(5)
+            .all(|(epoch, name)| *epoch == 0 && name.as_deref() == Some("range")));
+        assert!(mock.find_coordinator_calls() > 1);
+        group.leave().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn kip848_cold_coordinator_backoff_respects_the_startup_deadline() {
+    let mock = common::Mock::start().await;
+    mock.set_cg_heartbeat_error_times(error::NOT_COORDINATOR, u32::MAX);
+    let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+        .max_wait_ms(1)
+        .request_timeout(Duration::from_millis(300))
+        .retry_backoff(Duration::from_secs(5));
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        ConsumerGroup::join_consumer(cfg, "bounded", "t"),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(result, Err(Error::Timeout)));
+    // The initial RPC and its one immediate rediscovery use up the only
+    // attempt before the next backoff reaches the deadline.
+    assert_eq!(mock.cg_heartbeat_calls(), 2);
+}
+
+#[tokio::test]
+async fn kip848_cold_coordinator_exhaustion_preserves_the_last_broker_error() {
+    let mock = common::Mock::start().await;
+    mock.set_cg_heartbeat_error_times(error::NOT_COORDINATOR, u32::MAX);
+    let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+        .retry_backoff(Duration::from_millis(1))
+        .retry_backoff_max(Duration::from_millis(1));
+    let err = ConsumerGroup::join_consumer(cfg, "persistent", "t")
+        .await
+        .err()
+        .expect("persistent coordinator failures must stop");
+    assert_eq!(err.broker_code(), Some(error::NOT_COORDINATOR));
+    assert_eq!(mock.cg_heartbeat_calls(), 16);
+}
+
+#[tokio::test]
+async fn kip848_remote_assignor_is_validated_by_the_coordinator() {
+    let mock = common::Mock::start().await;
+    mock.set_cg_heartbeat_error_times(error::UNSUPPORTED_ASSIGNOR, 1);
+    let err = ConsumerGroup::join_consumer_with_assignor(
+        ConsumerConfig::bootstrap([mock.addr.clone()]),
+        "workers",
+        ["t"],
+        "CustomAssignor",
+    )
+    .await
+    .err()
+    .expect("must surface UNSUPPORTED_ASSIGNOR instead of falling back");
+    assert_eq!(err.broker_code(), Some(error::UNSUPPORTED_ASSIGNOR));
+    assert_eq!(
+        mock.cg_heartbeat_assignors(),
+        [(0, Some("CustomAssignor".into()))]
+    );
 }
 
 #[tokio::test]

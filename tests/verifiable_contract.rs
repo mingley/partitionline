@@ -570,10 +570,6 @@ async fn consumer_cli_contract_no_broker() {
             &["--assignment-strategy", "foo.RoundRobinAssignor"] as &[&str],
             "unsupported assignor",
         ),
-        (
-            &["--group-remote-assignor", "range"] as &[&str],
-            "unsupported assignor",
-        ),
         (&["--bogus"] as &[&str], "unrecognized"),
         (&["--session-timeout", "zzz"] as &[&str], "invalid integer"),
     ] {
@@ -592,6 +588,56 @@ async fn consumer_cli_contract_no_broker() {
         );
         assert!(run.stdout.is_empty(), "args {args:?} must not print events");
     }
+}
+
+/// The Java adapter only forwards a remote assignor for the consumer protocol.
+#[tokio::test]
+async fn verifiable_consumer_remote_assignor_uses_cli_then_file_then_broker_default() {
+    let bin = example_bin("verifiable_consumer").unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "verifiable-consumer-assignor-{}.properties",
+        std::process::id()
+    ));
+    tokio::fs::write(&path, "group.remote.assignor=uniform\n")
+        .await
+        .unwrap();
+    let path_str = path.to_string_lossy();
+    for (protocol, use_file, cli, expected) in [
+        ("consumer", false, None, None),
+        ("consumer", true, None, Some("uniform")),
+        ("consumer", true, Some("range"), Some("range")),
+        ("classic", false, Some("range"), None),
+    ] {
+        let mock = common::Mock::start().await;
+        let mut args = vec![
+            "--bootstrap-server",
+            &mock.addr,
+            "--topic",
+            "t",
+            "--group-id",
+            "workers",
+            "--group-protocol",
+            protocol,
+            "--max-messages",
+            "0",
+        ];
+        if use_file {
+            args.extend(["--consumer.config", path_str.as_ref()]);
+        }
+        if let Some(name) = cli {
+            args.extend(["--group-remote-assignor", name]);
+        }
+        let run = run_example(&bin, &args, TIMEOUT).await.unwrap();
+        assert_eq!(run.status, 0, "args {args:?}: {}", run.stderr);
+        let beats = mock.cg_heartbeat_assignors();
+        if protocol == "classic" {
+            assert!(beats.is_empty());
+            assert!(mock.join_group_calls() > 0);
+        } else {
+            assert_eq!(beats.first(), Some(&(0, expected.map(str::to_owned))));
+        }
+    }
+    tokio::fs::remove_file(path).await.unwrap();
 }
 
 /// One pinned produce-consume compatibility case end to end (KL01-09 proof).
