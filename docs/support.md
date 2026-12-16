@@ -64,6 +64,12 @@ The Rust client still sends v4. Automatic client recovery from stale IDs
 remains open. Embedded `open_with_read_store` and the quorum listener keep
 their v4 ceilings.
 
+With RF1 Fetch v4–6, a missing partition alone returns error 3 immediately.
+If the request also includes a live partition, its `min_bytes` and
+`max_wait_ms` still apply. Match replies by topic and partition. Apache
+can return one topic in multiple blocks. RF1 keeps the input layout.
+[Long polls, append wakeups and remaining wire differences](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
+
 For `Admin::list_offsets`, you can request the earliest and latest offsets
 of one partition in a single call. The client batches distinct partitions
 by leader and sends repeated keys in later rounds within the same timeout.

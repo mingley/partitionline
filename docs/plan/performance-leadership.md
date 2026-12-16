@@ -72,6 +72,15 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 
 ### 16 December follow-up measurements
 
+- [Consumer poll caps](../evidence/perf/rf1-fetch-poll-20261216/client/README.md)
+  compare revisions on a fixed Fetch v12 fixture. The one-record cap
+  improved full-scan medians on both CPUs. The 256-record cap did not
+  resolve a difference, and CPU 0 p99 rose in three of four cases.
+- [RF1 mixed Fetch](../evidence/perf/rf1-fetch-poll-20261216/README.md)
+  tests the waiting contract. Include missing keys in idle traffic tests.
+  Count useful payload and errors separately so premature empty replies
+  cannot raise the measured throughput.
+
 - [Client ListOffsets](../evidence/perf/rf1-list-offsets-20261216/client/README.md)
   tested 1, 64 and 1,024 keys on a fixed RF1 broker. The two 1,024-key
   Consumer medians fell by 16–18% and by about 16% on the repeat. Tails

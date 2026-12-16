@@ -9,6 +9,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Consumer polls now reuse small per-topic metrics tables. Metadata
+  refreshes keep a single preferred partition inline and look up leader
+  epochs once per topic in each pass. [Fetch timings and limits](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/client/README.md)
+
 - RF1 operators can opt into Apache Kafka's ListOffsets v1–3 handling
   with `--list-offsets-mode kafka`. Fragmented topics share one response
   and each repeated partition returns error 42 once. Embedded routers
@@ -43,6 +47,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- RF1 Fetch v4–6 now honors the requested wait on live partitions when
+  other keys are missing. Requests with only missing keys still return
+  immediately. Storage errors consistently map to error 6 through v5.
+  [Apache Kafka comparison](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
 - Cancelling a producer close after it took ownership of the control tasks
   could leave some of them running. Shutdown now signals every task in a
   phase before waiting. In two 32-send runs, the median time from the last

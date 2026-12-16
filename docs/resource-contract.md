@@ -70,10 +70,18 @@ Delivered positions and commits do not advance solely because a record was
 prefetched. Applications remain responsible for releasing their own returned
 batches and for their chosen commit policy.
 
+For per-topic delivery metrics, a nonempty poll keeps the counters of
+active topics and drops idle keys. Tables with capacity below 1,024 keep
+their allocation, including spare buckets. Larger tables are rebuilt in
+steps of 1,024 topics. Empty polls keep the keys. During metadata refresh,
+a single preferred partition's epoch fits inline with its topic. Snapshot
+and cleanup yield every 1,024 partitions. Both tables are separate from
+`buffered_bytes()`.
+
 ## Caller deadlines
 
 A timeout covers the whole call, including preparation. A long list is walked
-in slices of 8,192 items. Between slices the runtime can notice the deadline,
+in slices of up to 8,192 items. Between slices the runtime can notice the deadline,
 so one collection cannot occupy the caller for the entire list.
 
 Finished slices are kept. The next slice starts only after the caller has had

@@ -49,6 +49,15 @@ earliest and latest on the same partition in one request. Split those
 queries before switching. Both modes advertise the same versions.
 [Java and Rust compatibility checks](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md)
 
+When a Fetch v4–6 request mixes live and missing partitions, RF1 waits
+for the live partitions to meet `min_bytes` or reach the wait limit.
+A read error on a live partition ends the wait early.
+Initially missing keys keep error 3 for that request, even if the topic
+appears during the wait. Requests with only missing keys return immediately.
+Set `max_wait_ms` to zero for an immediate snapshot. A mixed wait can keep
+up to 4 KiB of partition flags outside the logical request and response
+budget. [Compare with Apache Kafka 4.4.0](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
+
 Check the advertised address with Kafka Admin `describeCluster` or, from the
 repository root, `cargo run --locked --example describe_cluster`. The
 ordinary RF1 profile serves DescribeCluster v0–2. The sole broker also
