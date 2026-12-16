@@ -176,7 +176,7 @@
     }
   ],
   "metadata_source": "partitionline-broker/src/metadata.rs",
-  "metadata_source_sha256": "0e502c448e4642e5855df41dc1fa890732a6ac667e4fd78327638bceaf32a893",
+  "metadata_source_sha256": "2eec66059886f42fb0b912570d26acc7d04e1701339a26c969ea7f89a384d85e",
   "metadata_test_source": "partitionline-broker/tests/metadata.rs",
   "metadata_test_source_sha256": "a500a6cbc819d9fdef11a9bce27ef03153ddde39221a15b5442e3ae9b7aba17c",
   "metadata_fixture_root": "partitionline-broker/tests/fixtures/metadata",

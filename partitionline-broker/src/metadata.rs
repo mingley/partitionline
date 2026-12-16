@@ -2,7 +2,8 @@
 //!
 //! [`Router::open`] advertises exactly Metadata0..13, ApiVersions0..4,
 //! CreateTopics2..4 and DeleteTopics1..6. Create overrides are rejected with
-//! INVALID_CONFIG; automatic creation is disabled. Logical leaders/ISR are this
+//! INVALID_CONFIG. CreateTopics checks Kafka's 10,000-partition and 10,000-record
+//! batch limits before writing. Automatic creation is disabled. Logical leaders/ISR are this
 //! configured node. This is not replicated storage, authorization or production
 //! qualification. Flexible Metadata null/all-topic selectors admit exactly
 //! three zero tail bytes for the pinned librdkafka2.15 array-reservation defect;
@@ -49,6 +50,9 @@ use tokio::{
 };
 
 const ZERO: [u8; 16] = [0; 16];
+const MAX_PARTITIONS_PER_BATCH: u64 = 10_000;
+const MAX_RECORDS_PER_USER_OP: u64 = 10_000;
+const CLUSTER_METADATA_TOPIC: &str = "__cluster_metadata";
 const TOPIC_OPS: i32 = 8 | 16 | 32 | 64 | 128 | 256 | 1024 | 2048;
 const CLUSTER_OPS: i32 = 32 | 128 | 256 | 512 | 1024 | 2048 | 4096;
 pub(crate) const DESCRIBE_CLUSTER: protocol::ApiVersion = protocol::ApiVersion {
@@ -2522,13 +2526,76 @@ fn check_active(reply: &oneshot::Sender<Handled>, stopping: &AtomicBool) -> Resu
         Ok(())
     }
 }
+
+// ControllerApis removes duplicate and reserved names. ReplicationControlManager
+// then checks all requested partitions, even on invalid topics. Only successful
+// topics consume the separate controller record budget, including on validation.
+fn create_batch_error(
+    catalog: &Catalog,
+    config: &Config,
+    version: i16,
+    topics: &[CreateTopic<'_>],
+    copies: Option<&(Vec<bool>, Vec<bool>)>,
+) -> Option<ApiError> {
+    let effective = topics.iter().enumerate().filter_map(|(index, topic)| {
+        if topic.name == CLUSTER_METADATA_TOPIC
+            || copies.is_some_and(|(first, duplicated)| {
+                first.get(index) != Some(&true) || duplicated.get(index) == Some(&true)
+            })
+        {
+            None
+        } else {
+            Some(topic)
+        }
+    });
+    // The parser bounds the request to 4096 topics with int32 partition counts.
+    let mut partitions = 0u64;
+    for topic in effective.clone() {
+        partitions += if !topic.assignments.is_empty() {
+            topic.assignments.len() as u64
+        } else if topic.partitions == -1 {
+            u64::from(config.default_partitions)
+        } else {
+            u64::try_from(topic.partitions).unwrap_or(0)
+        };
+        if partitions > MAX_PARTITIONS_PER_BATCH {
+            return Some(api_error(
+                44,
+                "Excessively large number of partitions per request.",
+            ));
+        }
+    }
+    // With no config overrides, each valid topic adds exactly one more record.
+    // Only requests near the ceiling need a separate validation pass.
+    if partitions + topics.len() as u64 <= MAX_RECORDS_PER_USER_OP {
+        return None;
+    }
+    let mut records = 0u64;
+    let mut names = HashSet::new();
+    for topic in effective {
+        if let Ok(count) = create_validation(catalog, config, version, topic) {
+            if !names.insert(topic_collision_key(topic.name)) {
+                continue;
+            }
+            records += 1 + u64::from(count);
+            if records > MAX_RECORDS_PER_USER_OP {
+                return Some(api_error(
+                    44,
+                    "Unable to perform excessively large batch operation.",
+                ));
+            }
+        }
+    }
+    None
+}
+
 fn create_validation(
     catalog: &Catalog,
     config: &Config,
     version: i16,
     topic: &CreateTopic<'_>,
 ) -> Result<u32, ApiError> {
-    if topic.name == "__cluster_metadata" {
+    if topic.name == CLUSTER_METADATA_TOPIC {
         return Err(api_error(
             42,
             "Creation of internal topic __cluster_metadata is prohibited.",
@@ -2774,10 +2841,22 @@ fn create(
     }
     writer.reserve(needed)?;
     let copies = mark_first_copies(&request.topics, |topic| Some(topic.name));
+    let batch_error = create_batch_error(
+        catalog,
+        config,
+        header.api_version,
+        &request.topics,
+        copies.as_ref(),
+    );
     let mut folded_names: HashSet<Vec<u8>> = HashSet::new();
     let track_folded = request.topics.len() > 1;
     for (position, topic) in request.topics.iter().enumerate() {
         check_active(reply, stopping)?;
+        if let Some(error) = batch_error {
+            // CreateTopicsRequest.getErrorResponse echoes every original row.
+            results.push((topic.name, error));
+            continue;
+        }
         if copies
             .as_ref()
             .is_some_and(|(first, _)| !first.get(position).copied().unwrap_or(false))

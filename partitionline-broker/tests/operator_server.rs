@@ -117,20 +117,28 @@ fn exchange(port: u16, payload: &[u8]) -> Vec<u8> {
 }
 
 fn create_alpha(partitions: i32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&19i16.to_be_bytes()); // CreateTopics v4
-    b.extend_from_slice(&4i16.to_be_bytes());
-    b.extend_from_slice(&77i32.to_be_bytes());
-    b.extend_from_slice(&(-1i16).to_be_bytes());
-    b.extend_from_slice(&1i32.to_be_bytes());
-    b.extend_from_slice(&5i16.to_be_bytes());
-    b.extend_from_slice(b"alpha");
-    b.extend_from_slice(&partitions.to_be_bytes());
-    b.extend_from_slice(&1i16.to_be_bytes());
-    b.extend_from_slice(&0i32.to_be_bytes()); // explicit assignments
-    b.extend_from_slice(&0i32.to_be_bytes()); // topic configs
+    create_topics(4, false, &[("alpha", partitions, 0)])
+}
+
+fn create_topics(version: i16, validate: bool, topics: &[(&str, i32, i32)]) -> Vec<u8> {
+    let mut b = header(19, version);
+    b.extend_from_slice(&(topics.len() as i32).to_be_bytes());
+    for &(name, partitions, assignments) in topics {
+        b.extend_from_slice(&(name.len() as i16).to_be_bytes());
+        b.extend_from_slice(name.as_bytes());
+        b.extend_from_slice(&partitions.to_be_bytes());
+        let replicas: i16 = if assignments == 0 { 1 } else { -1 };
+        b.extend_from_slice(&replicas.to_be_bytes());
+        b.extend_from_slice(&assignments.to_be_bytes());
+        for partition in 0..assignments {
+            b.extend_from_slice(&partition.to_be_bytes());
+            b.extend_from_slice(&1i32.to_be_bytes());
+            b.extend_from_slice(&0i32.to_be_bytes()); // sole replica on broker 0
+        }
+        b.extend_from_slice(&0i32.to_be_bytes()); // topic configs
+    }
     b.extend_from_slice(&60_000i32.to_be_bytes());
-    b.push(0); // validate_only
+    b.push(u8::from(validate));
     b
 }
 
@@ -306,6 +314,114 @@ fn checksum(data: &Path, expected: Option<&str>) -> std::process::Output {
         command.args(["--expect", expected]);
     }
     command.output().unwrap()
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test owns no async executor"
+)]
+fn rf1_create_topics_checks_the_partition_limit_before_any_mutation() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-create-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    drop(held);
+    let process = start(&data, port);
+    let catalog = data.join("catalog.journal");
+    let empty = fs::read(&catalog).unwrap();
+    let check =
+        |version, validate, topics: &[(&str, i32, i32)], results: &[(&str, i16)], policy: &str| {
+            let mut expected = vec![0, 0, 0, 77, 0, 0, 0, 0]; // correlation and throttle
+            expected.extend_from_slice(&(results.len() as i32).to_be_bytes());
+            for &(name, code) in results {
+                expected.extend_from_slice(&(name.len() as i16).to_be_bytes());
+                expected.extend_from_slice(name.as_bytes());
+                expected.extend_from_slice(&code.to_be_bytes());
+                let message = match code {
+                    0 => {
+                        expected.extend_from_slice(&(-1i16).to_be_bytes());
+                        continue;
+                    }
+                    42 if name == "__cluster_metadata" => {
+                        "Creation of internal topic __cluster_metadata is prohibited."
+                    }
+                    42 => "Duplicate topic name.",
+                    17 => "Invalid topic name.",
+                    44 => policy,
+                    _ => unreachable!(),
+                };
+                expected.extend_from_slice(&(message.len() as i16).to_be_bytes());
+                expected.extend_from_slice(message.as_bytes());
+            }
+            assert_eq!(
+                exchange(port, &create_topics(version, validate, topics)),
+                expected,
+                "CreateTopics v{version} validate_only={validate} topics={topics:?}"
+            );
+        };
+    let allowed = &[("alpha", 0), ("bravo", 0)];
+    let partition_error = "Excessively large number of partitions per request.";
+    let record_error = "Unable to perform excessively large batch operation.";
+    let reject = |version, topics: &[(&str, i32, i32)], message| {
+        let expected: Vec<_> = topics.iter().map(|(name, _, _)| (*name, 44)).collect();
+        for validate in [true, false] {
+            check(version, validate, topics, &expected, message);
+        }
+    };
+    for version in 2..=4 {
+        // Two topic records leave room for 9,998 partition records.
+        let alpha = ("alpha", 6000, 0);
+        let assigned = ("bravo", -1, 2);
+        check(version, true, &[alpha, ("bravo", 3998, 0)], allowed, "");
+        check(version, true, &[("alpha", 9996, 0), assigned], allowed, "");
+        reject(version, &[alpha, ("bravo", 3999, 0)], record_error);
+        reject(version, &[alpha, ("bravo", 4000, 0)], record_error);
+        reject(version, &[("alpha", 9998, 0), assigned], record_error);
+        reject(version, &[alpha, ("bravo", 4001, 0)], partition_error);
+        reject(version, &[("alpha", 9999, 0), assigned], partition_error);
+    }
+    let defaulted = ("bravo", -1, 0);
+    check(4, true, &[("alpha", 9997, 0), defaulted], allowed, "");
+    reject(4, &[("alpha", 9998, 0), defaulted], record_error);
+    reject(4, &[("alpha", 10_000, 0), defaulted], partition_error);
+
+    // Removed names count towards neither limit. Both exceptions still echo
+    // every original row, including both copies of the duplicated name.
+    let mut filtered = [
+        ("alpha", 9999, 0),
+        ("bravo", 1, 0),
+        ("bravo", 1, 0),
+        ("__cluster_metadata", 1, 0),
+    ];
+    check(
+        4,
+        true,
+        &filtered,
+        &[("alpha", 0), ("bravo", 42), ("__cluster_metadata", 42)],
+        "",
+    );
+    filtered[0].1 = 10_000;
+    reject(4, &filtered, record_error);
+    filtered[0].1 = 10_001;
+    reject(4, &filtered, partition_error);
+    // A rejected topic consumes no metadata records.
+    check(
+        4,
+        true,
+        &[("alpha", 9999, 0), ("bad name", 1, 0)],
+        &[("alpha", 0), ("bad name", 17)],
+        "",
+    );
+    stop(process);
+    assert_eq!(fs::read(catalog).unwrap(), empty);
+    fs::remove_dir_all(data).unwrap();
 }
 
 #[test]
