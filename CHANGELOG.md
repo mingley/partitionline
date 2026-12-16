@@ -9,6 +9,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Batched Consumer ListOffsets lookups can recover from a dropped
+  single-leader exchange above 1,024 keys. Retries page unresolved
+  keys within the original deadline. The consumer also reuses leader
+  epochs while building requests. [Recovery checks and latency results](https://github.com/mingley/partitionline/blob/5f757e97780b9b4f486c6924c3ddd9c7be6bda5f/docs/evidence/perf/consumer-leader-lookups-20261216/retry/README.md)
 - The consumer continues decoding eligible uncompressed batches when
   offset deltas reach 8,192. It avoids decoding the first 8,192 records
   again in a contiguous batch. [Live consumer comparisons and tail latency](https://github.com/mingley/partitionline/blob/811e2699407881b0ef609425ee56a0c509653746/docs/evidence/perf/consumer-deltas-20261216/README.md)

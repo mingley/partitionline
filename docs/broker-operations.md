@@ -31,7 +31,15 @@ connection above the configured count. ApiVersions does not advertise it.
 | `--max-request-partitions` | 1,024 | Entries in one Produce, Fetch or ListOffsets request, from 1 to 4,096 |
 | `--max-stores` | 64 | Active and historical partition journals. See [capacity](#capacity). |
 
-Split requests or add `--max-request-partitions 4096` at each start.
+The current Rust Consumer sends one initial ListOffsets batch per leader.
+If an exchange with a single leader fails with a retriable I/O error
+above 1,024 entries, the consumer backs off and retries unresolved
+keys in pages of up to 1,024. The original deadline still applies.
+[Recovery and populated partitions in both modes](https://github.com/mingley/partitionline/blob/5f757e97780b9b4f486c6924c3ddd9c7be6bda5f/docs/evidence/perf/consumer-leader-lookups-20261216/retry/README.md)
+
+To avoid the first disconnect, split lookups at the known limit.
+This also works with older clients and caps below 1,024. To accept
+a single larger request, add `--max-request-partitions 4096` at each start.
 This increases the amount of per-request work the listener accepts.
 Existing byte, scan, descriptor and journal limits still apply. Reading
 offsets for empty partitions needs no new journals. Writing to them does.
