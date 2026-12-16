@@ -43,6 +43,9 @@ They do not estimate an application failure rate.
   64-byte cap and a one-byte scan budget. A duplicate timestamp query
   never has to read the log.
 
+For **client** timings and ambiguous reply handling see
+[Admin and Consumer with 1, 64 and 1,024 keys](client/README.md).
+
 ## Warm latest-offset request
 
 These are **broker** measurements. The Python driver issues the same
