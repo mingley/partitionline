@@ -3999,26 +3999,31 @@ impl EncodedBatch {
         (visit.at == visit.source.len()).then_some(end)
     }
 
+    /// Framing already validated the codec. An uncompressed batch must
+    /// have at least one byte of record data per declared record.
+    fn plain_header(&self) -> Option<(&[u8; 49], usize)> {
+        if self.attributes & ATTR_COMPRESSION_CODEC != 0 {
+            return None;
+        }
+        let (header, records) = self.body.split_first_chunk::<49>()?;
+        let count = usize::try_from(i32::from_be_bytes(*header.last_chunk()?)).ok()?;
+        (count <= records.len()).then_some((header, count))
+    }
+
     fn start_short_visit(&self) -> Option<ShortVisit<'_>> {
-        let mut records = self.body.as_ref();
-        if i8::from_be_bytes([*records.get(4)?]) != MAGIC_V2 {
-            return None;
-        }
-        let prefix = read_batch_prefix(&mut records).ok()?;
-        let count = usize::try_from(prefix.count).ok()?;
-        if prefix.compression != Compression::None || count > records.len() {
-            return None;
-        }
+        // The checked body starts at partitionLeaderEpoch. Skip the CRC,
+        // offset delta and producer fields the visitor does not need.
+        let (header, count) = self.plain_header()?;
         Some(ShortVisit {
             source: &self.body,
-            at: self.body.len().checked_sub(records.len())?,
+            at: header.len(),
             base_offset: self.base_offset,
-            base_timestamp: prefix.base_timestamp,
+            base_timestamp: i64::from_be_bytes(header.get(15..23)?.try_into().ok()?),
             left: count,
             meta: ShortKeyBatch {
-                partition_leader_epoch: prefix.partition_leader_epoch,
-                timestamp_type: TimestampType::from_attributes(prefix.attributes),
-                max_timestamp: prefix.max_timestamp,
+                partition_leader_epoch: i32::from_be_bytes(*header.first_chunk()?),
+                timestamp_type: TimestampType::from_attributes(self.attributes),
+                max_timestamp: i64::from_be_bytes(header.get(23..31)?.try_into().ok()?),
             },
         })
     }
@@ -4071,22 +4076,7 @@ impl EncodedBatch {
     /// returns zero so a hostile header cannot reserve more slots than a
     /// successful decode would allocate.
     pub(crate) fn reserve_hint(&self) -> usize {
-        let Some(raw) = self.body.get(9..11) else {
-            return 0;
-        };
-        let Ok(bytes) = <[u8; 2]>::try_from(raw) else {
-            return 0;
-        };
-        if i16::from_be_bytes(bytes) & ATTR_COMPRESSION_CODEC != 0 {
-            return 0;
-        }
-        let count = self.declared_count();
-        let section = self.body.len().saturating_sub(49);
-        if count > section {
-            0
-        } else {
-            count
-        }
+        self.plain_header().map_or(0, |(_, count)| count)
     }
 }
 
@@ -4392,30 +4382,18 @@ fn next_framed_batch(buf: &mut Bytes) -> Result<Option<EncodedBatch>> {
     if buf.remaining() < 12 {
         return Ok(None);
     }
-    let len_bytes = buf
-        .get(8..12)
-        .ok_or_else(|| Error::protocol("short batch length"))?;
-    let batch_len = i32::from_be_bytes(
-        len_bytes
-            .try_into()
-            .map_err(|_| Error::protocol("short batch length"))?,
-    );
+    // Peek through a slice so a partial tail leaves the cursor untouched.
+    let mut frame = buf.as_ref();
+    let base_offset = buf::get_i64(&mut frame)?;
+    let batch_len = buf::get_i32(&mut frame)?;
     if batch_len < 0 {
         return Err(Error::protocol("negative record batch length"));
     }
-    let need = 12usize.saturating_add(buf::usize_from_i32(batch_len)?);
-    if buf.remaining() < need {
+    if frame.len() < buf::usize_from_i32(batch_len)? {
         return Ok(None);
     }
-    let (base_offset, body) = take_checked_batch(buf)?;
-    let attr_bytes = body
-        .get(9..11)
-        .ok_or_else(|| Error::protocol("short batch attributes"))?;
-    let attributes = i16::from_be_bytes(
-        attr_bytes
-            .try_into()
-            .map_err(|_| Error::protocol("short batch attributes"))?,
-    );
+    buf.advance(12);
+    let (body, attributes) = take_checked_body(buf, batch_len)?;
     Ok(Some(EncodedBatch {
         base_offset,
         attributes,
@@ -4567,6 +4545,11 @@ pub(crate) async fn decode_record_batch_reusing_cooperative<B: Buf>(
 fn take_checked_batch<B: Buf>(buf: &mut B) -> Result<(i64, Bytes)> {
     let base_offset = buf::get_i64(buf)?;
     let batch_len = buf::get_i32(buf)?;
+    let (body, _) = take_checked_body(buf, batch_len)?;
+    Ok((base_offset, body))
+}
+
+fn take_checked_body<B: Buf>(buf: &mut B, batch_len: i32) -> Result<(Bytes, i16)> {
     let size_in_bytes = Records::LOG_OVERHEAD.wrapping_add(batch_len);
     if size_in_bytes < RecordBatch::RECORD_BATCH_OVERHEAD {
         return Err(Error::protocol(format!(
@@ -4591,8 +4574,9 @@ fn take_checked_batch<B: Buf>(buf: &mut B) -> Result<(i64, Bytes)> {
             "Record is corrupt (stored crc = {crc}, computed crc = {computed})"
         )));
     }
-    let _codec = Compression::from_attributes(buf::get_i16(&mut head)?)?;
-    Ok((base_offset, body))
+    let attributes = buf::get_i16(&mut head)?;
+    let _codec = Compression::from_attributes(attributes)?;
+    Ok((body, attributes))
 }
 
 /// Decode a body that [`take_checked_batch`] already framed and checked.
@@ -6589,6 +6573,50 @@ mod tests {
         };
         assert_eq!(batch.declared_count(), usize::try_from(i32::MAX).unwrap());
         assert_eq!(batch.reserve_hint(), 0);
+    }
+
+    #[test]
+    fn short_visit_uses_the_checked_header_and_preserves_a_partial_tail() {
+        let mut batch = RecordBatch::from_records(vec![
+            sample_record(),
+            Record {
+                timestamp: 9,
+                ..sample_record()
+            },
+        ])
+        .with_timestamp_type(TimestampType::LogAppendTime);
+        batch.base_offset = 45;
+        batch.partition_leader_epoch = 7;
+        let mut encoded = BytesMut::new();
+        encode_record_batch(&mut encoded, &batch).unwrap();
+        let mut wire = encoded.clone();
+        wire.extend_from_slice(&encoded[..encoded.len() - 1]);
+        let mut wire = wire.freeze();
+        let frame = next_framed_batch(&mut wire).unwrap().unwrap();
+        assert_eq!(frame.reserve_hint(), 2);
+        let mut visited = Vec::new();
+        let header = frame
+            .try_visit_short_keys(|record, _| visited.push((record.offset, record.timestamp)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(visited, [(45, 1), (46, 9)]);
+        assert_eq!(header.partition_leader_epoch, 7);
+        assert_eq!(header.timestamp_type, TimestampType::LogAppendTime);
+        assert_eq!(header.max_timestamp, 9);
+        assert!(next_framed_batch(&mut wire).unwrap().is_none());
+        assert_eq!(wire, &encoded[..encoded.len() - 1]);
+    }
+
+    #[test]
+    fn short_visit_falls_back_on_negative_counts_and_compression() {
+        for raw in [
+            test_batch_with_records(-1, 0, &[]),
+            test_batch_with_records(1, Compression::Gzip as i16, b"x"),
+        ] {
+            let frame = next_framed_batch(&mut raw.freeze()).unwrap().unwrap();
+            assert_eq!(frame.reserve_hint(), 0);
+            assert!(frame.start_short_visit().is_none());
+        }
     }
 
     #[test]

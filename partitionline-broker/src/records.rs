@@ -612,7 +612,22 @@ pub fn validate_read(bytes: &[u8], limits: Limits) -> Result<ReadSummary<'_>, Er
 /// Admission and recovery keep [`validate`]. This checks magic, declared
 /// counts, and contiguous assigned bases without walking records or
 /// recomputing CRC32-C.
+#[inline]
 pub fn framed_assignment(bytes: &[u8], limits: Limits) -> Result<FramedAssignment, Error> {
+    // Producers usually put one whole batch in a journal entry. Match the
+    // declared length before reading its header without a sequence cursor.
+    if bytes.len() >= batch::LEN
+        && bytes.len() <= limits.input_bytes
+        && bytes.len() <= limits.batch_bytes
+        && limits.batches != 0
+        && read_be_i32(bytes, batch::LENGTH) == i32::try_from(bytes.len() - batch::PREFIX).ok()
+    {
+        return framed_batch(bytes, 0, limits.records);
+    }
+    framed_sequence(bytes, limits)
+}
+
+fn framed_sequence(bytes: &[u8], limits: Limits) -> Result<FramedAssignment, Error> {
     if bytes.len() > limits.input_bytes {
         return Err(budget(0, Budget::InputBytes));
     }
@@ -630,57 +645,66 @@ pub fn framed_assignment(bytes: &[u8], limits: Limits) -> Result<FramedAssignmen
             return Err(budget(at, Budget::Batches));
         }
         let batch = take_batch(&mut input, limits.batch_bytes)?;
-        if batch.len() < batch::LEN || batch.get(batch::MAGIC) != Some(&batch::MAGIC_V2) {
-            return Err(invalid(at + batch::MAGIC, Invalid::Magic));
-        }
-        let base = read_be_i64(batch, 0).ok_or_else(|| invalid(at, Invalid::Offset))?;
-        let attrs = read_be_u16(batch, batch::ATTRIBUTES)
-            .ok_or_else(|| invalid(at + batch::ATTRIBUTES, Invalid::Attributes))?;
-        if attrs & !batch::ATTRIBUTE_MASK != 0
-            || attrs & batch::COMPRESSION_MASK != 0
-            || attrs & batch::CONTROL != 0
-            || attrs & batch::TRANSACTIONAL != 0
-            || attrs & batch::DELETE_HORIZON != 0
-            || attrs & batch::LOG_APPEND_TIME != 0
-        {
-            return Err(invalid(at + batch::ATTRIBUTES, Invalid::Attributes));
-        }
-        let producer = read_be_i64(batch, batch::PRODUCER_ID)
-            .ok_or_else(|| invalid(at + batch::PRODUCER_ID, Invalid::Metadata))?;
-        if producer >= 0 {
-            return Err(unsupported(
-                at + batch::PRODUCER_ID,
-                Unsupported::Idempotent,
-            ));
-        }
-        let count = read_be_i32(batch, batch::RECORD_COUNT)
-            .ok_or_else(|| invalid(at + batch::RECORD_COUNT, Invalid::Length))?;
-        if base < 0 || count <= 0 {
+        let framed = framed_batch(batch, at, limits.records - records)?;
+        if prev_next.is_some_and(|end| framed.first != end) {
             return Err(invalid(at, Invalid::Offset));
         }
-        let count = usize::try_from(count)
-            .map_err(|_| invalid(at + batch::RECORD_COUNT, Invalid::Length))?;
-        if records.saturating_add(count) > limits.records {
-            return Err(budget(at + batch::RECORD_COUNT, Budget::Records));
-        }
-        let next = base
-            .checked_add(i64::try_from(count).map_err(|_| invalid(at, Invalid::Offset))?)
-            .ok_or_else(|| invalid(at, Invalid::Offset))?;
-        if prev_next.is_some_and(|end| base != end) {
-            return Err(invalid(at, Invalid::Offset));
-        }
-        if first.is_none() {
-            first = Some(base);
-        }
-        prev_next = Some(next);
-        records = records.saturating_add(count);
-        batches = batches.saturating_add(1);
+        first.get_or_insert(framed.first);
+        prev_next = Some(framed.next);
+        records += framed.records;
+        batches += 1;
     }
     Ok(FramedAssignment {
         records,
         batches,
         first: first.ok_or_else(|| invalid(0, Invalid::Empty))?,
         next: prev_next.ok_or_else(|| invalid(0, Invalid::Empty))?,
+    })
+}
+
+#[inline]
+fn framed_batch(batch: &[u8], at: usize, remaining: usize) -> Result<FramedAssignment, Error> {
+    if batch.len() < batch::LEN || batch.get(batch::MAGIC) != Some(&batch::MAGIC_V2) {
+        return Err(invalid(at + batch::MAGIC, Invalid::Magic));
+    }
+    let base = read_be_i64(batch, 0).ok_or_else(|| invalid(at, Invalid::Offset))?;
+    let attrs = read_be_u16(batch, batch::ATTRIBUTES)
+        .ok_or_else(|| invalid(at + batch::ATTRIBUTES, Invalid::Attributes))?;
+    if attrs & !batch::ATTRIBUTE_MASK != 0
+        || attrs & batch::COMPRESSION_MASK != 0
+        || attrs & batch::CONTROL != 0
+        || attrs & batch::TRANSACTIONAL != 0
+        || attrs & batch::DELETE_HORIZON != 0
+        || attrs & batch::LOG_APPEND_TIME != 0
+    {
+        return Err(invalid(at + batch::ATTRIBUTES, Invalid::Attributes));
+    }
+    let producer = read_be_i64(batch, batch::PRODUCER_ID)
+        .ok_or_else(|| invalid(at + batch::PRODUCER_ID, Invalid::Metadata))?;
+    if producer >= 0 {
+        return Err(unsupported(
+            at + batch::PRODUCER_ID,
+            Unsupported::Idempotent,
+        ));
+    }
+    let count = read_be_i32(batch, batch::RECORD_COUNT)
+        .ok_or_else(|| invalid(at + batch::RECORD_COUNT, Invalid::Length))?;
+    if base < 0 || count <= 0 {
+        return Err(invalid(at, Invalid::Offset));
+    }
+    let count =
+        usize::try_from(count).map_err(|_| invalid(at + batch::RECORD_COUNT, Invalid::Length))?;
+    if count > remaining {
+        return Err(budget(at + batch::RECORD_COUNT, Budget::Records));
+    }
+    let next = base
+        .checked_add(i64::try_from(count).map_err(|_| invalid(at, Invalid::Offset))?)
+        .ok_or_else(|| invalid(at, Invalid::Offset))?;
+    Ok(FramedAssignment {
+        records: count,
+        batches: 1,
+        first: base,
+        next,
     })
 }
 
@@ -2309,6 +2333,55 @@ mod tests {
     }
 
     #[test]
+    fn single_batch_assignment_matches_the_sequence_parser() {
+        let mut bytes = encode(&[sample(0, b"a"), sample(1, b"b")], 100, 101, 1);
+        let exact = Limits {
+            input_bytes: bytes.len(),
+            batch_bytes: bytes.len(),
+            batches: 1,
+            records: 2,
+            ..Limits::default()
+        };
+        let compare = |payload: &[u8], limits| {
+            assert_eq!(
+                framed_assignment(payload, limits),
+                super::framed_sequence(payload, limits)
+            );
+        };
+        for end in 0..=bytes.len() {
+            compare(&bytes[..end], exact);
+        }
+        for at in 0..batch::LEN {
+            for bit in 0..8 {
+                bytes[at] ^= 1 << bit;
+                compare(&bytes, exact);
+                bytes[at] ^= 1 << bit;
+            }
+        }
+        let short = bytes.len() - 1;
+        compare(
+            &bytes,
+            Limits {
+                input_bytes: short,
+                ..exact
+            },
+        );
+        compare(
+            &bytes,
+            Limits {
+                batch_bytes: short,
+                ..exact
+            },
+        );
+        compare(&bytes, exact.remaining_records(1));
+        bytes[..8].copy_from_slice(&(i64::MAX - 1).to_be_bytes());
+        assert_eq!(
+            framed_assignment(&bytes, exact),
+            Err(super::invalid(0, Invalid::Offset))
+        );
+    }
+
+    #[test]
     fn framed_assignment_matches_validated_contiguous_batches() {
         let records: Vec<_> = (0..4).map(|n| sample(n, b"v")).collect();
         let bytes = encode(&records, 1_000, 1_003, 3);
@@ -2333,5 +2406,30 @@ mod tests {
         let mut gapped = bytes.clone();
         gapped.extend_from_slice(&bytes);
         assert!(framed_assignment(&gapped, Limits::default()).is_err());
+
+        let at = bytes.len();
+        gapped[at..at + 8].copy_from_slice(&4i64.to_be_bytes());
+        let limits = Limits {
+            batches: 2,
+            records: 8,
+            ..Limits::default()
+        };
+        let both = framed_assignment(&gapped, limits).unwrap();
+        assert_eq!((both.first_offset(), both.next_offset()), (0, 8));
+        assert_eq!((both.batch_count(), both.record_count()), (2, 8));
+        assert_eq!(
+            framed_assignment(&gapped, limits.remaining_records(7)),
+            Err(super::budget(at + batch::RECORD_COUNT, Budget::Records))
+        );
+        assert_eq!(
+            framed_assignment(
+                &gapped,
+                Limits {
+                    batches: 1,
+                    ..limits
+                }
+            ),
+            Err(super::budget(at, Budget::Batches))
+        );
     }
 }
