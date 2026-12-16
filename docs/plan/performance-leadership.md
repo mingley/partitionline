@@ -78,6 +78,12 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
   other. The second upper bound reached 0.520. Per-record p99 ratios
   were 1.468 and 1.076. Profile late launches and measure sustainable
   throughput at matched p99 before extending the comparison.
+- [Producer shutdown](../evidence/perf/cold-producer-20261216/close/README.md) took 6.41 and 6.38 ms at the median
+  after the last acknowledgement in a separate 32-send comparison. Prior
+  Rust took 12.72 and 12.66 ms. Java still led this stage at 3.66 and
+  1.58 ms. The second placement's median to the final acknowledgement rose
+  from 4.63 to 7.25 ms against prior Rust. Keep both clocks and measure
+  overlapping producers and bulk teardown on a dedicated host.
 - [RF1 Metadata v13 experiment](../evidence/perf/rf1-empty-metadata-20261216/README.md) measured 18,000 replies across
   three local processes including an identical-binary control. The shortcut
   lowered the median for empty arrays. Some nonempty requests slowed and

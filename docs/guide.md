@@ -794,10 +794,13 @@ stops workers; a successful `close` does not replace a delivery result.
 | `close_timeout` with outstanding work | The flush reaches its deadline | Close reports `Error::Timeout`; a pending delivery can return `Timeout` or `Closed`. A record already transmitted stays ambiguous. |
 | A later send after an ambiguous result | The earlier per-record receipt is missing or its error leaves delivery uncertain | Can duplicate the record, including when idempotence was on. |
 
-Call `close` or `close_timeout` instead of dropping the last `Producer`.
-Close first attempts to flush and then stops admission, so another clone can
-still admit a record during that initial flush. Calls already waiting for
-admission may finish later. Drop alone does not wait for in-flight produce.
+Stop new submissions on every clone, then await `producer.close()`. To
+bound the flush, await `producer.close_timeout(budget)`. An outer timeout
+can drop the close future before shutdown finishes. Closing first attempts
+to flush and then stops admission, so another clone can still admit a record
+during that initial flush. Calls already waiting for admission may finish
+later. Dropping the last handle does not wait for in-flight produce.
+[Cancellation and socket checks](https://github.com/mingley/partitionline/blob/32d7aecdabc3e7757c4b6b4123acbf2c12fc0c81/docs/evidence/perf/cold-producer-20261216/close/README.md#why-shutdown-changed)
 
 Both close methods return their initial flush result after attempting
 shutdown, including recorded worker errors, control errors such as `Closed`,

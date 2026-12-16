@@ -36,6 +36,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- Cancelling a producer close after it took ownership of the control tasks
+  could leave some of them running. Shutdown now signals every task in a
+  phase before waiting. In two 32-send runs, the median time from the last
+  acknowledgement through close fell from about 12.7 to 6.4 ms.
+  [Socket checks, transaction readback and timings](https://github.com/mingley/partitionline/blob/32d7aecdabc3e7757c4b6b4123acbf2c12fc0c81/docs/evidence/perf/cold-producer-20261216/close/README.md)
 - `Admin::list_offsets` can now ask for multiple offsets on one partition
   without triggering Kafka error 42. The client splits repeated keys across
   requests, preserves input order and shares one timeout across all rounds.
