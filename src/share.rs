@@ -6791,30 +6791,19 @@ impl ShareGroup {
                     continue;
                 }
                 let deadline = Instant::now() + cfg.request_timeout;
-                if conn.is_none() {
-                    if let Some(known) = remembered.take() {
-                        conn = Box::pin(crate::group::rediscover_known_coord(
-                            &cfg,
-                            &group_id,
-                            crate::protocol::group::COORDINATOR_GROUP,
-                            &known,
-                            &mut prior_coords,
-                        ))
-                        .await
-                        .ok();
-                    }
-                }
-                crate::group::reopen_idle_coordinator(
+                if !crate::group::prepare_heartbeat_coordinator(
+                    &mut stop,
                     &mut conn,
+                    &mut remembered,
+                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
                     &bootstrap_keys,
                     &address_keys,
-                    &mut prior_coords,
                 )
-                .await;
-                if *stop.borrow() {
+                .await
+                {
                     break;
                 }
                 let Some(c) = conn.as_mut() else {

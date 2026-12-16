@@ -10,7 +10,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
-use partitionline::protocol::api_keys::{SHARE_ACKNOWLEDGE, SHARE_FETCH, SHARE_GROUP_HEARTBEAT};
+use partitionline::protocol::api_keys::{
+    API_VERSIONS, SHARE_ACKNOWLEDGE, SHARE_FETCH, SHARE_GROUP_HEARTBEAT,
+};
 use partitionline::protocol::records::{Header, Record, RecordBatch};
 use partitionline::protocol::share::{
     decode_share_fetch_response, decode_share_fetch_response_with_limit,
@@ -113,6 +115,65 @@ async fn share_close_closes_the_member_socket() {
         0,
         "share close left a socket blocked in a broker read"
     );
+}
+
+/// The share heartbeat's private lookup can stop before its first heartbeat is sent.
+#[tokio::test(flavor = "current_thread")]
+async fn share_leaving_cancels_heartbeat_discovery_without_forcing_an_abort() {
+    use std::sync::Arc;
+
+    for unsubscribe in [false, true] {
+        let mock = common::Mock::start().await;
+        mock.enable_wire_trace(128);
+        v2(&mock);
+        mock.set_topic_partitions("t", 1);
+        mock.set_share_heartbeat_interval_ms(25);
+        let mut cfg = config(&mock);
+        cfg.heartbeat_interval = Duration::from_millis(25);
+        cfg.request_timeout = Duration::from_secs(2);
+        let mut group = ShareGroup::join(cfg, "share-lookup", "t").await.unwrap();
+        let hb_before_leave = mock.share_heartbeat_calls();
+        // On this runtime the newly spawned worker cannot run until we yield.
+        // Hold its ApiVersions reply while the member socket stays usable.
+        let gate = mock.hold_api_versions_responses();
+        let since = mock.wire_trace().len();
+        common::wait_pred("share heartbeat coordinator handshake", || {
+            mock.wire_trace().iter().skip(since).any(|event| {
+                matches!(
+                    event.kind,
+                    common::WireEventKind::Request {
+                        api_key: API_VERSIONS,
+                        ..
+                    }
+                )
+            })
+        })
+        .await;
+        assert_eq!(mock.share_heartbeat_calls(), hb_before_leave);
+        let task = group.test_heartbeat_task().expect("heartbeat task");
+        let started = Instant::now();
+        if unsubscribe {
+            group.unsubscribe().await.unwrap();
+        } else {
+            group.leave().await.unwrap();
+        }
+        let elapsed = started.elapsed();
+        gate.close();
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "shutdown stalled waiting for share heartbeat coordinator discovery: {elapsed:?}"
+        );
+        assert_eq!(
+            mock.share_heartbeat_calls(),
+            hb_before_leave + 1,
+            "member should still send its leave ShareGroupHeartbeat"
+        );
+        assert!(task.is_finished());
+        Arc::try_unwrap(task)
+            .expect("worker handle released")
+            .await
+            .expect("lookup should stop cooperatively before the abort deadline");
+    }
 }
 
 /// Leave waits until a share heartbeat stuck on the broker has stopped.

@@ -5265,9 +5265,9 @@ impl ConsumerGroup {
 /// before leave so a KIP-848 member ID rotation is observed.
 #[expect(
     clippy::too_many_arguments,
-    reason = "both heartbeat protocols use the same coordinator and per-address version caches"
+    reason = "group and share heartbeat loops share the same coordinator and per-address version caches"
 )]
-async fn prepare_heartbeat_coordinator(
+pub(crate) async fn prepare_heartbeat_coordinator(
     stop: &mut watch::Receiver<bool>,
     conn: &mut Option<BrokerConn>,
     remembered: &mut Option<KnownCoord>,
@@ -7614,7 +7614,7 @@ async fn retire_lookup_conn(mut conn: BrokerConn) {
 ///
 /// The first connection still uses a normal lookup. An idle socket keeps its
 /// address and is dialed during that lookup.
-pub(crate) async fn reopen_idle_coordinator(
+async fn reopen_idle_coordinator(
     conn: &mut Option<BrokerConn>,
     cfg: &ConsumerConfig,
     group_id: &str,
