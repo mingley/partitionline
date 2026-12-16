@@ -69,7 +69,10 @@ of one partition in a single call. The client batches distinct partitions
 by leader and sends repeated keys in later rounds within the same timeout.
 Results follow input order. When writing a wire client, send each partition
 only once per request. [Apache 4.4.0 rejects repeated keys with error 42](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md#repeated-offset-queries).
-The RF1 listener still accepts them.
+The RF1 listener defaults to `legacy` so the published 0.2.0 client
+can still request both bounds together. With `--list-offsets-mode kafka`,
+the broker combines topic fragments and returns error 42 once per repeated
+key. [Compare both modes with Apache and the two Rust clients](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md).
 
 Apache 4.3.1 lists Produce v0 for negotiation compatibility with older
 librdkafka clients. Its request schema begins at v3. The version table

@@ -72,6 +72,13 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 
 ### 16 December follow-up measurements
 
+- [RF1 ListOffsets v3](../evidence/perf/rf1-list-offsets-20261216/README.md)
+  used scheduled latest queries on warm sockets. At 40,000 offered calls/s
+  RF1 Kafka mode completed 2.26× and 2.38× Apache's rate. Both fell behind
+  and one p99 ratio interval reached 0.64. At 4,000 and 20,000/s RF1 lost
+  on p99 on one placement. Retain the outliers and repeat with a separate
+  load generator. Matched-latency throughput and other servers remain open.
+
 - [Cold client sends](../evidence/perf/cold-producer-20261216/README.md) ran at 25 fresh producers/s on Apache
   4.4.0. With 32 sends per producer, median time through the last
   acknowledgement was 0.137× Java on one placement and 0.407× on the

@@ -201,6 +201,11 @@ published 0.2.0 medians, Java and native librdkafka, with timeout counts.
 
 ## Standalone broker release preparation
 
+Check clients that request both offset bounds for one partition before
+opting into `--list-offsets-mode kafka`. The published 0.2.0 client
+requires separate calls in this mode. The default remains `legacy`.
+[Operator migration guide](broker-operations.md#choosing-listoffsets-behavior-for-operator-serve)
+
 The RF1 operator adds `--max-stores` and `--max-index-entries`. Existing
 defaults stay at 64 stores and 65,536 index entries per journal. The offline
 checksum command covers all supported store counts without extra flags.

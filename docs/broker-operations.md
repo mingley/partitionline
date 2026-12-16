@@ -3,7 +3,21 @@
 The local setup workflow initializes, configures, backs up, and restores an
 admin journal. It uses a temporary directory and starts no listener. For
 single-node Kafka serving, see the
-[broker README](https://github.com/mingley/partitionline/blob/63289e0f591d7dbea09b7870297b4e863cc5001f/partitionline-broker/README.md).
+[broker README](https://github.com/mingley/partitionline/blob/a797f3531d5a04c9771f4f1ac6b3e79238f3489e/partitionline-broker/README.md).
+
+## Choosing ListOffsets behavior for `operator serve`
+
+Both modes advertise ListOffsets v1–3. The listener reads the mode on
+each start. The data directory does not store it.
+
+| Option | When to use it | Repeated selectors for one partition |
+| --- | --- | --- |
+| `--list-offsets-mode legacy` (default) | Older Partitionline clients still request both bounds in one topic block | One result per selector in that block |
+| `--list-offsets-mode kafka` | Clients send each key at most once per request | One `INVALID_REQUEST` (42) for the repeated key, even across topic blocks |
+
+Before switching, split earliest and latest queries on 0.2.0 clients.
+The current source client does this automatically within the original
+timeout. [Wire results and reproduction](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md)
 
 ## Build
 

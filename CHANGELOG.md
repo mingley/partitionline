@@ -9,6 +9,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- RF1 operators can opt into Apache Kafka's ListOffsets v1–3 handling
+  with `--list-offsets-mode kafka`. Fragmented topics share one response
+  and each repeated partition returns error 42 once. Embedded routers
+  offer `with_list_offsets_mode`. Both default to `legacy` to preserve
+  0.2.0 clients that request two bounds together.
+  [Migration guide](docs/broker-operations.md#choosing-listoffsets-behavior-for-operator-serve)
+
 - Concurrent first sends on one producer now share fresh topic metadata.
   The wait still counts against the original deadline. On Apache 4.4.0,
   bursts of 32 sends finished sooner at the median. Per-record p99 still
