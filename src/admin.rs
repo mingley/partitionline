@@ -11634,6 +11634,10 @@ impl Admin {
     /// List committed offsets for several groups (Java
     /// `listConsumerGroupOffsets(Map<String, ListConsumerGroupOffsetsSpec>)`).
     ///
+    /// With OffsetFetch v10, each call resolves topic IDs and discovers
+    /// coordinators again. A live Admin can reuse its authenticated bootstrap
+    /// connection and one remote connection when all groups share that coordinator.
+    ///
     /// OffsetFetch v8+ Groups array of N (KIP-709): groups that share a
     /// coordinator go in one RPC. FindCoordinator v4+ CoordinatorKeys
     /// array of N (KIP-699): one FindCoordinator per retry, not one per

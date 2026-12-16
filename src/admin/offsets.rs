@@ -98,7 +98,7 @@ impl std::ops::DerefMut for AdminOffsetConn {
 
 impl Admin {
     pub(super) async fn fetch_named_groups_v10(
-        &self,
+        &mut self,
         jobs: &[(String, super::ListConsumerGroupOffsetsSpec)],
         require_stable: bool,
         deadline: Deadline,
@@ -148,7 +148,7 @@ impl Admin {
                 ..Default::default()
             });
         }
-        let mut request = OffsetFetchRequestData {
+        let request = OffsetFetchRequestData {
             groups,
             require_stable,
         };
@@ -159,46 +159,9 @@ impl Admin {
                 .map(|(id, _)| (id.clone(), Vec::new()))
                 .collect());
         }
-        let names = names.into_iter().collect::<Vec<_>>();
-        let mut client = OffsetClient::new(self.cfg.clone())?;
-        client.set_stats(std::sync::Arc::clone(&self.stats));
-        let bindings = client
-            .resolve_names(
-                if all { None } else { Some(&names) },
-                OFFSET_FETCH,
-                deadline,
-                limits,
-                None,
-            )
-            .await?
-            .bindings;
-        let reverse = bindings
-            .iter()
-            .map(|(name, id)| (*id, name))
-            .collect::<std::collections::HashMap<_, _>>();
-        for group in &mut request.groups {
-            if let Some(topics) = &mut group.topics {
-                for topic in topics {
-                    let OffsetTopicIdentity::Name(name) = &topic.identity else {
-                        return Err(Error::protocol("missing named group offset intent"));
-                    };
-                    topic.identity = OffsetTopicIdentity::Id(
-                        *bindings
-                            .get(name)
-                            .ok_or_else(|| Error::protocol("missing named group topic UUID"))?,
-                    );
-                }
-            }
-        }
-        let response = client
-            .fetch(
-                &request,
-                &OffsetOptions {
-                    topic_ids: true,
-                    timeout: Some(deadline.remaining()?),
-                    limits,
-                },
-            )
+        let names = (!all).then(|| names.into_iter().collect::<Vec<_>>());
+        let (response, reverse) = self
+            .fetch_resolved_offsets_v10(request, names.as_deref(), deadline, limits)
             .await?;
         let mut returned = std::collections::HashMap::new();
         let mut name_bytes = 0usize;
@@ -221,7 +184,7 @@ impl Admin {
                         .filter(|bytes| *bytes <= limits.total_string_bytes)
                         .ok_or_else(|| Error::protocol("projected offset names exceed limit"))?;
                     Ok(FetchedOffsetTopic {
-                        topic: (*name).clone(),
+                        topic: name.clone(),
                         partitions: topic
                             .partitions
                             .into_iter()
@@ -353,6 +316,62 @@ impl Admin {
         })
     }
 
+    // Reuse the same authenticated connections for single and batched reads.
+    // The metadata snapshot belongs only to this request, including its retries.
+    async fn fetch_resolved_offsets_v10(
+        &mut self,
+        mut request: OffsetFetchRequestData,
+        names: Option<&[String]>,
+        deadline: Deadline,
+        limits: crate::protocol::group::OffsetLimits,
+    ) -> Result<(
+        OffsetFetchResponseData,
+        std::collections::HashMap<[u8; 16], String>,
+    )> {
+        use crate::protocol::group::OffsetTopicIdentity;
+        let mut client = OffsetClient::new(self.cfg.clone())?;
+        client.set_stats(std::sync::Arc::clone(&self.stats));
+        let mut bootstrap = self.offset_read_bootstrap();
+        let resolved = client
+            .resolve_names(names, OFFSET_FETCH, deadline, limits, bootstrap.as_mut())
+            .await?;
+        if let Some(renewed) = resolved.renewed_bootstrap {
+            let (conn, versions) = *renewed;
+            drop(bootstrap);
+            self.adopt_bootstrap(AdminOffsetConn::new(conn, &versions))
+                .await?;
+            bootstrap = self.offset_read_bootstrap();
+        }
+        let bindings = resolved.bindings;
+        for group in &mut request.groups {
+            if let Some(topics) = &mut group.topics {
+                for topic in topics {
+                    let OffsetTopicIdentity::Name(name) = &topic.identity else {
+                        return Err(Error::protocol("missing named group offset intent"));
+                    };
+                    topic.identity = OffsetTopicIdentity::Id(
+                        *bindings
+                            .get(name)
+                            .ok_or_else(|| Error::protocol("missing named group topic UUID"))?,
+                    );
+                }
+            }
+        }
+        let result = client
+            .fetch_with_bootstrap(
+                &request,
+                &OffsetOptions {
+                    topic_ids: true,
+                    timeout: Some(deadline.remaining()?),
+                    limits,
+                },
+                bootstrap.as_mut(),
+            )
+            .await?;
+        let reverse = bindings.into_iter().map(|(name, id)| (id, name)).collect();
+        Ok((result, reverse))
+    }
+
     pub(super) async fn fetch_named_offsets_v10(
         &mut self,
         group_id: &str,
@@ -362,7 +381,7 @@ impl Admin {
     ) -> Result<Vec<crate::protocol::group::FetchedOffsetTopic>> {
         use crate::protocol::group::*;
         let limits = OffsetLimits::default();
-        let mut request = OffsetFetchRequestData {
+        let request = OffsetFetchRequestData {
             groups: vec![OffsetFetchGroupData {
                 group_id: group_id.to_owned(),
                 topics: topics.map(|topics| {
@@ -385,56 +404,8 @@ impl Admin {
                 .map(|topic| topic.topic.clone())
                 .collect::<Vec<_>>()
         });
-        let mut client = OffsetClient::new(self.cfg.clone())?;
-        client.set_stats(std::sync::Arc::clone(&self.stats));
-        let mut bootstrap = self.offset_read_bootstrap();
-        let resolved = client
-            .resolve_names(
-                names.as_deref(),
-                OFFSET_FETCH,
-                deadline,
-                limits,
-                bootstrap.as_mut(),
-            )
-            .await?;
-        if let Some(renewed) = resolved.renewed_bootstrap {
-            let (conn, versions) = *renewed;
-            drop(bootstrap);
-            self.adopt_bootstrap(AdminOffsetConn::new(conn, &versions))
-                .await?;
-            bootstrap = self.offset_read_bootstrap();
-        }
-        let bindings = resolved.bindings;
-        let reverse = bindings
-            .iter()
-            .map(|(name, id)| (*id, name))
-            .collect::<std::collections::HashMap<_, _>>();
-        if let Some(topics) = request
-            .groups
-            .first_mut()
-            .and_then(|group| group.topics.as_mut())
-        {
-            for topic in topics {
-                let OffsetTopicIdentity::Name(name) = &topic.identity else {
-                    return Err(Error::protocol("missing fetched name intent"));
-                };
-                topic.identity = OffsetTopicIdentity::Id(
-                    *bindings
-                        .get(name)
-                        .ok_or_else(|| Error::protocol("missing fetched topic UUID"))?,
-                );
-            }
-        }
-        let result = client
-            .fetch_with_bootstrap(
-                &request,
-                &OffsetOptions {
-                    topic_ids: true,
-                    timeout: Some(deadline.remaining()?),
-                    limits,
-                },
-                bootstrap.as_mut(),
-            )
+        let (result, reverse) = self
+            .fetch_resolved_offsets_v10(request, names.as_deref(), deadline, limits)
             .await?;
         let group = result
             .groups
@@ -455,7 +426,7 @@ impl Admin {
                     Error::protocol("fetched UUID is absent from the captured metadata")
                 })?;
                 Ok(FetchedOffsetTopic {
-                    topic: (*name).clone(),
+                    topic: name.clone(),
                     partitions: topic
                         .partitions
                         .into_iter()

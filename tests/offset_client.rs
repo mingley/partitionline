@@ -1112,6 +1112,104 @@ async fn named_admin_batches_use_one_uuid_snapshot_and_restore_group_order() {
 }
 
 #[tokio::test]
+async fn named_admin_batches_reuse_sockets_but_refresh_topic_ids() {
+    use partitionline::ListConsumerGroupOffsetsSpec;
+
+    let peer = Peer::start().await;
+    let old = fetched(&["group", "other"], 0);
+    let mut new = decode_offset_fetch_response_data(&old, 10, OffsetLimits::default()).unwrap();
+    for group in &mut new.groups {
+        group.topics[0].identity = id(2);
+        group.topics[0].partitions[0].committed_offset = 456;
+    }
+    let new = encode_offset_fetch_response_data(&new, 10, OffsetLimits::default()).unwrap();
+    peer.script(1, [old.clone(), old.clone(), old, new].map(Reply::Body))
+        .await;
+
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    let jobs = || ["group", "other"].map(|group| (group, ListConsumerGroupOffsetsSpec::all()));
+    for _ in 0..2 {
+        let rows = admin
+            .list_consumer_group_offsets_for_groups(jobs())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.1[0].1.offset == 123));
+    }
+    peer.state.lock().await.metadata_id = [2; 16];
+    let error = admin
+        .list_consumer_group_offsets_for_groups(jobs())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("absent from captured metadata"),
+        "{error}"
+    );
+    let rows = admin
+        .list_consumer_group_offsets_for_groups(jobs())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.1[0].1.offset == 456));
+    drop(admin);
+
+    let frames = peer.close().await;
+    let handshakes: Vec<_> = frames
+        .iter()
+        .filter(|f| f.api == 18 && f.version == 0)
+        .map(|f| f.slot)
+        .collect();
+    assert_eq!(handshakes, [0, 1]);
+    let sequence: Vec<_> = frames
+        .iter()
+        .filter(|f| f.api != 18)
+        .map(|f| (f.slot, f.api))
+        .collect();
+    assert_eq!(sequence, [(0, 3), (0, 10), (1, 9)].repeat(4));
+}
+
+#[tokio::test]
+async fn named_admin_splits_a_warm_batch_across_three_coordinators() {
+    let peer = Peer::start().await;
+    let groups = ["local", "remote", "moved"];
+    {
+        let mut state = peer.state.lock().await;
+        state.bootstrap_is_coordinator = true;
+        state.routes.extend([1, 1, 1, 0, 1, 2]);
+    }
+    peer.script(1, [Reply::Body(fetched(&groups, 0))]).await;
+    for (slot, group) in groups.iter().enumerate() {
+        peer.script(slot, [Reply::Body(fetched(&[group], 0))]).await;
+    }
+    let mut admin = Admin::new(peer.config()).await.unwrap();
+    for connections in [2, 1] {
+        let rows = admin
+            .list_consumer_group_offsets_for_groups(
+                groups.map(|name| (name, partitionline::ListConsumerGroupOffsetsSpec::all())),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+            groups
+        );
+        assert!(rows.iter().all(|row| row.1[0].1.offset == 123));
+        assert_eq!(admin.metrics().connections, connections);
+    }
+    drop(admin);
+    let frames = peer.close().await;
+    for (slot, handshakes) in [1, 2, 1].into_iter().enumerate() {
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|f| f.slot == slot && f.api == 18 && f.version == 0)
+                .count(),
+            handshakes
+        );
+    }
+}
+
+#[tokio::test]
 async fn recreated_assignment_revokes_old_identity_and_reads_new_committed_position() {
     let peer = Peer::start().await;
     let mut new_fetch =

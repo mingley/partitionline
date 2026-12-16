@@ -958,7 +958,10 @@ impl OffsetClient {
         let mut dialing = tokio::task::JoinSet::<OffsetDial>::new();
         let mut ready = HashMap::new();
         if let Some(conn) = coordinator.as_deref_mut().and_then(Option::take) {
-            if options.topic_ids
+            // Leave room in the two-socket window to dial the first route
+            // when a batch splits across the bootstrap and other brokers.
+            if order.len() == 1
+                && options.topic_ids
                 && conn.offset_fetch_version == 10
                 && conn.addr() != bootstrap_addr
                 && order.iter().any(|(address, _)| address == conn.addr())
