@@ -176,7 +176,7 @@
     }
   ],
   "metadata_source": "partitionline-broker/src/metadata.rs",
-  "metadata_source_sha256": "1bdf2519a2e71519093a1195b599ec5c2e78de1dcb8c8a1ce76f8d30e6e15c45",
+  "metadata_source_sha256": "0e502c448e4642e5855df41dc1fa890732a6ac667e4fd78327638bceaf32a893",
   "metadata_test_source": "partitionline-broker/tests/metadata.rs",
   "metadata_test_source_sha256": "a500a6cbc819d9fdef11a9bce27ef03153ddde39221a15b5442e3ae9b7aba17c",
   "metadata_fixture_root": "partitionline-broker/tests/fixtures/metadata",
@@ -3640,9 +3640,9 @@
   ],
   "read_write_implementation_gate": "KL11-07",
   "fetch_source": "partitionline-broker/src/fetch.rs",
-  "fetch_source_sha256": "9b89224295d7f037fa971d764af4b676a2f69aeaa393de19c2bdae3e911e0250",
+  "fetch_source_sha256": "47e9f9bb2df48d732a6ceb225949640b22a0f2b5812256d5ef70aa8c27554701",
   "fetch_test_source": "partitionline-broker/tests/fetch.rs",
-  "fetch_test_source_sha256": "9498900d5c4d73389f8d9434a8b702e21de2c96060e4240c89fc073ccc44770c",
+  "fetch_test_source_sha256": "ff6f107aacee8fcf9b66059ce29e6451d64d850a5e66c20901eed81cbe8673cc",
   "fetch_fixture_root": "partitionline-broker/tests/fixtures/fetch",
   "fetch_fixtures_sha256": {
     "4.1.2/cases.tsv": "f80ab5cc0e21fb8ef35e3d2cf508a35234c2e8851d71e79e0233993b7a6319e5",

@@ -159,7 +159,21 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+// The input is immutable across retries. Keep initial catalog misses by
+// request position, so creating a topic cannot add it to a delayed Fetch.
+pub(crate) enum ReadMode {
+    Initial(ListOffsetsMode),
+    Retry(Vec<bool>),
+}
+
+impl Default for ReadMode {
+    fn default() -> Self {
+        Self::Initial(ListOffsetsMode::default())
+    }
+}
+
 pub(crate) struct Snapshot {
+    pub(crate) missing: Vec<bool>,
     pub(crate) response: Vec<u8>,
     pub(crate) record_bytes: usize,
     pub(crate) minimum_bytes: usize,
@@ -183,6 +197,7 @@ struct Request<'a> {
     maximum: i32,
     isolation: u8,
     topics: List<Topic<'a>>,
+    partition_count: usize,
 }
 
 /// One fetch slot stays inline. Several slots own a vector.
@@ -324,6 +339,7 @@ fn parse<'a>(
         maximum,
         isolation,
         topics,
+        partition_count: total,
     })
 }
 
@@ -438,6 +454,24 @@ impl Writer {
     fn string(&mut self, value: &str) -> Result<(), Error> {
         self.i16(i16::try_from(value.len()).map_err(|_| Error::ResponseLimit)?)?;
         self.bytes(value.as_bytes())
+    }
+    fn fetch_error(&mut self, version: i16, index: i32, error: i16) -> Result<(), Error> {
+        // v4 and v5 predate KAFKA_STORAGE_ERROR. Map at the wire boundary
+        // so open, bound validation and late read failures all agree.
+        let code = if version <= 5 && error == 56 {
+            6i16
+        } else {
+            error
+        };
+        self.i32(index)?;
+        self.i16(code)?;
+        self.i64(-1)?;
+        self.i64(-1)?;
+        if version >= 5 {
+            self.i64(-1)?;
+        }
+        self.i32(0)?;
+        self.i32(0)
     }
     fn patch_length(&mut self, position: usize, length: usize) -> Result<(), Error> {
         self.bytes
@@ -722,24 +756,6 @@ fn stored_log_error(error: i16, log_start: i64, watermark: i64) -> i16 {
     }
 }
 
-/// High watermark, last stable offset, and log start written on a Fetch
-/// partition. Offset-out-of-range still carries the boundaries so the
-/// consumer can reset without another lookup. Other errors clear them.
-fn fetch_boundary(error: i16, watermark: i64, log_start: i64) -> (i64, i64, i64) {
-    if error == 0 {
-        (watermark, watermark, log_start)
-    } else {
-        (-1, -1, -1)
-    }
-}
-
-fn storage_code(error: i16, key: i16, version: i16) -> i16 {
-    if key == 1 && version <= 5 && error == 56 {
-        6
-    } else {
-        error
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ListQuery {
     Latest,
@@ -839,7 +855,7 @@ pub(crate) fn process(
     input: &[u8],
     common: &metadata::Config,
     limits: Limits,
-    mode: ListOffsetsMode,
+    mode: ReadMode,
     active: impl Fn() -> Result<(), Error>,
 ) -> Result<Snapshot, Error> {
     active()?;
@@ -848,7 +864,14 @@ pub(crate) fn process(
     let key = header.api_key;
     let version = header.api_version;
     let mut request = parse(key, version, body, common, store.max_partitions())?;
-    let kafka_offsets = key == 2 && mode == ListOffsetsMode::Kafka;
+    let (initial, mut missing, kafka_offsets) = match mode {
+        ReadMode::Initial(offsets) => (
+            true,
+            Vec::new(),
+            key == 2 && offsets == ListOffsetsMode::Kafka,
+        ),
+        ReadMode::Retry(missing) => (false, missing, false),
+    };
     let duplicates = if kafka_offsets {
         Some(canonical_offsets(&mut request.topics, &active)?)
     } else {
@@ -879,20 +902,19 @@ pub(crate) fn process(
     }
     out.count(request.topics.len())?;
     // One topic cannot be repeated. A short list records repeats in one pass
-    // and also notices an empty request. Longer lists use the name map.
+    // and longer lists use the name map.
     let unique_topics = kafka_offsets || request.topics.len() <= 1;
     let scan_names = !unique_topics && request.topics.len() <= 16;
     let mut topic_copies: HashMap<&str, usize> = HashMap::new();
     let mut repeated_names = [false; 16];
-    let mut immediate = if scan_names {
-        let mut saw_part = false;
+    let mut immediate = invalid;
+    let mut live = false;
+    let mut ordinal = 0;
+    if scan_names {
         for index in 0..request.topics.len() {
             let Some(topic) = request.topics.get(index) else {
                 continue;
             };
-            if !topic.parts.is_empty() {
-                saw_part = true;
-            }
             for earlier in 0..index {
                 let same = request
                     .topics
@@ -909,16 +931,12 @@ pub(crate) fn process(
                 }
             }
         }
-        invalid || !saw_part
-    } else {
-        if !unique_topics {
-            for topic in &request.topics {
-                let count = topic_copies.entry(topic.name).or_insert(0);
-                *count = count.saturating_add(1);
-            }
+    } else if !unique_topics {
+        for topic in &request.topics {
+            let count = topic_copies.entry(topic.name).or_insert(0);
+            *count = count.saturating_add(1);
         }
-        request.topics.iter().all(|topic| topic.parts.is_empty()) || invalid
-    };
+    }
     for (topic_index, topic) in request.topics.iter().enumerate() {
         out.string(topic.name)?;
         out.count(topic.parts.len())?;
@@ -960,14 +978,34 @@ pub(crate) fn process(
             } else {
                 repeated_partitions.contains(&part.index)
             };
+            let slot = ordinal;
+            ordinal += 1;
+            if missing.get(slot) == Some(&true) {
+                out.fetch_error(version, part.index, 3)?;
+                continue;
+            }
             let target = selected(named, part, repeated, sole_topic, invalid, kafka_offsets);
+            // KafkaApis excludes unknown keys before ReplicaManager decides
+            // whether to wait. Losing a live key on a retry is a read error.
+            if initial && key == 1 && matches!(target, Err(3)) {
+                if minimum > 0 && request.wait > 0 && request.partition_count > 1 {
+                    if missing.is_empty() {
+                        missing = reserved(request.partition_count)?;
+                        missing.resize(request.partition_count, false);
+                    }
+                    *missing.get_mut(slot).ok_or(Error::RequestCount)? = true;
+                }
+                out.fetch_error(version, part.index, 3)?;
+                continue;
+            }
+            live = true;
             let (id, position, log_start, watermark, error) = match target {
                 Err(error) => (None, None, -1, -1, error),
                 Ok(target) => match store.open_bounds(target.id(), part.index) {
                     Ok((position, log_start, watermark)) => {
                         (Some(target.id()), position, log_start, watermark, 0)
                     }
-                    Err(error) => (None, None, -1, -1, storage_code(error, key, version)),
+                    Err(error) => (None, None, -1, -1, error),
                 },
             };
             let mut error = stored_log_error(error, log_start, watermark);
@@ -1075,24 +1113,24 @@ pub(crate) fn process(
             if error == 0 && part.maximum < 0 {
                 error = 42;
             }
-            let part_start = out.bytes.len();
-            let (high_watermark, stable, start) = fetch_boundary(error, watermark, log_start);
-            out.i32(part.index)?;
-            out.i16(error)?;
-            out.i64(high_watermark)?;
-            out.i64(stable)?;
-            if version >= 5 {
-                out.i64(start)?;
+            if error != 0 {
+                immediate = true;
+                out.fetch_error(version, part.index, error)?;
+                continue;
             }
-            out.i32(if error == 0 && request.isolation == 1 {
-                0
-            } else {
-                -1
-            })?;
+            let part_start = out.bytes.len();
+            out.i32(part.index)?;
+            out.i16(0)?;
+            out.i64(watermark)?;
+            out.i64(watermark)?;
+            if version >= 5 {
+                out.i64(log_start)?;
+            }
+            out.i32(if request.isolation == 1 { 0 } else { -1 })?;
             let length_at = out.bytes.len();
             out.i32(0)?;
             let data_at = out.bytes.len();
-            if error == 0 && id.is_some() {
+            if part.offset < watermark {
                 let mut cursor = part.offset;
                 let part_maximum =
                     usize::try_from(part.maximum).map_err(|_| Error::StoredRecords)?;
@@ -1125,12 +1163,12 @@ pub(crate) fn process(
                         &active,
                     )? {
                         Err(code) => {
-                            error = storage_code(code, key, version);
+                            error = code;
                             break;
                         }
                         Ok(Some(view)) => view,
                         Ok(None) => {
-                            error = storage_code(56, key, version);
+                            error = 56;
                             break;
                         }
                     };
@@ -1255,17 +1293,8 @@ pub(crate) fn process(
                 let removed = out.bytes.len().saturating_sub(data_at);
                 record_bytes = record_bytes.saturating_sub(removed);
                 out.bytes.truncate(part_start);
-                let (high_watermark, stable, start) = fetch_boundary(error, watermark, log_start);
-                out.i32(part.index)?;
-                out.i16(error)?;
-                out.i64(high_watermark)?;
-                out.i64(stable)?;
-                if version >= 5 {
-                    out.i64(start)?;
-                }
-                out.i32(0)?;
-                out.i32(0)?;
-            } else {
+                out.fetch_error(version, part.index, error)?;
+            } else if out.bytes.len() != data_at {
                 out.patch_length(length_at, out.bytes.len() - data_at)?;
             }
         }
@@ -1279,7 +1308,8 @@ pub(crate) fn process(
         wait: Duration::from_millis(u64::from(
             u32::try_from(request.wait).unwrap_or(0).min(limits.wait_ms),
         )),
-        immediate: immediate || key == 2,
+        immediate: immediate || key == 2 || !live,
+        missing,
     })
 }
 
@@ -1472,9 +1502,16 @@ mod tests {
 
     #[test]
     fn failed_fetch_uses_unknown_log_boundaries() {
-        assert_eq!(super::fetch_boundary(0, 4, 1), (4, 4, 1));
-        assert_eq!(super::fetch_boundary(1, 4, 1), (-1, -1, -1));
-        assert_eq!(super::fetch_boundary(3, 4, 1), (-1, -1, -1));
+        for (version, size, storage) in [(4, 30, 6), (5, 38, 6), (6, 38, 56)] {
+            for (code, wire) in [(1, 1), (3, 3), (super::stored_log_error(0, 5, 2), storage)] {
+                let mut writer = super::Writer::new(size, size, Vec::new()).unwrap();
+                writer.fetch_error(version, 2, code).unwrap();
+                assert_eq!(writer.bytes.len(), size);
+                assert_eq!(&writer.bytes[..6], &[0, 0, 0, 2, 0, wire]);
+                assert!(writer.bytes[6..size - 8].iter().all(|b| *b == 255));
+                assert_eq!(&writer.bytes[size - 8..], &[0; 8]);
+            }
+        }
     }
 
     #[test]

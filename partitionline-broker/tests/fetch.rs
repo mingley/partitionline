@@ -777,6 +777,79 @@ async fn waiting_read_does_not_block_append_and_delete_wakes() -> Result<(), Box
 }
 
 #[tokio::test]
+async fn mixed_fetch_waits_for_live_data_but_read_errors_complete() -> Result<(), Box<dyn StdError>>
+{
+    let root = scratch("mixed-wait");
+    seed(root.clone(), false, false).await?;
+    let router = open(&root, common(), fetch::Limits::default()).await?;
+    let timeout = Duration::from_secs(2);
+    for version in 4..=6 {
+        for (index, offset, expected) in [(98, 0, 3), (0, 1, 1)] {
+            let input = fetch_request(
+                version,
+                offset,
+                30000,
+                1,
+                10000,
+                &[(index, 10000), (99, 10000)],
+            );
+            let reply = tokio::time::timeout(timeout, router.respond(input)).await??;
+            assert_eq!(fetch_error(&reply), expected);
+        }
+    }
+    let input = fetch_request(6, 0, 30000, 1, 10000, &[(0, 10000), (99, 10000)]);
+    let mut waiter = Box::pin(router.respond(input));
+    poll_pending(waiter.as_mut()).await?;
+    barrier(&router).await?;
+    poll_pending(waiter.as_mut()).await?;
+    let mut batch =
+        tokio::task::spawn_blocking(|| read(&base().join("4.3.1/log-batch-0.bin"))).await??;
+    let ack = tokio::time::timeout(timeout, router.respond(produce(&batch, 0))).await??;
+    assert_eq!(&ack[25..33], &0i64.to_be_bytes());
+    let response = tokio::time::timeout(timeout, waiter).await??;
+    batch[12..16].copy_from_slice(&0i32.to_be_bytes());
+    assert_eq!(records(&response, 6), batch);
+    assert_eq!(&response[61 + batch.len()..][..6], &[0, 0, 0, 99, 0, 3]);
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn mixed_fetch_freezes_missing_keys_and_wakes_on_live_deletion(
+) -> Result<(), Box<dyn StdError>> {
+    let root = scratch("mixed-delete");
+    seed(root.clone(), false, false).await?;
+    let router = open(&root, common(), fetch::Limits::default()).await?;
+    // One initially missing topic followed by two live partitions.
+    let mut bravo = fetch_request(5, 0, 30000, 1, 10000, &[(0, 10000)]);
+    bravo[33..38].copy_from_slice(b"bravo");
+    let mut input = bravo.clone();
+    input[27..31].copy_from_slice(&2i32.to_be_bytes());
+    input.extend_from_slice(&fetch_request(5, 0, 30000, 1, 10000, &[(0, 10000), (1, 10000)])[31..]);
+    let mut waiter = Box::pin(router.respond(input));
+    poll_pending(waiter.as_mut()).await?;
+    barrier(&router).await?;
+    poll_pending(waiter.as_mut()).await?;
+    let mut new_topic = create();
+    new_topic[16..21].copy_from_slice(b"bravo");
+    router.respond(new_topic).await?;
+    poll_pending(waiter.as_mut()).await?;
+    barrier(&router).await?;
+    poll_pending(waiter.as_mut()).await?;
+    router.respond(delete()).await?;
+    let response = tokio::time::timeout(Duration::from_secs(2), waiter).await??;
+    assert_eq!(fetch_error(&response), 3);
+    assert_eq!(&response[72..78], &[0, 0, 0, 0, 0, 3]);
+    assert_eq!(&response[110..116], &[0, 0, 0, 1, 0, 3]);
+    bravo[14..18].copy_from_slice(&0i32.to_be_bytes());
+    assert_eq!(fetch_error(&router.respond(bravo).await?), 0);
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn absolute_wait_cap_and_minimum_clamping() -> Result<(), Box<dyn StdError>> {
     let root = scratch("deadline");
     seed(root.clone(), false, false).await?;

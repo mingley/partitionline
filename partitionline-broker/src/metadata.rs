@@ -290,7 +290,7 @@ struct DataCompletion<T = Result<DataReply, Error>, R = Vec<u8>, S = Vec<u8>> {
 }
 
 struct DataJob {
-    list_offsets_mode: fetch::ListOffsetsMode,
+    read_mode: fetch::ReadMode,
     lease: DataLease,
     admitted: Instant,
     reply: oneshot::Sender<DataCompletion>,
@@ -929,6 +929,7 @@ impl Router {
             }
             let admitted = Instant::now();
             let mut changes = self.changes.clone();
+            let mut read_mode = fetch::ReadMode::Initial(self.list_offsets_mode);
             loop {
                 if self.stopping.load(Ordering::Acquire) {
                     return Err(Error::Stopped);
@@ -939,7 +940,7 @@ impl Router {
                 let (reply, receiver) = oneshot::channel();
                 self.sender
                     .try_send(Command::Data(DataJob {
-                        list_offsets_mode: self.list_offsets_mode,
+                        read_mode,
                         lease,
                         admitted,
                         reply,
@@ -987,6 +988,7 @@ impl Router {
                         }
                         // The candidate body is released. Its allocation stays
                         // with the permit so the next attempt can reuse it.
+                        read_mode = fetch::ReadMode::Retry(snapshot.missing);
                         let mut recycled = snapshot.response;
                         recycled.clear();
                         if recycled.capacity() >= lease.spare.capacity() {
@@ -1390,7 +1392,7 @@ fn actor(
                             &job.lease.request,
                             config,
                             reads,
-                            job.list_offsets_mode,
+                            std::mem::take(&mut job.read_mode),
                             || {
                                 if job.reply.is_closed() || stopping.load(Ordering::Acquire) {
                                     Err(fetch::Error::Canceled)
@@ -3216,7 +3218,7 @@ mod tests {
                         .expect("test permit"),
                 };
                 jobs.push(DataJob {
-                    list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
+                    read_mode: Default::default(),
                     lease,
                     admitted: Instant::now(),
                     reply,
