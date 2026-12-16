@@ -1,0 +1,84 @@
+"""Protect the 2x diagnostic against missing comparisons and reversed latency ratios."""
+
+import json
+import math
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/benchmark-goal.py"
+GOAL = runpy.run_path(str(SCRIPT))
+
+
+def summary(side):
+    return json.loads((ROOT / GOAL[side] / "summary.json").read_text(encoding="utf-8"))
+
+
+class GoalTests(unittest.TestCase):
+    def test_cli_separates_studies_from_qualification(self):
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--json"],
+                                cwd=ROOT / "benchmarks", text=True, capture_output=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["performance_claims_valid"])
+        self.assertIn("matched-bulk-acks-all-6p-uncompressed", report["required_client_scenarios"])
+        self.assertIn("fetch-req-standard-6p-zstd", report["required_client_scenarios"])
+        rows = report["client"]["rows"]
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(sum(r["throughput"]["point_at_target"] for r in rows), 1)
+        self.assertFalse(any(r["throughput"]["lower95_at_target"] for r in rows))
+        self.assertFalse(any(r["first_p50"]["point_at_target"] for r in rows))
+
+    def test_each_metric_selects_its_own_peer(self):
+        rows = GOAL["client_rows"](summary("CLIENT"))
+        row = next(r for r in rows if r["case"] == "apache/read_committed/catchup-b1/256")
+        self.assertEqual(row["throughput"]["external_peer"], "librdkafka")
+        self.assertEqual(row["first_p50"]["external_peer"], "java")
+        self.assertAlmostEqual(row["first_p50"]["speedup"], 3533800.5 / 3986999)
+        self.assertAlmostEqual(row["first_p99"]["speedup"], 20702497 / 16947185)
+        self.assertIsNone(row["scan_p99"]["lower95_at_target"])
+
+    def test_lower_bound_must_clear_target_for_every_peer(self):
+        factors = {"a": 2, "b": 2.2}
+        bounds = {"a": (2, 3), "b": (1.9999, 4)}
+        metric = GOAL["comparison"](factors, bounds)
+        self.assertTrue(metric["point_at_target"])
+        self.assertFalse(metric["lower95_at_target"])
+        bounds["b"] = (2, 4)
+        self.assertTrue(GOAL["comparison"](factors, bounds)["lower95_at_target"])
+
+    def test_broker_phases_and_missing_interval(self):
+        rows = {r["case"]: r["throughput"] for r in GOAL["broker_rows"](summary("BROKER"))}
+        self.assertTrue(rows["all"]["point_at_target"])
+        self.assertFalse(rows["all"]["lower95_at_target"])
+        self.assertFalse(rows["later"]["point_at_target"])
+        self.assertIsNone(rows["first"]["lower95_at_target"])
+
+    def test_missing_unverified_or_duplicate_results_are_not_dropped(self):
+        for problem in ("duplicate", "missing", "failed", "peer", "pairs"):
+            with self.subTest(problem=problem):
+                data = summary("CLIENT")
+                rows = data["primary"]
+                if problem == "duplicate":
+                    rows[-1] = rows[0]
+                elif problem == "missing":
+                    rows.pop()
+                elif problem == "failed":
+                    rows[0]["clients"]["candidate"]["verified"] -= 1
+                elif problem == "peer":
+                    del rows[0]["ratios"]["java"]
+                else:
+                    rows[0]["ratios"]["librdkafka"]["throughput"]["verified_pairs"] -= 1
+                with self.assertRaises((KeyError, ValueError)):
+                    GOAL["client_rows"](data)
+
+    def test_bad_measurements_do_not_produce_a_ratio(self):
+        for invalid in (0, -1, True, math.inf, math.nan):
+            data = summary("BROKER")
+            data["samples"]["later"]["candidate"]["scan_ms"][2] = invalid
+            with self.assertRaises(ValueError):
+                GOAL["broker_rows"](data)
+        with self.assertRaises(ValueError):
+            GOAL["comparison"]({"a": 2}, {"a": (2.1, 2.4)})

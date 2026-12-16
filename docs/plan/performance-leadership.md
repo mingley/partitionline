@@ -1,9 +1,8 @@
 # KL09: performance leadership program
 
-Partitionline aims to be the fastest fully featured, production-ready Kafka
-client and broker. KL09 measures the client on a fixed server. KL11-50
-measures the broker with fixed external clients. Each performance claim
-names its workload, correctness checks and tail latencies.
+Partitionline aims to build the world's fastest fully featured, production-ready
+Kafka client **and** broker. The goal for each is **at least 2× the fastest
+applicable competitor in every workload**. Both products have open gaps.
 [tasks.json](tasks.json) holds KL09 status and dependencies, like
 every other lane. The current work plan is in [next-work.md](next-work.md).
 
@@ -13,6 +12,65 @@ defines the current claim gate; on any conflict the contract wins. The
 original KL09-01 contract is version 1.1.0, with the current x86-only scope
 clarified on 8 November 2026.
 **Suite HOLD remains** until the existing signoff process lifts it.
+
+## Measuring the competitive margin
+
+Pick the best external result independently for each metric and workload.
+Compare against every applicable peer. A fast bulk producer cannot offset a
+slow first Fetch, and client gains cannot count toward the broker target.
+
+| Test | What stays fixed | What must reach 2× |
+| --- | --- | --- |
+| Client (KL09-70) | Same server version, cluster, data and offered work | Partitionline against Apache Java, native librdkafka, franz-go, rust-rdkafka and other competitive clients |
+| Broker (KL11-50) | Same external writer and reader, history, verification and resource budgets | Partitionline against Apache Kafka and other Kafka-compatible servers. Include Redpanda in the next peer review. |
+
+1. **Throughput.** At the same latency and error limits, require the lower
+   bound of the paired 95% interval for Partitionline / peer to be at least
+   2.00 for verified records/s or completed operations/s.
+2. **Latency.** At the same offered load, require the upper bound for
+   Partitionline / peer to be at most 0.50 for each applicable latency
+   percentile, including p50, p99 and p99.9. Include queueing from scheduled
+   arrival. Keep first delivery, complete delivery and recovery separate.
+3. **Correctness.** Match CPU, memory, storage, network, payload distribution,
+   batching, compression, RF, minimum ISR, acknowledgements, retries,
+   idempotence, isolation and authentication. Verify IDs, bytes, offsets,
+   ownership and transaction visibility independently. Count errors and
+   timeouts. Faster results from weaker guarantees are invalid.
+
+Freeze peers, versions, drivers, workloads and thresholds before the run.
+Refresh the peer list for each campaign. Include cold and steady operation,
+small and large records, partitions and concurrent clients, Produce, Fetch,
+groups, share, transactions, Admin, secure sessions, faults and soak.
+Compare normal API negotiation separately from fixed-version wire replay.
+For replicated writes, first demonstrate RF3, minimum ISR 2 and `acks=all`
+survive leader loss and restart without losing acknowledged records.
+
+Keep every loss, inconclusive bound, missing driver and unsupported
+Partitionline feature visible. Record an unsupported peer separately and
+give no credit for it. A workload without an applicable measured peer
+remains open. Require independent reproduction and retain the raw runs.
+The contract's existing 1.20× or CPU-efficiency milestone cannot satisfy
+the 2× goal. An x86-only run supports only a scoped x86 comparison.
+
+### Check the retained Fetch results
+
+From a source checkout, run `python3 -B scripts/benchmark-goal.py`. Use
+`--json` for the per-peer ratios, measured revisions and required client
+scenario statuses. This [offline report](../../scripts/benchmark-goal.py)
+reads two dated studies. The [frozen client scenarios](../../benchmarks/scenarios.json)
+and the broker campaign have separate qualification requirements.
+
+| Study | Where the goal is still open | Next experiment |
+| --- | --- | --- |
+| [Client · 4 December](../evidence/perf/poll-window-20261204/README.md) | Of 16 workloads, one reached 2× median throughput against both Java and native librdkafka. None reached 2× on both lower bounds or on median first delivery. | On Apache, committed reads with one record per batch and an 8,192-record poll cap reached 1.27× the fastest peer. Profile framing and first delivery separately, then check the 256-record cap for tail regressions. |
+| [RF1 broker · 16 December](../evidence/perf/fetch-framing-20261216/README.md) | The pooled rate was 2.07× Apache (1.46–3.21). Later scans were 1.97× (1.38–2.41). The three first scans have no interval. | Time assignment, first Fetch arrival, first response write, first delivery and verification on the same clock. Alternate order with an identical-binary control. Check the earlier 1 MiB page losses with fixed readers. |
+
+**Rejected client change.** Counting records during framing showed no clear
+benefit across 1,584 loopback scans. The one-record batch p99 rose from
+5.11 to 15.51 ms, with 8.25 ms on a repeat of the same experimental binary.
+[Patch, checks and measurements](../evidence/perf/fetch-reserve-20261216/README.md)
+
+## Progress against historical baselines
 
 The [69× engineering goal](next-work.md#the-69-performance-goal) tracks gains
 over pinned Partitionline baselines and compares Java on each matched
@@ -86,10 +144,9 @@ large live groups, remote coordinators, TLS and SASL.
 
 ## 0. Scope and claim definitions
 
-This page covers the Kafka client: producer, consumer, groups, share groups,
-transactions and admin. Its comparisons measure client runtime at equal
-semantics against named peers. The project also includes an experimental
-broker; its implementation and qualification need their own comparisons.
+The remaining KL09 sections cover producer, consumer, groups, share groups,
+transactions and Admin on the client. KL11-50 covers the experimental broker
+with its own fixed-client comparisons.
 
 "Fastest" has four dimensions:
 

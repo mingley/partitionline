@@ -4,10 +4,25 @@ Updated 16 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
-The goal is the fastest fully featured, production-ready Kafka client **and**
-broker. Track client interoperability, broker recovery and comparative
-performance independently. The published client is 0.2.0. The 0.2.1 tag pins
-`75986193`. Main prepares 0.2.2. Qualify each small crate update on its exact candidate.
+The goal is the world's fastest fully featured, production-ready Kafka
+client **and** broker. Each must beat the fastest applicable peer by
+**at least 2× in every workload**. Track both products independently.
+The published client is 0.2.0. The `v0.2.2` tag points to `df7b4892`.
+Publication remains [on hold](../RELEASE.md).
+
+## The 2× competitive goal
+
+Require at least twice the verified throughput at equal latency budgets
+and at most half the latency at equal offered load. Check the confidence
+bounds for each peer, workload and percentile. A missing feature, a tie or
+a regression keeps the goal open. See the [measurement plan](performance-leadership.md#measuring-the-competitive-margin).
+
+Run `python3 -B scripts/benchmark-goal.py` from the repository root to find
+the historical gaps. The [client study](../evidence/perf/poll-window-20261204/README.md)
+cleared the 2× throughput lower bound against both peers in **0 of 16**
+workloads. The [RF1 study](../evidence/perf/fetch-framing-20261216/README.md)
+reached **1.97×** Apache on later scans. Recheck the weakest workloads on
+the current revision before drawing conclusions about a code change.
 
 ## Start here on 16 December
 
@@ -23,7 +38,7 @@ profile. Recompute it with `python3 -B scripts/check-broker-compatibility.py`.
 
 | Priority | Implemented and checked | Next evidence needed |
 | --- | --- | --- |
-| P0 · Reliability and release | Initial KIP-848 joins retry transient coordinator errors within the original deadline. Cancelling a consumer handshake retires the socket in the Linux regression. The observer fixture now requires the same initial barrier on all genesis voters and checks the actual voter record. | Recheck the [native SASL and Java dependency failures](https://github.com/mingley/partitionline/actions/runs/49325683674) and [five-peer observer timeout](https://github.com/mingley/partitionline/actions/runs/49325683762/job/151780748220) on the exact candidate. Preserve the 80 ms limits. Require complete release checks before 0.2.2. |
+| P0 · Reliability and release | After the group leave fix at `1a83afeb`, [broker](https://github.com/mingley/partitionline/actions/runs/49838903441) and [capabilities](https://github.com/mingley/partitionline/actions/runs/49838903332) passed. | [Client CI](https://github.com/mingley/partitionline/actions/runs/49838904560) was incomplete on macOS. [Release-plz](https://github.com/mingley/partitionline/actions/runs/49838903444/job/153566803629) found an existing tag for the unpublished version. Keep publication on hold and the 80 ms limits intact. |
 | P1 · Client and broker compatibility | [Java, Rust and librdkafka discovery and Kafka 4.4 assignment](../evidence/client/discovery-assignor-20261216/README.md) cover DescribeCluster v0–2, `group.remote.assignor` and saved offsets. The RF1 listener advertises eight keys. | Java 4.4 negotiates ApiVersions v5 then v4. Implement [KIP-1242 identity checks](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/resources/common/message/ApiVersionsRequest.json) and rebootstrap behavior before advertising v5. Exercise mixed-member assignors, coordinator failover and auth renewal. |
 | P1 · Readback and latency | The [original scan](../evidence/perf/fetch-framing-20261216/README.md) reached 1,053,662 records/s, 2.07× Apache on this host. The comparison to preceding Rust included a tie. [Client framing](../evidence/perf/fetch-framing-20261216/client/README.md) improved single-record scan medians by 1.08–1.12×. | Prioritize first-read latency. Overall broker p99 rose from 9.88 to 13.68 ms. Repeat on dedicated hosts and investigate uncommitted 256-record polls. Keep the clocks for wire, client and full readback separate. |
 | P1 · Production server | RF1 synchronizes ordinary writes locally. Raft catch-up now honors wire and memory limits before copying. Replication and observer tests run separately from RF1. | Recover acknowledged data after leader loss and restart with RF3 and minimum ISR 2. Verify high watermarks, offset ownership, group failover, fencing, atomic commit and abort visibility. Exercise authenticated listeners, quotas and lag and recovery metrics under fault and soak. |
@@ -38,11 +53,9 @@ reviews. The checks on [#128](https://github.com/mingley/partitionline/pull/128)
 
 ## The 69× performance goal
 
-Increase verified throughput to 69× each pinned Partitionline baseline. Compare
-the broker with Apache Kafka using the same external clients. Compare the Rust
-client with the Apache Java client and librdkafka on the same broker. Record a
-ratio for each peer and workload. Aim for a large lead over Java in every
-supported scenario, with matched durability, security, tail latency and errors.
+Increase verified throughput to 69× each pinned Partitionline baseline.
+Track this historical improvement separately from the 2× margin over
+current competitors. Neither target substitutes for the other.
 
 The first target is the complete 4,500-record RF1 scan that measured 95,632
 records/s. Reaching 69× requires **6,598,608 verified records/s**, or 0.682 ms

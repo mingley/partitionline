@@ -9,6 +9,7 @@
     "Required independent protocol and runtime conformance passes without excluding unsupported or missing features.",
     "Security lifecycle, fault recovery, overload and sustained 24-hour/seven-day operational gates pass with exact source and artifact pins.",
     "Equal-settings client/server x86_64 benchmark matrices, repeated runs, independent record verification and scoped claim audit satisfy the frozen workload and integrity thresholds.",
+    "For the 2× goal, independently reproduce each client and broker workload against every applicable peer. Require the paired 95% throughput ratio lower bound to reach 2.00 at matched latency and the latency ratio upper bound to be at most 0.50 at each matched load and percentile. Ratios use Partitionline divided by peer. Missing or inconclusive comparisons stay open.",
     "All required cards and failures are closed with evidence; every result names its measured scope."
   ],
   "current_phase": "Repair producer flush ownership and ordering, the live group-join stack overflow, transaction response handling, the client baseline witness and retained-buffer timeout, and remaining failures. Validate broker shutdown and queue bounds under real transport failures, then rerun whole-main release gates, sustained runs and matched x86 comparisons.",
