@@ -5103,6 +5103,29 @@ fn try_plain_short_key<const MATERIALIZE: bool>(
     base_timestamp: i64,
 ) -> Option<ShortKeyRecord> {
     let chunk = source.get(*at..)?;
+    // A null key and single-byte varints put the value at byte six.
+    // The body also has six non-value bytes, including the header count.
+    // Both lengths are zigzag encoded, so their difference must be 12.
+    if let Some(&[body, 0, time, delta, 1, len]) = chunk.first_chunk() {
+        if (body | time | delta) < 128 && len & 1 == 0 && body.checked_sub(12) == Some(len) {
+            let end = 6 + usize::from(len >> 1);
+            if chunk.get(end) != Some(&0) {
+                return None;
+            }
+            let offset = record_offset(base_offset, buf::unzigzag_varint(u32::from(delta)))?;
+            let timestamp =
+                record_timestamp(base_timestamp, buf::unzigzag_varlong(u64::from(time)))?;
+            let base = *at;
+            let value = MATERIALIZE.then(|| source.slice(base + 6..base + end));
+            *at = base + end + 1;
+            return Some(ShortKeyRecord {
+                offset,
+                timestamp,
+                key: None,
+                value,
+            });
+        }
+    }
     let (body_len, mut index) = read_short_zigzag_i32(chunk, 0)?;
     if body_len < 0 {
         return None;
@@ -7508,6 +7531,71 @@ mod tests {
         assert!(visited.is_ok());
         if let Ok(visited) = visited {
             assert!(visited.is_none());
+        }
+    }
+
+    #[test]
+    fn short_key_visits_match_plain_records_at_one_byte_boundaries() {
+        fn compare(bytes: &[u8], base: i64, time: i64) {
+            let mut source = BytesMut::from(&b"prefix"[..]);
+            let start = source.len();
+            source.extend_from_slice(bytes);
+            let source = source.freeze();
+            let mut rest = source.slice(start..);
+            let expected = try_plain_record(&mut rest, base, time);
+            let mut at = start;
+            let actual = try_plain_short_key::<true>(&source, &mut at, base, time);
+            let mut checked = start;
+            let validation = try_plain_short_key::<false>(&source, &mut checked, base, time);
+            assert_eq!(at, source.len() - rest.len());
+            assert_eq!(checked, at);
+            assert_eq!(actual.is_some(), expected.is_some());
+            assert_eq!(validation.is_some(), expected.is_some());
+            if let (Some(record), Some(visit), Some(check)) = (expected, actual, validation) {
+                assert_eq!(
+                    (visit.offset, visit.timestamp),
+                    (record.offset, record.timestamp)
+                );
+                assert_eq!(
+                    (check.offset, check.timestamp),
+                    (record.offset, record.timestamp)
+                );
+                assert!(check.key.is_none() && check.value.is_none());
+                let key = visit.key.as_ref().map(|(k, n)| &k[..usize::from(*n)]);
+                assert_eq!(key, record.key.as_deref());
+                assert_eq!(visit.value, record.value);
+            }
+        }
+
+        for value in [
+            None,
+            Some(&[][..]),
+            Some(&[42; 57][..]),
+            Some(&[42; 58][..]),
+        ] {
+            for (offset, timestamp) in [(63, -64), (-64, 63), (64, 0), (0, -65)] {
+                let mut encoded = BytesMut::new();
+                let record = EncodeRecord {
+                    timestamp,
+                    key: None,
+                    value,
+                    headers: &[],
+                };
+                encode_record(&mut encoded, &record, offset, timestamp, &mut Vec::new()).unwrap();
+                for end in 0..=encoded.len() {
+                    compare(&encoded[..end], 7, 10);
+                }
+            }
+        }
+        let one = [14, 0, 1, 2, 1, 2, 42, 0];
+        compare(&one, i64::MAX, 0);
+        compare(&one, 0, i64::MIN);
+        for index in 0..one.len() {
+            for byte in u8::MIN..=u8::MAX {
+                let mut changed = one;
+                changed[index] = byte;
+                compare(&changed, 7, 10);
+            }
         }
     }
 
