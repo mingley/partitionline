@@ -1,6 +1,6 @@
 # Next work
 
-Updated 14 December 2026. Use the latest stable Rust. The
+Updated 16 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
 The [status page](../STATUS.md) records the source tested by each run.
 
@@ -8,6 +8,33 @@ The goal is the fastest fully featured, production-ready Kafka client **and**
 broker. Track client interoperability, broker recovery and comparative
 performance independently. The published client is 0.2.0. The 0.2.1 tag pins
 `75986193`. Main prepares 0.2.2. Qualify each small crate update on its exact candidate.
+
+## Start here on 16 December
+
+The [support matrix](../support.md#what-the-standalone-broker-accepts)
+compares the client and ordinary RF1 listener with Apache Kafka 4.3.1 and
+4.4.0. [Client methods](../gaps.md) and [broker version registry](../../tests/conformance/broker/implemented-api-versions.json)
+cover different products. A client method or a standalone broker module
+does not establish server support. The
+[qualification matrix](../../tests/conformance/broker/compatibility.json)
+still marks 456 of 468 cells blocking across the three pinned releases.
+This includes unrun checks. Focused live probes do not qualify the entire
+profile. Recompute it with `python3 -B scripts/check-broker-compatibility.py`.
+
+| Priority | Implemented and checked | Next evidence needed |
+| --- | --- | --- |
+| P0 · Reliability and release | Initial KIP-848 joins retry transient coordinator errors within the original deadline. Cancelling a consumer handshake retires the socket in the Linux regression. The observer fixture now requires the same initial barrier on all genesis voters and checks the actual voter record. | Recheck the [native SASL and Java dependency failures](https://github.com/mingley/partitionline/actions/runs/49325683674) and [five-peer observer timeout](https://github.com/mingley/partitionline/actions/runs/49325683762/job/151780748220) on the exact candidate. Preserve the 80 ms limits. Require complete release checks before 0.2.2. |
+| P1 · Client and broker compatibility | [Java, Rust and librdkafka discovery and Kafka 4.4 assignment](../evidence/client/discovery-assignor-20261216/README.md) cover DescribeCluster v0–2, `group.remote.assignor` and saved offsets. The RF1 listener advertises eight keys. | Java 4.4 negotiates ApiVersions v5 then v4. Implement [KIP-1242 identity checks](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/resources/common/message/ApiVersionsRequest.json) and rebootstrap behavior before advertising v5. Exercise mixed-member assignors, coordinator failover and auth renewal. |
+| P1 · Readback and latency | The [original scan](../evidence/perf/fetch-framing-20261216/README.md) reached 1,053,662 records/s, 2.07× Apache on this host. The comparison to preceding Rust included a tie. [Client framing](../evidence/perf/fetch-framing-20261216/client/README.md) improved single-record scan medians by 1.08–1.12×. | Prioritize first-read latency. Overall broker p99 rose from 9.88 to 13.68 ms. Repeat on dedicated hosts and investigate uncommitted 256-record polls. Keep the clocks for wire, client and full readback separate. |
+| P1 · Production server | RF1 synchronizes ordinary writes locally. Raft catch-up now honors wire and memory limits before copying. Replication and observer tests run separately from RF1. | Recover acknowledged data after leader loss and restart with RF3 and minimum ISR 2. Verify high watermarks, offset ownership, group failover, fencing, atomic commit and abort visibility. Exercise authenticated listeners, quotas and lag and recovery metrics under fault and soak. |
+
+The [release guide](../RELEASE.md) keeps the server unpublished and the
+client candidate on hold. For the next client update, validate the exact
+archive with default, tracing, zstd and all features. Require native checks
+and the pinned Apache profiles. Keep changes to dependencies in their own
+reviews. The checks on [#128](https://github.com/mingley/partitionline/pull/128),
+[#129](https://github.com/mingley/partitionline/pull/129) and
+[#130](https://github.com/mingley/partitionline/pull/130) still have failures.
 
 ## The 69× performance goal
 
@@ -24,7 +51,11 @@ historical Apache median was 488,934 records/s. Track the contemporary Apache
 ratio independently each time the comparison runs.
 [Original inputs and trials](../evidence/perf/fixed-java-rf1-20261203/README.md)
 
-### Classic sticky assignment and original RF1 readback
+The latest readback reached 11.02× the historical baseline. The remaining
+factor is 6.26×. Use the preceding-revision control from the same run for
+a code delta. Keep the earlier package measurement separate.
+
+### Classic sticky assignment and earlier RF1 readback
 
 The 0.2.2 client at `955f695f` fixes a Kafka compatibility defect. With
 four A and four B partitions, a Rust member subscribed to A+B and a Java
@@ -36,10 +67,10 @@ committed resume offsets and planned coordinator movement with two in-sync
 replicas on Apache. The standalone RF1 operator still lacks group coordination.
 [Membership, offset transfer and actual API versions](../evidence/perf/sticky-balance-20261205/README.md#live-ownership-and-coordinator-movement)
 
-| What ran | Latest evidence | Next acceptance check |
+| What ran | Earlier evidence | Next acceptance check |
 | --- | --- | --- |
 | Client group leader, 8,192 partitions | The candidate led Java on median assignment throughput in 5/5 shapes. The narrowest lead was 1.41× on cold eight-topic assignment. The widest was 5.02× with restricted topic eligibility. Java still had a lower singleton maximum. | Profile the cold placement and owned topic-name copies, then repeat allocation, p99 and maximum on independent hardware. Exercise large overlapping subscriptions, static members, abrupt coordinator loss and authenticated groups with concurrent producers. |
-| Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | Close the remaining 5.22× to 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
+| Broker readback, same external writer and verifier | Across 54 scans the packaged RF1 operator reached 1,265,277 records/s, Apache 655,849 and a second process of the identical RF1 binary 1,237,146. [Raw measurements and replay](../evidence/perf/rf1-release-readback-20261207/README.md) | That run was 5.22× short of 6,598,608 records/s. Repeat the original clock with the external reader on a second host. Extend fixed-reader and batch-size coverage. |
 | Next crate milestone | At `f90a1737` [client CI](https://github.com/mingley/partitionline/actions/runs/48874509224) passed, including native Windows, macOS, Cargo Deny and Apache 4.1.2, 4.2.1 and 4.3.1. Two five-node [broker histories](https://github.com/mingley/partitionline/actions/runs/48874509148/job/150299547966) failed. | Keep 0.2.2 on hold. Resolve both histories below and qualify the exact candidate before publishing. [Release checks](../RELEASE.md) |
 
 **Producer retry latency.** The [immediate-flush adapter](../../tests/conformance/librdkafka/README.md#check-producer-retries-against-the-rf1-broker)
@@ -434,9 +465,10 @@ each isolation level. The independent experimental five-voter test observed
 a 41,469-byte checkpoint where its multi-chunk scenario requires more than
 65,536 bytes. A later term held a no-op at the second proposed command's
 index. All 24 focused replays of the identical integration executable and
-the two-CPU full broker suite passed. In the next failover run, associate
-each committed index with its term and command, and verify the image and
-reopened observer against that sequence.
+the two-CPU full broker suite passed. The [observer regression](../../partitionline-broker/tests/common/raft_runtime.rs)
+now checks the term, index, record type and payload before checkpointing.
+It also verifies the exact added voter configuration after reopening. The
+hosted admission timeout still needs a matching failure trace.
 [Failure receipt and repeated checks](../evidence/perf/rf1-window-reads-20261204/qualification.json)
 
 On `d3a496a9`, the separate five-voter job returned `Node(NotLeader)`
@@ -455,7 +487,9 @@ to audit those links and `--mode full` for the qualification verdict.
 [Conformance case registry](../../tests/conformance/cases.json) · [Feature registry](../../tests/conformance/features.json)
 
 Fresh Apache Kafka 4.4.0 advertised 77 API keys on a live plaintext listener.
-Apache 4.3.1 advertised 75 and the RF1 operator advertised seven. The support matrix records every shared API
+Apache 4.3.1 advertised 75 and the RF1 operator advertised seven on
+3 December. The 16 December profile adds DescribeCluster v0–2. The
+support matrix records every shared API
 range, client-side version support and the real peer checks. Compare each
 minimum, maximum and unsupported version, including per-partition errors and
 verified side effects. Use the pinned 4.1.2, 4.2.1 and 4.3.1 profiles for
@@ -586,7 +620,7 @@ fix addresses a separate failure reproduced on main.
 [PR 125](https://github.com/mingley/partitionline/pull/125) ·
 [PR 126](https://github.com/mingley/partitionline/pull/126)
 
-Current broker job logs on the open dependency PRs also show an expired
+Historical broker job logs on the earlier dependency PRs also show an expired
 Raft leader-write budget on PR 125, five-peer TCP observer/snapshot failures
 on PR 117, and minority-partition and observer/reopen failures on PR 115.
 Track these as separate quorum and timing work. The RF1 journal recovery

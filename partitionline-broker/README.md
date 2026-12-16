@@ -6,7 +6,8 @@ not published (`publish = false`).
 The crate includes:
 
 - TCP request framing, connection limits, and shutdown handling.
-- Metadata, topic creation/deletion, Produce, Fetch, and ListOffsets handlers.
+- ApiVersions, Metadata, DescribeCluster, CreateTopics, DeleteTopics,
+  Produce, Fetch and ListOffsets on the ordinary RF1 listener.
 - Checksummed journals, segmented partition logs, retention, and compaction.
 - Metadata quorum state and Raft replication components.
 - Optional TLS, SASL, OIDC, and compression support. SASL session
@@ -30,6 +31,12 @@ cargo run --locked --bin operator -- \
   serve --data ./broker-data --listen 127.0.0.1:9092 \
   --advertise-host 127.0.0.1 --cluster local-cluster --broker-id 0
 ```
+
+Check the advertised address with Kafka Admin `describeCluster` or, from the
+repository root, `cargo run --locked --example describe_cluster`. The
+ordinary RF1 profile serves DescribeCluster v0–2. The sole broker also
+appears as controller. It has no separate controller listener. A request
+for that endpoint returns `MISMATCHED_ENDPOINT_TYPE` (114).
 
 The listener is plaintext. Its catalog and partition journals are synchronized
 locally before successful acknowledgments. Its replication factor is one: it

@@ -305,6 +305,24 @@ KIP-848 on Kafka 4.x uses `join_consumer` and `join_consumer_topics`.
 Share groups use `ShareGroup::join`, `poll`, `accept`, `release`, and
 `reject`. Examples: `group`, `cooperative`, `kip848`, `share`.
 
+To request a Kafka `group.remote.assignor`, use
+`ConsumerGroup::join_consumer_with_assignor(cfg, "workers", ["orders"], "range")`
+and await the result. The coordinator validates the name. Omitting it with
+`join_consumer_topics` lets the broker choose. For a topic with an existing
+record, try the same setting from the checkout against Apache Kafka 4.x.
+
+```sh
+cargo run --locked --example verifiable_consumer -- \
+  --bootstrap-server 127.0.0.1:9092 --topic orders --group-id range-check \
+  --group-protocol consumer --group-remote-assignor range \
+  --reset-policy earliest --max-messages 1
+```
+
+Use a fresh group ID for each replay. This command commits the next offset.
+The CLI option overrides `group.remote.assignor` in `--consumer.config`.
+Error 112 (`UNSUPPORTED_ASSIGNOR`) means the coordinator rejected the name.
+The standalone RF1 server has no group coordinator.
+
 A KIP-848 join sends an empty `TopicPartitions` array. Brokers reject null
 with `INVALID_REQUEST` ("must be empty when (re-)joining"). The live smoke
 is `examples/kip848.rs` with `REQUIRE_KIP848=1` on the 4.x broker smoke.
@@ -346,6 +364,12 @@ Use `transactional_id`, `init_transactions`, and
 side is `IsolationLevel::ReadCommitted`.
 
 ## Admin
+
+Run `cargo run --locked --example describe_cluster` from a checkout to
+inspect the cluster ID, controller ID and advertised brokers. This calls
+`Admin::describe_cluster_timeout` and creates no topics. Set `KAFKA_BOOTSTRAP`
+to the broker address. If the server omits API key 60, the client returns
+`Error::Unsupported` during discovery.
 
 ```rust,no_run
 # async fn example() -> partitionline::Result<()> {

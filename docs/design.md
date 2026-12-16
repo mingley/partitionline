@@ -48,7 +48,8 @@ An owned, nonblocking delivery API has been proposed and is not implemented. It 
 | `join_topics` | Range. Each topic is split across members subscribed to it. |
 | `join_sticky_topics` | Sticky. A joining member takes load from the others. |
 | `join_cooperative_sticky_topics` | Cooperative-sticky (KIP-429). Owners keep partitions until they revoke them, then rejoin. |
-| `join_consumer_topics` | KIP-848 server-side assignment. |
+| `join_consumer_topics` | KIP-848 with the coordinator's default assignor. |
+| `join_consumer_with_assignor` | KIP-848 with a named server-side assignor on each join and rejoin. |
 
 Classic sticky assignment retains eligible ownership and balances total
 partitions per member across subscribed topics. The cooperative variant

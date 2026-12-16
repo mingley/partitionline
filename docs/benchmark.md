@@ -14,6 +14,14 @@ They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
 ## Reproduce the client and broker comparisons
 
+Start with the [16 December RF1 and Apache readback](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md).
+The full clock includes assignment and record verification. The
+[consumer probe](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/client/README.md)
+isolates Rust Fetch v12 delivery. The [broker probe](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/broker/README.md)
+isolates Fetch v6 on stopped, Java-written RF1 histories. The raw samples
+include cold reads and higher p99 results. Do not multiply speedups from
+different experiments.
+
 To benchmark consumer group joins, compare the Rust cooperative serializer
 and Apache Kafka's Java serializer on the same v3 subscription bytes. The
 seven-input matrix measures owned entries/s, full-call tails and Tokio

@@ -11,8 +11,8 @@ qualification details.
 | Producer | Batching, routing, acknowledgments, retries, idempotence, delivery deadlines, interceptors and custom partitioners. |
 | Manual consumer | Assignment, seek, pause/resume, wakeup, bounded polls, leader recovery, incremental Fetch sessions and committed isolation. |
 | Classic groups | Range, sticky and cooperative-sticky assignment; subscriptions, commits, rebalance callbacks and static membership. |
-| Consumer protocol | KIP-848 group join, heartbeat and polling APIs. |
-| Discovery | Metadata0–13 and GROUP FindCoordinator0–6; unsupported creation options, coordinator types and missing identities are refused. |
+| Consumer protocol | KIP-848 group join, heartbeat, polling and [server-side assignor selection](guide.md#consumer-groups). |
+| Discovery | Metadata v0–13, [DescribeCluster v0–2](wire-versions.md#describecluster) and GROUP FindCoordinator v0–6. Unsupported creation options, coordinator types and missing identities are refused. |
 | Committed offsets | Name-based methods and typed UUID requests; v10 group/Admin routing, member epochs and bounded batched fetches. |
 | Share groups | Join, polling, accept/release/reject, version negotiation, acquisition modes and lock renewal. |
 | Transactions | Initialize, begin, commit/abort and send group offsets with output records. |

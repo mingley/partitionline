@@ -355,7 +355,7 @@ v1 adds `SubscribedTopicRegex` after `SubscribedTopicNames` (KIP-848) and requir
 
 `RebalanceTimeoutMs` is JSON `0+`, an INT32 after `RackId`. Encode writes `rebalance_timeout_ms`. The JSON default `-1` means unchanged. Join sends `max.poll.interval.ms`.
 
-`ServerAssignor` is JSON `0+`, a nullable compact string after `SubscribedTopicRegex` on v1 and after `SubscribedTopicNames` on v0. Encode writes `server_assignor`. The JSON default null means unused or unchanged. This crate sends null.
+`ServerAssignor` is JSON `0+`, a nullable compact string after `SubscribedTopicRegex` on v1 and after `SubscribedTopicNames` on v0. Encode writes `server_assignor`. The JSON default null means unused or unchanged. `ConsumerGroup::join_consumer_with_assignor` sends the requested name on the initial join and rejoins. Unchanged heartbeats, leave requests and joins without an explicit preference send null.
 
 `ThrottleTimeMs` is JSON `0+` (`ConsumerGroupHeartbeatResponse.throttle_time_ms`). The convenience encoder writes `0`. `error_counts` counts the top-level error code only, including `NONE`. The assignment is not counted.
 
@@ -866,6 +866,13 @@ Java `getErrorResponse` sets `ErrorMessage` to JSON null and does not copy `Brok
 Kafka 4.0 `validVersions` is `"0"`.
 
 ### DescribeCluster
+
+The ordinary RF1 listener advertises key 60 at v0–2. It returns the configured
+cluster ID, broker address and ID, and the same ID as controller. The single
+broker is unfenced. Broker endpoints use type 1. A controller request (type 2)
+returns error 114 and an unknown endpoint type returns 115. The optional
+operations mask matches Metadata. It describes authorization on the plaintext
+listener and does not add handlers for other APIs.
 
 Spoken versions: 0–2. Version 3 and above are not spoken.
 

@@ -28,9 +28,9 @@ older 3.9.1 and 4.1.0 smoke runs are historical coverage.
 
 ## What the standalone broker accepts
 
-On 3 December 2026, ApiVersions v0 returned 77 API keys from stock Apache
-Kafka 4.4.0, 75 from Apache 4.3.1 and seven from the plaintext RF1
-`operator serve`. [Complete listener comparison](https://github.com/mingley/partitionline/blob/efe52a2c0f48754e9c9b9a6a5ba463046f967474/docs/evidence/client/apache-4.4.0-20261203/wire-ranges.csv)
+The ordinary plaintext RF1 `operator serve` now advertises **eight** keys.
+The 3 December 2026 capture showed seven before DescribeCluster was added.
+That capture recorded 77 keys on Apache Kafka 4.4.0 and 75 on 4.3.1. [Complete listener comparison](https://github.com/mingley/partitionline/blob/efe52a2c0f48754e9c9b9a6a5ba463046f967474/docs/evidence/client/apache-4.4.0-20261203/wire-ranges.csv)
 
 The listener columns report the advertised ranges. The client column gives
 the versions available in source. Each connection negotiates the range shared
@@ -46,6 +46,13 @@ with its peer.
 | ApiVersions (18) | 0–4 | 0–4 | 0–5 | 0–4 | Per-API version negotiation |
 | CreateTopics (19) | 0–7 | 2–7 | 2–7 | 2–4 | Local RF1 topics |
 | DeleteTopics (20) | 0–6 | 1–6 | 1–6 | 1–6 | Local topic deletion |
+| DescribeCluster (60) | 0–2 | 0–2 | 0–2 | 0–2 | Cluster ID, one live broker and controller, optional operations mask |
+
+On 16 December 2026 the [Rust discovery example](../examples/describe_cluster.rs)
+and Java Admin 4.1.2, 4.2.1, 4.3.1 and 4.4.0 reached key 60 v2.
+Java 4.4.0 first tried ApiVersions v5, then negotiated v4. The Python
+binding for librdkafka 2.16.0 reported matching cluster data using Metadata
+v10. This tests a separate path. [Interop checks](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/client/discovery-assignor-20261216/README.md)
 
 Apache 4.3.1 lists Produce v0 for negotiation compatibility with older
 librdkafka clients. Its request schema begins at v3. The version table
@@ -66,6 +73,14 @@ consumer groups and transactions. The RF1 listener omits the group coordinator,
 transaction and SASL APIs, including JoinGroup (Apache v0–9), OffsetCommit
 (v2–10), EndTxn (v0–5) and SaslAuthenticate (v0–2).
 [Local setup](../README.md#run-the-client-and-broker-locally) · [Peer measurements](https://github.com/mingley/partitionline/blob/985529e72bcbb8996f1667979f77989247682bd1/docs/evidence/perf/rf1-client-broker-20261203/README.md)
+
+### What remains unqualified
+
+The [broker qualification matrix](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/tests/conformance/broker/compatibility.json)
+tracks 444 broker feature cells and 24 client interoperability cells across
+three pinned Apache releases. It marks 456 blocking and 12 inapplicable.
+Blocking includes checks that have yet to run. A successful request or a
+matching wire version alone cannot clear that requirement.
 
 ## What a current broker profile checks
 
