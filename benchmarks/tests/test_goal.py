@@ -18,8 +18,26 @@ def summary(side):
 
 
 class GoalTests(unittest.TestCase):
-    def test_cli_separates_studies_from_qualification(self):
+    def test_default_cli_separates_fixed_readers_from_scheduled_latency(self):
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--json"],
+                                cwd=ROOT / "benchmarks", text=True, capture_output=True, check=True)
+        report = json.loads(result.stdout)
+        for side in ("client", "broker"):
+            self.assertEqual(report[side]["study"], GOAL["CURRENT"])
+            self.assertEqual({row["scans_per_peer"] for row in report[side]["rows"]}, {24})
+        self.assertEqual({row["case"] for row in report["client"]["rows"]
+                          if row["throughput"]["lower95_at_target"]}, {
+            "apache/read_uncommitted/catchup-b64/256", "rf1/read_uncommitted/catchup-b64/8192",
+        })
+        self.assertEqual({row["throughput"]["external_peer"] for row in report["broker"]["rows"]},
+                         {"apache"})
+        latency = report["client"]["scheduled"]["against_fastest"]
+        self.assertEqual(latency["p95"]["external_peer"], "java")
+        self.assertEqual(latency["p95"]["minimum_lower95_peer"], "librdkafka")
+        self.assertEqual(latency["p99"]["external_peer"], "java")
+
+    def test_original_cli_separates_studies_from_qualification(self):
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--study", "original", "--json"],
                                 cwd=ROOT / "benchmarks", text=True, capture_output=True, check=True)
         report = json.loads(result.stdout)
         self.assertFalse(report["performance_claims_valid"])
@@ -40,7 +58,8 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(rate["minimum_lower95"], rate["peer_intervals95"]["java"][0])
 
     def test_text_names_the_peer_setting_the_lower_bound(self):
-        result = subprocess.run([sys.executable, "-B", str(SCRIPT)], cwd=ROOT / "benchmarks",
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--study", "original"],
+                                cwd=ROOT / "benchmarks",
                                 text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
         self.assertTrue(any(line.startswith("case ") and line.endswith("LB peer") for line in lines))
@@ -51,7 +70,7 @@ class GoalTests(unittest.TestCase):
         self.assertEqual((first[4], first[-1]), ("-", "-"))
 
     def test_each_metric_selects_its_own_peer(self):
-        rows = GOAL["client_rows"](summary("CLIENT"))
+        rows = GOAL["scan_rows"](summary("CLIENT"), 32)
         row = next(r for r in rows if r["case"] == "apache/read_committed/catchup-b1/256")
         self.assertEqual(row["throughput"]["external_peer"], "librdkafka")
         self.assertEqual(row["first_p50"]["external_peer"], "java")
@@ -97,7 +116,16 @@ class GoalTests(unittest.TestCase):
                 else:
                     rows[0]["ratios"]["librdkafka"]["throughput"]["verified_pairs"] -= 1
                 with self.assertRaises((KeyError, ValueError)):
-                    GOAL["client_rows"](data)
+                    GOAL["scan_rows"](data, 32)
+
+    def test_incomplete_fixed_reader_and_scheduled_results_fail_closed(self):
+        data = summary("CURRENT")
+        data["brokers"][0]["throughput"]["verified_pairs"] -= 1
+        with self.assertRaisesRegex(ValueError, "incomplete pairs"):
+            GOAL["scan_rows"](data, 24, fixed_reader=True)
+        data["scheduled"]["calls_per_reader"] -= 1
+        with self.assertRaisesRegex(ValueError, "incomplete scheduled"):
+            GOAL["scheduled_readers"](data["scheduled"])
 
     def test_bad_measurements_do_not_produce_a_ratio(self):
         for invalid in (0, -1, True, math.inf, math.nan):
