@@ -9,6 +9,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Concurrent first sends on one producer now share fresh topic metadata.
+  The wait still counts against the original deadline. On Apache 4.4.0,
+  bursts of 32 sends finished sooner at the median. Per-record p99 still
+  exceeded Java's in both runs. [Results and replay](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md)
 - The classic group client [shares one encoded subscription](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/join-subscription-reuse-20261216/README.md)
   across assignors and member-ID retries. The JoinGroup wire format is unchanged.
 - The experimental RF1 `operator serve` listener now handles ApiVersions
@@ -32,6 +36,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- `Admin::list_offsets` can now ask for multiple offsets on one partition
+  without triggering Kafka error 42. The client splits repeated keys across
+  requests, preserves input order and shares one timeout across all rounds.
+  [Apache and RF1 results](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md#repeated-offset-queries)
 - A classic consumer can now finish joining while Kafka loads its group
   coordinator. During initial JoinGroup, errors 14–16 trigger bounded
   backoff within the original request timeout. The client keeps any

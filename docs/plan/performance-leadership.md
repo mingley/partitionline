@@ -72,6 +72,17 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 
 ### 16 December follow-up measurements
 
+- [Cold client sends](../evidence/perf/cold-producer-20261216/README.md) ran at 25 fresh producers/s on Apache
+  4.4.0. With 32 sends per producer, median time through the last
+  acknowledgement was 0.137× Java on one placement and 0.407× on the
+  other. The second upper bound reached 0.520. Per-record p99 ratios
+  were 1.468 and 1.076. Profile late launches and measure sustainable
+  throughput at matched p99 before extending the comparison.
+- [RF1 Metadata v13 experiment](../evidence/perf/rf1-empty-metadata-20261216/README.md) measured 18,000 replies across
+  three local processes including an identical-binary control. The shortcut
+  lowered the median for empty arrays. Some nonempty requests slowed and
+  every p99 interval included a tie. The change stays out of the broker.
+  This comparison used no external broker.
 - [Java discovery against RF1 and Apache 4.4.0](../evidence/perf/rf1-discovery-20261216/README.md)
   removed one ApiVersions exchange per connection on RF1. At 300 calls/s,
   RF1 p99 was 12.76 and 6.70 ms against Apache's 30.68 and 23.67 ms.
