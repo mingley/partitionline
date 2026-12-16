@@ -11,7 +11,7 @@ import sys
 sys.dont_write_bytecode = True
 TIME = 1_700_000_000_000
 RELEASES = ('4.1.2', '4.2.1', '4.3.1')
-PROFILE = {0: (3, 13), 1: (4, 6), 2: (1, 3), 3: (0, 13), 18: (0, 4), 19: (2, 4), 20: (1, 6)}
+PROFILE = {0: (3, 13), 1: (4, 6), 2: (1, 3), 3: (0, 13), 18: (0, 4), 19: (2, 4), 20: (1, 6), 60: (0, 2)}
 FIELDS = ('topic', 'partition', 'offset', 'timestamp', 'key_hex', 'value_hex', 'headers')
 
 
@@ -122,7 +122,7 @@ def check_profile(event):
     assert request.position == len(request.data)
     assert response.integer('>i') == correlation and response.integer('>h') == 0
     count = response.varint() - 1
-    assert count == 7
+    assert count == len(PROFILE)
     actual = {}
     for _ in range(count):
         key, low, high = (response.integer('>h') for _ in range(3))
@@ -238,7 +238,7 @@ def main():
     report = {'schema_version': 1, 'card': 'KL11-08', 'source_sha': source_sha, 'passed': False,
               'verified_git_files': files, 'preparation_sha256': sha(args.preparation), 'lanes': [],
               'actual_peer_executions': 0, 'record_receipt_comparisons': 0,
-              'independent_apache_journal_record_comparisons': 0, 'actual_seven_api_wire_profiles': 0}
+              'independent_apache_journal_record_comparisons': 0, 'actual_api_wire_profiles': 0}
     try:
         for lane in lanes:
             toolchain, features = lane['toolchain'], lane['features']
@@ -329,10 +329,10 @@ def main():
                 phase_result = {'phase': phase, 'run': str(run), 'run_sha256': sha(run / 'validation.json'),
                                 'rust_records_checked': rust['records'], 'unique_live_records': len(all_ids),
                                 'record_receipt_comparisons': checks, 'stable_topic_identities': len(uuids),
-                                'actual_peer_executions': len(result['peers']), 'actual_seven_api_wire_profiles': profiles,
+                                'actual_peer_executions': len(result['peers']), 'actual_api_wire_profiles': profiles,
                                 'independent_apache_journal_record_comparisons': decode['decoded_record_comparisons']}
                 lane_result['phases'].append(phase_result)
-                for key in ('actual_peer_executions', 'record_receipt_comparisons', 'actual_seven_api_wire_profiles',
+                for key in ('actual_peer_executions', 'record_receipt_comparisons', 'actual_api_wire_profiles',
                             'independent_apache_journal_record_comparisons'):
                     report[key] += phase_result[key]
                 print('SEALED', toolchain, features, phase, flush=True)

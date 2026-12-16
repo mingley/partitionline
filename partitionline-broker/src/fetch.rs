@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// Explicit composed ordinary read/write advertisement; not the Produce-only one.
-pub static DATA_API_VERSIONS: [protocol::ApiVersion; 7] = [
+pub static DATA_API_VERSIONS: [protocol::ApiVersion; 8] = [
     protocol::ApiVersion {
         api_key: 0,
         min_version: 3,
@@ -39,6 +39,7 @@ pub static DATA_API_VERSIONS: [protocol::ApiVersion; 7] = [
     protocol::IMPLEMENTED_API_VERSIONS[1],
     protocol::IMPLEMENTED_API_VERSIONS[2],
     protocol::IMPLEMENTED_API_VERSIONS[3],
+    metadata::DESCRIBE_CLUSTER,
 ];
 
 /// Positive scan-work, long-poll and retained read input/output bounds.

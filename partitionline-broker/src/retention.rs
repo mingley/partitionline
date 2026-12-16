@@ -10,7 +10,7 @@
 use crate::{catalog::Catalog, fetch, metadata, produce, protocol};
 
 /// Separately selected read/write/retention profile; legacy profiles stay intact.
-pub static DATA_API_VERSIONS: [protocol::ApiVersion; 8] = [
+pub static DATA_API_VERSIONS: [protocol::ApiVersion; 9] = [
     fetch::DATA_API_VERSIONS[0],
     fetch::DATA_API_VERSIONS[1],
     fetch::DATA_API_VERSIONS[2],
@@ -23,6 +23,7 @@ pub static DATA_API_VERSIONS: [protocol::ApiVersion; 8] = [
         min_version: 0,
         max_version: 2,
     },
+    metadata::DESCRIBE_CLUSTER,
 ];
 
 /// Explicit sweep policy and positive work ceilings.

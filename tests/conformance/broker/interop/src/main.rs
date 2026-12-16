@@ -171,10 +171,11 @@ fn check_profile(
         (18, (0, 4)),
         (19, (2, 4)),
         (20, (1, 6)),
+        (60, (0, 2)),
     ]);
     proof.check(
         actual == expected,
-        "public client observed exact seven-API profile",
+        "public client observed exact ordinary read/write profile",
     )?;
     proof.event(format!(
         "{{\"label\":\"public-ApiVersions\",\"profile\":{}}}",
@@ -537,6 +538,20 @@ async fn run(bootstrap: &str, phase: &str, state: &Path, proof: &mut Proof) -> R
     )
     .await?;
     check_profile(proof, admin.versions())?;
+    let cluster = admin.describe_cluster().await?;
+    proof.check(
+        cluster.error_code == 0
+            && cluster.cluster_id.as_deref() == Some("partitionline-fixture")
+            && cluster.endpoint_type == 1
+            && cluster.controller_id == 0
+            && cluster.brokers.len() == 1
+            && cluster.brokers.first().is_some_and(|broker| {
+                broker.node_id == 0
+                    && !broker.is_fenced
+                    && format!("{}:{}", broker.host, broker.port) == bootstrap
+            }),
+        "public Admin described the live RF1 cluster",
+    )?;
     match admin
         .describe_configs(&[ConfigResource::topic("ordinary-native")], false)
         .await

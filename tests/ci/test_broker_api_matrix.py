@@ -711,7 +711,7 @@ class BrokerApiMatrix(unittest.TestCase):
                 features.__setitem__("full_controller_api_versions", MATRIX.CONTROLLER_APIS))
 
     def test_optional_feature_dispositions_cannot_claim_full_or_modern_support(self):
-        for key in (0, 1, 2, 21, 52, 53, 54):
+        for key in (0, 1, 2, 21, 52, 53, 54, 60):
             for field, value in (("implementation", "implemented"), ("implemented_versions", "0-99"),
                                  ("implementation_profile", "default"), ("qualification", "passed")):
                 with self.subTest(key=key, field=field), self.assertRaises(ValueError):
@@ -721,7 +721,7 @@ class BrokerApiMatrix(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify_mutation(mutate_features=lambda features: features[field].pop())
 
-    def test_read_write_seven_profile_and_compiled_layout_baseline(self):
+    def test_read_write_profile_and_compiled_layout_baseline(self):
         registry, report = self.implementation_mutation()
         self.assertEqual(registry["read_write_api_versions"], MATRIX.READ_WRITE_APIS)
         self.assertEqual(registry["data_api_versions"], MATRIX.DATA_APIS)
@@ -776,13 +776,15 @@ class BrokerApiMatrix(unittest.TestCase):
                 case = copy.deepcopy(row)
                 case["phase"] = phase
                 case["response_hex"] = self.synthetic_api_versions(
-                    case["api_version"], case["correlation_id"], MATRIX.READ_WRITE_APIS)
+                    case["api_version"], case["correlation_id"], MATRIX.KL11_68_READ_WRITE_APIS)
                 report["cases"].append(case)
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "synthetic-wire-control.json"
             path.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(MATRIX.verify_read_write_wire_profile(path)["exchanges_checked"], 60)
             for mutate in (
+                lambda value: value["cases"][0].update(response_hex=self.synthetic_api_versions(
+                    value["cases"][0]["api_version"], value["cases"][0]["correlation_id"], MATRIX.READ_WRITE_APIS)),
                 lambda value: value["cases"].pop(),
                 lambda value: value["cases"].__setitem__(0, value["cases"][1]),
                 lambda value: value["cases"][0].__setitem__("phase", "unknown"),
@@ -812,7 +814,7 @@ class BrokerApiMatrix(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "independently anchored response records"):
             self.implementation_mutation(mutate_files=corrupt)
 
-    def test_retention_eight_profile_preserves_other_profiles_and_checks_all_layouts(self):
+    def test_retention_profile_preserves_other_profiles_and_checks_all_layouts(self):
         registry, report = self.implementation_mutation()
         self.assertEqual(registry["retention_api_versions"], MATRIX.RETENTION_APIS)
         self.assertEqual(registry["implemented_api_versions"], MATRIX.IMPLEMENTED)
@@ -830,7 +832,8 @@ class BrokerApiMatrix(unittest.TestCase):
         for field, value in (
             ("retention_api_versions", MATRIX.READ_WRITE_APIS),
             ("retention_api_versions", MATRIX.RETENTION_APIS * 2),
-            ("retention_api_versions", MATRIX.RETENTION_APIS[:-1] + [{"api_key": 21, "min_version": 0, "max_version": 3}]),
+            ("retention_api_versions", [dict(row, max_version=3) if row["api_key"] == 21 else row
+                                        for row in MATRIX.RETENTION_APIS]),
             ("retention_implementation_gate", "KL11-07"),
             ("retention_source_sha256", "0" * 64),
             ("retention_test_source_sha256", "0" * 64),

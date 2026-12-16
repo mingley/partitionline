@@ -359,11 +359,21 @@ fn response(
     error: i16,
     advertised: &[ApiVersion],
 ) -> Result<Vec<u8>, Error> {
-    // At most four locally compiled entries; peer fields cannot enlarge this.
-    // Every ApiVersions response uses header0 (correlation ID only).
+    // Header0, error and count, plus throttle from v1. Flexible v3+ has
+    // a compact count and empty tag buffers per entry and at the end.
+    let (fixed, per_api) = match version {
+        0 => (10, 6),
+        1 | 2 => (14, 6),
+        _ => (12, 7),
+    };
+    let size = advertised
+        .len()
+        .checked_mul(per_api)
+        .and_then(|len| len.checked_add(fixed))
+        .ok_or(Error::Allocation)?;
     let mut output = Vec::new();
     output
-        .try_reserve_exact(48)
+        .try_reserve_exact(size)
         .map_err(|_| Error::Allocation)?;
     output.extend_from_slice(&correlation.to_be_bytes());
     output.extend_from_slice(&error.to_be_bytes());
@@ -388,5 +398,6 @@ fn response(
     if version >= 3 {
         output.push(0);
     }
+    debug_assert_eq!(output.len(), size);
     Ok(output)
 }

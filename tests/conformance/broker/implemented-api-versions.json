@@ -25,7 +25,7 @@
     }
   ],
   "protocol_source": "partitionline-broker/src/protocol.rs",
-  "protocol_source_sha256": "c0c81bcaba200dc27e670146fc6bf37342aadc506547ef606b597d708df5207a",
+  "protocol_source_sha256": "a23b008a6bd0964c97b3cd7ee5de74b749bac7da19d101d0938007d23c7b97e1",
   "test_source": "partitionline-broker/tests/protocol.rs",
   "test_source_sha256": "a7ecc9ea9f1eb46cf26e20f96f91e3ba738d78dde1a298cc5329615d28923f23",
   "fixture_root": "partitionline-broker/tests/fixtures/protocol",
@@ -176,7 +176,7 @@
     }
   ],
   "metadata_source": "partitionline-broker/src/metadata.rs",
-  "metadata_source_sha256": "fbd63587cb4695e0005a839ef03b4460013b8c3f675e4f5cc0767152422b06a6",
+  "metadata_source_sha256": "3c6fc21e125edc0f1f1a76f81a388ba43b7f0a81c99c273556aa18824c8d4882",
   "metadata_test_source": "partitionline-broker/tests/metadata.rs",
   "metadata_test_source_sha256": "a500a6cbc819d9fdef11a9bce27ef03153ddde39221a15b5442e3ae9b7aba17c",
   "metadata_fixture_root": "partitionline-broker/tests/fixtures/metadata",
@@ -3631,13 +3631,18 @@
       "api_key": 20,
       "min_version": 1,
       "max_version": 6
+    },
+    {
+      "api_key": 60,
+      "min_version": 0,
+      "max_version": 2
     }
   ],
   "read_write_implementation_gate": "KL11-07",
   "fetch_source": "partitionline-broker/src/fetch.rs",
-  "fetch_source_sha256": "469993787dd3862d2faf2071d3704be995ff2619aeac40af82fbba331513f4c4",
+  "fetch_source_sha256": "e1763138476b4b285cb57ec69204a22b8d208bb7e05704dfb5be6ddfa0ac2ad0",
   "fetch_test_source": "partitionline-broker/tests/fetch.rs",
-  "fetch_test_source_sha256": "0e5fd830937e85b8be40c6c4ab0a2797c118a3a44f47f681f04ff558dec53cd1",
+  "fetch_test_source_sha256": "6432f851a899af2ec27fe41ebb8427f9d14d9323eaa267a0b8f4511e82e68d43",
   "fetch_fixture_root": "partitionline-broker/tests/fixtures/fetch",
   "fetch_fixtures_sha256": {
     "4.1.2/cases.tsv": "f80ab5cc0e21fb8ef35e3d2cf508a35234c2e8851d71e79e0233993b7a6319e5",
@@ -4389,6 +4394,11 @@
       "api_key": 21,
       "min_version": 0,
       "max_version": 2
+    },
+    {
+      "api_key": 60,
+      "min_version": 0,
+      "max_version": 2
     }
   ],
   "retention_implementation_gate": "KL11-10",
@@ -5110,9 +5120,9 @@
     "4.3.1/goldens.json": "30ad2193ecdebfd72aa20718415ab540204bebb4c802217c683b7a2fb8a69aed"
   },
   "retention_source": "partitionline-broker/src/retention.rs",
-  "retention_source_sha256": "e88e9876999b411b4ff0c953f47bf2b469ea2daa2f026a7b53ff50d02e06b49f",
+  "retention_source_sha256": "cf0839a1921ae787ccd945d5175c06ecc0e5a8d66d2757ab3bc0aca112cda06a",
   "retention_test_source": "partitionline-broker/tests/retention.rs",
-  "retention_test_source_sha256": "dfe982791f08ce3c13040dc02f4a5386630c3f27f5298a10fac338450020aa3e",
+  "retention_test_source_sha256": "5fd410b94a4530bbc5bdd90ac4ca8fe3a106bd7fc6150e4bf5e34f5b95c04a96",
   "segments_source": "partitionline-broker/src/segments.rs",
   "segments_source_sha256": "50190b5b521a59cd62c148c255f272d67fa763f283a8b3d28657857fe0829529",
   "segments_test_source": "partitionline-broker/tests/segments.rs",

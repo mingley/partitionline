@@ -148,7 +148,7 @@ fn assert_advertised_profile(port: u16) {
     assert_eq!(&versions[..4], &77i32.to_be_bytes());
     assert_eq!(&versions[4..6], &0i16.to_be_bytes());
     let count = i32::from_be_bytes(versions[6..10].try_into().unwrap());
-    assert_eq!(count, 7);
+    assert_eq!(count, 8);
     assert_eq!(versions.len(), 10 + count as usize * 6);
     let entries: Vec<_> = versions[10..]
         .as_chunks::<6>()
@@ -171,7 +171,8 @@ fn assert_advertised_profile(port: u16) {
             (3, 0, 13),
             (18, 0, 4),
             (19, 2, 4),
-            (20, 1, 6)
+            (20, 1, 6),
+            (60, 0, 2)
         ]
     );
     let mut metadata_request = header(3, 1);
@@ -186,6 +187,44 @@ fn assert_advertised_profile(port: u16) {
         i32::from_be_bytes(response[end..end + 4].try_into().unwrap()),
         i32::from(port)
     );
+
+    // Check the entire flexible DescribeCluster reply before and after restart.
+    for version in 0..=2 {
+        let mut request = header(60, version);
+        request.extend_from_slice(&[0, u8::from(version != 0)]); // header tags, include ops
+        if version >= 1 {
+            request.push(1); // broker endpoint
+        }
+        if version >= 2 {
+            request.push(1); // include fenced brokers
+        }
+        request.push(0); // request tags
+
+        let mut expected = 77i32.to_be_bytes().to_vec();
+        expected.extend_from_slice(&[0; 8]); // header tags, throttle, error, null message
+        if version >= 1 {
+            expected.push(1);
+        }
+        expected.extend_from_slice(b"\x0eoperator-test");
+        expected.extend_from_slice(&0i32.to_be_bytes()); // controller
+        expected.push(2); // compact array of one broker
+        expected.extend_from_slice(&0i32.to_be_bytes());
+        expected.extend_from_slice(b"\x0a127.0.0.1");
+        expected.extend_from_slice(&i32::from(port).to_be_bytes());
+        expected.push(0); // null rack
+        if version >= 2 {
+            expected.push(0); // unfenced
+        }
+        expected.push(0); // broker tags
+        let operations = if version == 0 { i32::MIN } else { 8096 };
+        expected.extend_from_slice(&operations.to_be_bytes());
+        expected.push(0); // response tags
+        assert_eq!(
+            exchange(port, &request),
+            expected,
+            "DescribeCluster v{version}"
+        );
+    }
 }
 
 fn checksum(data: &Path, expected: Option<&str>) -> std::process::Output {

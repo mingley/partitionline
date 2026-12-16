@@ -840,6 +840,7 @@ async fn independent_apache_delete_records_goldens() -> Result {
                     (19, 2, 4),
                     (20, 1, 6),
                     (21, 0, 2),
+                    (60, 0, 2),
                 ]
             );
             profiles.push(format!("{{\"release\":\"{release}\",\"api_version\":{version},\"correlation_id\":{correlation},\"request_hex\":\"{request_hex}\",\"response_hex\":\"{}\"}}", hex(&actual)));

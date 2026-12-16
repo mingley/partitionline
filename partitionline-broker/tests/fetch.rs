@@ -530,7 +530,8 @@ async fn independent_apache_read_goldens() -> Result<(), Box<dyn StdError>> {
                     (3, 0, 13),
                     (18, 0, 4),
                     (19, 2, 4),
-                    (20, 1, 6)
+                    (20, 1, 6),
+                    (60, 0, 2)
                 ]
             );
             api_versions_cases.push(format!("{{\"release\":\"{release}\",\"version\":{version},\"correlation_id\":{correlation},\"header_version\":0,\"response_hex\":\"{}\"}}",hex(&response)));
@@ -1394,6 +1395,86 @@ fn advertisement(response: &[u8], version: i16) -> Vec<(i16, i16, i16)> {
 }
 
 #[tokio::test]
+async fn describe_cluster_checks_endpoint_tags_and_bounds() -> Result<(), Box<dyn StdError>> {
+    use partitionline_broker::protocol::{self, Error as ProtocolError};
+    let root = scratch("describe-cluster");
+    seed(root.clone(), false, false).await?;
+    let mut config = metadata::Config::new(7, "[::1]".into(), 19095, "c".repeat(128));
+    config.protocol_limits = protocol::Limits::new(128, 1)?;
+    let router = open(&root, config.clone(), fetch::Limits::default()).await?;
+    let request = |version, fields: &[u8]| {
+        let mut request = header(60, version);
+        request.extend_from_slice(fields);
+        request
+    };
+    // Unknown tags on both header and body must not shift the known fields.
+    let normal = request(2, &[1, 9, 1, 42, 0, 1, 0, 1, 3, 1, 42]);
+    let response = router.respond(normal.clone()).await?;
+    assert_eq!(&response[12..15], &[1, 129, 1]); // endpoint, compact cluster length
+    assert_eq!(&response[15..143], config.cluster_id.as_bytes());
+    assert_eq!(&response[143..147], &7i32.to_be_bytes());
+    assert_eq!(response[147], 2);
+    assert_eq!(&response[148..152], &7i32.to_be_bytes());
+    assert_eq!(&response[152..156], b"\x04::1");
+    assert_eq!(&response[163..167], &i32::MIN.to_be_bytes());
+
+    for (endpoint, error) in [(2, 114i16), (0, 115), (255, 115)] {
+        let reply = router.respond(request(2, &[0, 1, endpoint, 1, 0])).await?;
+        assert_eq!(&reply[9..11], &error.to_be_bytes());
+        assert!(reply[11] > 1); // diagnostic message
+        let fields = 11 + usize::from(reply[11]);
+        // Broker endpoint, empty cluster id, controller -1, no brokers,
+        // omitted authorized operations and no tagged fields.
+        assert_eq!(
+            &reply[fields..],
+            &[1, 1, 255, 255, 255, 255, 1, 128, 0, 0, 0, 0]
+        );
+    }
+    for malformed in [
+        &[0, 2, 1, 0, 0][..], // invalid operations flag
+        &[0, 0, 1, 2, 0],     // invalid fenced flag
+        &[0, 0, 1, 0],        // truncated
+        &[0, 0, 1, 0, 2],     // tag count over limit
+        &[0, 0, 2, 0, 0, 0],  // trailing byte, even on an endpoint error
+    ] {
+        assert!(router.respond(request(2, malformed)).await.is_err());
+    }
+    assert!(matches!(
+        router.respond(request(3, &[0])).await,
+        Err(metadata::Error::UnsupportedVersion {
+            api_key: 60,
+            version: 3
+        })
+    ));
+    assert!(matches!(
+        router.respond(request(2, &[0; 128])).await,
+        Err(metadata::Error::Protocol(ProtocolError::RequestTooLarge))
+    ));
+    router.shutdown().await?;
+    config.max_response_bytes = 64;
+    let bounded = open(&root, config.clone(), fetch::Limits::default()).await?;
+    assert!(matches!(
+        bounded.respond(normal).await,
+        Err(metadata::Error::ResponseLimit)
+    ));
+    // Eight keys fit a 64-byte cap in the classic layout. Flexible entries
+    // also carry tag buffers and need 68 bytes. Never truncate the profile.
+    let mut versions = header(18, 4);
+    versions.extend_from_slice(&[0, 2, b'c', 2, b'1', 0]);
+    assert_eq!(bounded.respond(header(18, 0)).await?.len(), 58);
+    assert!(matches!(
+        bounded.respond(versions.clone()).await,
+        Err(metadata::Error::ResponseLimit)
+    ));
+    bounded.shutdown().await?;
+    config.max_response_bytes = 68;
+    let exact = open(&root, config, fetch::Limits::default()).await?;
+    assert_eq!(exact.respond(versions).await?.len(), 68);
+    exact.shutdown().await?;
+    clean(root).await
+}
+
+#[tokio::test]
 async fn explicit_read_profile_preserves_metadata_and_produce_advertisements(
 ) -> Result<(), Box<dyn StdError>> {
     let root = scratch("profiles");
@@ -1412,7 +1493,7 @@ async fn explicit_read_profile_preserves_metadata_and_produce_advertisements(
         .await??;
         assert_eq!(metadata.respond(request).await?, expected);
     }
-    for key in [0, 1, 2] {
+    for key in [0, 1, 2, 60] {
         assert!(
             matches!(metadata.respond(header(key,3)).await,Err(metadata::Error::Protocol(partitionline_broker::protocol::Error::UnimplementedApi(k))) if k==key)
         );
@@ -1435,7 +1516,7 @@ async fn explicit_read_profile_preserves_metadata_and_produce_advertisements(
             vec![(0, 3, 13), (3, 0, 13), (18, 0, 4), (19, 2, 4), (20, 1, 6)]
         );
     }
-    for key in [1, 2] {
+    for key in [1, 2, 60] {
         assert!(
             matches!(producer.respond(header(key,4)).await,Err(metadata::Error::Protocol(partitionline_broker::protocol::Error::UnimplementedApi(k))) if k==key)
         );

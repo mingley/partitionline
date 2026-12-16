@@ -2934,7 +2934,7 @@
       "id": "api.60",
       "api_key": 60,
       "name": "DESCRIBE_CLUSTER",
-      "implementation": "missing",
+      "implementation": "partial",
       "qualification": "not_run",
       "version_ranges": {
         "4.1.2": {
@@ -2960,7 +2960,7 @@
         }
       },
       "owner_task": "KL11-04",
-      "note": "Pinned upstream contract only; handler implementation and qualification remain missing. Advertise only versions actually implemented and tested.",
+      "note": "Ordinary RF1 read/write and retention routers support DescribeCluster0-2 for a single broker endpoint. Controller discovery is unsupported. Qualification not_run.",
       "upstream_disposition": "active",
       "upstream_applicability": "required",
       "upstream_listeners": {
@@ -2978,7 +2978,10 @@
         ]
       },
       "inventory_gate": "KL11-57",
-      "upstream_matrix": "tests/conformance/broker/api-matrix.json"
+      "upstream_matrix": "tests/conformance/broker/api-matrix.json",
+      "implemented_versions": "0-2",
+      "implementation_gate": "KL11-07",
+      "implementation_profile": "ordinary-read-write"
     },
     {
       "id": "api.61",
@@ -4964,6 +4967,11 @@
       "api_key": 20,
       "min_version": 1,
       "max_version": 6
+    },
+    {
+      "api_key": 60,
+      "min_version": 0,
+      "max_version": 2
     }
   ],
   "retention_api_versions": [
@@ -5004,6 +5012,11 @@
     },
     {
       "api_key": 21,
+      "min_version": 0,
+      "max_version": 2
+    },
+    {
+      "api_key": 60,
       "min_version": 0,
       "max_version": 2
     }

@@ -64,11 +64,15 @@ IMPLEMENTED = [
 ]
 IMPLEMENTED_BY_KEY = {row["api_key"]: row for row in IMPLEMENTED}
 DATA_APIS = [{"api_key": 0, "min_version": 3, "max_version": 13}] + IMPLEMENTED
-READ_WRITE_APIS = DATA_APIS[:1] + [
+# Captures from KL11-68 at 58810f2e predate DescribeCluster. Check those
+# immutable responses against their original seven API keys.
+KL11_68_READ_WRITE_APIS = DATA_APIS[:1] + [
     {"api_key": 1, "min_version": 4, "max_version": 6},
     {"api_key": 2, "min_version": 1, "max_version": 3},
 ] + IMPLEMENTED
-RETENTION_APIS = READ_WRITE_APIS + [{"api_key": 21, "min_version": 0, "max_version": 2}]
+READ_WRITE_APIS = KL11_68_READ_WRITE_APIS + [{"api_key": 60, "min_version": 0, "max_version": 2}]
+RETENTION_APIS = sorted(READ_WRITE_APIS + [{"api_key": 21, "min_version": 0, "max_version": 2}],
+                        key=lambda row: row["api_key"])
 CONTROLLER_APIS = [IMPLEMENTED_BY_KEY[18]] + [
     {"api_key": key, "min_version": 0, "max_version": 0} for key in (52, 53, 54)
 ]
@@ -114,6 +118,7 @@ PROFILE_NOTES = {
     52: "Optional fixed trusted controller Vote0 with pinned handler/policy distinctions; modern Vote/pre-vote versions missing; qualification not_run.",
     53: "Optional fixed trusted controller BeginQuorumEpoch0; modern membership/endpoint versions missing; qualification not_run.",
     54: "Optional fixed trusted controller EndQuorumEpoch0 with bounded configured successors; modern membership versions missing; qualification not_run.",
+    60: "Ordinary RF1 read/write and retention routers support DescribeCluster0-2 for a single broker endpoint. Controller discovery is unsupported. Qualification not_run.",
 }
 SOURCE_PATHS = {
     "protocol_source": "partitionline-broker/src/protocol.rs",
@@ -852,7 +857,7 @@ def verify_read_write_wire_profile(path):
                 case["request_header_version"] == (2 if version >= 3 else 1) and
                 type(case.get("response_header_version")) is int and case["response_header_version"] == 0,
                 "read/write wire request header mismatch")
-        verify_api_versions_response(case.get("response_hex"), version, correlation, READ_WRITE_APIS)
+        verify_api_versions_response(case.get("response_hex"), version, correlation, KL11_68_READ_WRITE_APIS)
     require(seen == {(tool, release, phase, version) for tool in ("stable", "1-85-0")
                     for release in TARGETS for phase in ("seed", "restart") for version in range(5)},
             "missing read/write wire profile version/phase")
@@ -1373,6 +1378,7 @@ def verify(matrix_path, features_path, upstream_dir=None, registry_path=None,
         elif key in PROFILE_NOTES:
             gate, versions, profile = (("KL11-06", "3-13", "ordinary-data") if key == 0 else
                 ("KL11-07", "4-6" if key == 1 else "1-3", "ordinary-read-write") if key in (1, 2) else
+                ("KL11-07", "0-2", "ordinary-read-write") if key == 60 else
                 ("KL11-10", "0-2", "ordinary-retention") if key == 21 else
                 ("KL11-13", "0", "fixed-controller-v0"))
             require(row.get("implementation_gate") == gate and row.get("implemented_versions") == versions and
@@ -1409,11 +1415,11 @@ def main():
     parser.add_argument("--produce-handler-report", type=Path,
                         help="Actual outcomes/response bytes from the compiled Produce golden test")
     parser.add_argument("--read-write-handler-report", type=Path,
-                        help="Compiled Fetch/ListOffsets outcomes and seven-profile API18 response layouts")
+                        help="Compiled Fetch/ListOffsets outcomes and ordinary read/write API18 response layouts")
     parser.add_argument("--read-write-api-versions-report", type=Path,
                         help="Independent KL11-68 seven-profile API18 v0-4 seed/restart exchanges")
     parser.add_argument("--retention-handler-report", type=Path,
-                        help="Compiled DeleteRecords outcomes and eight-profile API18 request/response layouts")
+                        help="Compiled DeleteRecords outcomes and retention API18 request/response layouts")
     parser.add_argument("--controller-handler-report", type=Path,
                         help="Actual response bytes from the compiled fixed-controller golden test")
     parser.add_argument("--controller-tcp-responses", type=Path,

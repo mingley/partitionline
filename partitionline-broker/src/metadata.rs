@@ -9,7 +9,8 @@
 //! all other trailing bytes fail. The catalog journal is the custom format documented in
 //! [`catalog`], not an Apache metadata log.
 //! The explicit [`Router::open_with_store`] profile adds ordinary Produce,
-//! and [`Router::open_with_read_store`] adds persisted Fetch/ListOffsets.
+//! and [`Router::open_with_read_store`] adds persisted Fetch/ListOffsets and
+//! DescribeCluster0..2 for the single RF1 broker endpoint.
 //! [`Router::open_with_retention_store`] explicitly adds DeleteRecords and
 //! bounded policy sweeps to ordinary RF1 rolling storage.
 //! [`Router::open_with_compaction_store`] enables explicit ordinary keyed
@@ -49,6 +50,11 @@ use tokio::{
 const ZERO: [u8; 16] = [0; 16];
 const TOPIC_OPS: i32 = 8 | 16 | 32 | 64 | 128 | 256 | 1024 | 2048;
 const CLUSTER_OPS: i32 = 32 | 128 | 256 | 512 | 1024 | 2048 | 4096;
+pub(crate) const DESCRIBE_CLUSTER: protocol::ApiVersion = protocol::ApiVersion {
+    api_key: 60,
+    min_version: 0,
+    max_version: 2,
+};
 
 /// One reachable controller endpoint in an explicit metadata-only quorum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +93,7 @@ pub struct Config {
     pub max_response_bytes: usize,
 }
 
-/// Host written on Metadata. One surrounding bracket pair is removed so
+/// Host written on Metadata and DescribeCluster. One surrounding bracket pair is removed so
 /// `[::1]` is advertised as `::1`. A host that is empty or still contains
 /// brackets after that is not advertisable.
 fn wire_advertised_host(host: &str) -> Option<&str> {
@@ -362,6 +368,8 @@ impl Router {
     /// Open the separately advertised ordinary read/write data profile.
     ///
     /// Produce3–13, Fetch4–6 and ListOffsets1–3 share one catalog/store actor.
+    /// DescribeCluster0–2 returns the configured broker as the sole live node
+    /// and controller. Controller endpoint requests receive error 114.
     /// Snapshot reads serialize with append/delete; min-byte waiting is outside
     /// that actor and keeps its admission permit. The ordinary-only profile
     /// rejects transactional writes, so read-committed LSO equals local HW.
@@ -958,6 +966,16 @@ impl Router {
                 }
             }
         }
+        // The RF1 endpoint is fixed for this router's lifetime. Like ApiVersions,
+        // discovery needs no catalog snapshot or wait behind a partition sync.
+        if data_key == Some(DESCRIBE_CLUSTER.api_key) && self.reads.is_some() {
+            let response = describe_cluster(&request, &self.config, spare)?;
+            return Ok(Reused {
+                response: Some(response),
+                request,
+                spare: Vec::new(),
+            });
+        }
         let (key, _) = prefix(&request, &self.config)?;
         if key == 18 {
             let handler = if self.retention.is_some() {
@@ -978,9 +996,12 @@ impl Router {
             } else {
                 ApiVersionsHandler::composed(self.config.protocol_limits)
             };
-            let response = handler.respond(&request).map(Some)?;
+            let response = handler.respond(&request)?;
+            if response.len() > self.config.max_response_bytes {
+                return Err(Error::ResponseLimit);
+            }
             return Ok(Reused {
-                response,
+                response: Some(response),
                 request,
                 spare,
             });
@@ -2143,6 +2164,74 @@ struct MetadataTopic<'a> {
     error: i16,
     topic: Option<&'a Topic>,
 }
+fn describe_cluster(request: &[u8], config: &Config, spare: Vec<u8>) -> Result<Vec<u8>, Error> {
+    let (header, body) = RequestHeader::parse(request, 2, config.protocol_limits)?;
+    let version = header.api_version;
+    if !(DESCRIBE_CLUSTER.min_version..=DESCRIBE_CLUSTER.max_version).contains(&version) {
+        return Err(Error::UnsupportedVersion {
+            api_key: header.api_key,
+            version,
+        });
+    }
+    let mut reader = Reader::new(body, config);
+    let include_ops = reader.boolean()?;
+    let endpoint = if version >= 1 {
+        reader.take(1)?[0] as i8
+    } else {
+        1
+    };
+    if version >= 2 {
+        // IncludeFencedBrokers never changes the single live RF1 broker.
+        let _ = reader.boolean()?;
+    }
+    reader.tags()?;
+    reader.finish()?;
+
+    // KIP-919 distinguishes a supported but mismatched controller endpoint
+    // from an unknown endpoint type. Errors leave the discovery fields empty.
+    let unknown;
+    let (error, message) = match endpoint {
+        1 => (0, None),
+        2 => (114, Some("The request was sent to an endpoint of type BROKER, but we wanted an endpoint of type CONTROLLER")),
+        other => {
+            unknown = format!("Unsupported endpoint type {other}");
+            (115, Some(unknown.as_str()))
+        }
+    };
+    let mut writer = Writer::reusing(config.max_response_bytes, spare)?;
+    writer.header(header.correlation_id, true)?;
+    writer.i32(0)?; // throttle_time_ms
+    writer.i16(error)?;
+    writer.string(message, true, true)?;
+    if version >= 1 {
+        writer.byte(1)?; // broker endpoint
+    }
+    if error == 0 {
+        writer.string(Some(&config.cluster_id), true, false)?;
+        writer.i32(config.broker_id)?;
+        writer.count(1, true)?;
+        writer.i32(config.broker_id)?;
+        writer.string(wire_advertised_host(&config.advertised_host), true, false)?;
+        writer.i32(i32::from(config.advertised_port))?;
+        writer.string(None, true, true)?; // rack
+        if version >= 2 {
+            writer.byte(0)?; // is_fenced
+        }
+        writer.tags(true)?;
+    } else {
+        writer.string(Some(""), true, false)?;
+        writer.i32(-1)?;
+        writer.count(0, true)?;
+    }
+    writer.i32(if error == 0 && include_ops {
+        CLUSTER_OPS
+    } else {
+        i32::MIN
+    })?;
+    writer.tags(true)?;
+    Ok(writer.bytes)
+}
+
 fn metadata(
     catalog: &Catalog,
     config: &Config,

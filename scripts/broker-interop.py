@@ -77,6 +77,20 @@ def process(command, cwd, env, log, timeout=300):
             'timed_out': timed_out, 'seconds': time.monotonic() - start, 'log_sha256': sha(log)}, stdout
 
 
+def adapt_java_source(original, release):
+    text = original.read_text()
+    if original.name == 'OrdinaryPeer.java':
+        # Keep the KL11-68 source and its original digest intact. Only the
+        # current read/write listener gained DescribeCluster.
+        anchor = 'expected.put(2, "1:3");'
+        assert text.count(anchor) == 1
+        text = text.replace(anchor, anchor + ' expected.put(60, "0:2");')
+        text = text.replace('five/seven API', 'five/eight API')
+    if release != '4.3.1':
+        text = text.replace('org.apache.kafka.common.record.internal.', 'org.apache.kafka.common.record.')
+    return text
+
+
 def prepare(args):
     args.evidence.mkdir(parents=True, exist_ok=False)
     args.scratch.mkdir(parents=True, exist_ok=True)
@@ -101,11 +115,8 @@ def prepare(args):
             for name, original in [('OrdinaryPeer', oracle / 'OrdinaryPeer.java'),
                                    ('JournalPeer', oracle / 'JournalPeer.java'),
                                    ('CrossReadPeer', peer / 'CrossReadPeer.java')]:
-                text = original.read_text()
-                if release != '4.3.1':
-                    text = text.replace('org.apache.kafka.common.record.internal.', 'org.apache.kafka.common.record.')
                 adapted = directory / (name + '.java')
-                adapted.write_text(text)
+                adapted.write_text(adapt_java_source(original, release))
                 command = ['java', '--add-modules', 'jdk.compiler', 'com.sun.tools.javac.Main',
                            '-Xlint:all', '-Werror', '-cp', str(jar) + ':' + str(slf),
                            '-d', str(directory), str(adapted)]
