@@ -236,6 +236,39 @@ async fn ack_completes_while_the_next_batch_lingers() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn concurrent_cold_sends_reuse_topic_metadata() {
+    let mock = common::Mock::start().await;
+    // Applying this topic yields during the metadata update.
+    mock.set_topic_partitions("t", 1_025);
+    let mut cfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    cfg.linger = Duration::ZERO;
+    let producer = Producer::new(cfg).await.unwrap();
+    let before = mock.metadata_calls();
+    // Each future reaches its cold lookup before the mock can reply.
+    let send = |topic| producer.send(ProduceRecord::to(topic).partition(0).value(&b"v"[..]));
+    let (t1, t2, t3) = tokio::join!(send("t"), send("t"), send("t"));
+    let mut t = [t1.unwrap().offset, t2.unwrap().offset, t3.unwrap().offset];
+    t.sort_unstable();
+    assert_eq!(t, [0, 1, 2]);
+    assert_eq!(mock.log_len("t", 0), 3);
+    assert_eq!(mock.metadata_calls(), before + 1);
+
+    // The mock includes every known topic in a reply. Introduce a new one
+    // after the first refresh to prove the check is per topic.
+    mock.set_topic_partitions("u", 1);
+    let (u1, u2) = tokio::join!(
+        send("u"),
+        producer.send(ProduceRecord::to("u").value(&b"s"[..]))
+    );
+    let mut u = [u1.unwrap().offset, u2.unwrap().offset];
+    u.sort_unstable();
+    assert_eq!(u, [0, 1]);
+    assert_eq!(mock.log_len("u", 0), 2);
+    assert_eq!(mock.metadata_calls(), before + 2);
+    producer.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn producer_metadata_refreshes_waiting_topics_together() {
     let mock = common::Mock::start().await;
     mock.set_topic_partitions("t", 1);

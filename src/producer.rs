@@ -6346,17 +6346,7 @@ async fn partitions_for_timeout(
     topic: &Arc<str>,
     timeout: Duration,
 ) -> Result<i32> {
-    // Scope the guard: the freshness check must release the non-reentrant
-    // cluster mutex before any downstream work (edition 2021 temporary
-    // scope would otherwise hold it through the body).
-    let cached = {
-        let cluster = shared.cluster.lock();
-        match cluster.partition_count(topic) {
-            Some(n) if cluster.topic_fresh(topic, shared.cfg.metadata_max_age) => Some(n),
-            _ => None,
-        }
-    };
-    if let Some(n) = cached {
+    if let Some(n) = fresh_partition_count(shared, topic) {
         return Ok(n);
     }
     if timeout.is_zero() {
@@ -6367,6 +6357,12 @@ async fn partitions_for_timeout(
         Ok(guard) => guard,
         Err(_) => return Err(Error::Timeout),
     };
+    // A send ahead of us may have populated this topic while we waited.
+    // Respect invalidation, metadata.max.age and the original admission budget.
+    deadline.check_expired()?;
+    if let Some(n) = fresh_partition_count(shared, topic) {
+        return Ok(n);
+    }
     reopen_meta_if_idle(shared, &mut conn, deadline.target().into_std()).await?;
     let version = shared.metadata_version.load(Ordering::Relaxed);
     let allow = shared.cfg.allow_auto_topic_creation;
@@ -6384,10 +6380,12 @@ async fn partitions_for_timeout(
             deadline,
         )
         .await?;
-    drop(conn);
+    // Publish before releasing the async metadata socket. Decoding a large
+    // response can yield, letting the next sender see a still-cold cache.
     let mut body = body;
     decode_shared_metadata(shared, &mut body, version).await?;
     let n = partition_count_from_image(shared, topic.as_ref())?;
+    drop(conn);
     drop_fast_topic(shared, topic);
     Ok(n)
 }
