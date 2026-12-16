@@ -1083,7 +1083,7 @@ async fn acquisition_node_for_range(
     let mut cursor = first;
     let mut node = None;
     for (visited, (_, &index)) in part.covering_starts(first, last)?.enumerate() {
-        if visited != 0 && visited.is_multiple_of(1024) {
+        if visited != 0 && visited.is_multiple_of(512) {
             tokio::task::yield_now().await;
         }
         let run = topic_runs.runs.get(index)?;
@@ -9996,8 +9996,6 @@ mod tests {
         tokio::select! {
             node = acquisition_node_for_range(&map, "orders", 0, 0, 199_999) => {
                 assert_eq!(node, Some(4));
-                assert_eq!(acquisition_node_for_range(&map, "orders", 1, 0, 1).await, None);
-                assert_eq!(acquisition_node_for_range(&map, "orders", 0, 0, 200_000).await, None);
             }
             () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
@@ -10005,6 +10003,14 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_millis(80),
             "ranging acquisitions held the caller for {elapsed:?}"
+        );
+        assert_eq!(
+            acquisition_node_for_range(&map, "orders", 1, 0, 1).await,
+            None
+        );
+        assert_eq!(
+            acquisition_node_for_range(&map, "orders", 0, 0, 200_000).await,
+            None
         );
     }
 

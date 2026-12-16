@@ -1,8 +1,10 @@
 # Releases
 
-**0.2.2 remains on hold.** The client changes include KIP-848 assignor
-selection, cold coordinator retries, cancelled handshake cleanup and Fetch
-framing. [Release notes](../CHANGELOG.md#022---unreleased) ·
+Root `Cargo.toml` and [`CHANGELOG.md`](../CHANGELOG.md#022---2026-12-16) are
+prepared for **`partitionline` 0.2.2** (including KIP-848 assignor selection,
+cold coordinator retries, cancelled handshake cleanup, leave/heartbeat
+ordering, and Fetch framing); cutting `v0.2.2` requires a green exact-SHA
+`main` CI run. [Release notes](../CHANGELOG.md#022---2026-12-16) ·
 [Current release gates](STATUS.md#release-gates)
 
 At `9c5262d0` the [client run](https://github.com/mingley/partitionline/actions/runs/49325683674)
@@ -171,7 +173,7 @@ moves consecutive records from the same partition together and charges
 topic metrics for the records delivered in that poll. Existing offsets,
 record ordering, pause/resume behavior and buffer limits apply. The upgrade
 requires no API, configuration, broker or protocol-version changes.
-[Changelog](../CHANGELOG.md#022---unreleased)
+[Changelog](../CHANGELOG.md#022---2026-12-16)
 
 Ordinary read-uncommitted Fetch now uses the framed Kafka bytes directly
 for short-key records and records the batch timestamp type and leader epoch

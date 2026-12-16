@@ -659,9 +659,12 @@ fn quorum_error(error: crate::metadata_quorum::Error) -> Error {
     use crate::metadata_quorum::Error as Q;
     match error {
         Q::Deadline | Q::Runtime(crate::raft::runtime::Error::Deadline) => Error::QuorumDeadline,
+        // A missing or differently termed proposal position in Raft means the
+        // uncommitted entry was truncated after leadership moved to a newer term.
         Q::Runtime(crate::raft::runtime::Error::Node(
             crate::raft::replication::Error::NotLeader,
-        )) => Error::NotController,
+        ))
+        | Q::Runtime(crate::raft::runtime::Error::PositionMismatch) => Error::NotController,
         Q::Poisoned => Error::Poisoned,
         Q::Allocation => Error::AllocationFailed,
         Q::Budget => Error::OperationBudgetExceeded,
@@ -1090,5 +1093,15 @@ mod tests {
             ),
             (0, 0, 2)
         );
+    }
+
+    #[test]
+    fn quorum_position_mismatch_maps_to_not_controller() {
+        assert!(matches!(
+            quorum_error(crate::metadata_quorum::Error::Runtime(
+                crate::raft::runtime::Error::PositionMismatch
+            )),
+            Error::NotController
+        ));
     }
 }

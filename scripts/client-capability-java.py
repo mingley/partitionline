@@ -248,14 +248,31 @@ class JavaFixtureProof:
             argv.append(str(fixtures))
         return argv
 
+    def download(self, name, url):
+        urls = [url]
+        mirror = url.replace('https://repo.maven.apache.org/maven2/', 'https://repo1.maven.org/maven2/', 1)
+        if mirror != url:
+            urls.append(mirror)
+        last_error = None
+        for index, candidate in enumerate(urls):
+            label = 'capability-java-download-' + name if index == 0 else 'capability-java-download-' + name + '-mirror'
+            try:
+                self.checked(label,
+                             ['curl', '--fail', '--location', '--silent', '--show-error',
+                              '--retry', '4', '--retry-delay', '2', '--retry-max-time', '90',
+                              '--retry-all-errors', '--max-time', '60', '--max-filesize', '16777216',
+                              '--output', str(self.jars / name), candidate])
+                return
+            except FixtureError as error:
+                last_error = error
+        raise last_error
+
     def prepare(self):
         try:
             self.verify_inputs(sources_only=True)
             self.checked('capability-java-version', ['java', '-version'], java=True)
             for name, pin, url in self.artifacts:
-                self.checked('capability-java-download-' + name,
-                             ['curl', '--fail', '--location', '--silent', '--show-error', '--max-time', '90',
-                              '--max-filesize', '16777216', '--output', str(self.jars / name), url])
+                self.download(name, url)
                 if digest((self.jars / name).read_bytes()) != pin:
                     raise FixtureError('downloaded Java jar pin differs: ' + name)
             self.verify_inputs()

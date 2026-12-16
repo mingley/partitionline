@@ -91,7 +91,7 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   the median was within 2% of the previous build.
   [All throughputs, tail latencies and reproduction](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
 
-## [0.2.2] - Unreleased
+## [0.2.2] - 2026-12-16
 
 ### Added
 
@@ -106,6 +106,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   the original deadline, preserving the member identity and assignor.
 - Failed or cancelled consumer handshakes request immediate socket
   retirement, even if the async runtime stops polling the idle watcher.
+- `ConsumerGroup::leave` and `ConsumerGroup::unsubscribe` stop the background
+  heartbeat task before adopting a rotated member ID or sending the leave
+  request, preventing an in-flight heartbeat from racing past leave on the
+  coordinator. JoinGroup member decoding and share acquisition range scans
+  yield at finer strides to stay within the 80 ms responsiveness budget.
 
 - Producer retries that start a new batch now count time since the original
   enqueue toward `linger`. A retriable error after a full linger could

@@ -3119,6 +3119,14 @@ impl ConsumerGroup {
         // KL-02: do not auto-commit on unsubscribe — poll-interval auto-commit
         // and explicit commit* are the only OffsetCommit paths for positions.
         *self.hb_deadline.lock() = None;
+        if let Some(heartbeat) = heartbeat {
+            // Stop the background heartbeat task before adopting a rotated member id
+            // or sending the leave request, so an in-flight heartbeat cannot race
+            // past leave on the coordinator.
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let hb_deadline = Instant::now() + (remaining / 4).min(Duration::from_millis(250));
+            finish_heartbeat_task(heartbeat, hb_deadline).await;
+        }
         let revoked = self.consumer.assignment_cooperative().await;
         if self.kip848 {
             self.adopt_kip848_member_id();
@@ -3163,9 +3171,6 @@ impl ConsumerGroup {
         *self.hb_assignment.lock() = None;
         *self.hb_ack.lock() = None;
         self.prev_assignment.clear();
-        if let Some(heartbeat) = heartbeat {
-            finish_heartbeat_task(heartbeat, deadline).await;
-        }
         Ok(())
     }
 
@@ -3348,6 +3353,14 @@ impl ConsumerGroup {
         self.flush_async_commits(deadline).await;
         // KL-02: never auto-commit positions on leave/close.
         *self.hb_deadline.lock() = None;
+        if let Some(heartbeat) = heartbeat {
+            // Stop the background heartbeat task before adopting a rotated member id
+            // or sending the leave request, so an in-flight heartbeat cannot arrive
+            // at the coordinator after leave.
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let hb_deadline = Instant::now() + (remaining / 4).min(Duration::from_millis(250));
+            finish_heartbeat_task(heartbeat, hb_deadline).await;
+        }
         if self.kip848 {
             self.adopt_kip848_member_id();
         }
@@ -3377,9 +3390,6 @@ impl ConsumerGroup {
             consumer.close_fetch_sessions(timeout),
         );
         self.consumer.close_interceptors();
-        if let Some(heartbeat) = heartbeat {
-            finish_heartbeat_task(heartbeat, deadline).await;
-        }
         self.coord.close();
         self.coord.release_if_closed().await;
         self.consumer.close_open_sockets().await;
@@ -4798,6 +4808,10 @@ impl ConsumerGroup {
                 topic_partitions: None,
             };
             loop {
+                if *stop.borrow() {
+                    *hb_deadline.lock() = None;
+                    break;
+                }
                 let now = Instant::now();
                 if let Some(extern_deadline) = *hb_deadline.lock() {
                     if extern_deadline > now && extern_deadline != next_hb_deadline {
@@ -4962,6 +4976,10 @@ impl ConsumerGroup {
                     *hb_deadline.lock() = Some(next_hb_deadline);
                     continue;
                 }
+                if *stop.borrow() {
+                    *hb_deadline.lock() = None;
+                    break;
+                }
                 let res = c
                     .roundtrip(
                         CONSUMER_GROUP_HEARTBEAT,
@@ -5100,6 +5118,9 @@ impl ConsumerGroup {
             let mut tick =
                 tokio::time::interval(cfg.heartbeat_interval.max(Duration::from_millis(1)));
             loop {
+                if *stop.borrow() {
+                    break;
+                }
                 enum Wake {
                     Stop,
                     Again,
@@ -5181,6 +5202,9 @@ impl ConsumerGroup {
                     hb_err.store(error::UNSUPPORTED_VERSION, Ordering::SeqCst);
                     continue;
                 };
+                if *stop.borrow() {
+                    break;
+                }
                 let res = c
                     .roundtrip(
                         HEARTBEAT,
@@ -5238,8 +5262,15 @@ impl ConsumerGroup {
 
 /// Stop a heartbeat task that has been signalled, then abort it if it is still running.
 async fn finish_heartbeat_task(task: Arc<tokio::task::JoinHandle<()>>, deadline: Instant) {
+    let mut yields = 0u32;
     while !task.is_finished() && Instant::now() < deadline {
-        tokio::task::yield_now().await;
+        if yields < 8 {
+            yields = yields.saturating_add(1);
+            tokio::task::yield_now().await;
+        } else {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            tokio::time::sleep(remaining.min(Duration::from_millis(1))).await;
+        }
     }
     if !task.is_finished() {
         task.abort();

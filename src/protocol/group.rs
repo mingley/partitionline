@@ -2642,7 +2642,7 @@ pub async fn decode_join_group_response_cooperative<B: Buf>(
             metadata,
         });
         walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
+        if walked == 1024 {
             walked = 0;
             tokio::task::yield_now().await;
         }

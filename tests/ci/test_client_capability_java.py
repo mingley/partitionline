@@ -241,6 +241,26 @@ class JavaControls(unittest.TestCase):
         with self.assertRaisesRegex(JAVA.FixtureError, 'exact Rust reverse'):
             JAVA.validate_rust_export(directory, 'write_txn_markers_v2', '4.1.2')
 
+    def test_download_retries_and_falls_back_to_maven_central_mirror(self):
+        attempts = []
+
+        def flaky(name, argv, **options):
+            attempts.append((name, argv))
+            if len(attempts) == 1:
+                return dict(exit_code=22, trigger=None), b'', b'HTTP 429'
+            return dict(exit_code=0, trigger=None), b'', b''
+
+        proof = JAVA.JavaFixtureProof(self.root, self.evidence, flaky, self.save)
+        proof.download(
+            'kafka-clients-4.1.2.jar',
+            'https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.1.2/kafka-clients-4.1.2.jar',
+        )
+        self.assertEqual(len(attempts), 2)
+        self.assertIn('--retry', attempts[0][1])
+        self.assertIn('--retry-all-errors', attempts[0][1])
+        self.assertTrue(attempts[0][1][-1].startswith('https://repo.maven.apache.org/maven2/'))
+        self.assertTrue(attempts[1][1][-1].startswith('https://repo1.maven.org/maven2/'))
+
     def test_renamed_reverse_case_cannot_keep_only_the_count(self):
         directory = self.fixture()
         self.export(directory, 'write_txn_markers_v2', '4.1.2')
