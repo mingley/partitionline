@@ -2,7 +2,7 @@
 
 Partitionline is an asynchronous Rust client for Apache Kafka. It provides
 producer, consumer-group, transaction and Admin APIs. The same repository
-contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/partitionline-broker/README.md)
+contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/7dad1e1a2d12dc13020b5af6dacf33913f1adaa7/partitionline-broker/README.md)
 and a [Schema Registry companion](docs/schema-companion.md).
 
 [Run a client and broker locally](#run-the-client-and-broker-locally) ·
@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -256,7 +256,7 @@ Each must deliver **at least twice the verified throughput** at the same
 latency budget and **at most half the latency** at the same load, against
 the fastest applicable peer in every workload. Both targets remain open.
 [Check the measured gaps](docs/benchmark.md#competitive-target) ·
-[Compare peers and workloads](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/performance-leadership.md#measuring-the-competitive-margin)
+[Compare peers and workloads](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/plan/performance-leadership.md#measuring-the-competitive-margin)
 
 Classic Kafka consumer groups with different topic subscriptions now
 balance across all eligible owners. A Rust and Java group that could
