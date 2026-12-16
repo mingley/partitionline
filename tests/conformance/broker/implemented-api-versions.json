@@ -5128,7 +5128,7 @@
   "segments_test_source": "partitionline-broker/tests/segments.rs",
   "segments_test_source_sha256": "1b861e89e02e05a93e6956c0a56c87e122497b4b3f1992b78bac371d303fc11e",
   "partition_source": "partitionline-broker/src/partition.rs",
-  "partition_source_sha256": "774b51a1c2a6b5d16441208f61c120b66bb266b9c77013156b0b1bc750dba208",
+  "partition_source_sha256": "b4a1485ae90301cbc8ccec82ae4ec7cca76760accff142350b05daad94e09950",
   "partition_test_source": "partitionline-broker/tests/partition.rs",
   "partition_test_source_sha256": "b8ebb79ffbb3f2d89e7e4cf47fc39f0ba30ef719a01e4638e32692ee787e62e7"
 }
