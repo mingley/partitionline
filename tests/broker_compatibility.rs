@@ -341,15 +341,18 @@ async fn run() -> partitionline::Result<()> {
     }
     expected.complete(&seen);
     manual.close().await?;
-    for (_, offset) in admin
+    // Kafka rejects repeated topic-partitions in a single ListOffsets request.
+    let bounds = admin
         .list_offsets([
             ((&input[..], 0), OffsetSpec::latest()),
+            ((&input[..], 0), OffsetSpec::earliest()),
             ((&input[..], 1), OffsetSpec::latest()),
         ])
-        .await?
-    {
-        assert_eq!(offset.offset, PER_PARTITION);
-    }
+        .await?;
+    assert_eq!(bounds.len(), 3);
+    assert_eq!(bounds[0].1.offset, PER_PARTITION);
+    assert_eq!(bounds[1].1.offset, 0);
+    assert_eq!(bounds[2].1.offset, PER_PARTITION);
     assert!(scenarios.insert("manual"));
     let mut attempts = Vec::new();
     let mut committed_offsets = BTreeMap::new();

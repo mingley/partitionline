@@ -4045,10 +4045,10 @@ async fn admin_list_offsets_earliest_and_latest() {
     assert_eq!(listed[1].1.leader_epoch, Some(0));
     assert_eq!(
         mock.list_offsets_calls(),
-        1,
-        "same-leader queries must share one ListOffsets RPC"
+        2,
+        "Kafka rejects a repeated topic-partition in the same ListOffsets request"
     );
-    assert_eq!(mock.last_list_offsets_n(), Some(2));
+    assert_eq!(mock.last_list_offsets_n(), Some(1));
     assert_eq!(mock.last_list_offsets_isolation(), Some(0));
     assert!(
         mock.last_list_offsets_timeout()
@@ -4069,6 +4069,8 @@ async fn admin_list_offsets_earliest_and_latest() {
         .await
         .unwrap();
     assert_eq!(sentinels.len(), 3);
+    assert_eq!(mock.list_offsets_calls(), 5);
+    assert!(mock.list_offsets_requests().iter().all(|r| r.1 == 1));
     assert_eq!(sentinels[0].1.offset, 0, "MAX_TIMESTAMP on one record");
     assert_eq!(
         sentinels[1].1.offset, 0,
@@ -4118,6 +4120,85 @@ async fn admin_list_offsets_earliest_and_latest() {
     assert_eq!(timed_iso.len(), 1);
     assert_eq!(mock.last_list_offsets_isolation(), Some(1));
     assert!(matches!(mock.last_list_offsets_timeout(), Some(1..=8_000)));
+    admin.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_list_offsets_batches_distinct_keys_around_repeats() {
+    let mock = common::Mock::start_two_node().await;
+    mock.set_topic_partitions("u", 2);
+    mock.set_partition_leader("u", 0, 1);
+    mock.set_partition_leader("u", 1, 1);
+    let mut admin = Admin::connect(mock.addr.clone()).await.unwrap();
+    let queries = [
+        (("t", 0), EARLIEST_TIMESTAMP),
+        (("u", 0), LATEST_TIMESTAMP),
+        (("u", 0), EARLIEST_TIMESTAMP),
+        (("t", 0), LATEST_TIMESTAMP),
+        (("u", 1), LATEST_TIMESTAMP),
+    ];
+    let listed = admin
+        .list_offsets_with_isolation_timeout(
+            queries,
+            IsolationLevel::ReadCommitted,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), queries.len());
+    for ((tp, _), ((topic, partition), _)) in listed.iter().zip(queries) {
+        assert_eq!(tp, &TopicPartition::new(topic, partition));
+    }
+
+    // Each leader can batch distinct keys, even when the repeated key comes first.
+    let mut wire = mock.list_offsets_queries().into_iter();
+    let mut sizes = Vec::new();
+    for (node, count, isolation, timeout) in mock.list_offsets_requests() {
+        assert_eq!(isolation, 1);
+        assert!(matches!(timeout, Some(1..=5_000)));
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..count {
+            let (leader, _, topic, partition, _) = wire.next().unwrap();
+            assert_eq!(leader, node);
+            assert!(seen.insert((topic, partition)));
+        }
+        sizes.push((node, count));
+    }
+    assert!(wire.next().is_none());
+    sizes.sort_unstable();
+    assert_eq!(sizes, [(1, 1), (1, 2), (2, 1), (2, 1)]);
+    admin.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_list_offsets_retries_before_advancing_a_repeated_key() {
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 2);
+    let mut admin = Admin::connect(mock.addr.clone()).await.unwrap();
+    mock.fail_list_offsets_once(error::NOT_LEADER_OR_FOLLOWER);
+    let results = admin
+        .list_offsets([
+            (("t", 0), EARLIEST_TIMESTAMP),
+            (("t", 1), LATEST_TIMESTAMP),
+            (("t", 0), LATEST_TIMESTAMP),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(results.len(), 3);
+    let sent: Vec<_> = mock
+        .list_offsets_queries()
+        .into_iter()
+        .map(|(_, _, _, partition, timestamp)| (partition, timestamp))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (0, EARLIEST_TIMESTAMP),
+            (1, LATEST_TIMESTAMP),
+            (0, EARLIEST_TIMESTAMP),
+            (0, LATEST_TIMESTAMP)
+        ]
+    );
     admin.close().await.unwrap();
 }
 

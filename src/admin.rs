@@ -10038,9 +10038,10 @@ impl Admin {
     /// [`crate::LATEST_TIERED_TIMESTAMP`] (`-5`),
     /// [`crate::OffsetSpec::earliest_pending_upload`] /
     /// [`crate::EARLIEST_PENDING_UPLOAD_TIMESTAMP`] (`-6`, requires v11), or milliseconds since
-    /// the Unix epoch. One ListOffsets
-    /// RPC per Metadata partition leader (duplicate partitions keep
-    /// separate timestamps). Distinct leaders are queried together.
+    /// the Unix epoch. Distinct partitions on a leader share a request.
+    /// Kafka rejects a repeated topic-partition in one request, so later
+    /// selectors for the same partition use subsequent requests within the
+    /// original timeout. Results follow input order. Leaders run in parallel.
     /// `NOT_LEADER_OR_FOLLOWER` refreshes
     /// Metadata and retries.
     /// [`crate::OffsetAndTimestamp::leader_epoch`] is ListOffsets v4+.
@@ -10094,7 +10095,8 @@ impl Admin {
         let isolation = isolation.as_i8();
         let mut out: Vec<Option<crate::OffsetAndTimestamp>> =
             open_result_slots(queries.len()).await;
-        let mut pending = pending_indexes(queries.len()).await;
+        let (mut pending, mut following) = list_offset_schedule(&queries).await;
+        let mut deferred = Vec::new();
         loop {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
@@ -10167,9 +10169,24 @@ impl Admin {
                     }
                 }
             }
+            // Collect each successor just once, even if its predecessor
+            // requires a metadata refresh. A new round is not a retry.
+            if !following.is_empty() {
+                for chunk in pending.chunks(topic_record_chunk()) {
+                    deferred.extend(chunk.iter().filter_map(|index| following.remove(index)));
+                    if chunk.len() == topic_record_chunk() {
+                        tokio::task::yield_now().await;
+                    }
+                }
+            }
             pending = still;
             if pending.is_empty() {
-                break;
+                if deferred.is_empty() {
+                    break;
+                }
+                pending = std::mem::take(&mut deferred);
+                attempt = 0;
+                continue;
             }
             self.wait_retry(&mut attempt, deadline).await?;
             let known_nodes = self
@@ -16772,6 +16789,30 @@ async fn own_list_offset_topics(
         }
     }
     topics
+}
+
+/// Start with one query per partition. Link each repeated partition to
+/// its next input slot so a long series of selectors needs one linear walk.
+async fn list_offset_schedule(
+    queries: &[(crate::TopicPartition, i64)],
+) -> (Vec<usize>, HashMap<usize, usize>) {
+    if queries.len() <= 1 {
+        return (pending_indexes(queries.len()).await, HashMap::new());
+    }
+    let mut first = Vec::with_capacity(queries.len());
+    let mut last = HashMap::with_capacity(queries.len());
+    let mut following = HashMap::new();
+    for (i, (tp, _)) in queries.iter().enumerate() {
+        if let Some(previous) = last.insert(tp, i) {
+            let _ = following.insert(previous, i);
+        } else {
+            first.push(i);
+        }
+        if (i + 1).is_multiple_of(topic_record_chunk()) {
+            tokio::task::yield_now().await;
+        }
+    }
+    (first, following)
 }
 
 async fn list_offset_topic_requests<'a>(
