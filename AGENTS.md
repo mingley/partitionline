@@ -8,6 +8,7 @@ asynchronous Rust Kafka client. The standalone RF1 server lives in
 | Find or verify | Entry point |
 | --- | --- |
 | Choose a client or broker task | [Current priorities](docs/plan/next-work.md), [task registry](docs/plan/tasks.json) and [task selection](docs/plan/README.md#find-ready-work) |
+| Check the 2× client and broker goal | Run `python3 -B scripts/benchmark-goal.py --json` for historical Fetch gaps. See the [measurement plan](docs/plan/performance-leadership.md#measuring-the-competitive-margin) and [rejected Fetch optimization](docs/evidence/perf/fetch-reserve-20261216/README.md). |
 | See what works with real peers | [Support matrix](docs/support.md), [feature registry](tests/conformance/features.json) and [current results](docs/STATUS.md) |
 | Check cluster discovery, negotiated APIs or KIP-848 `group.remote.assignor` | [Read-only Rust example](examples/describe_cluster.rs), [Java wire oracle and live group replay](docs/evidence/client/discovery-assignor-20261216/README.md), [broker registry](tests/conformance/broker/implemented-api-versions.json) |
 | Investigate slow Fetch requests | [4,500-record end-to-end broker comparison](docs/evidence/perf/fetch-framing-20261216/README.md), [client framing](docs/evidence/perf/fetch-framing-20261216/client/README.md), [RF1 journal reads](docs/evidence/perf/fetch-framing-20261216/broker/README.md) |

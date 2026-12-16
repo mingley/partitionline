@@ -12,6 +12,32 @@ same security, and the same warmup and payload. The rules are in the
 Suite HOLD is still on. Local tables in this file are engineering samples.
 They are not a signed “fastest client” claim. See [STATUS.md](STATUS.md).
 
+## Competitive target
+
+The client and broker each aim for **at least 2× the fastest applicable
+peer in every workload**. Require twice the verified throughput at equal
+latency budgets and half the latency or less at the same offered load.
+The fastest peer can differ by metric. The [measurement contract](benchmark-contract.md)
+still applies. The separate 69× target measures improvement over historical
+Partitionline baselines.
+
+From a source checkout, inspect the retained December Fetch results offline.
+
+```sh
+python3 -B scripts/benchmark-goal.py
+python3 -B scripts/benchmark-goal.py --json
+```
+
+A speedup of 2.0 means twice as fast. The report divides Partitionline
+throughput by peer throughput and peer latency by Partitionline latency.
+`LB` is the lowest paired 95% throughput lower bound among the measured
+peers. `first50` and `first99` measure first delivery. `scan99` covers the
+whole scan. The small samples have no matched-load tail bounds. These
+historical studies leave the formal qualification scenarios open.
+[Measurement plan](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
+[Report source](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/scripts/benchmark-goal.py) ·
+[Rejected Fetch optimization and raw measurements](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/evidence/perf/fetch-reserve-20261216/README.md)
+
 ## Reproduce the client and broker comparisons
 
 Start with the [16 December RF1 and Apache readback](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md).

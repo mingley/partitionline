@@ -1,11 +1,13 @@
 # Kafka client and broker plan
 
-The goals are a production-ready Kafka client and broker, the protocol
-behavior this repository commits to, and leading performance at the same
-Kafka settings. [tasks.json](https://github.com/mingley/partitionline/blob/380b1816502e0e26dd148d3051703406e78891df/docs/plan/tasks.json) is the queue: one card, its
-dependencies, the files it starts from, and the check that closes it.
-[TODO.md](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/TODO.md) is the short launch order. It is not a second status
-list. The [task workflow](https://github.com/mingley/partitionline/blob/380b1816502e0e26dd148d3051703406e78891df/docs/plan/README.md) says how to pick a card.
+The goal is the world's fastest fully featured, production-ready Kafka
+client and broker. Each must reach [at least 2× the fastest applicable peer](benchmark.md#competitive-target)
+in every workload with the same Kafka guarantees.
+The [task registry](https://github.com/mingley/partitionline/blob/1a83afeb35e1b9a873bff860e09415841388daa6/docs/plan/tasks.json)
+lists each task, its dependencies, starting files and acceptance checks.
+Use [the short queue](https://github.com/mingley/partitionline/blob/1a83afeb35e1b9a873bff860e09415841388daa6/TODO.md)
+and [task workflow](https://github.com/mingley/partitionline/blob/1a83afeb35e1b9a873bff860e09415841388daa6/docs/plan/README.md)
+to pick a task.
 
 The KL packages below are scope and closing gates. They are not one session
 of work. The numbers in the scorecard are proposed targets. They are not
@@ -99,7 +101,8 @@ them retrospectively merely to make a failing result green.
 | Compatibility | Zero unexplained semantic differences across the advertised negotiated API/version matrix. | Pinned Java/broker oracle, golden wire fixtures and minimized differential failures; allow legitimate wire/layout differences. |
 | Bounded resources | A declared byte/task/connection budget holds at 2x sustainable offered load. After warmup, final-hour median RSS within 10% of first steady-state hour over 24 hours. | Buffer ownership/counter evidence and RSS; allocator retention is not automatically a leak, and queue bounds alone are not a process bound. |
 | Recovery | Initial target: resume eligible work within 5 seconds after a controlled broker restoration; respect earlier caller deadlines. | At least 1,000 seeded faults per supported profile. Group timers/transaction timeouts get separate predeclared budgets, not a universal 500 ms promise. |
-| Performance leadership | At least 20% more successful records/s or 20% lower client CPU per successful record than the best relevant baseline, at equal durability/security and latency budget. | Multi-run x86_64 evidence on named hardware; p99 no worse by more than 5% at matched load, all losing cells visible. |
+| Performance milestone | At least 20% more successful records/s or 20% lower client CPU per successful record than the best relevant baseline, at equal durability/security and latency budget. | Multi-run x86_64 evidence on named hardware. Keep p99 within 5% at matched load and show all losing cells. |
+| Performance leadership | For both the client and broker, at least twice the verified throughput at the same latency budget and at most half the latency at the same load. | Paired 95% intervals must clear both targets for every applicable peer and workload. Keep the two products separate and reproduce results independently. |
 | Ergonomics and operations | Two newcomers complete a producer/consumer guide in 15 minutes after prerequisites; enabled telemetry overhead initially budgeted at 2%. | External-consumer examples, feedback, profiles, redaction/cardinality tests and a diagnosis/rollback exercise. |
 
 ## 4. Ordered implementation packages

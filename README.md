@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -251,6 +251,13 @@ those APIs. To verify a stopped broker backup before restarting it, use
 
 ## Performance
 
+Our goal is the world's fastest production-ready Kafka client and broker.
+Each must deliver **at least twice the verified throughput** at the same
+latency budget and **at most half the latency** at the same load, against
+the fastest applicable peer in every workload. Both targets remain open.
+[Check the measured gaps](docs/benchmark.md#competitive-target) ·
+[Compare peers and workloads](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/performance-leadership.md#measuring-the-competitive-margin)
+
 Classic Kafka consumer groups with different topic subscriptions now
 balance across all eligible owners. A Rust and Java group that could
 settle at six partitions versus two now reaches four each. Both clients
@@ -311,8 +318,9 @@ poll cap had higher p99 latency.
 measured **1,053,662 records/s** on RF1, **507,927** on Apache Kafka
 4.4.0 and **929,178** on preceding RF1. The same Java producer and
 librdkafka reader ran 18 histories per server on one Linux host. The
-updated RF1 result was 2.07× Apache and 11.02× the historical baseline
-of 95,632 records/s. The change against preceding RF1 was inconclusive,
+updated RF1 median was 2.07× Apache (paired 95% interval 1.46–3.21)
+and 11.02× the historical baseline of 95,632 records/s. Later scans
+reached 1.97× Apache. The change against preceding RF1 was inconclusive,
 and full-scan p99 rose from 9.88 to 13.68 ms. The 69× goal remains open.
 Apache led on several earlier 1 MiB reader workloads.
 [7 December packaged broker comparison](https://github.com/mingley/partitionline/blob/79cdab81e05ef1356e341c55b3f1cfb56f3d798f/docs/evidence/perf/rf1-release-readback-20261207/README.md) · [Fixed-reader workloads and wire versions](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
