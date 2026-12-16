@@ -890,7 +890,8 @@ Paused partitions still count against the shared budget. If the next batch
 on another partition cannot fit, `fetch` can return an empty page. Resume
 and drain the paused records to free space. The waiting batch keeps its
 original offset. Seek, unassign, and a leader change drop that partition's
-framed batches and decoded pending records.
+framed batches and decoded pending records. A seek to the current offset
+also discards the waiting batch. [See pause, wakeup and seek checks](https://github.com/mingley/partitionline/blob/c0fe274e1b6b849236033ab1829a5a4af2fdf162/docs/evidence/perf/consumer-paused-20261216/README.md#what-changed).
 
 With no pending records, a valid first batch larger than
 `max_partition_fetch_bytes` or `buffer_memory` is still accepted
