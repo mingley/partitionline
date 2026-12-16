@@ -1,0 +1,5 @@
+peer	split	published_0.2.0
+before	[0, 6, 0]	[0, 6]
+default	[0, 6, 0]	[0, 6]
+kafka	[0, 6, 0]	Error: Broker { code: 42, message: "offset-probe-0" }
+apache	[0, 6, 0]	Error: Broker { code: 42, message: "offset-probe-0" }
