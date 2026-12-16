@@ -1,0 +1,4 @@
+close-history-default-0 read_committed [0=R0, 1=R1, 5=R2] end=7
+close-history-default-0 read_uncommitted [0=R0, 1=R1, 3=RA, 5=R2] end=7
+close-history-all-0 read_committed [0=R0, 1=R1, 5=R2] end=7
+close-history-all-0 read_uncommitted [0=R0, 1=R1, 3=RA, 5=R2] end=7

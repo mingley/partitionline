@@ -35,10 +35,18 @@ def check_receipts(receipts, records, n):
         assert len({row[-2:] for row in block}) == 1
 
 
-def run(directory, rep):
+def selected_sizes(args):
+    if not args:
+        return SIZES
+    if len(args) == 1 and int(args[0]) in SIZES:
+        return (int(args[0]),)
+    raise ValueError(f"expected one of {SIZES}")
+
+
+def run(directory, rep, sizes):
     driver, servers = [(0, {1, 2}), (4, {2, 3})][rep]
     os.sched_setaffinity(0, servers)
-    matrix = [(n, PEERS[i]) for n, order in zip(SIZES, ORDERS) for i in order]
+    matrix = [(n, PEERS[i]) for n, order in zip(SIZES, ORDERS) if n in sizes for i in order]
     if rep:
         matrix.reverse()
     with broker("apache-" + str(rep)) as addr:
@@ -59,6 +67,7 @@ def run(directory, rep):
 
 if __name__ == "__main__":
     directory = Path(sys.argv[1]).resolve()
+    selected = selected_sizes(sys.argv[2:])
     digests = {}
     for name, path in [("before", directory / "before"), ("after", directory / "after"),
                        ("client jar", CLIENTS)]:
@@ -69,4 +78,4 @@ if __name__ == "__main__":
     subprocess.run(["java", "com.sun.tools.javac.Main", "-cp", CLIENTS, "-Xlint:all", "-Werror",
                     "-d", ".", HERE / "ColdProducer.java"], check=True)
     for placement in range(2):
-        run(directory, placement)
+        run(directory, placement, selected)

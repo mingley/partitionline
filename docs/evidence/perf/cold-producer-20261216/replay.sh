@@ -15,11 +15,14 @@ case ${1:-verify} in
         python3 -B "$meta/analyze.py" "$meta/cpu-1.csv.gz" "$meta/cpu-3.csv.gz" | cmp - "$meta/summary.json"
         git archive "$before" partitionline-broker/src/metadata.rs | tar -xf - -C "$work"
         (cd "$work" && gzip -dc "$meta/candidate.patch.gz" | git apply --check)
-        echo "Both summaries match and the experimental patch applies to the recorded source."
+        mkdir "$work/close"
+        tar -xzf "$scripts/close/receipts.tar.gz" -C "$work/close"
+        (cd "$work/close" && K=. python3 -B "$scripts/analyze.py" 32 | cmp - "$scripts/close/summary.json")
+        echo "All summaries match and the experimental patch applies to the recorded source."
         exit 0 ;;
-    client) K=$(cd "${K:?Set K to the Kafka 4.4.0 directory}" && pwd) ;;
+    client|close) K=$(cd "${K:?Set K to the Kafka 4.4.0 directory}" && pwd) ;;
     broker) K=. ;;
-    *) echo "Expected verify, client or broker" >&2; exit 2 ;;
+    *) echo "Expected verify, client, close or broker" >&2; exit 2 ;;
 esac
 export K CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2
 unset CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS
@@ -46,6 +49,24 @@ build_operator() {
         --manifest-path partitionline-broker/Cargo.toml --bin operator)
     cp "$src/build/release/operator" "$work/$name"
 }
+
+if [[ $1 == close ]]; then
+    build_client before 469ec5c2addaa1cf8a0ff9789b4391eb9f9f22ea
+    rev=4b9f68b4d3d83524f27a666f7177595d46130832
+    build_client after "$rev"
+    git archive "$rev" tests/common tests/init_producer_id_v6.rs tests/fixtures/init-producer-id-v6 \
+        | tar -xf - -C "$work/client-after"
+    cd "$work"
+    python3 -B "$scripts/run.py" . 32 | tee run.log
+    python3 -B "$scripts/analyze.py" 32 >summary.json
+
+    export CARGO_TARGET_DIR="$work/client-after/build" CARGO_PROFILE_TEST_DEBUG=0
+    (cd client-after && cargo test --locked --offline --test init_producer_id_v6 --no-run &&
+        cargo test --locked --offline --all-features --test init_producer_id_v6 --no-run)
+    taskset -c 1,2,3 python3 -B "$scripts/close/transactions.py" client-after after | tee history.txt
+    cmp history.txt "$scripts/close/history.txt"
+    exit 0
+fi
 
 build_client after "$after"
 build_operator operator

@@ -1,0 +1,15 @@
+before 5cfa097d230c0c39448ae8100345f07d8638c0a543dec6ebada50219f834b67a
+after 5813b7f83ee23a93d8903aae0f7e9561c8280127204ff80cdff4cc95f9fbe84d
+client jar 9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de
+cold-0-32-java write
+cold-0-32-before write
+cold-0-32-after write
+cold-0-32-java verified 2304
+cold-0-32-before verified 2304
+cold-0-32-after verified 2304
+cold-1-32-after write
+cold-1-32-before write
+cold-1-32-java write
+cold-1-32-after verified 2304
+cold-1-32-before verified 2304
+cold-1-32-java verified 2304

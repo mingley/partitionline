@@ -8,6 +8,9 @@ The [regression test](../../../../tests/mock_produce.rs) exercises a
 1,025-partition reply, then introduces a second topic. Five overlapping
 sends in two groups need one lookup per newly encountered topic.
 
+The [shutdown follow-up](close/README.md) checks cancellation and measures
+time from the last acknowledgement through close in separate 32-send runs.
+
 ## Scheduled burst results
 
 Each row shows milliseconds from the scheduled start of a fresh producer.
