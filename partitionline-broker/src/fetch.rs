@@ -901,66 +901,94 @@ pub(crate) fn process(
         out.i32(0)?;
     }
     out.count(request.topics.len())?;
-    // One topic cannot be repeated. A short list records repeats in one pass
-    // and longer lists use the name map.
+    // A Java consumer can request alpha/0, bravo/0, alpha/1 in that order.
+    // Give blocks of the same name a shared slot, without regrouping the
+    // request and changing which partition gets the remaining Fetch bytes.
     let unique_topics = kafka_offsets || request.topics.len() <= 1;
     let scan_names = !unique_topics && request.topics.len() <= 16;
-    let mut topic_copies: HashMap<&str, usize> = HashMap::new();
-    let mut repeated_names = [false; 16];
+    let mut topic_slots = HashMap::new();
+    let mut short_slots = [None; 16];
+    let mut split = false;
     let mut immediate = invalid;
     let mut live = false;
     let mut ordinal = 0;
     if scan_names {
-        for index in 0..request.topics.len() {
-            let Some(topic) = request.topics.get(index) else {
-                continue;
-            };
-            for earlier in 0..index {
-                let same = request
-                    .topics
-                    .get(earlier)
-                    .is_some_and(|prior| prior.name == topic.name);
-                if !same {
-                    continue;
-                }
-                if let Some(flag) = repeated_names.get_mut(index) {
-                    *flag = true;
-                }
-                if let Some(flag) = repeated_names.get_mut(earlier) {
-                    *flag = true;
-                }
+        for (index, topic) in request.topics.iter().enumerate() {
+            if let Some(first) = request
+                .topics
+                .iter()
+                .take(index)
+                .position(|t| t.name == topic.name)
+            {
+                short_slots[first] = Some(first);
+                short_slots[index] = Some(first);
+                split = true;
             }
         }
     } else if !unique_topics {
-        for topic in &request.topics {
-            let count = topic_copies.entry(topic.name).or_insert(0);
-            *count = count.saturating_add(1);
+        topic_slots
+            .try_reserve(request.topics.len())
+            .map_err(|_| Error::Allocation)?;
+        for (index, topic) in request.topics.iter().enumerate() {
+            topic_slots
+                .entry(topic.name)
+                .and_modify(|slot| {
+                    *slot = Some(index);
+                    split = true;
+                })
+                .or_insert(None);
+        }
+    }
+    let split_slot = |index: usize, name: &str| {
+        if !split {
+            None
+        } else if scan_names {
+            short_slots[index]
+        } else {
+            topic_slots.get(name).copied().flatten()
+        }
+    };
+    // Only split Fetch topics need a cross-block index. Hash small numeric
+    // keys once per partition, leaving ordinary requests on their inline path.
+    let mut split_keys = HashMap::new();
+    if key == 1 && split {
+        for (index, topic) in request.topics.iter().enumerate() {
+            let Some(slot) = split_slot(index, topic.name) else {
+                continue;
+            };
+            active()?;
+            split_keys
+                .try_reserve(topic.parts.len())
+                .map_err(|_| Error::Allocation)?;
+            for part in &topic.parts {
+                split_keys
+                    .entry((slot, part.index))
+                    .and_modify(|duplicate| *duplicate = true)
+                    .or_insert(false);
+            }
         }
     }
     for (topic_index, topic) in request.topics.iter().enumerate() {
         out.string(topic.name)?;
         out.count(topic.parts.len())?;
-        let sole_topic = unique_topics
-            || if scan_names {
-                !repeated_names.get(topic_index).copied().unwrap_or(true)
-            } else {
-                topic_copies.get(topic.name).copied() == Some(1)
-            };
-        // A repeated or invalid topic is rejected before the catalog. Every
-        // partition of a live topic shares that one lookup.
+        let slot = split_slot(topic_index, topic.name);
+        // Legacy ListOffsets rejects repeated names. Kafka mode already
+        // folded its fragments before sizing the response.
+        let sole_topic = key == 1 || slot.is_none();
         let named = if invalid || !sole_topic {
             None
         } else {
             catalog.by_name(topic.name)
         };
-        let short_parts = key != 2 && topic.parts.len() <= 16;
+        let local_parts = key == 1 && slot.is_none();
+        let short_parts = local_parts && topic.parts.len() <= 16;
         let increasing = short_parts && parts_increase(&topic.parts);
         let repeated_flags = if short_parts && !increasing {
             short_repeated_partitions(&topic.parts)
         } else {
             [false; 16]
         };
-        let repeated_partitions = if key == 2 || short_parts {
+        let repeated_partitions = if !local_parts || short_parts {
             HashSet::new()
         } else {
             repeated_partition_indexes(&topic.parts)
@@ -971,6 +999,8 @@ pub(crate) fn process(
                 duplicates
                     .as_ref()
                     .is_some_and(|keys| keys.contains(&(topic_index, part.index)))
+            } else if let Some(slot) = slot {
+                split_keys.get(&(slot, part.index)) == Some(&true)
             } else if increasing {
                 false
             } else if short_parts {

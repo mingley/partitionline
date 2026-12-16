@@ -167,23 +167,58 @@ fn fetch_request(
     max: i32,
     parts: &[(i32, i32)],
 ) -> Vec<u8> {
+    fetch_blocks(version, offset, wait, min, max, &[("alpha", parts)])
+}
+fn fetch_blocks(
+    version: i16,
+    offset: i64,
+    wait: i32,
+    min: i32,
+    max: i32,
+    topics: &[(&str, &[(i32, i32)])],
+) -> Vec<u8> {
     let mut b = header(1, version);
     for x in [-1, wait, min, max] {
         b.extend_from_slice(&x.to_be_bytes());
     }
     b.push(0);
-    b.extend_from_slice(&1i32.to_be_bytes());
-    string(&mut b, "alpha");
-    b.extend_from_slice(&(parts.len() as i32).to_be_bytes());
-    for &(index, limit) in parts {
-        b.extend_from_slice(&index.to_be_bytes());
-        b.extend_from_slice(&offset.to_be_bytes());
-        if version >= 5 {
-            b.extend_from_slice(&0i64.to_be_bytes());
+    b.extend_from_slice(&(topics.len() as i32).to_be_bytes());
+    for &(name, parts) in topics {
+        string(&mut b, name);
+        b.extend_from_slice(&(parts.len() as i32).to_be_bytes());
+        for &(index, limit) in parts {
+            b.extend_from_slice(&index.to_be_bytes());
+            b.extend_from_slice(&offset.to_be_bytes());
+            if version >= 5 {
+                b.extend_from_slice(&0i64.to_be_bytes());
+            }
+            b.extend_from_slice(&limit.to_be_bytes());
         }
-        b.extend_from_slice(&limit.to_be_bytes());
     }
     b
+}
+fn fetch_rows(response: &[u8], version: i16) -> Vec<(&str, i32, i16, &[u8])> {
+    let mut rows = Vec::new();
+    let mut pos = 12;
+    let topics = i32::from_be_bytes(response[8..12].try_into().unwrap());
+    for _ in 0..topics {
+        let len = u16::from_be_bytes(response[pos..pos + 2].try_into().unwrap()) as usize;
+        pos += 2;
+        let name = std::str::from_utf8(&response[pos..pos + len]).unwrap();
+        pos += len;
+        let parts = i32::from_be_bytes(response[pos..pos + 4].try_into().unwrap());
+        pos += 4;
+        for _ in 0..parts {
+            let index = i32::from_be_bytes(response[pos..pos + 4].try_into().unwrap());
+            let error = i16::from_be_bytes(response[pos + 4..pos + 6].try_into().unwrap());
+            pos += if version >= 5 { 38 } else { 30 };
+            let size = u32::from_be_bytes(response[pos - 4..pos].try_into().unwrap()) as usize;
+            rows.push((name, index, error, &response[pos..pos + size]));
+            pos += size;
+        }
+    }
+    assert_eq!(pos, response.len());
+    rows
 }
 fn metadata_request() -> Vec<u8> {
     let mut b = header(3, 1);
@@ -771,6 +806,133 @@ async fn waiting_read_does_not_block_append_and_delete_wakes() -> Result<(), Box
         .await??
         .unwrap();
     assert_eq!(fetch_error(&response), 3);
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn split_fetch_preserves_byte_priority_and_rejects_only_repeated_keys(
+) -> Result<(), Box<dyn StdError>> {
+    let root = scratch("split-fetch");
+    seed(root.clone(), true, false).await?;
+    let router = open(&root, common(), fetch::Limits::default()).await?;
+    let mut bravo = create();
+    bravo[16..21].copy_from_slice(b"bravo");
+    router.respond(bravo).await?;
+    let mut batch =
+        tokio::task::spawn_blocking(|| read(&base().join("4.3.1/log-batch-0.bin"))).await??;
+    let mut append = produce(&batch, 0);
+    append[24..29].copy_from_slice(b"bravo");
+    router.respond(append).await?;
+    batch[12..16].copy_from_slice(&0i32.to_be_bytes());
+    let empty: &[u8] = &[];
+    for version in 4..=6 {
+        // Only the first nonempty batch fits. Grouping alpha/0 with the
+        // empty alpha/1 would incorrectly give it priority over bravo/0.
+        let input = fetch_blocks(
+            version,
+            0,
+            0,
+            0,
+            1,
+            &[
+                ("alpha", &[(1, 10000)]),
+                ("bravo", &[(0, 10000)]),
+                ("alpha", &[(0, 10000)]),
+            ],
+        );
+        let reply = router.respond(input).await?;
+        assert_eq!(
+            fetch_rows(&reply, version),
+            [
+                ("alpha", 1, 0, empty),
+                ("bravo", 0, 0, batch.as_slice()),
+                ("alpha", 0, 0, empty),
+            ]
+        );
+        let input = fetch_blocks(
+            version,
+            0,
+            0,
+            0,
+            10000,
+            &[
+                ("alpha", &[(0, 10000), (1, 10000)]),
+                ("bravo", &[(0, 10000)]),
+                ("alpha", &[(0, 1)]),
+            ],
+        );
+        let reply = router.respond(input).await?;
+        assert_eq!(
+            fetch_rows(&reply, version),
+            [
+                ("alpha", 0, 42, empty),
+                ("alpha", 1, 0, empty),
+                ("bravo", 0, 0, batch.as_slice()),
+                ("alpha", 0, 42, empty),
+            ]
+        );
+    }
+    // Exercise the map used beyond the short topic-name scan.
+    let keys: Vec<_> = (0..17).chain([0]).map(|index| [(index, 1)]).collect();
+    let blocks: Vec<_> = keys.iter().map(|key| ("alpha", key.as_slice())).collect();
+    let reply = router.respond(fetch_blocks(6, 0, 0, 0, 1, &blocks)).await?;
+    let rows = fetch_rows(&reply, 6);
+    assert_eq!(rows.len(), keys.len());
+    for (row, key) in rows.iter().zip(keys) {
+        let index = key[0].0;
+        let error = match index {
+            0 => 42,
+            1 => 0,
+            _ => 3,
+        };
+        assert_eq!(*row, ("alpha", index, error, empty));
+    }
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn split_fetch_waits_for_live_data_and_freezes_initial_misses(
+) -> Result<(), Box<dyn StdError>> {
+    let root = scratch("split-wait");
+    seed(root.clone(), false, false).await?;
+    let router = open(&root, common(), fetch::Limits::default()).await?;
+    let input = fetch_blocks(
+        6,
+        0,
+        30000,
+        1,
+        10000,
+        &[
+            ("alpha", &[(2, 10000)]),
+            ("bravo", &[(0, 10000)]),
+            ("alpha", &[(1, 10000)]),
+        ],
+    );
+    let mut waiter = Box::pin(router.respond(input));
+    poll_pending(waiter.as_mut()).await?;
+    barrier(&router).await?;
+    poll_pending(waiter.as_mut()).await?;
+    let mut bravo = create();
+    bravo[16..21].copy_from_slice(b"bravo");
+    router.respond(bravo).await?;
+    let mut batch =
+        tokio::task::spawn_blocking(|| read(&base().join("4.3.1/log-batch-0.bin"))).await??;
+    router.respond(produce(&batch, 1)).await?;
+    let reply = tokio::time::timeout(Duration::from_secs(2), waiter).await??;
+    batch[12..16].copy_from_slice(&0i32.to_be_bytes());
+    let empty: &[u8] = &[];
+    assert_eq!(
+        fetch_rows(&reply, 6),
+        [
+            ("alpha", 2, 3, empty),
+            ("bravo", 0, 3, empty),
+            ("alpha", 1, 0, batch.as_slice()),
+        ]
+    );
     router.shutdown().await?;
     clean(root).await?;
     Ok(())
