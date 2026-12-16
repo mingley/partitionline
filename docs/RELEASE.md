@@ -1,11 +1,18 @@
 # Releases
 
-**0.2.2 remains on hold.** Apache Kafka 4.1.2 passed on `be29160d`.
-The three-node broker test lost leadership before its first write. Require
-the updated broker checks, native Windows and macOS checks, including the
-80 ms Admin budget, and downstream packages on the exact release revision.
-Confirm registry authorization before publishing.
-[Current release gates](STATUS.md#release-gates) · [Root CI](https://github.com/mingley/partitionline/actions/runs/48870543516)
+**0.2.2 remains on hold.** The client changes include KIP-848 assignor
+selection, cold coordinator retries, cancelled handshake cleanup and Fetch
+framing. [Release notes](../CHANGELOG.md#022---unreleased) ·
+[Current release gates](STATUS.md#release-gates)
+
+At `9c5262d0` the [client run](https://github.com/mingley/partitionline/actions/runs/49325683674)
+reported a macOS SASL socket failure and an HTTP 429 fetching a Java zstd
+prerequisite on Linux. The [broker run](https://github.com/mingley/partitionline/actions/runs/49325683762/job/151780748220)
+timed out during five-peer observer admission. Recheck native Windows and
+macOS, the unchanged 80 ms budgets, Java interoperability, observer recovery,
+Cargo Deny and downstream packages on the exact candidate. Confirm registry
+authorization before any publication. The experimental server is a separate
+unpublished package.
 
 The sticky assignment change passed live mixed-group and planned coordinator elections on Kafka 4.4.0.
 The local no-default suite exceeded the producer acknowledgement responsiveness

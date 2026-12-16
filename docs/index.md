@@ -4,12 +4,14 @@ Partitionline is a Rust client for Apache Kafka. This repository also contains
 an experimental Kafka server and a Schema Registry companion. Start with
 the [working local example](../README.md#run-the-client-and-broker-locally),
 the [client and broker support matrix](support.md) or the
-[current work plan](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md).
+[current work plan](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/docs/plan/next-work.md).
 
 ## Use the Rust Kafka client
 
 | I want to | Start here |
 | --- | --- |
+| Discover a broker without writing a topic | [Read-only cluster discovery](guide.md#admin) and [RF1 API versions](support.md#what-the-standalone-broker-accepts) |
+| Choose a server-side assignor with Kafka 4.x | [KIP-848 Rust and CLI options](guide.md#consumer-groups) |
 | Produce, fetch or join a consumer group | [Examples](../README.md#produce) and [published API reference](https://docs.rs/partitionline) |
 | Inspect committed group offsets and benchmark a lag monitor | [Public Admin methods, measured throughput and latency](https://github.com/mingley/partitionline/blob/221ccabd7cb122c2fc4ae36a560528a77d908e37/docs/evidence/perf/admin-live-coordinator-20261204/README.md) |
 | Benchmark a Kafka Admin lag monitor after SASL or TLS reconnect | [Authenticated offset listing, TCP connections, p99 and raw attempts](https://github.com/mingley/partitionline/blob/85d1dd0c8343b47b6d527677f8b13f0457154ec3/docs/evidence/perf/admin-sasl-renewal-20261204/README.md) |
@@ -33,7 +35,7 @@ movement and the independent RF1 readback target.
 | --- | --- |
 | Start the single-node server and verify an acknowledged record | [Run the client and broker locally](../README.md#run-the-client-and-broker-locally) |
 | Increase RF1 partition capacity or diagnose Kafka storage error 56 | [Store count, index limits, file descriptors and restart options](broker-operations.md#capacity) |
-| Verify a stopped RF1 backup, detect missing journals or roll back an upgrade | [Snapshot checksum and recovery](broker-operations.md#back-up-and-verify-a-stopped-kafka-server) and [broker crate README](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/partitionline-broker/README.md) |
+| Verify a stopped RF1 backup, detect missing journals or roll back an upgrade | [Snapshot checksum and recovery](broker-operations.md#back-up-and-verify-a-stopped-kafka-server) and [broker crate README](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/partitionline-broker/README.md) |
 | Check a Kafka API before choosing a deployment | [Client, Apache and RF1 wire matrix](support.md#what-the-standalone-broker-accepts), [wire versions](wire-versions.md) and [capability gaps](gaps.md) |
 | Use Avro, JSON Schema or Protobuf | [Schema Registry companion](schema-companion.md) |
 
@@ -45,7 +47,7 @@ acceptance criteria. `tests/conformance/features.json` records behavior by
 feature. Follow an evidence link for the source, version, peer and test
 profile behind a result. Readers using a published crate can find newer work
 through `AGENTS.md` on the [repository's default branch](https://github.com/mingley/partitionline).
-[Work plan](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
+[Work plan](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/docs/plan/next-work.md) · [Task registry](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/plan/tasks.json) · [Feature registry](../tests/conformance/features.json)
 
 - **Current results and open production gates.** [Status](STATUS.md) and [roadmap](ROADMAP.md)
 - **Compare Kafka performance.** Find Rust 0.2.2, Java and librdkafka consumer throughput on Apache and RF1, repeated scan tails, verified RF1 readback, group-offset Admin calls and acknowledged producer comparisons. [Client and broker benchmarks](benchmark.md#reproduce-the-client-and-broker-comparisons) · [Measurement rules](benchmark-contract.md)

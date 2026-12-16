@@ -2,7 +2,7 @@
 
 Partitionline is an asynchronous Rust client for Apache Kafka. It provides
 producer, consumer-group, transaction and Admin APIs. The same repository
-contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/partitionline-broker/README.md)
+contains an experimental [Kafka broker/server](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/partitionline-broker/README.md)
 and a [Schema Registry companion](docs/schema-companion.md).
 
 [Run a client and broker locally](#run-the-client-and-broker-locally) ·
@@ -29,7 +29,7 @@ partitionline = { path = "../partitionline" }
 ```
 
 The [support matrix](docs/support.md) lists the Kafka APIs and behavior tested
-with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/7cff622cf0880d6f31ee01dd55c339b818cf41af/docs/plan/next-work.md) tracks
+with real clients and servers. The [roadmap](https://github.com/mingley/partitionline/blob/f0a5d4272296e061190c133a24ac14ff71b3d06b/docs/plan/next-work.md) tracks
 production readiness and performance for both the client and broker.
 
 Build with the latest stable Rust. The crate requires Rust 1.99 or newer,
@@ -99,7 +99,8 @@ group.leave().await?;
 ```
 
 Classic range, sticky, cooperative-sticky (KIP-429), KIP-848
-(`join_consumer`), and KIP-932 share groups (`ShareGroup::join` / `poll` /
+(`join_consumer` or [`join_consumer_with_assignor`](docs/guide.md#consumer-groups)),
+and KIP-932 share groups (`ShareGroup::join` / `poll` /
 `accept` / `release` / `reject`). `auto_offset_reset` is used when the group
 has no committed offset (`Earliest` by default, unlike Java's `latest`).
 
@@ -217,16 +218,20 @@ cargo run --locked --manifest-path partitionline-broker/Cargo.toml --bin operato
   --advertise-host 127.0.0.1 --cluster local --broker-id 0
 ```
 
-After the `ready` line, run these from the checkout in another terminal:
+Once the server prints `ready`, open another terminal in the checkout.
 
 ```sh
+cargo run --locked --example describe_cluster
 cargo run --locked --example admin
 cargo run --locked --example roundtrip
 ```
 
-The first command creates the one-partition topic `partitionline`. The second
-produces a record and fetches its value by the acknowledged offset. A fresh
-topic prints `ok partitionline-0@0 bytes=14`. Stop the listener with Ctrl-C.
+`describe_cluster` is read-only. Expect `cluster=local controller=0 brokers=1`
+and `broker=0 host=127.0.0.1 port=9092`. Check this advertised address if
+bootstrap works but later requests fail. `admin` creates the one-partition
+topic `partitionline`. `roundtrip` produces a record and fetches its value
+by the acknowledged offset. A fresh topic prints `ok partitionline-0@0 bytes=14`.
+Stop the listener with Ctrl-C.
 
 The broker defaults to 64 partition journals. To write to 128 partitions on
 a fresh directory, add `--max-stores 128` to the server command and keep it on
@@ -239,8 +244,9 @@ those APIs. To verify a stopped broker backup before restarting it, use
 
 ## Examples
 
-`produce`, `consume`, `group`, `txn`, `admin`, `sasl`, `oauth`, `tls`, `eos`,
-`offsets`, `share`, `wakeup`, `pause`, `metrics`, `cooperative`, `intercept`,
+`produce`, `consume`, `group`, `kip848`, `txn`, `admin`, `describe_cluster`,
+`sasl`, `oauth`, `tls`, `eos`, `offsets`, `share`, `wakeup`, `pause`, `metrics`,
+`cooperative`, `intercept`,
 `consume_intercept`.
 
 ## Performance
@@ -296,13 +302,20 @@ Rust’s median first delivery fell from 16.82 to 3.01 ms. Java took
 batches at both isolation levels and on both servers.
 [Consumer throughput, first delivery, p99 and raw data](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) · [Real transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) · [32-partition reads and pause/resume](https://github.com/mingley/partitionline/blob/bd258491e92cf4bd3304369e8ec9d4cb0dabfb0a/docs/evidence/perf/consumer-drain-20261204/README.md)
 
-**Compare Kafka brokers.** On the original Java-written, Python-verified
-4,500-record scan, the packaged RF1 operator reached **1,265,277 records/s**
-and Apache Kafka 4.4.0 reached **655,849**. Each served 18 histories across
-three starts on one Linux host. A second process of the same RF1 binary reached
-1,237,146. RF1 reached 13.23× its original rate of 95,632 records/s. The 69×
-goal requires another 5.22×. Apache led on several 1 MiB reader workloads.
-[Packaged broker throughput, tail latency and raw scans](https://github.com/mingley/partitionline/blob/79cdab81e05ef1356e341c55b3f1cfb56f3d798f/docs/evidence/perf/rf1-release-readback-20261207/README.md) · [Fixed-reader workloads and wire versions](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
+A [Rust-only Fetch v12 probe](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/client/README.md)
+found 1.08–1.12× faster median scans on one-record batches. Results for
+64-record batches were inconclusive. Uncommitted reads at a 256-record
+poll cap had higher p99 latency.
+
+**Compare Kafka brokers.** On 16 December the [4,500-record scan](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md)
+measured **1,053,662 records/s** on RF1, **507,927** on Apache Kafka
+4.4.0 and **929,178** on preceding RF1. The same Java producer and
+librdkafka reader ran 18 histories per server on one Linux host. The
+updated RF1 result was 2.07× Apache and 11.02× the historical baseline
+of 95,632 records/s. The change against preceding RF1 was inconclusive,
+and full-scan p99 rose from 9.88 to 13.68 ms. The 69× goal remains open.
+Apache led on several earlier 1 MiB reader workloads.
+[7 December packaged broker comparison](https://github.com/mingley/partitionline/blob/79cdab81e05ef1356e341c55b3f1cfb56f3d798f/docs/evidence/perf/rf1-release-readback-20261207/README.md) · [Fixed-reader workloads and wire versions](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
 
 On a stopped 311,296-record store, time from RF1 launch to the first verified
 Fetch fell from 104.65 to 28.95 ms. With warm Java and C consumers, RF1 led

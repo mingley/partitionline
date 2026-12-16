@@ -26,6 +26,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Added
 
+- The experimental RF1 server supports Kafka DescribeCluster v0–2.
+  Check the cluster ID, controller and advertised broker with the new
+  [read-only example](examples/describe_cluster.rs). The RF1 listener still
+  has no separate controller endpoint, group coordinator or transactions.
 - The experimental RF1 server accepts `--max-stores` and
   `--max-index-entries` to size partition storage within the existing disk
   and index limits. Defaults remain unchanged. The offline checksum command
@@ -37,6 +41,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   registration.
 
 ### Performance
+
+- RF1 reads check single-batch journal entries directly and retain the
+  existing payload checksum and record-count checks. Raft catch-up now
+  checks both the wire and in-memory limits before copying records.
+  [Fetch measurements and limits](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md)
 
 - Classic group joins now yield while building their subscription indexes and
   writing large partition arrays. In a two-million-partition release build,
@@ -84,7 +93,19 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [0.2.2] - Unreleased
 
+### Added
+
+- `ConsumerGroup::join_consumer_with_assignor` selects a server-side
+  assignor for KIP-848 groups on joins and rejoins. The verifiable
+  consumer accepts `--group-remote-assignor` and `group.remote.assignor`.
+  [Rust and CLI guidance](docs/guide.md#consumer-groups)
+
 ### Fixed
+
+- Initial KIP-848 joins retry transient coordinator errors 14–16 within
+  the original deadline, preserving the member identity and assignor.
+- Failed or cancelled consumer handshakes request immediate socket
+  retirement, even if the async runtime stops polling the idle watcher.
 
 - Producer retries that start a new batch now count time since the original
   enqueue toward `linger`. A retriable error after a full linger could
@@ -98,6 +119,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Performance
 
+- Consumer Fetch reuses checked batch headers. On a loopback Fetch v12
+  fixture, median verified scans improved 1.08–1.12× with one record per
+  batch. Larger batches showed no clear scan gain and p99 varied.
+  [Workloads and tail measurements](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/client/README.md)
 - Capped single-partition consumers validate eligible contiguous multi-record
   Fetch pages before first delivery and construct records in smaller windows.
   On a committed RF1 scan with 64 records per batch and 8,192 per poll, first

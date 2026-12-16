@@ -1,6 +1,6 @@
 # Status
 
-Updated 11 December 2026. The published client is
+Updated 16 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
 The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
 [Patch notes and registry status](RELEASE.md) The broker and Schema
@@ -8,6 +8,11 @@ Registry companion are unpublished. The standalone broker serves a plaintext,
 single-node profile.
 
 ## Client
+
+- Kafka 4.4.0 confirmed explicit `range` and `uniform`, broker default,
+  property-file selection and a CLI override. The client retries transient
+  coordinator errors during its initial KIP-848 join within the original
+  deadline. [Live checks and scope](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/client/discovery-assignor-20261216/README.md) · [Try it](guide.md#consumer-groups)
 
 - At `955f695f`, the Rust client and Apache Kafka 4.4.0's Java assignor
   agreed on the 4/4 split in all 16 restricted-subscription replays.
@@ -143,6 +148,19 @@ single-node profile.
 
 ## Broker
 
+- On 16 December the [original RF1 readback](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md)
+  measured 1,053,662 verified records/s versus 507,927 for Kafka 4.4.0.
+  The interval against earlier Rust included a tie. First-scan latency and
+  aggregate p99 regressed on this host. The 69× goal remains open.
+
+- The ordinary RF1 listener now answers DescribeCluster v0–2. Rust and
+  four Java versions exercised v2. The [support matrix](support.md#what-the-standalone-broker-accepts)
+  lists all eight advertised keys and the coordinator and authentication gaps.
+- Raft catch-up checks the wire limit before copying an entry. In the
+  two-record regression, a draining backlog retained four vector slots
+  throughout, down from a peak of 16. This measures memory retained by a
+  single request. It gives no replication throughput or durability guarantee.
+
 - At `68eb0310`, RF1 read each of six stopped histories in nine physical
   journal reads per short Fetch, down from 18. On the original verified
   readback clock it reached 1,125,069 records/s over 18 histories. The
@@ -187,7 +205,7 @@ single-node profile.
   server acknowledged a different value at a previously used offset.
   Startup now refuses this layout and also refuses partition files without
   a catalog. A process-level test restores the stopped copy, fetches the
-  original record and appends at the next offset. The public listener's seven
+  original record and appends at the next offset. The public listener's
   advertised APIs and the current Apache baseline are in the [support matrix](support.md#what-the-standalone-broker-accepts).
   [Recovery change](https://github.com/mingley/partitionline/commit/dbe876365c21185a846216787dcb663f58998e42)
 - At `e63b8829`, locked default and all-feature installations from the broker
@@ -236,7 +254,7 @@ isolated. [Combined trial](https://github.com/mingley/partitionline/actions/runs
 
 ## Validation
 
-On the preceding main commit, `bbc087a0`, 26 client CI jobs passed, including
+On the earlier main commit, `bbc087a0`, 26 client CI jobs passed, including
 the three pinned Apache profiles, package, rehearsal, macOS, resource soak
 and the codec instruction gate. Native Windows failed during the interval
 auto-commit case. The optional conformance-live job was skipped. The earlier
@@ -291,6 +309,24 @@ sibling timer. The release regression now keeps the returned queue alive.
 [Client scheduling measurements and reproduction](https://github.com/mingley/partitionline/blob/5ef98543e66c9f8aa405c84630cfb6b385f97c4c/docs/evidence/client/producer-queue-split-20261203/README.md)
 
 ## Release gates
+
+**Client 0.2.2 is on hold.** On `9c5262d0` the [client run](https://github.com/mingley/partitionline/actions/runs/49325683674)
+failed a macOS SASL socket assertion and a Linux dependency fetch for the
+Java zstd tests. A separate [broker run](https://github.com/mingley/partitionline/actions/runs/49325683762/job/151780748220)
+timed out during observer addition. A local five-peer run also returned
+`NotLeader` before the first observer fixture write. Waiting for a common
+committed startup barrier on the initial voters made that single-CPU
+replay pass. The test now verifies the term, index and full voter set
+after admission. Neither change alters election behavior.
+
+On Linux the initial client run under concurrent builds exceeded the
+80 ms limit in SCRAM decode, reassignment flattening and partition-info
+copying. The overlapping integration run missed parallel leader dialing
+and Fetch throttling assertions. Each case passed three focused replays.
+An all-feature broker repeat also recorded 90.5 ms against 80 ms in
+the transport handler deadline test. Keep the budgets intact and rerun
+the full candidate on native hosts.
+[Release checks](RELEASE.md)
 
 On `be29160d` the [Apache Kafka 4.1.2 check](https://github.com/mingley/partitionline/actions/runs/48870543516/job/150285517148)
 passed. In the [all-feature broker run](https://github.com/mingley/partitionline/actions/runs/48870543004/job/150285513749),
