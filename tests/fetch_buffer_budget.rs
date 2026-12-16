@@ -1060,13 +1060,20 @@ async fn retained_short_batch_counts_paused_records_against_the_buffer_budget() 
     consumer.pause([("t", 0)]);
     // The retained batch fits by itself, but the paused queue still owns 512 bytes.
     // Its presence rules out the oversized first-batch exception.
-    let page = consumer.fetch().await.unwrap();
-    assert_eq!(consumer.buffered_bytes(), 512);
-    assert!(page.is_empty());
-    assert_eq!(consumer.position("t", 0).unwrap(), 256);
-    assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 768);
-    assert_eq!(consumer.position("t", 1).unwrap(), 0);
-    assert_eq!(consumer.fetch_cursor("t", 1).unwrap(), 0);
+    for _ in 0..2 {
+        let page = consumer.fetch().await.unwrap();
+        assert_eq!(consumer.buffered_bytes(), 512);
+        assert!(page.is_empty());
+        assert_eq!(consumer.position("t", 0).unwrap(), 256);
+        assert_eq!(consumer.fetch_cursor("t", 0).unwrap(), 768);
+        assert_eq!(consumer.position("t", 1).unwrap(), 0);
+        assert_eq!(consumer.fetch_cursor("t", 1).unwrap(), 0);
+    }
+    consumer.wakeup();
+    assert!(matches!(
+        consumer.fetch().await,
+        Err(partitionline::Error::Wakeup)
+    ));
 
     consumer.resume([("t", 0)]);
     check_page(&mut consumer, 0, 256).await;
@@ -1079,6 +1086,74 @@ async fn retained_short_batch_counts_paused_records_against_the_buffer_budget() 
     check_page(&mut consumer, 1, 512).await;
     assert_eq!(consumer.buffered_bytes(), 0);
     assert_eq!(broker.attempt_count(), 1);
+    consumer.close().await.unwrap();
+    broker.shutdown().await;
+}
+
+#[tokio::test]
+async fn blocked_replay_honors_wakeup_and_same_offset_seek() {
+    // Leave 1,024 paused runs so the pending scan yields during fetch.
+    const LAST: i32 = 1_025;
+    let mut broker = fetch_fixture::FixtureBroker::start_with_handler(
+        "t",
+        usize::try_from(LAST + 1).unwrap(),
+        |_, attempt| {
+            let part = |partition, size| {
+                let mut part = FetchedPartition::partition_response(partition, 0);
+                part.high_watermark = 3;
+                part.last_stable_offset = 3;
+                part.records = vec![build_batch_with_record_sizes(0, size, 1)];
+                part
+            };
+            let partitions = match attempt {
+                0 => (0..LAST)
+                    .map(|p| part(p, 1))
+                    .chain([part(LAST, 3)])
+                    .collect(),
+                1 => vec![part(LAST, 1)],
+                _ => panic!("unexpected Fetch"),
+            };
+            vec![FetchedTopic {
+                topic: "t".into(),
+                topic_id: [0; 16],
+                partitions,
+            }]
+        },
+    )
+    .await;
+    let config = broker
+        .config()
+        .isolation(partitionline::IsolationLevel::ReadCommitted)
+        .max_poll_records(1)
+        .buffer_memory(1_025);
+    let mut consumer = Consumer::new(config).await.unwrap();
+    consumer
+        .assign_many((0..=LAST).map(|p| (("t", p), 0)))
+        .await
+        .unwrap();
+    assert_eq!(consumer.fetch().await.unwrap()[0].partition, 0);
+    consumer.pause((0..LAST).map(|p| ("t", p)));
+    assert_eq!(consumer.buffered_bytes(), 1_024);
+    let handle = consumer.wakeup_handle();
+    {
+        let mut poll = std::pin::pin!(consumer.fetch());
+        tokio::select! {
+            biased;
+            result = &mut poll => panic!("expected the paused scan to yield: {result:?}"),
+            () = std::future::ready(()) => handle.wakeup(),
+        }
+        assert!(matches!(poll.await, Err(partitionline::Error::Wakeup)));
+    }
+    assert!(consumer.fetch().await.unwrap().is_empty());
+    assert_eq!(broker.attempt_count(), 1);
+    // The original three-byte batch no longer describes the new Fetch.
+    consumer.seek("t", LAST, 0).unwrap();
+    let page = consumer.fetch().await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!((page[0].partition, page[0].offset), (LAST, 0));
+    assert_eq!(consumer.position("t", 1).unwrap(), 0);
+    assert_eq!(consumer.buffered_bytes(), 1_024);
+    assert_eq!(broker.attempt_count(), 2);
     consumer.close().await.unwrap();
     broker.shutdown().await;
 }

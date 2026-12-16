@@ -2212,10 +2212,17 @@ struct PollWindow {
     next_offset: i64,
 }
 
-struct HeldFetch {
+enum HeldReplay {
+    Whole,
     // Only a fully checked, contiguous single-partition response can be
     // replayed in windows. Its next offset protects a cancelled replay.
-    poll_window: Option<PollWindow>,
+    Window(PollWindow),
+    // Payload charged by the decoder for the first checked batch at this cursor.
+    Waiting { cursor: i64, bytes: usize },
+}
+
+struct HeldFetch {
+    replay: HeldReplay,
     log_start_offset: i64,
     high_watermark: i64,
     last_stable_offset: i64,
@@ -7367,6 +7374,14 @@ impl Consumer {
         if self.cfg.buffer_memory > 0 && self.buffered_bytes >= self.cfg.buffer_memory {
             return Ok(Vec::new());
         }
+        if !self.pending.is_empty() && self.retained_batch_blocked() {
+            // The pending scan can yield. Preserve the wakeup check that
+            // fetch_assigned_loop would make before detaching held batches.
+            if self.woken() {
+                return Err(Error::Wakeup);
+            }
+            return Ok(Vec::new());
+        }
         let started = Instant::now();
         let deadline = started + self.cfg.request_timeout;
         let poll_deadline =
@@ -8915,7 +8930,7 @@ impl Consumer {
                         }
                     }
                     if part.error_code == 0 {
-                        self.retain_held(&name, part, part_batches);
+                        self.retain_held(&name, part, part_batches, HeldReplay::Whole);
                     }
                 }
                 self.add_fetch_totals(&name, topic_records, topic_bytes);
@@ -8951,7 +8966,7 @@ impl Consumer {
                 }
                 if *budget_reached {
                     if part.error_code == 0 {
-                        self.retain_held(&name, part, part_batches);
+                        self.retain_held(&name, part, part_batches, HeldReplay::Whole);
                     }
                     continue;
                 }
@@ -9177,7 +9192,12 @@ impl Consumer {
                         && !is_control
                         && self.buffered_bytes.saturating_add(*out_bytes) > budget
                     {
-                        self.retain_held(&name, part, std::iter::once(encoded).chain(encoded_iter));
+                        self.retain_held(
+                            &name,
+                            part,
+                            std::iter::once(encoded).chain(encoded_iter),
+                            HeldReplay::Whole,
+                        );
                         *budget_reached = true;
                         break;
                     }
@@ -9298,6 +9318,10 @@ impl Consumer {
                                     &name,
                                     part,
                                     std::iter::once(encoded).chain(encoded_iter),
+                                    HeldReplay::Waiting {
+                                        cursor: req_offset,
+                                        bytes: added,
+                                    },
                                 );
                                 *budget_reached = true;
                                 break;
@@ -9351,6 +9375,10 @@ impl Consumer {
                                 &name,
                                 part,
                                 std::iter::once(encoded).chain(encoded_iter),
+                                HeldReplay::Waiting {
+                                    cursor: req_offset,
+                                    bytes: batch_bytes,
+                                },
                             );
                             *budget_reached = true;
                             break;
@@ -11278,6 +11306,29 @@ impl Consumer {
         }
     }
 
+    // After draining ready records, only paused ones can hold the budget.
+    // Skip a repeat decode only when there is no other retained queue to visit.
+    fn retained_batch_blocked(&self) -> bool {
+        if self.retained.topics.len() != 1 || self.cursor_index.is_none() {
+            return false;
+        }
+        let Some((topic, parts)) = self.retained.topics.iter().next() else {
+            return false;
+        };
+        if parts.len() != 1 {
+            return false;
+        }
+        let Some((&partition, held)) = parts.iter().next() else {
+            return false;
+        };
+        let HeldReplay::Waiting { cursor, bytes } = held.replay else {
+            return false;
+        };
+        self.buffered_bytes.saturating_add(bytes) > self.cfg.buffer_memory
+            && !self.paused.contains(topic, partition)
+            && self.assigned_offset(topic, partition) == Some(cursor)
+    }
+
     /// Keep framed batches so a later poll can decode them without another fetch.
     ///
     /// `buffer_memory == 0` keeps every batch. Otherwise retained framed bytes
@@ -11289,6 +11340,7 @@ impl Consumer {
         topic: &str,
         part: &crate::protocol::fetch::FetchedPartition,
         batches: impl IntoIterator<Item = EncodedBatch>,
+        replay: HeldReplay,
     ) {
         let partition = part.partition;
         let mut incoming = batches.into_iter();
@@ -11300,7 +11352,7 @@ impl Consumer {
                 topic,
                 partition,
                 HeldFetch {
-                    poll_window: None,
+                    replay,
                     log_start_offset: part.log_start_offset,
                     high_watermark: part.high_watermark,
                     last_stable_offset: part.last_stable_offset,
@@ -11311,6 +11363,10 @@ impl Consumer {
         let Some(held) = self.retained.get_mut(topic, partition) else {
             return;
         };
+        // Appending to an existing queue can change its visibility boundary.
+        if !held.batches.is_empty() && matches!(held.replay, HeldReplay::Waiting { .. }) {
+            held.replay = HeldReplay::Whole;
+        }
         held.log_start_offset = part.log_start_offset;
         held.high_watermark = part.high_watermark;
         held.last_stable_offset = part.last_stable_offset;
@@ -11371,7 +11427,7 @@ impl Consumer {
                     continue;
                 }
                 let mut take = held.batches.len();
-                if let Some(window) = held.poll_window.as_mut() {
+                if let HeldReplay::Window(window) = &mut held.replay {
                     if self.cursor_at(&topic, partition) != Some(window.next_offset) {
                         // A previous poll was cancelled before its cursor moved.
                         // Refetch at the last applied offset, including that window.
@@ -11867,7 +11923,7 @@ async fn retained_topics_share_a_long_name() {
     };
     let stored = Arc::as_ptr(stored);
     let held = || HeldFetch {
-        poll_window: None,
+        replay: HeldReplay::Whole,
         log_start_offset: -1,
         high_watermark: -1,
         last_stable_offset: 1,
@@ -12071,7 +12127,7 @@ async fn checked_poll_tail(
     *frames = front;
     Some((
         HeldFetch {
-            poll_window: Some(PollWindow {
+            replay: HeldReplay::Window(PollWindow {
                 records: window,
                 next_offset,
             }),
@@ -14545,7 +14601,7 @@ mod tests {
             TopicName::from("orders"),
             0,
             HeldFetch {
-                poll_window: None,
+                replay: HeldReplay::Whole,
                 log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
@@ -14566,7 +14622,7 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
-                poll_window: None,
+                replay: HeldReplay::Whole,
                 log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 2,
@@ -14852,7 +14908,7 @@ mod tests {
                 name.clone(),
                 partition,
                 HeldFetch {
-                    poll_window: None,
+                    replay: HeldReplay::Whole,
                     log_start_offset: -1,
                     high_watermark: -1,
                     last_stable_offset: 1,
@@ -14881,7 +14937,7 @@ mod tests {
             TopicName::from("orders"),
             1,
             HeldFetch {
-                poll_window: None,
+                replay: HeldReplay::Whole,
                 log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
@@ -14892,7 +14948,7 @@ mod tests {
             TopicName::from("orders"),
             2,
             HeldFetch {
-                poll_window: None,
+                replay: HeldReplay::Whole,
                 log_start_offset: -1,
                 high_watermark: -1,
                 last_stable_offset: 1,
@@ -14920,7 +14976,7 @@ mod tests {
                 "orders",
                 partition,
                 HeldFetch {
-                    poll_window: None,
+                    replay: HeldReplay::Whole,
                     log_start_offset: -1,
                     high_watermark: -1,
                     last_stable_offset: 1,
