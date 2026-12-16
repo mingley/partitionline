@@ -1,0 +1,73 @@
+Times show median and nearest-rank p99. Ratios include paired 95% intervals from 5,000 block draws.
+CPU 4
+  before with copy
+    scan            6.761   41.852 ms  n=432
+    scheduled       8.103  170.913 ms  n=432
+      over 20 ms: 57
+    first           5.769   35.632 ms  n=432
+    remaining       0.997    3.766 ms  n=432
+    cpu             6.259   38.077 ms  n=432
+    wait            0.000   11.140 ms  n=432
+    start delay     1.171  151.307 ms  n=432
+      over 20 ms: 37
+  after with copy
+    scan            5.250   11.845 ms  n=432
+    scheduled       6.432   55.729 ms  n=432
+      over 20 ms: 12
+    first           4.204    9.524 ms  n=432
+    remaining       1.037    2.030 ms  n=432
+    cpu             2.900   10.607 ms  n=432
+    wait            0.000    0.128 ms  n=432
+    start delay     1.102   41.080 ms  n=432
+      over 20 ms: 8
+  before+before-copy / after+after-copy
+    scan p50       1.288 [1.261, 1.326]
+    scan p99       3.533 [1.637, 10.647]
+    scheduled p50  1.260 [1.217, 1.302]
+    scheduled p99  3.067 [0.885, 14.463]
+  before / before-copy
+    scan p50       1.003 [0.971, 1.077]
+    scan p99       1.074 [0.305, 4.947]
+    scheduled p50  1.027 [0.974, 1.128]
+    scheduled p99  1.151 [0.278, 6.563]
+  after / after-copy
+    scan p50       0.994 [0.975, 1.012]
+    scan p99       0.924 [0.449, 7.342]
+    scheduled p50  1.023 [0.977, 1.061]
+    scheduled p99  4.456 [0.475, 7.599]
+CPU 1
+  before with copy
+    scan            7.042   41.700 ms  n=432
+    scheduled       8.369  201.336 ms  n=432
+      over 20 ms: 55
+    first           5.976   38.673 ms  n=432
+    remaining       1.021    4.298 ms  n=432
+    cpu             6.532   40.065 ms  n=432
+    wait            0.000    2.459 ms  n=432
+    start delay     1.224  182.394 ms  n=432
+      over 20 ms: 38
+  after with copy
+    scan            5.269   23.929 ms  n=432
+    scheduled       6.440   50.020 ms  n=432
+      over 20 ms: 18
+    first           4.207   21.262 ms  n=432
+    remaining       1.042    4.548 ms  n=432
+    cpu             2.957   24.041 ms  n=432
+    wait            0.000    1.347 ms  n=432
+    start delay     1.119   32.168 ms  n=432
+      over 20 ms: 11
+  before+before-copy / after+after-copy
+    scan p50       1.337 [1.298, 1.379]
+    scan p99       1.743 [0.943, 13.504]
+    scheduled p50  1.299 [1.263, 1.343]
+    scheduled p99  4.025 [1.615, 12.460]
+  before / before-copy
+    scan p50       1.014 [0.953, 1.061]
+    scan p99       4.583 [0.418, 13.498]
+    scheduled p50  1.030 [0.957, 1.081]
+    scheduled p99  3.987 [2.255, 6.339]
+  after / after-copy
+    scan p50       0.999 [0.963, 1.024]
+    scan p99       1.268 [0.322, 3.126]
+    scheduled p50  1.008 [0.967, 1.052]
+    scheduled p99  2.323 [0.316, 6.175]

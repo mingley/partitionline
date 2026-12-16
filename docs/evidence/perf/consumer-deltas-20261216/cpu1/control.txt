@@ -1,0 +1,5 @@
+Candidate / reference rate, reference / candidate p50 scan time, paired 95% intervals
+after vs before 1.279 [0.908,1.782]  0.969 [0.917,1.051]
+after-copy vs before-copy 0.988 [0.952,1.025]  0.999 [0.938,1.053]
+before-copy vs before 1.462 [0.980,2.266]  1.005 [0.962,1.042]
+after-copy vs after 1.129 [1.002,1.292]  1.036 [0.954,1.101]

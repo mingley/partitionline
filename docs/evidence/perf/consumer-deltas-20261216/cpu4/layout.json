@@ -1,0 +1,38 @@
+{
+  "rf1": {
+    "delta-large": {
+      "records": 32768,
+      "records_per_batch": 16384,
+      "batches": 2,
+      "timestamp_ms": 1797460741453,
+      "bytes": 431252,
+      "sha256": "083b369a8907d536a1f6edba47f97502519eba54218c3c8ff4e73696bfc65dc5"
+    },
+    "delta-small": {
+      "records": 32768,
+      "records_per_batch": 64,
+      "batches": 512,
+      "timestamp_ms": 1797460741453,
+      "bytes": 413338,
+      "sha256": "a6e0ffdd2c8f326a2e65460c5ee680f00ea4e79a555589c12f35e478ec77d8e9"
+    }
+  },
+  "apache": {
+    "delta-large": {
+      "records": 32768,
+      "records_per_batch": 16384,
+      "batches": 2,
+      "timestamp_ms": 1797460741453,
+      "bytes": 431252,
+      "sha256": "083b369a8907d536a1f6edba47f97502519eba54218c3c8ff4e73696bfc65dc5"
+    },
+    "delta-small": {
+      "records": 32768,
+      "records_per_batch": 64,
+      "batches": 512,
+      "timestamp_ms": 1797460741453,
+      "bytes": 413338,
+      "sha256": "a6e0ffdd2c8f326a2e65460c5ee680f00ea4e79a555589c12f35e478ec77d8e9"
+    }
+  }
+}

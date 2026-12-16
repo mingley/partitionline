@@ -1,0 +1,34 @@
+{
+  "rf1": {
+    "delta-large": {
+      "records": 32768,
+      "first_offset": 0,
+      "last_offset": 32767,
+      "timestamp_ms": 1797460741453,
+      "records_per_batch": 16384
+    },
+    "delta-small": {
+      "records": 32768,
+      "first_offset": 0,
+      "last_offset": 32767,
+      "timestamp_ms": 1797460741453,
+      "records_per_batch": 64
+    }
+  },
+  "apache": {
+    "delta-large": {
+      "records": 32768,
+      "first_offset": 0,
+      "last_offset": 32767,
+      "timestamp_ms": 1797460741453,
+      "records_per_batch": 16384
+    },
+    "delta-small": {
+      "records": 32768,
+      "first_offset": 0,
+      "last_offset": 32767,
+      "timestamp_ms": 1797460741453,
+      "records_per_batch": 64
+    }
+  }
+}

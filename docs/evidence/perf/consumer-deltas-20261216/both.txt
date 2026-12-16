@@ -1,0 +1,6 @@
+4 paused 16 blocked polls p50/p99 0.006/0.028 -> 0.006/0.027 paired 1.020 [0.984, 1.037]
+4 paused full scan p50/p99 9.821/47.448 -> 7.394/34.165 paired 1.315 [1.287, 1.347]
+4 drain full scan p50/p99 9.115/12.649 -> 7.241/12.119 paired 1.242 [1.220, 1.288]
+1 paused 16 blocked polls p50/p99 0.006/0.023 -> 0.006/0.038 paired 1.021 [1.000, 1.040]
+1 paused full scan p50/p99 9.826/19.473 -> 7.415/12.862 paired 1.335 [1.265, 1.392]
+1 drain full scan p50/p99 9.105/10.609 -> 7.253/25.584 paired 1.254 [1.227, 1.294]

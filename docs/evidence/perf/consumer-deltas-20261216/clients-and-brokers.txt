@@ -1,0 +1,183 @@
+CPU 3/4  read_uncommitted  delta-large  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 2462992 11.674/25.952 9.385/24.611 18.286/36.050
+rf1 after 5119359 5.084/13.056 2.741/7.264 11.468/26.865
+rf1 java 2329982 11.810/36.714 2.293/11.092 37.555/124.821
+rf1 librdkafka 1780855 8.761/159.955 6.739/69.817 14.126/178.629
+apache before 2334277 9.750/39.956 8.314/38.168 21.521/61.077
+apache after 4038339 7.016/14.609 3.529/11.193 18.397/34.071
+apache java 2172284 12.532/49.616 6.261/15.311 47.047/117.033
+apache librdkafka 2184341 11.101/45.240 9.315/39.347 22.251/77.128
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 2.079 [1.676,2.597]  2.296 [1.328,3.126]
+rf1 java 2.197 [1.660,2.892]  2.323 [1.608,2.803]
+rf1 librdkafka 2.875 [1.559,5.413]  1.723 [1.220,2.777]
+apache before 1.730 [1.336,2.198]  1.390 [1.068,1.713]
+apache java 1.859 [1.466,2.325]  1.786 [1.296,2.309]
+apache librdkafka 1.849 [1.488,2.300]  1.582 [1.295,2.234]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.055 [0.804,1.347]  0.835 [0.612,1.176]
+after 1.268 [1.112,1.481]  1.380 [1.050,1.780]
+java 1.073 [0.844,1.367]  1.061 [0.877,1.390]
+librdkafka 0.815 [0.470,1.402]  1.267 [1.024,1.614]
+
+CPU 3/4  read_uncommitted  delta-small  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 10848845 2.945/4.048 0.935/1.369 9.428/26.341
+rf1 after 10496512 3.057/3.792 1.033/1.293 9.096/15.026
+rf1 java 2581143 10.573/33.050 2.974/12.266 37.755/117.512
+rf1 librdkafka 2309509 10.392/52.179 8.177/49.777 14.907/75.668
+apache before 6793583 4.233/12.417 1.524/8.640 13.601/25.394
+apache after 7067805 4.375/6.832 1.575/3.958 14.520/41.687
+apache java 2089526 14.827/31.921 5.667/13.864 47.492/92.295
+apache librdkafka 2199782 12.525/31.682 10.603/29.704 24.941/63.305
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 0.968 [0.931,1.005]  0.963 [0.926,1.006]
+rf1 java 4.067 [3.195,5.103]  3.459 [2.685,5.022]
+rf1 librdkafka 4.545 [3.551,5.860]  3.400 [2.910,5.547]
+apache before 1.040 [0.885,1.229]  0.967 [0.824,1.132]
+apache java 3.382 [2.749,4.083]  3.389 [2.507,4.150]
+apache librdkafka 3.213 [2.671,3.831]  2.863 [2.200,3.924]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.597 [1.386,1.889]  1.437 [1.347,1.645]
+after 1.485 [1.364,1.622]  1.431 [1.311,1.654]
+java 1.235 [1.075,1.439]  1.402 [1.071,1.731]
+librdkafka 1.050 [0.824,1.292]  1.205 [0.844,1.475]
+
+CPU 3/4  read_committed  delta-large  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 2410064 12.039/38.739 10.127/37.292 18.505/53.057
+rf1 after 5289873 5.028/15.259 2.719/3.405 11.482/32.051
+rf1 java 2616128 9.890/30.508 2.558/9.834 36.479/90.265
+rf1 librdkafka 2718937 8.775/19.282 7.017/17.235 14.523/40.153
+apache before 2516940 9.034/30.484 7.459/28.955 20.672/47.006
+apache after 3576263 6.650/27.026 3.254/10.861 17.570/71.252
+apache java 2488285 11.429/30.926 4.988/9.376 40.561/83.467
+apache librdkafka 1774095 12.485/95.472 10.482/45.130 23.916/139.195
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 2.195 [1.849,2.592]  2.395 [1.794,2.735]
+rf1 java 2.022 [1.538,2.616]  1.967 [1.607,2.412]
+rf1 librdkafka 1.946 [1.623,2.320]  1.745 [1.589,3.198]
+apache before 1.421 [1.178,1.717]  1.359 [0.929,2.057]
+apache java 1.437 [1.195,1.755]  1.719 [1.102,2.206]
+apache librdkafka 2.016 [1.379,3.017]  1.877 [1.287,2.616]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 0.958 [0.774,1.187]  0.750 [0.682,1.147]
+after 1.479 [1.208,1.860]  1.323 [1.162,2.016]
+java 1.051 [0.894,1.235]  1.156 [0.963,1.420]
+librdkafka 1.533 [1.126,2.103]  1.423 [0.850,1.818]
+
+CPU 3/4  read_committed  delta-small  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 10118123 3.060/4.826 0.987/1.975 9.077/23.493
+rf1 after 9591495 2.976/8.459 0.925/1.546 9.030/21.395
+rf1 java 2597976 11.610/28.706 2.574/8.310 37.147/72.518
+rf1 librdkafka 2490110 9.632/41.914 7.604/39.944 14.692/59.242
+apache before 8238431 3.784/7.170 1.303/4.448 12.862/27.749
+apache after 7738743 3.664/11.237 1.237/8.928 12.650/23.942
+apache java 2103723 15.387/31.417 5.488/12.565 44.456/93.959
+apache librdkafka 2182312 12.575/33.893 10.438/31.839 20.658/44.912
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 0.948 [0.802,1.099]  1.028 [0.979,1.111]
+rf1 java 3.692 [3.010,4.524]  3.902 [3.383,4.473]
+rf1 librdkafka 3.852 [2.862,5.091]  3.237 [2.823,5.021]
+apache before 0.939 [0.780,1.113]  1.033 [0.983,1.110]
+apache java 3.679 [2.995,4.491]  4.199 [2.951,4.931]
+apache librdkafka 3.546 [2.960,4.314]  3.432 [2.710,4.298]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.228 [1.119,1.360]  1.237 [1.160,1.307]
+after 1.239 [1.079,1.492]  1.231 [1.151,1.309]
+java 1.235 [1.076,1.442]  1.325 [0.925,1.669]
+librdkafka 1.141 [0.995,1.319]  1.306 [0.905,1.506]
+
+CPU 0/1  read_uncommitted  delta-large  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 2259698 12.737/36.099 10.663/32.746 21.192/44.011
+rf1 after 5101227 5.279/13.054 2.784/7.033 13.445/28.818
+rf1 java 2452110 11.057/58.933 2.771/7.910 34.990/115.444
+rf1 librdkafka 2492388 8.327/52.609 6.652/50.728 15.502/70.296
+apache before 2332695 10.249/33.151 9.062/31.678 23.560/47.976
+apache after 3294808 9.049/29.508 3.601/12.030 19.809/41.112
+apache java 1916768 14.295/73.686 5.900/17.133 45.338/132.380
+apache librdkafka 2329710 12.237/25.668 10.139/22.927 27.322/723.321
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 2.257 [1.857,2.689]  2.413 [1.674,2.820]
+rf1 java 2.080 [1.566,2.697]  2.094 [1.576,2.459]
+rf1 librdkafka 2.047 [1.631,2.522]  1.577 [1.490,2.800]
+apache before 1.412 [1.130,1.733]  1.133 [0.966,1.987]
+apache java 1.719 [1.226,2.272]  1.580 [1.301,2.200]
+apache librdkafka 1.414 [1.231,1.607]  1.352 [1.220,1.690]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 0.969 [0.848,1.105]  0.805 [0.693,1.288]
+after 1.548 [1.305,1.929]  1.714 [1.333,1.949]
+java 1.279 [1.126,1.470]  1.293 [1.083,1.619]
+librdkafka 1.070 [0.879,1.279]  1.470 [0.913,1.677]
+
+CPU 0/1  read_uncommitted  delta-small  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 10798062 2.985/3.575 0.927/1.299 8.874/21.032
+rf1 after 9295537 3.089/8.640 0.971/1.256 9.168/25.659
+rf1 java 2375469 12.289/32.406 2.886/9.553 36.416/109.896
+rf1 librdkafka 2833654 9.165/25.849 6.965/24.229 13.526/45.787
+apache before 7574576 3.953/7.612 1.458/4.666 13.768/32.577
+apache after 6782856 3.978/11.525 1.457/6.720 13.495/23.552
+apache java 2176314 14.112/32.267 5.805/12.596 43.505/101.297
+apache librdkafka 2376359 11.188/40.206 9.157/38.135 22.356/721.394
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 0.861 [0.734,0.994]  0.967 [0.930,1.012]
+rf1 java 3.913 [3.000,5.016]  3.979 [3.445,4.642]
+rf1 librdkafka 3.280 [2.542,4.224]  2.967 [2.661,4.036]
+apache before 0.895 [0.761,1.039]  0.994 [0.802,1.101]
+apache java 3.117 [2.638,3.734]  3.548 [2.785,3.892]
+apache librdkafka 2.854 [2.342,3.582]  2.812 [2.239,3.692]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.426 [1.317,1.554]  1.324 [1.260,1.468]
+after 1.370 [1.114,1.690]  1.288 [1.234,1.632]
+java 1.092 [0.945,1.313]  1.148 [0.919,1.328]
+librdkafka 1.192 [1.054,1.334]  1.221 [1.100,1.546]
+
+CPU 0/1  read_committed  delta-large  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 2455618 11.984/32.353 9.142/31.033 18.439/49.917
+rf1 after 4633970 5.115/23.289 2.759/13.794 11.056/31.898
+rf1 java 2407670 11.506/39.736 3.836/17.355 36.587/96.734
+rf1 librdkafka 2711698 8.907/25.035 6.698/22.937 12.701/43.985
+apache before 2028951 9.262/57.120 7.924/55.798 18.786/81.555
+apache after 3185463 7.400/31.398 3.252/13.621 17.224/40.965
+apache java 2156412 12.936/42.203 4.351/11.274 41.393/102.464
+apache librdkafka 2201384 11.375/58.644 9.410/56.015 18.414/723.612
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 1.887 [1.425,2.356]  2.343 [1.602,2.694]
+rf1 java 1.925 [1.371,2.728]  2.249 [1.555,2.780]
+rf1 librdkafka 1.709 [1.387,2.078]  1.741 [1.457,2.434]
+apache before 1.570 [1.179,2.013]  1.252 [0.914,1.657]
+apache java 1.477 [1.021,2.134]  1.748 [1.158,2.456]
+apache librdkafka 1.447 [1.096,1.907]  1.537 [1.138,2.229]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.210 [0.856,1.576]  0.773 [0.665,1.098]
+after 1.455 [1.172,1.823]  1.447 [1.093,1.869]
+java 1.117 [0.924,1.360]  1.124 [0.921,1.425]
+librdkafka 1.232 [0.999,1.537]  1.277 [0.872,1.649]
+
+CPU 0/1  read_committed  delta-small  24 serial scans per reader and broker
+server client  records/s  scan p50/max ms  first p50/max ms  lifecycle p50/max ms
+rf1 before 9449447 3.119/7.007 0.952/2.059 9.225/26.754
+rf1 after 9297502 3.010/11.043 0.927/1.342 9.322/26.898
+rf1 java 2268776 13.209/33.890 3.257/9.227 37.128/97.797
+rf1 librdkafka 2748310 9.018/28.346 7.140/26.513 12.687/48.441
+apache before 7003245 3.707/10.295 1.380/7.770 12.209/29.977
+apache after 7188877 3.736/11.690 1.318/9.197 13.082/63.408
+apache java 1955057 13.188/78.876 4.102/26.719 42.158/312.299
+apache librdkafka 2315587 12.166/25.000 9.494/22.876 22.085/54.713
+client: Rust after / reference rate, reference / Rust after median time [paired 95%]
+rf1 before 0.984 [0.791,1.180]  1.036 [0.977,1.095]
+rf1 java 4.098 [3.351,5.078]  4.388 [3.917,5.029]
+rf1 librdkafka 3.383 [2.921,3.945]  2.996 [2.794,4.532]
+apache before 1.027 [0.794,1.330]  0.992 [0.899,1.176]
+apache java 3.677 [2.414,5.509]  3.530 [3.007,4.085]
+apache librdkafka 3.105 [2.628,3.685]  3.256 [2.622,4.136]
+broker: RF1 / Apache rate, Apache / RF1 median time [paired 95%]
+before 1.349 [1.111,1.616]  1.188 [1.111,1.369]
+after 1.293 [0.988,1.660]  1.241 [1.153,1.359]
+java 1.160 [0.931,1.447]  0.998 [0.861,1.142]
+librdkafka 1.187 [1.074,1.326]  1.349 [1.038,1.560]

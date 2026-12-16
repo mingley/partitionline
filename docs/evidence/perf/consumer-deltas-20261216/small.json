@@ -1,0 +1,338 @@
+[
+  {
+    "batch": 1,
+    "cap": 256,
+    "isolation": "ReadCommitted",
+    "scans_per_binary": 220,
+    "records": 12288,
+    "payload": 885969,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9483,
+        0.9836,
+        1.0247
+      ],
+      "before_ms_p50_p95_p99": [
+        1.3699,
+        1.6584,
+        2.4865
+      ],
+      "after_ms_p50_p95_p99": [
+        1.3914,
+        2.5884,
+        5.4462
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.964,
+        0.9817,
+        1.0118
+      ],
+      "before_ms_p50_p95_p99": [
+        1.681,
+        1.9671,
+        2.8191
+      ],
+      "after_ms_p50_p95_p99": [
+        1.7149,
+        2.9303,
+        7.5796
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "cap": 256,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 220,
+    "records": 12288,
+    "payload": 885969,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9684,
+        1.0025,
+        1.0315
+      ],
+      "before_ms_p50_p95_p99": [
+        1.4002,
+        2.5321,
+        3.4825
+      ],
+      "after_ms_p50_p95_p99": [
+        1.3952,
+        1.6321,
+        1.7924
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9696,
+        0.9975,
+        1.0374
+      ],
+      "before_ms_p50_p95_p99": [
+        1.7239,
+        3.063,
+        3.818
+      ],
+      "after_ms_p50_p95_p99": [
+        1.7045,
+        1.9992,
+        2.3921
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "cap": 8192,
+    "isolation": "ReadCommitted",
+    "scans_per_binary": 220,
+    "records": 12288,
+    "payload": 885969,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9835,
+        0.997,
+        1.0336
+      ],
+      "before_ms_p50_p95_p99": [
+        1.5553,
+        2.2071,
+        4.0266
+      ],
+      "after_ms_p50_p95_p99": [
+        1.5519,
+        1.9256,
+        2.3151
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9854,
+        1.0062,
+        1.0382
+      ],
+      "before_ms_p50_p95_p99": [
+        1.7249,
+        2.4861,
+        4.6881
+      ],
+      "after_ms_p50_p95_p99": [
+        1.7226,
+        2.1474,
+        2.4762
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "cap": 8192,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 220,
+    "records": 12288,
+    "payload": 885969,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9367,
+        0.9787,
+        1.0057
+      ],
+      "before_ms_p50_p95_p99": [
+        1.5234,
+        2.0962,
+        3.5149
+      ],
+      "after_ms_p50_p95_p99": [
+        1.5847,
+        3.1788,
+        3.7524
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9413,
+        0.9703,
+        0.9912
+      ],
+      "before_ms_p50_p95_p99": [
+        1.6958,
+        2.2569,
+        3.6733
+      ],
+      "after_ms_p50_p95_p99": [
+        1.7493,
+        3.3622,
+        3.9366
+      ]
+    }
+  },
+  {
+    "batch": 64,
+    "cap": 256,
+    "isolation": "ReadCommitted",
+    "scans_per_binary": 220,
+    "records": 65536,
+    "payload": 837841,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.938,
+        0.9637,
+        0.9796
+      ],
+      "before_ms_p50_p95_p99": [
+        0.7014,
+        0.9375,
+        1.146
+      ],
+      "after_ms_p50_p95_p99": [
+        0.7262,
+        0.944,
+        1.0909
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9603,
+        0.9839,
+        0.993
+      ],
+      "before_ms_p50_p95_p99": [
+        4.5018,
+        5.1755,
+        7.3182
+      ],
+      "after_ms_p50_p95_p99": [
+        4.5914,
+        5.4586,
+        6.946
+      ]
+    }
+  },
+  {
+    "batch": 64,
+    "cap": 256,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 220,
+    "records": 65536,
+    "payload": 837841,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9623,
+        1.0075,
+        1.048
+      ],
+      "before_ms_p50_p95_p99": [
+        0.7181,
+        0.9579,
+        1.3119
+      ],
+      "after_ms_p50_p95_p99": [
+        0.7309,
+        1.0356,
+        2.1006
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9762,
+        1.0061,
+        1.0331
+      ],
+      "before_ms_p50_p95_p99": [
+        4.5681,
+        5.8443,
+        6.3907
+      ],
+      "after_ms_p50_p95_p99": [
+        4.5736,
+        6.0126,
+        19.8622
+      ]
+    }
+  },
+  {
+    "batch": 64,
+    "cap": 8192,
+    "isolation": "ReadCommitted",
+    "scans_per_binary": 220,
+    "records": 65536,
+    "payload": 837841,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9487,
+        0.9668,
+        0.9922
+      ],
+      "before_ms_p50_p95_p99": [
+        1.3652,
+        1.6401,
+        1.7893
+      ],
+      "after_ms_p50_p95_p99": [
+        1.4167,
+        3.3585,
+        5.2134
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9559,
+        0.981,
+        0.9968
+      ],
+      "before_ms_p50_p95_p99": [
+        4.545,
+        5.1906,
+        7.379
+      ],
+      "after_ms_p50_p95_p99": [
+        4.6479,
+        10.0627,
+        14.8483
+      ]
+    }
+  },
+  {
+    "batch": 64,
+    "cap": 8192,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 220,
+    "records": 65536,
+    "payload": 837841,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9345,
+        0.9791,
+        1.0147
+      ],
+      "before_ms_p50_p95_p99": [
+        1.3594,
+        1.7418,
+        4.1739
+      ],
+      "after_ms_p50_p95_p99": [
+        1.3661,
+        2.2364,
+        5.5176
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.9544,
+        0.9976,
+        1.0128
+      ],
+      "before_ms_p50_p95_p99": [
+        4.5747,
+        5.4775,
+        7.8341
+      ],
+      "after_ms_p50_p95_p99": [
+        4.5986,
+        6.68,
+        15.886
+      ]
+    }
+  }
+]
