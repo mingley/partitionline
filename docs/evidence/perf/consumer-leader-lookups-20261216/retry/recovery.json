@@ -1,0 +1,360 @@
+{
+  "sha256": {
+    "operator": "901599affb5c316a38b0a74d6b681db62d532e5e66270c342488a552dfb44566",
+    "before": "ba90a028b9060919fd2d531fdb4cb84df0f681cc7cccbea2ea77225b9d14f0da",
+    "after": "2f58247221b3711fc1eb4c4d54daa08eed512a8570997a205cdb0c0943bd2739"
+  },
+  "runs": {
+    "legacy-1024": {
+      "mode": "legacy",
+      "cap": 1024,
+      "accepted": 8,
+      "joined": 8,
+      "worker_failures": 0,
+      "queries": {
+        "before": {
+          "cold 1024": {
+            "outcome": "verified",
+            "process_ns": 9621168,
+            "wall_ns": 2179921,
+            "poll_ns": 1676004,
+            "longest_ns": 194263,
+            "polls": 39
+          },
+          "warm 1024": {
+            "outcome": "verified",
+            "process_ns": 9246273,
+            "wall_ns": 686547,
+            "poll_ns": 563862,
+            "longest_ns": 142816,
+            "polls": 15
+          },
+          "mixed 1024": {
+            "outcome": "verified",
+            "process_ns": 11365819,
+            "wall_ns": 1731075,
+            "poll_ns": 1433035,
+            "longest_ns": 154854,
+            "polls": 40
+          }
+        },
+        "after": {
+          "cold 1024": {
+            "outcome": "verified",
+            "process_ns": 7268947,
+            "wall_ns": 1412163,
+            "poll_ns": 1033473,
+            "longest_ns": 167713,
+            "polls": 39
+          },
+          "warm 1024": {
+            "outcome": "verified",
+            "process_ns": 9140208,
+            "wall_ns": 607548,
+            "poll_ns": 568861,
+            "longest_ns": 148124,
+            "polls": 15
+          },
+          "mixed 1024": {
+            "outcome": "verified",
+            "process_ns": 9970105,
+            "wall_ns": 1537631,
+            "poll_ns": 1069815,
+            "longest_ns": 145600,
+            "polls": 40
+          }
+        }
+      }
+    },
+    "legacy-4096": {
+      "mode": "legacy",
+      "cap": 4096,
+      "accepted": 8,
+      "joined": 8,
+      "worker_failures": 0,
+      "queries": {
+        "before": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 9843935,
+            "wall_ns": 3176477,
+            "poll_ns": 2477262,
+            "longest_ns": 277078,
+            "polls": 61
+          },
+          "warm 4096": {
+            "outcome": "verified",
+            "process_ns": 8986911,
+            "wall_ns": 1831536,
+            "poll_ns": 1677500,
+            "longest_ns": 245321,
+            "polls": 35
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 9005249,
+            "wall_ns": 2876604,
+            "poll_ns": 2408368,
+            "longest_ns": 323989,
+            "polls": 63
+          }
+        },
+        "after": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 9074403,
+            "wall_ns": 2756697,
+            "poll_ns": 2364898,
+            "longest_ns": 240012,
+            "polls": 59
+          },
+          "warm 4096": {
+            "outcome": "verified",
+            "process_ns": 9929815,
+            "wall_ns": 1830279,
+            "poll_ns": 1487615,
+            "longest_ns": 266893,
+            "polls": 35
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 9422209,
+            "wall_ns": 2499700,
+            "poll_ns": 2007943,
+            "longest_ns": 286283,
+            "polls": 62
+          }
+        }
+      }
+    },
+    "legacy-recover-cold": {
+      "mode": "legacy",
+      "cap": 1024,
+      "accepted": 4,
+      "joined": 4,
+      "worker_failures": 0,
+      "queries": {
+        "after": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 125686552,
+            "wall_ns": 117332072,
+            "poll_ns": 5108362,
+            "longest_ns": 1987726,
+            "polls": 162
+          }
+        }
+      }
+    },
+    "legacy-recover-cached": {
+      "mode": "legacy",
+      "cap": 1024,
+      "accepted": 6,
+      "joined": 6,
+      "worker_failures": 0,
+      "queries": {
+        "after": {
+          "warm 2049": {
+            "outcome": "verified",
+            "process_ns": 123018867,
+            "wall_ns": 109528245,
+            "poll_ns": 1455932,
+            "longest_ns": 262487,
+            "polls": 110
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 120100198,
+            "wall_ns": 112383417,
+            "poll_ns": 3662986,
+            "longest_ns": 370350,
+            "polls": 166
+          }
+        }
+      }
+    },
+    "kafka-1024": {
+      "mode": "kafka",
+      "cap": 1024,
+      "accepted": 8,
+      "joined": 8,
+      "worker_failures": 0,
+      "queries": {
+        "before": {
+          "cold 1024": {
+            "outcome": "verified",
+            "process_ns": 8977247,
+            "wall_ns": 2246567,
+            "poll_ns": 1548793,
+            "longest_ns": 163728,
+            "polls": 40
+          },
+          "warm 1024": {
+            "outcome": "verified",
+            "process_ns": 8170266,
+            "wall_ns": 750726,
+            "poll_ns": 613497,
+            "longest_ns": 212472,
+            "polls": 15
+          },
+          "mixed 1024": {
+            "outcome": "verified",
+            "process_ns": 8176856,
+            "wall_ns": 1500810,
+            "poll_ns": 1006607,
+            "longest_ns": 99491,
+            "polls": 40
+          }
+        },
+        "after": {
+          "cold 1024": {
+            "outcome": "verified",
+            "process_ns": 7684101,
+            "wall_ns": 1555242,
+            "poll_ns": 972710,
+            "longest_ns": 130086,
+            "polls": 39
+          },
+          "warm 1024": {
+            "outcome": "verified",
+            "process_ns": 8538929,
+            "wall_ns": 642722,
+            "poll_ns": 524333,
+            "longest_ns": 152411,
+            "polls": 15
+          },
+          "mixed 1024": {
+            "outcome": "verified",
+            "process_ns": 9240600,
+            "wall_ns": 1470494,
+            "poll_ns": 1143128,
+            "longest_ns": 129937,
+            "polls": 40
+          }
+        }
+      }
+    },
+    "kafka-4096": {
+      "mode": "kafka",
+      "cap": 4096,
+      "accepted": 8,
+      "joined": 8,
+      "worker_failures": 0,
+      "queries": {
+        "before": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 9935702,
+            "wall_ns": 2961019,
+            "poll_ns": 2663611,
+            "longest_ns": 362396,
+            "polls": 61
+          },
+          "warm 4096": {
+            "outcome": "verified",
+            "process_ns": 10285358,
+            "wall_ns": 2147394,
+            "poll_ns": 1794250,
+            "longest_ns": 226000,
+            "polls": 35
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 11006725,
+            "wall_ns": 3481493,
+            "poll_ns": 3451024,
+            "longest_ns": 702758,
+            "polls": 63
+          }
+        },
+        "after": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 10588634,
+            "wall_ns": 3692726,
+            "poll_ns": 2428248,
+            "longest_ns": 367744,
+            "polls": 59
+          },
+          "warm 4096": {
+            "outcome": "verified",
+            "process_ns": 15880964,
+            "wall_ns": 7712083,
+            "poll_ns": 7666518,
+            "longest_ns": 2982041,
+            "polls": 35
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 10186889,
+            "wall_ns": 2832841,
+            "poll_ns": 2133364,
+            "longest_ns": 307884,
+            "polls": 62
+          }
+        }
+      }
+    },
+    "kafka-recover-cold": {
+      "mode": "kafka",
+      "cap": 1024,
+      "accepted": 4,
+      "joined": 4,
+      "worker_failures": 0,
+      "queries": {
+        "after": {
+          "cold 4096": {
+            "outcome": "verified",
+            "process_ns": 120580544,
+            "wall_ns": 114146049,
+            "poll_ns": 3753433,
+            "longest_ns": 384881,
+            "polls": 162
+          }
+        }
+      }
+    },
+    "kafka-recover-cached": {
+      "mode": "kafka",
+      "cap": 1024,
+      "accepted": 6,
+      "joined": 6,
+      "worker_failures": 0,
+      "queries": {
+        "after": {
+          "warm 2049": {
+            "outcome": "verified",
+            "process_ns": 125130059,
+            "wall_ns": 109550147,
+            "poll_ns": 1559598,
+            "longest_ns": 286962,
+            "polls": 110
+          },
+          "mixed 4096": {
+            "outcome": "verified",
+            "process_ns": 127883171,
+            "wall_ns": 117995261,
+            "poll_ns": 4639830,
+            "longest_ns": 547114,
+            "polls": 166
+          }
+        }
+      }
+    },
+    "legacy-before-timeout": {
+      "mode": "legacy",
+      "cap": 1024,
+      "accepted": 34,
+      "joined": 34,
+      "worker_failures": 0,
+      "queries": {
+        "before": {
+          "cold 4096": {
+            "outcome": "Error: Timeout",
+            "process_ns": 30024744283
+          }
+        }
+      }
+    }
+  }
+}

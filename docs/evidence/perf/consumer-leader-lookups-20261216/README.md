@@ -18,8 +18,10 @@ backoff alone could not slow the retries.
   `ConsumerConfig::retry_backoff`, starting at 100 ms and doubling up to
   1 second by default. A wakeup interrupts the wait. A zero base disables
   the pause. Completed keys keep their original positions.
-- The client cannot infer this broker limit from ApiVersions or EOF.
-  A request above the configured limit can still time out.
+- [Later Consumer retries](retry/README.md) recover a lost single-leader
+  ListOffsets request above 1,024 keys by paging the remaining lookups.
+  The first request still uses the full batch. A lower broker cap can
+  still cause a timeout. The historical counts below predate paging.
 
 ## Connection and correctness checks
 

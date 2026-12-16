@@ -1,0 +1,85 @@
+30 verified calls, 81922 offsets, 1 expected timeout, 86 joined sockets
+legacy-1024 8 sockets
+  before cold 1024  verified  query 2.180 ms
+  before warm 1024  verified  query 0.687 ms
+  before mixed 1024  verified  query 1.731 ms
+  after cold 1024  verified  query 1.412 ms
+  after warm 1024  verified  query 0.608 ms
+  after mixed 1024  verified  query 1.538 ms
+legacy-4096 8 sockets
+  before cold 4096  verified  query 3.176 ms
+  before warm 4096  verified  query 1.832 ms
+  before mixed 4096  verified  query 2.877 ms
+  after cold 4096  verified  query 2.757 ms
+  after warm 4096  verified  query 1.830 ms
+  after mixed 4096  verified  query 2.500 ms
+legacy-recover-cold 4 sockets
+  after cold 4096  verified  query 117.332 ms
+legacy-recover-cached 6 sockets
+  after warm 2049  verified  query 109.528 ms
+  after mixed 4096  verified  query 112.383 ms
+kafka-1024 8 sockets
+  before cold 1024  verified  query 2.247 ms
+  before warm 1024  verified  query 0.751 ms
+  before mixed 1024  verified  query 1.501 ms
+  after cold 1024  verified  query 1.555 ms
+  after warm 1024  verified  query 0.643 ms
+  after mixed 1024  verified  query 1.470 ms
+kafka-4096 8 sockets
+  before cold 4096  verified  query 2.961 ms
+  before warm 4096  verified  query 2.147 ms
+  before mixed 4096  verified  query 3.481 ms
+  after cold 4096  verified  query 3.693 ms
+  after warm 4096  verified  query 7.712 ms
+  after mixed 4096  verified  query 2.833 ms
+kafka-recover-cold 4 sockets
+  after cold 4096  verified  query 114.146 ms
+kafka-recover-cached 6 sockets
+  after warm 2049  verified  query 109.550 ms
+  after mixed 4096  verified  query 117.995 ms
+legacy-before-timeout 34 sockets
+  before cold 4096  Error: Timeout  process 30024.744 ms
+legacy ok partitions=2049 records=15 beginning=2049 end=2049 timestamps=8196 hits=10 misses=8186 stopped accepted=18 joined=18 worker_failures=0
+kafka ok partitions=2049 records=15 beginning=2049 end=2049 timestamps=8196 hits=10 misses=8186 stopped accepted=18 joined=18 worker_failures=0
+CPU 4  p50/p99 us for before after copy   before/after   after/copy (p50)
+cold 1 wall 714.0/1324.0 690.4/1701.3 690.5/1146.5  1.034 [0.982,1.076]  1.000 [0.958,1.049]
+cold 1 poll 403.3/918.0 386.1/882.9 377.4/743.9  1.045 [0.989,1.094]  1.023 [0.977,1.059]
+cold 1 longest 58.9/341.7 55.6/328.4 53.6/184.4  1.060 [0.912,1.189]  1.037 [0.957,1.181]
+cold 1 wall p99 before/after 0.778 [0.587,2.386]
+cold 1024 wall 1121.7/3088.5 1087.9/1907.4 1084.9/2417.8  1.031 [0.975,1.068]  1.003 [0.954,1.064]
+cold 1024 poll 774.2/2336.9 745.1/1363.1 739.9/1783.6  1.039 [0.956,1.079]  1.007 [0.953,1.074]
+cold 1024 longest 112.9/1411.7 100.5/696.2 104.0/1018.5  1.123 [0.957,1.266]  0.967 [0.858,1.124]
+cold 1024 wall p99 before/after 1.619 [0.925,2.774]
+mixed 1024 wall 1103.6/1911.7 1065.1/1844.9 1063.0/1895.3  1.036 [0.990,1.082]  1.002 [0.967,1.044]
+mixed 1024 poll 758.4/1172.4 740.3/1120.1 722.3/1378.1  1.024 [0.969,1.072]  1.025 [0.993,1.056]
+mixed 1024 longest 102.4/378.7 103.5/357.0 100.7/461.2  0.989 [0.870,1.175]  1.028 [0.924,1.227]
+mixed 1024 wall p99 before/after 1.036 [0.544,1.622]
+warm 1 wall 65.4/189.4 65.3/359.0 65.2/195.3  1.002 [0.916,1.131]  1.001 [0.877,1.091]
+warm 1 poll 20.9/85.3 21.8/108.7 23.6/56.7  0.958 [0.785,1.202]  0.926 [0.786,1.202]
+warm 1 longest 16.0/77.8 17.1/97.6 17.9/48.3  0.933 [0.803,1.158]  0.956 [0.820,1.189]
+warm 1 wall p99 before/after 0.528 [0.425,1.103]
+warm 1024 wall 445.4/963.1 412.1/2614.0 406.3/730.5  1.081 [1.029,1.134]  1.014 [0.970,1.057]
+warm 1024 poll 350.9/837.4 321.3/631.0 322.7/575.6  1.092 [1.037,1.152]  0.996 [0.953,1.050]
+warm 1024 longest 97.5/538.3 99.7/397.3 99.0/341.3  0.978 [0.904,1.065]  1.007 [0.941,1.069]
+warm 1024 wall p99 before/after 0.368 [0.241,2.672]
+CPU 1  p50/p99 us for before after copy   before/after   after/copy (p50)
+cold 1 wall 711.4/15802.8 705.9/1809.3 698.0/4835.0  1.008 [0.963,1.062]  1.011 [0.963,1.054]
+cold 1 poll 403.9/1288.8 380.6/695.8 393.4/1174.6  1.061 [1.004,1.126]  0.967 [0.918,1.026]
+cold 1 longest 60.6/608.4 53.4/192.6 55.8/336.5  1.136 [1.034,1.317]  0.956 [0.806,1.072]
+cold 1 wall p99 before/after 8.734 [0.197,24.843]
+cold 1024 wall 1139.1/1966.2 1111.7/4254.5 1096.0/2021.1  1.025 [0.972,1.067]  1.014 [0.965,1.053]
+cold 1024 poll 778.1/1459.0 758.0/3872.1 749.2/1689.1  1.026 [0.990,1.094]  1.012 [0.948,1.060]
+cold 1024 longest 109.5/394.4 106.5/2403.6 103.8/868.3  1.028 [0.906,1.154]  1.026 [0.878,1.200]
+cold 1024 wall p99 before/after 0.462 [0.372,1.298]
+mixed 1024 wall 1102.0/2135.6 1088.3/2843.7 1078.0/2456.5  1.013 [0.965,1.049]  1.010 [0.975,1.047]
+mixed 1024 poll 752.2/1742.6 737.9/1579.0 726.3/1254.0  1.019 [0.967,1.097]  1.016 [0.963,1.077]
+mixed 1024 longest 112.1/331.1 95.4/740.4 97.8/486.6  1.175 [0.974,1.272]  0.975 [0.884,1.144]
+mixed 1024 wall p99 before/after 0.751 [0.350,1.298]
+warm 1 wall 66.5/226.2 65.0/224.7 63.8/319.7  1.022 [0.911,1.161]  1.020 [0.918,1.135]
+warm 1 poll 21.7/185.0 22.1/108.4 22.0/138.0  0.983 [0.851,1.192]  1.005 [0.860,1.164]
+warm 1 longest 16.5/178.1 17.0/102.0 17.3/114.2  0.970 [0.859,1.149]  0.980 [0.848,1.144]
+warm 1 wall p99 before/after 1.006 [0.609,7.281]
+warm 1024 wall 445.7/978.9 405.0/3596.5 416.9/2477.1  1.100 [1.050,1.158]  0.971 [0.941,1.016]
+warm 1024 poll 361.0/813.9 321.4/1278.6 328.2/1019.2  1.123 [1.075,1.196]  0.979 [0.942,1.019]
+warm 1024 longest 98.0/339.2 100.1/958.3 98.3/785.2  0.979 [0.919,1.054]  1.018 [0.961,1.106]
+warm 1024 wall p99 before/after 0.272 [0.204,1.065]

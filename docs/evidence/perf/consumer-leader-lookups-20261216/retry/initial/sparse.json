@@ -1,0 +1,12 @@
+{
+  "operator": "901599affb5c316a38b0a74d6b681db62d532e5e66270c342488a552dfb44566",
+  "sparse": "808e5d3c68e17b1f62f5fdc44877f8019be415bc4ff679647a9c1e476f414681",
+  "legacy": {
+    "result": "ok partitions=2049 records=15 beginning=2049 end=2049 timestamps=8196 hits=10 misses=8186",
+    "stopped": "stopped accepted=18 joined=18 worker_failures=0"
+  },
+  "kafka": {
+    "result": "ok partitions=2049 records=15 beginning=2049 end=2049 timestamps=8196 hits=10 misses=8186",
+    "stopped": "stopped accepted=18 joined=18 worker_failures=0"
+  }
+}
