@@ -1,0 +1,179 @@
+{
+  "status": "pass",
+  "profiles": 24,
+  "results": [
+    {
+      "release": "4.3.1",
+      "mode": "normal",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "normal",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "v0",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "v0",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "mixed",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "mixed",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-15",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-15",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-16",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-16",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-29",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-29",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-53",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "error-53",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "loading",
+      "driver": "java",
+      "list_requests": 3,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "loading",
+      "driver": "rust",
+      "list_requests": 5,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "disconnect",
+      "driver": "java",
+      "list_requests": 3,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "disconnect",
+      "driver": "rust",
+      "list_requests": 5,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "stall",
+      "driver": "java",
+      "list_requests": 2,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "stall",
+      "driver": "rust",
+      "list_requests": 4,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "auth-disconnect",
+      "driver": "java",
+      "list_requests": 3,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "auth-disconnect",
+      "driver": "rust",
+      "list_requests": 5,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "delayed-metadata",
+      "driver": "java",
+      "list_requests": 0,
+      "closed": true
+    },
+    {
+      "release": "4.3.1",
+      "mode": "delayed-metadata",
+      "driver": "rust",
+      "list_requests": 0,
+      "closed": true
+    }
+  ],
+  "source_bound": true,
+  "actual_sdk": true,
+  "actual_public_Admin": true,
+  "all_processes_waited": true,
+  "scope": "Client routing/aggregation against scripted multi-broker wire peer; no Kafka transaction state or production qualification"
+}

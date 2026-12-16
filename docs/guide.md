@@ -418,7 +418,14 @@ admin.close().await?;
 can name a transaction id pattern, a state, a producer id, and a duration.
 If any broker fails, the whole call fails. For a result per broker, use
 `list_transactions_by_broker_with_options`. Each entry keeps that broker's
-id and its own result.
+ID and its own result.
+
+Reuse one `Admin` when monitoring transactions. Each listing refreshes
+broker membership. A socket stays open across a coordinator loading
+reply (14), and the client retries only that broker within the original
+deadline. If a broker moves, the next listing uses its new address and
+negotiated version. Call `close` when the monitor stops. The standalone
+RF1 listener does not serve this API.
 
 ```rust,no_run
 # async fn example() -> partitionline::Result<()> {

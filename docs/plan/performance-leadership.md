@@ -55,10 +55,17 @@ the 2× goal. An x86-only run supports only a scoped x86 comparison.
 ### Check the retained Fetch results
 
 From a source checkout, run `python3 -B scripts/benchmark-goal.py`. Use
-`--json` for the per-peer ratios, measured revisions and required client
-scenario statuses. This [offline report](../../scripts/benchmark-goal.py)
+`--json` for per-peer ratios and intervals, measured revisions and required
+client scenario statuses. This [offline report](../../scripts/benchmark-goal.py)
 reads two dated studies. The [frozen client scenarios](../../benchmarks/scenarios.json)
 and the broker campaign have separate qualification requirements.
+
+Read `rate peer` and `LB peer` separately. The first names the fastest
+median. The second sets the weakest 95% lower bound. They differ in
+three of the 16 client rows. In `rf1/read_committed/catchup-b64/8192`,
+librdkafka sets the 2.179× point estimate and Java sets the 1.746× lower
+bound. Check `peer_intervals95` before deciding which comparison to repeat.
+A missing interval stays null.
 
 | Study | Where the goal is still open | Next experiment |
 | --- | --- | --- |
@@ -71,6 +78,12 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 [Patch, checks and measurements](../evidence/perf/fetch-reserve-20261216/README.md)
 
 ### 16 December follow-up measurements
+
+- [Admin transaction listings](../evidence/perf/admin-list-transactions-20261216/README.md)
+  compare one fresh client per burst with Java on Kafka 4.4.0. Both 500/s
+  sessions missed the 2× median and p99 lower-bound targets. Closing became
+  faster after a second change. Java still closed sooner at the median.
+  Retain the fixed due times and identical-build controls for sustained runs.
 
 - [Consumer poll caps](../evidence/perf/rf1-fetch-poll-20261216/client/README.md)
   compare revisions on a fixed Fetch v12 fixture. The one-record cap
