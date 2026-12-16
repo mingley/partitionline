@@ -10676,24 +10676,22 @@ impl Consumer {
         for index in indexes {
             if let Some((topic, partition, _)) = queries.get(*index) {
                 let topic_name = topic.as_ref();
-                let part = by_topic
+                use crate::admin::ListedOffset;
+                match by_topic
                     .get_mut(topic_name)
-                    .and_then(|parts| parts.get_mut(partition))
-                    .and_then(VecDeque::pop_front);
-                if let Some(part) = part {
-                    if by_topic
-                        .get(topic_name)
-                        .and_then(|parts| parts.get(partition))
-                        .is_some_and(|left| !left.is_empty())
-                    {
+                    .and_then(|parts| parts.remove(partition))
+                {
+                    Some(ListedOffset::Duplicate) => {
                         if let Some(slot) = slots.get_mut(*index) {
                             *slot = Some(Err(Error::protocol("duplicate ListOffsets result")));
                         }
-                    } else if part.error_code == 0 {
+                    }
+                    Some(ListedOffset::Unique(part)) if part.error_code == 0 => {
                         if let Some(slot) = slots.get_mut(*index) {
                             *slot = Some(Ok((part.offset, part.timestamp, part.leader_epoch)));
                         }
-                    } else {
+                    }
+                    Some(ListedOffset::Unique(part)) => {
                         let error = Error::broker(part.error_code, "ListOffsets");
                         if matches!(
                             part.error_code,
@@ -10708,10 +10706,13 @@ impl Consumer {
                             *slot = Some(Err(error));
                         }
                     }
-                } else if let Some(slot) = slots.get_mut(*index) {
-                    *slot = Some(Err(Error::protocol(
-                        "ListOffsets missing requested partition",
-                    )));
+                    None => {
+                        if let Some(slot) = slots.get_mut(*index) {
+                            *slot = Some(Err(Error::protocol(
+                                "ListOffsets missing requested partition",
+                            )));
+                        }
+                    }
                 }
             }
             walked = walked.saturating_add(1);

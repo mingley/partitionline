@@ -10817,9 +10817,17 @@ impl Admin {
         let mut retry = Vec::new();
         let mut walked = 0usize;
         for ((i, topic, partition), part) in order.into_iter().zip(popped) {
-            let part = part.ok_or_else(|| {
-                Error::protocol(format!("ListOffsets missing {topic}-{partition}"))
-            })?;
+            let part = match part {
+                Some(ListedOffset::Unique(part)) => part,
+                Some(ListedOffset::Duplicate) => {
+                    return Err(Error::protocol("duplicate ListOffsets result"))
+                }
+                None => {
+                    return Err(Error::protocol(format!(
+                        "ListOffsets missing {topic}-{partition}"
+                    )))
+                }
+            };
             if part.error_code == 0 {
                 done.push((
                     i,
@@ -16408,18 +16416,27 @@ async fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<(
     groups
 }
 
-pub(crate) async fn pop_listed_offsets(
-    indexed: &mut HashMap<String, HashMap<i32, VecDeque<ListOffsetsResponsePartition>>>,
+// Each wire request has at most one selector per key. A second row is
+// ambiguous even across topic blocks. Keep that fact until the caller
+// matches this key, without allocating a queue per successful partition.
+pub(crate) enum ListedOffset {
+    Unique(ListOffsetsResponsePartition),
+    Duplicate,
+}
+
+type ListedOffsets = HashMap<String, HashMap<i32, ListedOffset>>;
+
+async fn pop_listed_offsets(
+    indexed: &mut ListedOffsets,
     order: &[(usize, &str, i32)],
-) -> Vec<Option<ListOffsetsResponsePartition>> {
+) -> Vec<Option<ListedOffset>> {
     let mut out = Vec::with_capacity(order.len());
     let mut walked = 0usize;
     for (_, topic, partition) in order {
         out.push(
             indexed
                 .get_mut(*topic)
-                .and_then(|parts| parts.get_mut(partition))
-                .and_then(VecDeque::pop_front),
+                .and_then(|parts| parts.remove(partition)),
         );
         walked = walked.saturating_add(1);
         if walked == 8 * 1024 {
@@ -16432,16 +16449,28 @@ pub(crate) async fn pop_listed_offsets(
 
 pub(crate) async fn index_listed_offsets(
     topics: Vec<crate::protocol::offsets::ListOffsetsTopicResponse>,
-) -> HashMap<String, HashMap<i32, VecDeque<ListOffsetsResponsePartition>>> {
-    let mut by_key: HashMap<String, HashMap<i32, VecDeque<ListOffsetsResponsePartition>>> =
-        HashMap::new();
+) -> ListedOffsets {
+    let mut by_key = ListedOffsets::new();
     let mut walked = 0usize;
     for topic in topics {
-        let parts = by_key.entry(topic.name).or_default();
+        // Count even empty blocks towards the cooperative work budget.
+        walked += 1;
+        if walked == 8 * 1024 {
+            walked = 0;
+            tokio::task::yield_now().await;
+        }
+        if topic.partitions.is_empty() {
+            continue;
+        }
+        let parts = by_key
+            .entry(topic.name)
+            .or_insert_with(|| HashMap::with_capacity(topic.partitions.len().min(8 * 1024)));
         for partition in topic.partitions {
-            let index = partition.partition_index;
-            parts.entry(index).or_default().push_back(partition);
-            walked = walked.saturating_add(1);
+            let _ = parts
+                .entry(partition.partition_index)
+                .and_modify(|value| *value = ListedOffset::Duplicate)
+                .or_insert(ListedOffset::Unique(partition));
+            walked += 1;
             if walked == 8 * 1024 {
                 walked = 0;
                 tokio::task::yield_now().await;
@@ -24649,10 +24678,8 @@ mod tests {
         tokio::select! {
             indexed = index_listed_offsets(topics) => {
                 assert_eq!(indexed.get("orders").map(std::collections::HashMap::len), Some(2_000_000));
-                assert_eq!(
-                    indexed.get("orders").and_then(|parts| parts.get(&0)).and_then(VecDeque::front).map(|part| part.partition_index),
-                    Some(0)
-                );
+                assert!(matches!(indexed.get("orders").and_then(|parts| parts.get(&0)),
+                    Some(ListedOffset::Unique(part)) if part.partition_index == 0));
             }
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
@@ -24681,16 +24708,10 @@ mod tests {
             ],
         )];
         let indexed = index_listed_offsets(repeated).await;
-        let queued = indexed
-            .get("orders")
-            .and_then(|parts| parts.get(&0))
-            .map(|queue| {
-                queue
-                    .iter()
-                    .map(|part| (part.offset, part.error_code))
-                    .collect::<Vec<_>>()
-            });
-        assert_eq!(queued, Some(vec![(4, 0), (9, 3)]));
+        assert!(matches!(
+            indexed.get("orders").and_then(|parts| parts.get(&0)),
+            Some(ListedOffset::Duplicate)
+        ));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24716,7 +24737,7 @@ mod tests {
         tokio::select! {
             popped = pop_listed_offsets(&mut indexed, &order) => {
                 assert_eq!(popped.len(), 2_000_000);
-                assert_eq!(popped.first().and_then(|part| part.as_ref()).map(|part| part.partition_index), Some(0));
+                assert!(matches!(popped.first(), Some(Some(ListedOffset::Unique(part))) if part.partition_index == 0));
             }
             _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
         }
@@ -24736,7 +24757,7 @@ mod tests {
                     leader_epoch: 1,
                 },
                 ListOffsetsResponsePartition {
-                    partition_index: 0,
+                    partition_index: 1,
                     error_code: 3,
                     timestamp: 20,
                     offset: 9,
@@ -24745,15 +24766,12 @@ mod tests {
             ],
         )];
         let mut indexed = index_listed_offsets(repeated).await;
-        let order = [(0usize, "orders", 0), (1, "orders", 0), (2, "missing", 1)];
+        let order = [(0usize, "orders", 1), (1, "orders", 0), (2, "missing", 1)];
         let popped = pop_listed_offsets(&mut indexed, &order).await;
-        assert_eq!(popped[0].as_ref().map(|part| part.offset), Some(4));
-        assert_eq!(
-            popped[1]
-                .as_ref()
-                .map(|part| (part.offset, part.error_code)),
-            Some((9, 3))
+        assert!(
+            matches!(&popped[0], Some(ListedOffset::Unique(p)) if (p.offset,p.error_code) == (9,3))
         );
+        assert!(matches!(&popped[1], Some(ListedOffset::Unique(p)) if p.offset == 4));
         assert!(popped[2].is_none());
     }
 

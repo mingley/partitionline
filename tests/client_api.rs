@@ -4171,6 +4171,87 @@ async fn admin_list_offsets_batches_distinct_keys_around_repeats() {
 }
 
 #[tokio::test]
+async fn list_offsets_rejects_ambiguous_replies_before_retry_or_next_selector() {
+    use partitionline::protocol::offsets::{
+        encode_list_offsets_topics_response, ListOffsetsResponsePartition as Part,
+        ListOffsetsTopicResponse as Topic,
+    };
+
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 2);
+    let mut admin = Admin::connect(mock.addr.clone()).await.unwrap();
+    let mut consumer = Consumer::connect(mock.addr.clone()).await.unwrap();
+    let encode = |rows: &[Topic]| {
+        let mut body = bytes::BytesMut::new();
+        encode_list_offsets_topics_response(&mut body, 10, rows).unwrap();
+        body.to_vec()
+    };
+    let ok = |partition_index, offset| Part {
+        partition_index,
+        error_code: 0,
+        timestamp: -1,
+        offset,
+        leader_epoch: 1,
+    };
+    let retry = Part::error(0, error::NOT_LEADER_OR_FOLLOWER);
+    for rows in [
+        vec![Topic::new("t", vec![ok(1, 2), ok(0, 7), retry.clone()])],
+        vec![
+            Topic::new("t", vec![retry]),
+            Topic::new("t", vec![ok(1, 2), ok(0, 9)]),
+        ],
+        vec![Topic::new(
+            "t",
+            vec![ok(0, 7), ok(1, 2), ok(0, 7), ok(0, 7)],
+        )],
+    ] {
+        let calls = mock.list_offsets_calls();
+        mock.queue_list_offsets_raw_response(1, encode(&rows));
+        let error = admin
+            .list_offsets([
+                (("t", 0), EARLIEST_TIMESTAMP),
+                (("t", 1), LATEST_TIMESTAMP),
+                (("t", 0), LATEST_TIMESTAMP),
+            ])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::Protocol(ref msg) if msg == "duplicate ListOffsets result"),
+            "{error}"
+        );
+        assert_eq!(mock.list_offsets_calls(), calls + 1);
+        mock.queue_list_offsets_raw_response(1, encode(&rows));
+        let error = consumer
+            .end_offsets([("t", 0), ("t", 1)])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::Protocol(ref msg) if msg == "duplicate ListOffsets result"),
+            "{error}"
+        );
+        assert_eq!(mock.list_offsets_calls(), calls + 2);
+    }
+    // Ignore surplus keys, including a duplicate on an unrelated topic.
+    // Match requested keys in input order across fragmented topic blocks.
+    let extra = encode(&[
+        Topic::new("t", vec![ok(1, 2)]),
+        Topic::new("other", vec![ok(0, 42), ok(0, 43)]),
+        Topic::new("t", vec![ok(0, 7)]),
+    ]);
+    mock.queue_list_offsets_raw_response(1, extra.clone());
+    let rows = admin
+        .list_offsets([(("t", 0), LATEST_TIMESTAMP), (("t", 1), LATEST_TIMESTAMP)])
+        .await
+        .unwrap();
+    assert_eq!((rows[0].1.offset, rows[1].1.offset), (7, 2));
+    mock.queue_list_offsets_raw_response(1, extra);
+    let rows = consumer.end_offsets([("t", 0), ("t", 1)]).await.unwrap();
+    assert_eq!((rows[0].1, rows[1].1), (7, 2));
+    admin.close().await.unwrap();
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn admin_list_offsets_retries_before_advancing_a_repeated_key() {
     let mock = common::Mock::start().await;
     mock.set_topic_partitions("t", 2);
