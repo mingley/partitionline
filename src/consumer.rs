@@ -9961,20 +9961,9 @@ impl Consumer {
             if let Some(slot) = slots.get_mut(earliest_missing) {
                 *slot = Some(Err(error));
             }
-            return;
         }
-        let mut walked = 0usize;
-        for index in missing_indexes {
-            let Some((topic, partition, _)) = queries.get(index) else {
-                continue;
-            };
-            if let Err(error) = self.cluster.leader_id(topic.as_ref(), *partition) {
-                if let Some(slot) = slots.get_mut(index) {
-                    *slot = Some(Err(error));
-                }
-            }
-            Self::pause_offset_leader(&mut walked).await;
-        }
+        // Grouping checks each leader against the refreshed image and
+        // records missing partitions in their original slots.
     }
 
     /// Group ListOffsets queries by leader.
@@ -13113,30 +13102,34 @@ async fn list_offset_topic_groups<'a, T: AsRef<str>>(
     cluster: &Cluster,
 ) -> Vec<(&'a str, Vec<ListOffsetsPartitionRequest>)> {
     let mut groups: Vec<(&str, Vec<ListOffsetsPartitionRequest>)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
+    // One immutable metadata image per request. Keep the epoch slice with
+    // each topic's position and reuse it across adjacent partitions.
+    let mut slots = HashMap::new();
+    let mut last = None;
     let mut walked = 0usize;
     for index in indexes {
         let Some((topic, partition, timestamp)) = queries.get(*index) else {
             continue;
         };
         let topic = topic.as_ref();
-        let part = ListOffsetsPartitionRequest::new(
-            *partition,
-            cluster.leader_epoch(topic, *partition),
-            *timestamp,
-        );
-        if let Some(&slot) = slots.get(topic) {
-            if let Some((_, parts)) = groups.get_mut(slot) {
-                parts.push(part);
-            } else {
-                let slot = groups.len();
-                let _ = slots.insert(topic, slot);
-                groups.push((topic, vec![part]));
+        let (slot, epochs) = match last {
+            Some((name, entry)) if topic == name => entry,
+            _ => {
+                let entry = *slots.entry(topic).or_insert_with(|| {
+                    let slot = groups.len();
+                    groups.push((topic, Vec::new()));
+                    (slot, cluster.leader_epochs_of(topic))
+                });
+                last = Some((topic, entry));
+                entry
             }
-        } else {
-            let slot = groups.len();
-            let _ = slots.insert(topic, slot);
-            groups.push((topic, vec![part]));
+        };
+        if let Some((_, parts)) = groups.get_mut(slot) {
+            parts.push(ListOffsetsPartitionRequest::new(
+                *partition,
+                cached_epoch(epochs, *partition),
+                *timestamp,
+            ));
         }
         walked = walked.saturating_add(1);
         if walked == 1024 {
@@ -14110,10 +14103,11 @@ where
             let Some((topic, partition, _)) = queries.get(index) else {
                 continue;
             };
-            if missing(topic.as_ref(), *partition) {
+            let topic = topic.as_ref();
+            if missing(topic, *partition) {
                 missing_indexes.push(index);
-                if seen.insert(topic.as_ref()) {
-                    missing_names.push(topic.as_ref());
+                if missing_names.last() != Some(&topic) && seen.insert(topic) {
+                    missing_names.push(topic);
                 }
             }
         }
@@ -20278,15 +20272,28 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn grouped_list_offsets_keep_topic_order() {
-        let queries = [("orders", 1, -1i64), ("payments", 0, -2), ("orders", 0, -1)];
-        let cluster = Cluster::default();
-        let groups = list_offset_topic_groups(&queries, &[0, 1, 2], &cluster).await;
+        let queries = [
+            ("orders", 1, -1i64),
+            ("orders", 2, -1),
+            ("payments", 0, -2),
+            ("orders", 0, -1),
+        ];
+        let mut cluster = Cluster::default();
+        cluster.set_leader_epoch("orders", 0, 7);
+        cluster.set_leader_epoch("orders", 1, 11);
+        cluster.set_leader_epoch("payments", 0, 5);
+        let groups = list_offset_topic_groups(&queries, &[0, 1, 2, 3], &cluster).await;
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].0, "orders");
-        assert_eq!(groups[0].1[0].partition, 1);
-        assert_eq!(groups[0].1[1].partition, 0);
+        let orders: Vec<_> = groups[0]
+            .1
+            .iter()
+            .map(|p| (p.partition, p.current_leader_epoch))
+            .collect();
+        assert_eq!(orders, [(1, 11), (2, -1), (0, 7)]);
         assert_eq!(groups[1].0, "payments");
         assert_eq!(groups[1].1[0].timestamp, -2);
+        assert_eq!(groups[1].1[0].current_leader_epoch, 5);
     }
 
     #[test]
