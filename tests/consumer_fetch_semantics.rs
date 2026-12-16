@@ -3860,6 +3860,59 @@ async fn list_offsets_lost_reply_backs_off_even_if_the_leader_is_reachable() {
 }
 
 #[tokio::test]
+async fn list_offsets_lost_large_reply_pages_only_unresolved_keys_for_this_call() {
+    const COUNT: i32 = 2_049;
+    for (fail_first_partition, last_page) in [(false, 1), (true, 2)] {
+        let mock = common::Mock::start().await;
+        mock.set_topic_partitions("t", COUNT);
+        let keys = || (0..COUNT).rev().map(|p| ("t", p));
+        let expected: Vec<_> = keys()
+            .map(|(topic, p)| {
+                let offset = 10_000 + i64::from(p);
+                mock.set_empty_log_start(topic, p, offset);
+                (TopicPartition::new(topic, p), offset)
+            })
+            .collect();
+        let mut consumer = Consumer::new(
+            ConsumerConfig::bootstrap([mock.addr.clone()])
+                .isolation(IsolationLevel::ReadCommitted)
+                .retry_backoff(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        mock.drop_list_offsets_reply_once();
+        if fail_first_partition {
+            mock.fail_list_offsets_once(partitionline::error::REQUEST_TIMED_OUT);
+        }
+        assert_eq!(consumer.end_offsets(keys()).await.unwrap(), expected);
+        // The mock counts the dropped request before recording its keys or size.
+        assert_eq!(mock.list_offsets_calls(), 4);
+        let pages: Vec<_> = mock
+            .list_offsets_requests()
+            .into_iter()
+            .map(|(node, count, isolation, _)| (node, count, isolation))
+            .collect();
+        assert_eq!(pages, [(1, 1_024, 1), (1, 1_024, 1), (1, last_page, 1)]);
+        // Only the first key on the first page can have failed. Every key
+        // must appear exactly once among the successful rows.
+        let mut successful: Vec<_> = mock
+            .list_offsets_queries()
+            .into_iter()
+            .skip(usize::from(fail_first_partition))
+            .map(|(_, _, _, partition, _)| partition)
+            .collect();
+        successful.sort_unstable();
+        assert_eq!(successful, (0..COUNT).collect::<Vec<_>>());
+
+        assert_eq!(consumer.end_offsets(keys()).await.unwrap(), expected);
+        assert_eq!(mock.list_offsets_calls(), 5);
+        assert_eq!(mock.last_list_offsets_n(), Some(2_049));
+        assert_eq!(mock.last_list_offsets_isolation(), Some(1));
+        consumer.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn list_offsets_zero_backoff_retries_only_the_missing_partition() {
     let mock = common::Mock::start().await;
     mock.set_topic_partitions("t", 2);

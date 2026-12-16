@@ -7927,8 +7927,8 @@ impl Consumer {
             }
             self.park_decoded(decoded);
             if !need_offsets.is_empty() {
-                // One ListOffsets per leader. A timeout keeps resets that
-                // already landed and leaves the rest for the next poll.
+                // Start with one ListOffsets per leader. A timeout keeps
+                // completed resets and leaves the rest for the next poll.
                 let listed = self.list_offset_queries(&need_offsets, deadline).await;
                 let mut dropped = Vec::with_capacity(need_offsets.len());
                 for ((topic, partition, _), found) in need_offsets.iter().zip(&listed.values) {
@@ -9828,10 +9828,11 @@ impl Consumer {
         })
     }
 
-    /// ListOffsets for every query, one request per leader.
+    /// ListOffsets for every query, initially one request per leader.
     ///
     /// `values` is the successful prefix in query order. `error` is the first
-    /// failure after that prefix. A shared leader sends one request.
+    /// failure after that prefix. A lost large reply from a single leader
+    /// can cause the remaining queries to be retried in smaller pages.
     async fn list_offset_queries<T: AsRef<str>>(
         &mut self,
         queries: &[(T, i32, i64)],
@@ -9842,6 +9843,7 @@ impl Consumer {
         let mut pending: Vec<usize> = (0..queries.len()).collect();
         let mut stop: Option<Error> = None;
         let mut retries = 0u32;
+        let mut paged_leader = None;
         while !pending.is_empty() {
             if let Err(error) = self.reject_pending_wakeup() {
                 stop = Some(error);
@@ -9863,34 +9865,52 @@ impl Consumer {
             if prefix_failed(&slots) {
                 break;
             }
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            if nodes.len() > 1 {
+            if by_node.len() > 1 {
+                let mut nodes: Vec<i32> = by_node.keys().copied().collect();
+                nodes.sort_unstable();
                 self.list_offsets_leaders_parallel(queries, &by_node, &nodes, deadline, &mut slots)
                     .await;
-            } else {
-                for node in nodes {
-                    let Some(indexes) = by_node.get(&node).cloned() else {
-                        continue;
-                    };
+            } else if let Some((&node, indexes)) = by_node.iter().next() {
+                let width = if paged_leader == Some(node) {
+                    LIST_OFFSETS_RETRY_PAGE
+                } else {
+                    usize::MAX
+                };
+                for page in indexes.chunks(width) {
+                    if let Err(error) = self.reject_pending_wakeup() {
+                        stop = Some(error);
+                        break;
+                    }
                     if Instant::now() >= deadline {
                         stop = Some(Error::Timeout);
                         break;
                     }
                     if let Err(error) = self
-                        .list_offsets_on_leader(queries, &indexes, node, deadline, &mut slots)
+                        .list_offsets_on_leader(
+                            queries,
+                            page,
+                            node,
+                            deadline,
+                            &mut slots,
+                            &mut paged_leader,
+                        )
                         .await
                     {
-                        for index in &indexes {
-                            if matches!(slots.get(*index), Some(None)) {
-                                if let Some(slot) = slots.get_mut(*index) {
-                                    *slot = Some(Err(error.clone()));
-                                }
+                        for &index in page {
+                            if let Some(slot @ None) = slots.get_mut(index) {
+                                *slot = Some(Err(error.clone()));
                             }
                         }
-                        if prefix_failed(&slots) {
-                            break;
-                        }
+                        break;
+                    }
+                    // An incomplete page may have invalidated a leader or its
+                    // socket. Regroup only unresolved keys after the usual backoff.
+                    if page.len() < indexes.len()
+                        && page
+                            .iter()
+                            .any(|&i| !matches!(slots.get(i), Some(Some(Ok(_)))))
+                    {
+                        break;
                     }
                 }
             }
@@ -10000,6 +10020,7 @@ impl Consumer {
         node: i32,
         deadline: Instant,
         slots: &mut [OffsetSlot],
+        paged_leader: &mut Option<i32>,
     ) -> Result<()> {
         self.connect_node(node, deadline).await?;
         let isolation = self.cfg.isolation_level.as_i8();
@@ -10011,11 +10032,10 @@ impl Consumer {
             minimum = minimum.max(minimum_version_for_timestamp(*timestamp, isolation));
         }
         let version = self.list_offsets_version(node, minimum)?;
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let request_deadline = crate::net::Deadline::from_std(deadline);
+        request_deadline.check_expired()?;
         let topics = list_offset_topic_groups(queries, indexes, &self.cluster).await;
+        let timeout = request_deadline.remaining()?;
         let mut encoded = bytes::BytesMut::new();
         encode_list_offsets_named_topics_cooperative(
             &mut encoded,
@@ -10027,20 +10047,25 @@ impl Consumer {
         .await?;
         let body = {
             let conn = self.broker_conn_mut(node)?;
-            conn.roundtrip(
+            conn.roundtrip_deadline(
                 LIST_OFFSETS,
                 version,
                 |buf| {
                     buf.extend_from_slice(&encoded);
                     Ok(())
                 },
-                timeout,
+                request_deadline,
             )
             .await
         };
         let body = match body {
             Ok(body) => body,
             Err(error) if error.is_retriable() => {
+                // A broker may close an oversized request without an error
+                // response. I/O alone cannot establish a permanent broker cap.
+                if matches!(error, Error::Io(_)) && indexes.len() > LIST_OFFSETS_RETRY_PAGE {
+                    *paged_leader = Some(node);
+                }
                 self.drop_broker_conn(node).await;
                 return Ok(());
             }
@@ -13005,6 +13030,10 @@ fn require_fetch_offset(offset: i64) -> Result<()> {
         Ok(())
     }
 }
+
+// The ordinary RF1 listener accepts this many partition entries per request.
+// Only a retry uses this width. Healthy leaders keep their full initial request.
+const LIST_OFFSETS_RETRY_PAGE: usize = 1_024;
 
 /// One deadline for every partition in a ListOffsets batch.
 ///
