@@ -9,6 +9,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Admin transaction listings reuse authenticated connections while a
+  coordinator loads and reconnect when a broker moves. Each listing
+  still refreshes broker membership. Admin shutdown signals all sockets
+  before waiting for any one of them. [Routing checks and timings](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/admin-list-transactions-20261216/README.md)
+- The experimental RF1 server now rejects oversized CreateTopics v2–4
+  batches with policy error 44 before writing any topic. Both Kafka's
+  partition and metadata record limits apply to validation and creation.
+  [Batch sizing and wire checks](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
 - Consumer polls now reuse small per-topic metrics tables. Metadata
   refreshes keep a single preferred partition inline and look up leader
   epochs once per topic in each pass. [Fetch timings and limits](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/client/README.md)

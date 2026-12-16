@@ -31,11 +31,12 @@ python3 -B scripts/benchmark-goal.py --json
 A speedup of 2.0 means twice as fast. The report divides Partitionline
 throughput by peer throughput and peer latency by Partitionline latency.
 `LB` is the lowest paired 95% throughput lower bound among the measured
-peers. `first50` and `first99` measure first delivery. `scan99` covers the
+peers. `LB peer` names the peer setting that bound. It may differ from
+the fastest median in `rate peer`. `first50` and `first99` measure first delivery. `scan99` covers the
 whole scan. The small samples have no matched-load tail bounds. These
 historical studies leave the formal qualification scenarios open.
-[Measurement plan](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
-[Report source](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/scripts/benchmark-goal.py) ·
+[Measurement plan](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
+[Report source](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/scripts/benchmark-goal.py) ·
 [Rejected Fetch optimization and raw measurements](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/evidence/perf/fetch-reserve-20261216/README.md)
 
 ## Reproduce the client and broker comparisons
@@ -60,6 +61,7 @@ record bytes and committed offsets. The broker control repeats the original
 | --- | --- | --- |
 | Client record delivery | [Rust, Java and librdkafka on fixed Apache and RF1 brokers](https://github.com/mingley/partitionline/blob/93ed934b8bcd63b4c580763c5671abd8c36704b0/docs/evidence/perf/poll-window-20261204/README.md) | Complete the eight missing RF1 published-client pin series and repeat Java's first-delivery wins. |
 | Client group assignment and rejoin | [Five assignment shapes, p99 and mixed-client coordinator moves](https://github.com/mingley/partitionline/blob/aaaf371819b96c72d7060667de5fff94ec87b3be/docs/evidence/perf/sticky-balance-20261205/README.md) and [seven subscription encodings](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md) | Repeat cold assignment and shuffled encoding on independent hardware. Measure large groups, abrupt loss and authentication end to end. |
+| Client transaction listings | [Admin on Java and Rust at 500 requests/s, including late starts, shutdown and identical-binary controls](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/admin-list-transactions-20261216/README.md) | Test nonempty results across several brokers and sustained load. Compare with the fastest applicable SDK under the same p99 limit. |
 | Client Admin offset listings | [Four groups, 64 offsets per call, Java Admin and Rust on Apache 4.4.0](https://github.com/mingley/partitionline/blob/8e8d9abf62e831562ab3a927e9e096b40eb27e81/docs/evidence/perf/admin-offset-batch-20261216/README.md) | Measure sustained throughput at fixed tail limits. Include remote coordinators, TLS and additional clients. |
 | Client producing and transactions | [Produce comparisons](#run-a-produce-comparison) and [verified transaction visibility](https://github.com/mingley/partitionline/blob/7667de83256cbe5f68e0e18c6dfcd022ff561179/docs/evidence/perf/stable-fetch-20261204/README.md) | Pin sustained authenticated and transactional throughput with matched acknowledgements, replication, compression and tails. |
 | RF1 record delivery | [Packaged operator, original 4,500-record scan and identical-binary control](https://github.com/mingley/partitionline/blob/79cdab81e05ef1356e341c55b3f1cfb56f3d798f/docs/evidence/perf/rf1-release-readback-20261207/README.md) and [fixed-reader matrix](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md) | Reach 6,598,608 verified records/s. The packaged operator reached 1,265,277 on one host. Move the verifier to a second host and repeat Apache's three fixed-reader 1 MiB wins. |

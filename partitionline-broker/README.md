@@ -20,6 +20,12 @@ check the cluster and broker IDs on later connections. Error 129 tells
 the client to bootstrap again. The embedded `open_with_read_store` profile
 keeps its v4 ceiling. [Wire cases, Java checks and timings](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/rf1-discovery-20261216/README.md)
 
+When creating many RF1 topics, count one metadata record per new topic
+plus one per partition. CreateTopics v2–4 checks for at most 10,000
+requested partitions and 10,000 records before writing. A batch with
+two new topics and 9,999 partitions returns error 44. Split it and
+check the local catalog limits. [Tested boundaries and wire examples](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
+
 Available handlers and API versions depend on the configured router and
 features. OIDC token validation, connection reauthentication, Kerberos,
 KRaft directory identity, pre-vote, and sustained qualification remain open.
