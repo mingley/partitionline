@@ -42,6 +42,18 @@ pub static DATA_API_VERSIONS: [protocol::ApiVersion; 8] = [
     metadata::DESCRIBE_CLUSTER,
 ];
 
+/// How ListOffsets v1–3 handles repeated keys and invalid selectors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListOffsetsMode {
+    /// Preserve ordered replies for earliest and latest in one topic block.
+    /// Partitionline clients through 0.2.0 can depend on this extension.
+    #[default]
+    Legacy,
+    /// Group by topic, returning INVALID_REQUEST once per repeated partition.
+    /// Reject unsupported selectors before looking up the partition.
+    Kafka,
+}
+
 /// Positive scan-work, long-poll and retained read input/output bounds.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -154,6 +166,7 @@ pub(crate) struct Snapshot {
     pub(crate) wait: Duration,
     pub(crate) immediate: bool,
 }
+#[derive(Clone, Copy)]
 struct Part {
     index: i32,
     offset: i64,
@@ -612,18 +625,87 @@ fn repeated_partition_indexes(parts: &[Part]) -> HashSet<i32> {
     repeated
 }
 
+// Validate all original counts and trailing bytes in parse() first. Fold
+// nonempty fragments before sizing the response or accessing any journal.
+// Keep the ordinary single-topic, sorted-partition request allocation-free here.
+fn canonical_offsets(
+    topics: &mut List<Topic<'_>>,
+    active: &impl Fn() -> Result<(), Error>,
+) -> Result<HashSet<(usize, i32)>, Error> {
+    if matches!(topics, List::One(topic) if topic.parts.is_empty()) {
+        *topics = List::Empty;
+    }
+    if let List::Many(rows) = topics {
+        let mut slots = HashMap::new();
+        slots
+            .try_reserve(rows.len())
+            .map_err(|_| Error::Allocation)?;
+        let mut grouped: Vec<Topic<'_>> = reserved(rows.len())?;
+        for row in rows.drain(..) {
+            active()?;
+            if row.parts.is_empty() {
+                continue;
+            }
+            let slot = *slots.entry(row.name).or_insert(grouped.len());
+            if let Some(existing) = grouped.get_mut(slot) {
+                let parts = &mut existing.parts;
+                if let List::Many(items) = parts {
+                    items
+                        .try_reserve(row.parts.len())
+                        .map_err(|_| Error::Allocation)?;
+                    items.extend_from_slice(&row.parts);
+                } else {
+                    let mut items = reserved(parts.len() + row.parts.len())?;
+                    items.extend_from_slice(parts);
+                    items.extend_from_slice(&row.parts);
+                    *parts = List::Many(items);
+                }
+            } else {
+                grouped.push(row);
+            }
+        }
+        *rows = grouped;
+    }
+
+    let mut repeats = HashSet::new();
+    for (slot, topic) in topics.iter_mut().enumerate() {
+        let List::Many(parts) = &mut topic.parts else {
+            continue;
+        };
+        active()?;
+        if parts_increase(parts) {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        seen.try_reserve(parts.len())
+            .map_err(|_| Error::Allocation)?;
+        repeats
+            .try_reserve(parts.len() / 2)
+            .map_err(|_| Error::Allocation)?;
+        parts.retain(|part| {
+            let first = seen.insert(part.index);
+            if !first {
+                let _ = repeats.insert((slot, part.index));
+            }
+            first
+        });
+    }
+    Ok(repeats)
+}
+
 fn selected<'a>(
     named: Option<&'a crate::catalog::Topic>,
     part: &Part,
     repeated: bool,
     sole_topic: bool,
     invalid: bool,
-    key: i16,
+    kafka_offsets: bool,
 ) -> Result<&'a crate::catalog::Topic, i16> {
-    // Fetch asks for one offset per partition. ListOffsets may ask for
-    // earliest and latest of the same partition in one request.
-    if invalid || (key != 2 && repeated) || !sole_topic {
+    if invalid || repeated || !sole_topic {
         return Err(42);
+    }
+    if kafka_offsets && part.offset < -2 {
+        return Err(35);
     }
     let target = named.ok_or(3i16)?;
     if part.index < 0 || part.index as u32 >= target.partition_count() {
@@ -757,6 +839,7 @@ pub(crate) fn process(
     input: &[u8],
     common: &metadata::Config,
     limits: Limits,
+    mode: ListOffsetsMode,
     active: impl Fn() -> Result<(), Error>,
 ) -> Result<Snapshot, Error> {
     active()?;
@@ -764,7 +847,13 @@ pub(crate) fn process(
     let (header, body) = protocol::RequestHeader::parse(input, 1, common.protocol_limits)?;
     let key = header.api_key;
     let version = header.api_version;
-    let request = parse(key, version, body, common, store.max_partitions())?;
+    let mut request = parse(key, version, body, common, store.max_partitions())?;
+    let kafka_offsets = key == 2 && mode == ListOffsetsMode::Kafka;
+    let duplicates = if kafka_offsets {
+        Some(canonical_offsets(&mut request.topics, &active)?)
+    } else {
+        None
+    };
     let fixed = fixed_size(&request, key, version)?;
     let mut out = Writer::new(fixed, common.max_response_bytes, store.take_response_buf())?;
     let invalid = request.replica != -1
@@ -791,8 +880,8 @@ pub(crate) fn process(
     out.count(request.topics.len())?;
     // One topic cannot be repeated. A short list records repeats in one pass
     // and also notices an empty request. Longer lists use the name map.
-    let one_topic = request.topics.len() <= 1;
-    let scan_names = !one_topic && request.topics.len() <= 16;
+    let unique_topics = kafka_offsets || request.topics.len() <= 1;
+    let scan_names = !unique_topics && request.topics.len() <= 16;
     let mut topic_copies: HashMap<&str, usize> = HashMap::new();
     let mut repeated_names = [false; 16];
     let mut immediate = if scan_names {
@@ -822,7 +911,7 @@ pub(crate) fn process(
         }
         invalid || !saw_part
     } else {
-        if !one_topic {
+        if !unique_topics {
             for topic in &request.topics {
                 let count = topic_copies.entry(topic.name).or_insert(0);
                 *count = count.saturating_add(1);
@@ -833,7 +922,7 @@ pub(crate) fn process(
     for (topic_index, topic) in request.topics.iter().enumerate() {
         out.string(topic.name)?;
         out.count(topic.parts.len())?;
-        let sole_topic = one_topic
+        let sole_topic = unique_topics
             || if scan_names {
                 !repeated_names.get(topic_index).copied().unwrap_or(true)
             } else {
@@ -860,14 +949,18 @@ pub(crate) fn process(
         };
         for (part_index, part) in topic.parts.iter().enumerate() {
             active()?;
-            let repeated = if key == 2 || increasing {
+            let repeated = if key == 2 {
+                duplicates
+                    .as_ref()
+                    .is_some_and(|keys| keys.contains(&(topic_index, part.index)))
+            } else if increasing {
                 false
             } else if short_parts {
                 repeated_flags.get(part_index).copied().unwrap_or(true)
             } else {
                 repeated_partitions.contains(&part.index)
             };
-            let target = selected(named, part, repeated, sole_topic, invalid, key);
+            let target = selected(named, part, repeated, sole_topic, invalid, kafka_offsets);
             let (id, position, log_start, watermark, error) = match target {
                 Err(error) => (None, None, -1, -1, error),
                 Ok(target) => match store.open_bounds(target.id(), part.index) {
@@ -883,7 +976,7 @@ pub(crate) fn process(
                 let mut offset = -1;
                 // This profile serves ListOffsets v1-v3. Negative selectors
                 // other than earliest/latest require a newer request version.
-                if error == 0 && part.offset < -2 {
+                if !kafka_offsets && error == 0 && part.offset < -2 {
                     error = 35;
                 }
                 if error == 0 {

@@ -290,6 +290,7 @@ struct DataCompletion<T = Result<DataReply, Error>, R = Vec<u8>, S = Vec<u8>> {
 }
 
 struct DataJob {
+    list_offsets_mode: fetch::ListOffsetsMode,
     lease: DataLease,
     admitted: Instant,
     reply: oneshot::Sender<DataCompletion>,
@@ -336,6 +337,7 @@ pub struct Router {
     task: Mutex<Option<JoinHandle<()>>>,
     data: bool,
     check_broker_identity: bool,
+    list_offsets_mode: fetch::ListOffsetsMode,
     data_slots: Arc<Semaphore>,
     reads: Option<fetch::Limits>,
     retention: Option<retention::Config>,
@@ -344,6 +346,15 @@ pub struct Router {
     wakeup: Weak<watch::Sender<()>>,
 }
 impl Router {
+    /// Select ListOffsets semantics for a router with ordinary reads enabled.
+    /// Defaults to [legacy ordered replies](fetch::ListOffsetsMode::Legacy).
+    /// This does not enable reads or change the advertised API versions.
+    #[must_use]
+    pub fn with_list_offsets_mode(mut self, mode: fetch::ListOffsetsMode) -> Self {
+        self.list_offsets_mode = mode;
+        self
+    }
+
     pub(crate) fn produce_request_limits(&self) -> Option<protocol::Limits> {
         self.data.then_some(self.config.protocol_limits)
     }
@@ -749,6 +760,7 @@ impl Router {
                 task: Mutex::new(Some(task)),
                 data,
                 check_broker_identity: false,
+                list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 data_slots,
                 reads,
                 retention,
@@ -927,6 +939,7 @@ impl Router {
                 let (reply, receiver) = oneshot::channel();
                 self.sender
                     .try_send(Command::Data(DataJob {
+                        list_offsets_mode: self.list_offsets_mode,
                         lease,
                         admitted,
                         reply,
@@ -1371,13 +1384,21 @@ fn actor(
                         }
                     } else if let Some(reads) = options.reads {
                         store.prepare_response_buf(std::mem::take(&mut job.lease.spare));
-                        fetch::process(&catalog, store, &job.lease.request, config, reads, || {
-                            if job.reply.is_closed() || stopping.load(Ordering::Acquire) {
-                                Err(fetch::Error::Canceled)
-                            } else {
-                                Ok(())
-                            }
-                        })
+                        fetch::process(
+                            &catalog,
+                            store,
+                            &job.lease.request,
+                            config,
+                            reads,
+                            job.list_offsets_mode,
+                            || {
+                                if job.reply.is_closed() || stopping.load(Ordering::Acquire) {
+                                    Err(fetch::Error::Canceled)
+                                } else {
+                                    Ok(())
+                                }
+                            },
+                        )
                         .map(|snapshot| DataReply::Read { snapshot })
                         .map_err(Into::into)
                     } else {
@@ -3195,6 +3216,7 @@ mod tests {
                         .expect("test permit"),
                 };
                 jobs.push(DataJob {
+                    list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                     lease,
                     admitted: Instant::now(),
                     reply,
@@ -3782,6 +3804,7 @@ mod tests {
         (
             Arc::new(Router {
                 check_broker_identity: false,
+                list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 config,
                 sender,
                 stopping,
@@ -3897,6 +3920,7 @@ mod tests {
         (
             Arc::new(Router {
                 check_broker_identity: false,
+                list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 config,
                 sender,
                 stopping,

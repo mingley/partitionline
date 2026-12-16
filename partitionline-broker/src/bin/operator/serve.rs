@@ -11,6 +11,7 @@ use std::{
 };
 
 struct Config {
+    list_offsets_mode: fetch::ListOffsetsMode,
     data: PathBuf,
     listen: SocketAddr,
     advertised_host: String,
@@ -36,6 +37,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 | "--advertise-port"
                 | "--cluster"
                 | "--broker-id"
+                | "--list-offsets-mode"
                 | "--max-stores"
                 | "--max-index-entries"
                 | "--sync-concurrency"
@@ -119,7 +121,17 @@ fn parse(args: &[String]) -> Result<Config, String> {
     if produce_quota.is_none() && options.contains_key("--produce-quota-clients") {
         return Err("--produce-quota-clients requires --produce-quota".into());
     }
+    let list_offsets_mode = match options
+        .get("--list-offsets-mode")
+        .copied()
+        .unwrap_or("legacy")
+    {
+        "legacy" => fetch::ListOffsetsMode::Legacy,
+        "kafka" => fetch::ListOffsetsMode::Kafka,
+        _ => return Err("expected --list-offsets-mode kafka or legacy".into()),
+    };
     Ok(Config {
+        list_offsets_mode,
         data,
         listen,
         advertised_host,
@@ -392,7 +404,7 @@ async fn serve(config: Config) -> Result<(), String> {
         let _ = router.shutdown().await;
         return Err(format!("inventory identity sync: {error}"));
     }
-    let router = Arc::new(router);
+    let router = Arc::new(router.with_list_offsets_mode(config.list_offsets_mode));
     let limits = transport::Config::default();
     let listener = match config.produce_quota {
         Some(quota) => {

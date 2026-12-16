@@ -1590,6 +1590,50 @@ async fn list_offsets_answers_earliest_and_latest_for_one_partition(
     Ok(())
 }
 
+#[tokio::test]
+async fn kafka_list_offsets_checks_raw_limits_then_rejects_duplicates_before_reading(
+) -> Result<(), Box<dyn StdError>> {
+    let root = scratch("list-kafka");
+    seed(root.clone(), true, false).await?;
+    let mut config = common();
+    // Two output rows fit (63 bytes). A third row or a timestamp scan cannot.
+    config.max_response_bytes = 64;
+    let router = open(&root, config, fetch::Limits::new(1, 1, 10)?)
+        .await?
+        .with_list_offsets_mode(fetch::ListOffsetsMode::Kafka);
+
+    let mut trailing = list_offsets_request(&[(0, -2), (0, -1)]);
+    trailing.push(0);
+    assert!(matches!(
+        router.respond(trailing).await,
+        Err(metadata::Error::Fetch(fetch::Error::Protocol(_)))
+    ));
+    assert!(matches!(
+        router.respond(list_offsets_request(&[(0, -1); 1025])).await,
+        Err(metadata::Error::Fetch(fetch::Error::RequestCount))
+    ));
+    let response = router
+        .respond(list_offsets_request(&[(0, 0), (1, -1), (0, -2), (0, -3)]))
+        .await?;
+    assert_eq!(response.len(), 63);
+    assert_eq!(
+        list_offset_results(&response),
+        vec![(0, 42, -1, -1), (1, 0, -1, 0)]
+    );
+    let response = router
+        .respond(list_offsets_request(&[(99, -3), (77, -1)]))
+        .await?;
+    assert_eq!(
+        list_offset_results(&response),
+        vec![(99, 35, -1, -1), (77, 3, -1, -1)]
+    );
+    let response = router.respond(list_offsets_request(&[])).await?;
+    assert_eq!(response, [0, 0, 0, 77, 0, 0, 0, 0]);
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
 #[test]
 fn invalid_local_read_limits_are_rejected_before_io() {
     for bounds in [

@@ -622,3 +622,59 @@ fn rf1_store_budget_bounds_first_writes_and_preserves_recovery() {
     stop(server);
     fs::remove_dir_all(data).unwrap();
 }
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "This synchronous process test owns no async executor"
+)]
+fn rf1_kafka_list_offsets_folds_topic_fragments_on_the_wire() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-offsets-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let invalid = Command::new(env!("CARGO_BIN_EXE_operator"))
+        .args(args(&data, port, "operator-test"))
+        .args(["--list-offsets-mode", "bad"])
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("--list-offsets-mode"));
+    assert!(!data.exists());
+    drop(held);
+
+    let process = start_with(&data, port, &["--list-offsets-mode", "kafka"]);
+    assert_advertised_profile(port);
+    // ListOffsets v3, read committed. Duplicate alpha-0 wins over a missing
+    // topic. The other key still gets UNKNOWN_TOPIC_OR_PARTITION.
+    let mut request = vec![0, 2, 0, 3, 0, 0, 0, 77, 255, 255];
+    request.extend_from_slice(&(-1i32).to_be_bytes());
+    request.push(1);
+    request.extend_from_slice(&2i32.to_be_bytes());
+    for rows in [&[(0i32, -2i64)][..], &[(1, -1), (0, -1)][..]] {
+        request.extend_from_slice(b"\x00\x05alpha");
+        request.extend_from_slice(&(rows.len() as i32).to_be_bytes());
+        for (partition, selector) in rows {
+            request.extend_from_slice(&partition.to_be_bytes());
+            request.extend_from_slice(&selector.to_be_bytes());
+        }
+    }
+    let mut expected = vec![0, 0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 1];
+    expected.extend_from_slice(b"\x00\x05alpha");
+    expected.extend_from_slice(&2i32.to_be_bytes());
+    for (partition, error) in [(0i32, 42i16), (1, 3)] {
+        expected.extend_from_slice(&partition.to_be_bytes());
+        expected.extend_from_slice(&error.to_be_bytes());
+        expected.extend_from_slice(&(-1i64).to_be_bytes());
+        expected.extend_from_slice(&(-1i64).to_be_bytes());
+    }
+    assert_eq!(exchange(port, &request), expected);
+    stop(process);
+    fs::remove_dir_all(data).unwrap();
+}
