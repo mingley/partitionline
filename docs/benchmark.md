@@ -43,7 +43,7 @@ all measured lower bounds. At ten scheduled scans/s on Apache the Rust
 consumer's p50 was 38.68 ms versus 69.95 ms for librdkafka. The p99 ratio
 against Java had a wide interval of 0.99–6.85×. Both goals remain open.
 Use `--study original` for the previous pair of studies.
-[Measurement plan](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
+[Measurement plan](https://github.com/mingley/partitionline/blob/544c387337aa073e6ae0b5ea3b502346f18b14fe/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
 [Report source](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/scripts/benchmark-goal.py) ·
 [Rejected Fetch optimization and raw measurements](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/evidence/perf/fetch-reserve-20261216/README.md)
 
