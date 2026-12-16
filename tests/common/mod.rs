@@ -731,6 +731,7 @@ struct State {
     last_produce_txn_id: Option<String>,
     acls: Vec<AclBinding>,
     join_group_calls: u32,
+    join_group_faults: VecDeque<i16>,
     /// JoinGroup requests received, counted before `join_group_delay`.
     join_group_arrived: u32,
     cg_heartbeat_calls: u32,
@@ -1259,6 +1260,7 @@ fn new_state(
         last_produce_txn_id: None,
         acls: Vec::new(),
         join_group_calls: 0,
+        join_group_faults: VecDeque::new(),
         join_group_arrived: 0,
         cg_heartbeat_calls: 0,
         cg_heartbeat_delay: None,
@@ -3928,6 +3930,11 @@ impl Mock {
 
     pub fn join_group_calls(&self) -> u32 {
         self.state.lock().join_group_calls
+    }
+
+    /// Return these errors after any required member-ID exchange.
+    pub fn inject_join_group_errors(&self, codes: &[i16]) {
+        self.state.lock().join_group_faults.extend(codes);
     }
 
     /// JoinGroup requests the broker has read, including one still inside `join_group_delay`.
@@ -9022,6 +9029,18 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                         protocol_name,
                         JoinGroupRequest::UNKNOWN_MEMBER_ID,
                         &assigned,
+                        &[],
+                    )
+                    .unwrap();
+                } else if let Some(code) = st.join_group_faults.pop_front() {
+                    encode_join_group_response(
+                        &mut body,
+                        header.api_version,
+                        code,
+                        JoinGroupRequest::UNKNOWN_GENERATION_ID,
+                        protocol_name,
+                        JoinGroupRequest::UNKNOWN_MEMBER_ID,
+                        JoinGroupRequest::UNKNOWN_MEMBER_ID,
                         &[],
                     )
                     .unwrap();

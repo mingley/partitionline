@@ -867,6 +867,80 @@ async fn kip848_remote_assignor_is_sent_only_on_joins_and_rejoins() {
 }
 
 #[tokio::test]
+async fn classic_cold_coordinator_preserves_member_and_assignors() {
+    for code in [
+        error::NOT_COORDINATOR,
+        error::COORDINATOR_NOT_AVAILABLE,
+        error::COORDINATOR_LOAD_IN_PROGRESS,
+    ] {
+        let mock = common::Mock::start().await;
+        mock.inject_join_group_errors(&[code; 4]);
+        let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+            .retry_backoff(Duration::from_millis(1))
+            .retry_backoff_max(Duration::from_millis(1));
+        let mut group =
+            ConsumerGroup::join_with_assignors(cfg, "cold", "t", ["range", "cooperative-sticky"])
+                .await
+                .unwrap();
+        // One MEMBER_ID_REQUIRED, four failed requests, one success.
+        assert_eq!(mock.join_group_calls(), 6);
+        assert_eq!(group.member_id(), "m-1");
+        assert_eq!(mock.last_join_protocols_n(), Some(2));
+        assert_eq!(group.assignment(), [TopicPartition::new("t", 0)]);
+        assert!(mock.find_coordinator_calls() > 1);
+
+        // An established member keeps the ordinary one-rediscovery limit.
+        mock.inject_join_group_errors(&[code; 2]);
+        group.enforce_rebalance();
+        assert_eq!(group.poll().await.unwrap_err().broker_code(), Some(code));
+        assert_eq!(mock.join_group_calls(), 8);
+        group.leave().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn classic_cold_coordinator_respects_deadline() {
+    let mock = common::Mock::start().await;
+    mock.inject_join_group_errors(&[error::NOT_COORDINATOR; 2]);
+    let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+        .max_wait_ms(1)
+        .group_instance_id("stable")
+        .request_timeout(Duration::from_millis(300))
+        .retry_backoff(Duration::from_secs(5));
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        ConsumerGroup::join(cfg, "bounded", "t"),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(result, Err(Error::Timeout)));
+    assert_eq!(mock.join_group_calls(), 2);
+}
+
+#[tokio::test]
+async fn classic_cold_coordinator_stops_on_exhaustion_or_fatal_error() {
+    for (code, calls) in [
+        (error::NOT_COORDINATOR, 16),
+        (error::GROUP_AUTHORIZATION_FAILED, 1),
+        (error::FENCED_INSTANCE_ID, 1),
+    ] {
+        let mock = common::Mock::start().await;
+        mock.inject_join_group_errors(&[code; 18]);
+        let cfg = ConsumerConfig::bootstrap([mock.addr.clone()])
+            .group_instance_id("stable")
+            .retry_backoff(Duration::from_millis(1))
+            .retry_backoff_max(Duration::from_millis(1));
+        let err = ConsumerGroup::join(cfg, "persistent", "t")
+            .await
+            .err()
+            .expect("failed JoinGroup must stop");
+        assert_eq!(err.broker_code(), Some(code));
+        assert_eq!(mock.last_group_instance_id().as_deref(), Some("stable"));
+        assert_eq!(mock.join_group_calls(), calls);
+    }
+}
+
+#[tokio::test]
 async fn kip848_cold_coordinator_retries_keep_the_same_member_and_assignor() {
     for code in [
         error::NOT_COORDINATOR,

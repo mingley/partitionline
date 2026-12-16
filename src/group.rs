@@ -3579,6 +3579,7 @@ impl ConsumerGroup {
             // Metadata for this member's topics overlaps the first JoinGroup.
             // Other members' topics are still loaded after the response.
             let mut metadata_prefetch: Option<Result<()>> = None;
+            let mut startup_attempt = 0;
             let (error, generation, protocol, leader, assigned_id, skip_assignment, members, ..) = loop {
                 let timeout = deadline.saturating_duration_since(Instant::now());
                 if timeout.is_zero() {
@@ -3674,6 +3675,23 @@ impl ConsumerGroup {
                     && !decoded.4.is_empty()
                 {
                     self.member_id = decoded.4;
+                    continue;
+                }
+                // A cold __consumer_offsets can outlast the RPC's immediate
+                // rediscovery. MEMBER_ID_REQUIRED may already have assigned an
+                // ID, so use the generation to distinguish an initial join.
+                if self.generation_id == ConsumerProtocolSubscription::DEFAULT_GENERATION
+                    && error::coordinator_retriable(decoded.0)
+                    && startup_attempt + 1 < MAX_COORDINATOR_STARTUP_ATTEMPTS
+                {
+                    crate::config::sleep_retry_backoff(
+                        self.cfg.retry_backoff.max(Duration::from_millis(1)),
+                        self.cfg.retry_backoff_max.max(Duration::from_millis(1)),
+                        startup_attempt,
+                        deadline,
+                    )
+                    .await;
+                    startup_attempt += 1;
                     continue;
                 }
                 break decoded;
