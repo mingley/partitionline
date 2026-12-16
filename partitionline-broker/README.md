@@ -38,6 +38,17 @@ cargo run --locked --bin operator -- \
   --advertise-host 127.0.0.1 --cluster local-cluster --broker-id 0
 ```
 
+For Apache Kafka's ListOffsets v1–3 handling, add
+`--list-offsets-mode kafka` on each start. This combines topic fragments
+and returns error 42 once per repeated topic-partition. Other keys still
+get their own results. Embedded callers can use
+`router.with_list_offsets_mode(fetch::ListOffsetsMode::Kafka)`.
+
+Keep the default `legacy` mode if a Partitionline 0.2.0 client asks for
+earliest and latest on the same partition in one request. Split those
+queries before switching. Both modes advertise the same versions.
+[Java and Rust compatibility checks](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md)
+
 Check the advertised address with Kafka Admin `describeCluster` or, from the
 repository root, `cargo run --locked --example describe_cluster`. The
 ordinary RF1 profile serves DescribeCluster v0–2. The sole broker also

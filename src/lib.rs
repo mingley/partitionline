@@ -2563,12 +2563,15 @@ pub mod java_crosswalk {
     //! (`coordinatorEpoch` / `currentTransactionStartOffset` are `None` when
     //! the wire value is negative).
     //! [`Admin::list_offsets`] is Java `listOffsets` ([`OffsetAndTimestamp`] /
-    //! [`OffsetSpec`]; one RPC per leader; ListOffsets v1–v11;
-    //! request ReplicaId is JSON `0+` (decode returns it last;
-    //! [`protocol::offsets::encode_list_offsets_topics_request_with_replica_id`];
-    //! convenience encode still writes [`protocol::offsets::CONSUMER_REPLICA_ID`];
-    //! official Java `ListOffsetsRequest.replicaId()`);
-    //! decode below v4 fills [`RecordBatch::NO_PARTITION_LEADER_EPOCH`]).
+    //! [`OffsetSpec`]). Each round batches distinct partitions by leader.
+    //! Repeated keys use later rounds within the same timeout. Results
+    //! preserve input order. The client supports ListOffsets v1–v11.
+    //! The request schema includes ReplicaId from v0 (Java `ListOffsetsRequest.replicaId()`).
+    //! [`protocol::offsets::decode_list_offsets_topics_request`] returns it last.
+    //! The convenience encoder writes [`protocol::offsets::CONSUMER_REPLICA_ID`].
+    //! Use [`protocol::offsets::encode_list_offsets_topics_request_with_replica_id`]
+    //! for an explicit value. Decoding versions below v4 supplies
+    //! [`RecordBatch::NO_PARTITION_LEADER_EPOCH`].
     //! [`protocol::offsets::ListOffsetsPartition`] getters / `Display` match
     //! Java `ListOffsetsResult.ListOffsetsResultInfo` (`leaderEpoch` is
     //! `Optional.empty` when the wire value is `-1`).
