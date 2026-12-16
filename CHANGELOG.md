@@ -48,6 +48,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   phase before waiting. In two 32-send runs, the median time from the last
   acknowledgement through close fell from about 12.7 to 6.4 ms.
   [Socket checks, transaction readback and timings](https://github.com/mingley/partitionline/blob/32d7aecdabc3e7757c4b6b4123acbf2c12fc0c81/docs/evidence/perf/cold-producer-20261216/close/README.md)
+- `Admin::list_offsets` rejects duplicate results for a requested partition
+  before retrying or sending the next selector. Admin and Consumer now
+  track a single result per key without allocating a queue for each one.
+  With 1,024 keys on RF1, both medians fell. Tail results varied.
+  [Client controls and repeat](https://github.com/mingley/partitionline/blob/f6f44cb84dd9bfe51b1553e03da4db09b9312169/docs/evidence/perf/rf1-list-offsets-20261216/client/README.md)
 - `Admin::list_offsets` can now ask for multiple offsets on one partition
   without triggering Kafka error 42. The client splits repeated keys across
   requests, preserves input order and shares one timeout across all rounds.

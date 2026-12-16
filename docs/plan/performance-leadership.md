@@ -72,6 +72,11 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 
 ### 16 December follow-up measurements
 
+- [Client ListOffsets](../evidence/perf/rf1-list-offsets-20261216/client/README.md)
+  tested 1, 64 and 1,024 keys on a fixed RF1 broker. The two 1,024-key
+  Consumer medians fell by 16–18% and by about 16% on the repeat. Tails
+  changed direction between runs. These serial calls compare client
+  revisions. External peer margins and matched-load latency remain open.
 - [RF1 ListOffsets v3](../evidence/perf/rf1-list-offsets-20261216/README.md)
   used scheduled latest queries on warm sockets. At 40,000 offered calls/s
   RF1 Kafka mode completed 2.26× and 2.38× Apache's rate. Both fell behind

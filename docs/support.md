@@ -67,7 +67,11 @@ their v4 ceilings.
 For `Admin::list_offsets`, you can request the earliest and latest offsets
 of one partition in a single call. The client batches distinct partitions
 by leader and sends repeated keys in later rounds within the same timeout.
-Results follow input order. When writing a wire client, send each partition
+Results follow input order. If a broker returns the same requested
+topic-partition more than once in one response, Admin and Consumer report
+a protocol error. [Response checks and client timings](https://github.com/mingley/partitionline/blob/f6f44cb84dd9bfe51b1553e03da4db09b9312169/docs/evidence/perf/rf1-list-offsets-20261216/client/README.md)
+
+When writing a wire client, send each partition
 only once per request. [Apache 4.4.0 rejects repeated keys with error 42](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md#repeated-offset-queries).
 The RF1 listener defaults to `legacy` so the published 0.2.0 client
 can still request both bounds together. With `--list-offsets-mode kafka`,
