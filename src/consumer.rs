@@ -11672,12 +11672,9 @@ fn batch_fetch_end(batch: &crate::RecordBatch) -> Result<i64> {
 }
 
 type FetchTotals = HashMap<Arc<str>, (u64, u64)>;
+const RETURNED_TOTALS_YIELD_INTERVAL: usize = 1024;
 
-/// Take per-topic fetch totals when they count the same records about to be returned.
-///
-/// The map's allocation comes back with the staged entries removed, so the next
-/// poll reuses it. A count that does not match the returned records is discarded
-/// the same way and the caller sums the records instead.
+/// Reset staged counts without discarding the topic keys.
 fn reset_fetch_totals(totals: &mut FetchTotals) {
     for value in totals.values_mut() {
         *value = (0, 0);
@@ -11686,7 +11683,7 @@ fn reset_fetch_totals(totals: &mut FetchTotals) {
 
 /// Record per-topic fetch totals when they match `record_count`.
 ///
-/// The walk pauses every 8,192 topics. Without that pause, noting
+/// The walk pauses every 1,024 topics. Without that pause, noting
 /// 500,000 returned totals held the caller for 9,742 milliseconds.
 ///
 /// Matching totals keep each topic key and reset the counts, so the next poll
@@ -11733,6 +11730,12 @@ async fn note_returned_totals(
     if staged_records == 0 {
         return Some(staged_bytes);
     }
+    // retain scans capacity, including empty buckets. Reuse small tables
+    // only when the old cleanup loop could not reach a cooperative yield.
+    if totals.capacity() < RETURNED_TOTALS_YIELD_INTERVAL {
+        totals.retain(|_, value| std::mem::take(value).0 != 0);
+        return Some(staged_bytes);
+    }
     let pending = std::mem::take(totals);
     walked = 0;
     for (topic, value) in pending {
@@ -11746,7 +11749,7 @@ async fn note_returned_totals(
 
 async fn pause_returned_totals(walked: &mut usize) {
     *walked = walked.saturating_add(1);
-    if *walked == 1024 {
+    if *walked == RETURNED_TOTALS_YIELD_INTERVAL {
         *walked = 0;
         tokio::task::yield_now().await;
     }
@@ -11762,7 +11765,9 @@ async fn zero_fetch_totals(totals: &mut FetchTotals) {
 
 #[tokio::test]
 async fn fetch_totals_keep_their_buckets() {
-    let mut totals = HashMap::new();
+    // A fresh map with just the live keys would lose this reserved capacity.
+    let mut totals = HashMap::with_capacity(64);
+    let _ = totals.insert(Arc::from("idle"), (0, 0));
     let orders: Arc<str> = Arc::from("orders");
     let payments: Arc<str> = Arc::from("payments");
     let _ = totals.insert(Arc::clone(&orders), (2, 8));
@@ -11774,6 +11779,8 @@ async fn fetch_totals_keep_their_buckets() {
     let mut metrics = HashMap::new();
     let bytes = note_returned_totals(&mut totals, &mut metrics, 3, Duration::from_millis(1)).await;
     assert_eq!(bytes, Some(12));
+    assert!(!totals.contains_key("idle"));
+    assert!(!metrics.contains_key("idle"));
     assert!(totals.capacity() >= capacity);
     assert_eq!(totals.get(orders.as_ref()), Some(&(0, 0)));
     assert_eq!(totals.get(payments.as_ref()), Some(&(0, 0)));
