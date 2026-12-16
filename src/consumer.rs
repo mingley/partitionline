@@ -165,8 +165,9 @@ pub struct ConsumerConfig {
     /// [`crate::Error::MaxPollInterval`] if exceeded. The heartbeat thread
     /// also leaves the group (classic `LeaveGroup` or KIP-848 epoch `-1`).
     pub max_poll_interval: Duration,
-    /// Kafka `retry.backoff.ms`. Wait after a retriable Fetch error before
-    /// the next attempt in the same [`Consumer::fetch`]. Default 100ms.
+    /// Kafka `retry.backoff.ms`. Wait between retriable Fetch attempts,
+    /// unresolved ListOffsets batches and scalar ListOffsets transport
+    /// retries. Default 100ms.
     /// Zero retries immediately. Preferred-replica redirects do not wait.
     /// Grows as `base * 2^n` up to [`Self::retry_backoff_max`].
     pub retry_backoff: Duration,
@@ -180,7 +181,7 @@ pub struct ConsumerConfig {
     /// connect to a broker before the next attempt. Default 50ms (Java).
     /// Zero retries immediately. Grows as `base * 2^n` up to
     /// [`Self::reconnect_backoff_max`]. Distinct from [`Self::retry_backoff`]
-    /// (Fetch RPC retries).
+    /// (Fetch and ListOffsets retries).
     pub reconnect_backoff: Duration,
     /// Kafka `reconnect.backoff.max.ms`. Cap on [`Self::reconnect_backoff`]
     /// exponential growth. Default 1s (Java).
@@ -475,7 +476,9 @@ impl ConsumerConfig {
         self
     }
 
-    /// Kafka `retry.backoff.ms`. Wait after a retriable Fetch before retrying.
+    /// Kafka `retry.backoff.ms`. Wait before retrying a retriable Fetch,
+    /// unresolved ListOffsets batch or scalar ListOffsets transport error.
+    /// Successful partitions keep their results during a batch retry.
     ///
     /// Default 100ms. Zero retries immediately. Preferred-replica redirects
     /// (KIP-392) do not wait. Combined with [`Self::retry_backoff_max`] this
@@ -486,7 +489,7 @@ impl ConsumerConfig {
         self
     }
 
-    /// Kafka `retry.backoff.max.ms`. Cap on exponential fetch retry waits.
+    /// Kafka `retry.backoff.max.ms`. Cap on Fetch and ListOffsets retry waits.
     ///
     /// Default 1s. Raised to [`Self::retry_backoff`] when set lower.
     #[must_use]
@@ -508,8 +511,7 @@ impl ConsumerConfig {
     ///
     /// Default 50ms (Java). Zero retries immediately. Combined with
     /// [`Self::reconnect_backoff_max`] this is exponential (`base * 2^n`),
-    /// no jitter. Preferred-replica redirects and Fetch RPC retries still
-    /// use [`Self::retry_backoff`].
+    /// no jitter. See [`Self::retry_backoff`] for request retries.
     #[must_use]
     pub fn reconnect_backoff(mut self, backoff: Duration) -> Self {
         self.reconnect_backoff = backoff;
@@ -7325,14 +7327,10 @@ impl Consumer {
         }
     }
 
-    #[expect(
-        dead_code,
-        reason = "share retry inlines this wait so it can also watch leader sockets"
-    )]
-    pub(crate) async fn sleep_retry_backoff(&self, attempt: u32, deadline: Instant) -> Result<()> {
-        if self.woken() {
-            return Err(Error::Wakeup);
-        }
+    /// ListOffsets can lose a response even when every reconnect succeeds.
+    /// Apply the request backoff once per retry round within the caller's budget.
+    async fn sleep_offset_retry(&mut self, attempt: u32, deadline: Instant) -> Result<()> {
+        self.reject_pending_wakeup()?;
         let delay = crate::config::retry_backoff_delay(
             self.cfg.retry_backoff,
             self.cfg.retry_backoff_max,
@@ -7347,11 +7345,13 @@ impl Consumer {
         }
         let rest = delay.min(deadline.saturating_duration_since(now));
         let mut rx = self.wakeup_tx.subscribe();
+        // The channel can still carry a notification consumed by a previous call.
+        let flag = &self.wakeup;
         tokio::select! {
             biased;
-            result = rx.wait_for(|on| *on) => {
+            result = rx.wait_for(|_| flag.load(Ordering::SeqCst)) => {
                 drop(result);
-                Err(Error::Wakeup)
+                self.reject_pending_wakeup()
             }
             _ = tokio::time::sleep(rest) => Ok(())
         }
@@ -9632,6 +9632,7 @@ impl Consumer {
         let deadline = Instant::now()
             .checked_add(timeout)
             .ok_or_else(|| Error::protocol("ListOffsets deadline overflow"))?;
+        let mut transport_retries = 0u32;
         loop {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
@@ -9681,9 +9682,8 @@ impl Consumer {
                 Ok(b) => b,
                 Err(e) if e.is_retriable() => {
                     self.drop_broker_conn(node).await;
-                    if Instant::now() >= deadline {
-                        return Err(Error::Timeout);
-                    }
+                    self.sleep_offset_retry(transport_retries, deadline).await?;
+                    transport_retries = transport_retries.saturating_add(1);
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -9810,7 +9810,8 @@ impl Consumer {
         slots.resize_with(queries.len(), || None);
         let mut pending: Vec<usize> = (0..queries.len()).collect();
         let mut stop: Option<Error> = None;
-        while !pending.is_empty() && stop.is_none() && !prefix_failed(&slots) {
+        let mut retries = 0u32;
+        while !pending.is_empty() {
             if let Err(error) = self.reject_pending_wakeup() {
                 stop = Some(error);
                 break;
@@ -9863,6 +9864,14 @@ impl Consumer {
                 }
             }
             pending.retain(|&index| matches!(slots.get(index), Some(None)));
+            if pending.is_empty() || stop.is_some() || prefix_failed(&slots) {
+                break;
+            }
+            if let Err(error) = self.sleep_offset_retry(retries, deadline).await {
+                stop = Some(error);
+                break;
+            }
+            retries = retries.saturating_add(1);
         }
         listed_prefix(&slots, stop)
     }
@@ -9874,41 +9883,26 @@ impl Consumer {
         deadline: Instant,
         slots: &mut [OffsetSlot],
     ) {
-        let Some(first) = pending.iter().copied().min() else {
-            return;
-        };
         let (missing_names, missing_indexes) =
             collect_missing_leader_names(queries, pending, |topic, partition| {
-                self.cluster.leader_id(topic, partition).is_err()
+                self.cluster.cached_leader_id(topic, partition).is_none()
             })
             .await;
-        if missing_names.is_empty() {
+        // Retries only retain indexes, so both lists stay in query order.
+        let Some(&earliest_missing) = missing_indexes.first() else {
             return;
-        }
-        let earliest_missing = missing_indexes.iter().copied().min().unwrap_or(first);
+        };
         if Instant::now() >= deadline {
             if let Some(slot) = slots.get_mut(earliest_missing) {
                 *slot = Some(Err(Error::Timeout));
             }
             return;
         }
-        let mut known = Vec::new();
-        let mut seen = HashSet::new();
-        let mut walked = 0usize;
-        for index in pending {
-            let Some((topic, partition, _)) = queries.get(*index) else {
-                continue;
-            };
-            let Ok(node) = self.cluster.leader_id(topic.as_ref(), *partition) else {
-                continue;
-            };
-            Self::remember_node(&mut known, &mut seen, node);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
+        let known = known_offset_nodes(pending, &missing_indexes, |index| {
+            let (topic, partition, _) = queries.get(index)?;
+            self.cluster.cached_leader_id(topic.as_ref(), *partition)
+        })
+        .await;
         if let Err(error) = self
             .refresh_metadata_while_dialing(missing_names.as_slice(), &known, deadline)
             .await
@@ -14023,24 +14017,52 @@ where
     let mut missing_names = Vec::new();
     let mut missing_indexes = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
-    for index in pending {
-        let Some((topic, partition, _)) = queries.get(*index) else {
-            continue;
-        };
-        if missing(topic.as_ref(), *partition) {
-            missing_indexes.push(*index);
-            if seen.insert(topic.as_ref()) {
-                missing_names.push(topic.as_ref());
+    for chunk in pending.chunks(1024) {
+        for &index in chunk {
+            let Some((topic, partition, _)) = queries.get(index) else {
+                continue;
+            };
+            if missing(topic.as_ref(), *partition) {
+                missing_indexes.push(index);
+                if seen.insert(topic.as_ref()) {
+                    missing_names.push(topic.as_ref());
+                }
             }
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
+        if chunk.len() == 1024 {
             tokio::task::yield_now().await;
         }
     }
     (missing_names, missing_indexes)
+}
+
+/// Find leaders to dial during metadata refresh. The missing indexes are a
+/// subsequence of pending, so skip those lookups without another set of keys.
+async fn known_offset_nodes(
+    pending: &[usize],
+    missing: &[usize],
+    mut leader: impl FnMut(usize) -> Option<i32>,
+) -> Vec<i32> {
+    if pending.len() == missing.len() {
+        return Vec::new();
+    }
+    let mut nodes = Vec::new();
+    let mut seen = HashSet::new();
+    let mut missing = missing.iter().copied().peekable();
+    for chunk in pending.chunks(1024) {
+        for &index in chunk {
+            if missing.next_if_eq(&index).is_some() {
+                continue;
+            }
+            if let Some(node) = leader(index) {
+                Consumer::remember_node(&mut nodes, &mut seen, node);
+            }
+        }
+        if chunk.len() == 1024 {
+            tokio::task::yield_now().await;
+        }
+    }
+    nodes
 }
 
 #[cfg(test)]
@@ -15828,6 +15850,34 @@ mod tests {
             collect_missing_leader_names(&queries, &[0, 1, 2], |topic, _| topic == "orders").await;
         assert_eq!(names, vec!["orders"]);
         assert_eq!(indexes, vec![0, 1]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn offset_dials_skip_missing_lookups_and_yield_across_gaps() {
+        let pending: Vec<usize> = (0..1028).map(|i| i * 2).collect();
+        let all_missing = known_offset_nodes(&pending, &pending, |_| panic!("missing leader"));
+        tokio::select! {
+            biased;
+            nodes = all_missing => assert!(nodes.is_empty()),
+            () = std::future::ready(()) => panic!("walked an entirely missing batch"),
+        }
+
+        let mut missing = pending[..1024].to_vec();
+        missing.push(2050);
+        let mut looked_up = Vec::new();
+        {
+            let mut nodes = std::pin::pin!(known_offset_nodes(&pending, &missing, |index| {
+                looked_up.push(index);
+                Some(if index == 2052 { 3 } else { 7 })
+            }));
+            tokio::select! {
+                biased;
+                _ = &mut nodes => panic!("skipped the yield across missing indexes"),
+                () = std::future::ready(()) => {}
+            }
+            assert_eq!(nodes.await, [7, 3]);
+        }
+        assert_eq!(looked_up, [2048, 2052, 2054]);
     }
     use crate::protocol::api::ApiVersion;
     use crate::protocol::api_keys::FETCH;

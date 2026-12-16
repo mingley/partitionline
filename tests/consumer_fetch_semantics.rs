@@ -3779,6 +3779,106 @@ async fn fetch_mixed_version_preferred_replica_uses_replica_version() {
     }
 }
 
+#[tokio::test]
+async fn list_offsets_retry_uses_the_original_deadline_and_consumes_wakeup() {
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 1);
+    let mut consumer = Consumer::new(
+        ConsumerConfig::bootstrap([mock.addr.clone()]).retry_backoff(Duration::from_secs(30)),
+    )
+    .await
+    .unwrap();
+    let warm = consumer.end_offsets([("t", 0)]).await.unwrap();
+    let calls = mock.list_offsets_calls();
+    mock.fail_list_offsets_once(partitionline::error::REQUEST_TIMED_OUT);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        consumer.end_offsets_timeout([("t", 0)], Duration::from_millis(500)),
+    )
+    .await
+    .expect("retry delay must be capped by the caller's timeout");
+    assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+    assert_eq!(mock.list_offsets_calls(), calls + 1);
+    assert_eq!(consumer.end_offsets([("t", 0)]).await.unwrap(), warm);
+
+    let calls = mock.list_offsets_calls();
+    let handle = consumer.wakeup_handle();
+    mock.fail_list_offsets_once(partitionline::error::REQUEST_TIMED_OUT);
+    let wake = async {
+        while mock.list_offsets_calls() == calls {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        handle.wakeup();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(consumer.end_offsets([("t", 0)]), wake)
+    })
+    .await
+    .unwrap();
+    assert!(matches!(result, Err(Error::Wakeup)), "{result:?}");
+    assert_eq!(mock.list_offsets_calls(), calls + 1);
+    assert_eq!(consumer.end_offsets([("t", 0)]).await.unwrap(), warm);
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn list_offsets_lost_reply_backs_off_even_if_the_leader_is_reachable() {
+    let mock = common::Mock::start_two_node().await;
+    mock.set_topic_partitions("t", 1);
+    mock.set_partition_leader("t", 0, 2);
+    let mut consumer = Consumer::new(
+        ConsumerConfig::bootstrap([mock.addr.clone()]).retry_backoff(Duration::from_secs(30)),
+    )
+    .await
+    .unwrap();
+    let expected = consumer.list_offsets("t", 0, -1).await.unwrap();
+    for batched in [false, true] {
+        let calls = mock.list_offsets_calls();
+        mock.drop_list_offsets_reply_once();
+        let budget = Duration::from_millis(500);
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            if batched {
+                consumer
+                    .end_offsets_timeout([("t", 0)], budget)
+                    .await
+                    .map(|_| ())
+            } else {
+                consumer
+                    .list_offsets_timeout("t", 0, -1, budget)
+                    .await
+                    .map(|_| ())
+            }
+        })
+        .await
+        .unwrap();
+        assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+        assert_eq!(mock.list_offsets_calls(), calls + 1);
+        assert_eq!(consumer.list_offsets("t", 0, -1).await.unwrap(), expected);
+    }
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn list_offsets_zero_backoff_retries_only_the_missing_partition() {
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 2);
+    let mut consumer =
+        Consumer::new(ConsumerConfig::bootstrap([mock.addr.clone()]).retry_backoff(Duration::ZERO))
+            .await
+            .unwrap();
+    mock.fail_list_offsets_once(partitionline::error::REQUEST_TIMED_OUT);
+    let offsets = consumer.end_offsets([("t", 1), ("t", 0)]).await.unwrap();
+    assert_eq!(offsets, vec![(("t", 1).into(), 0), (("t", 0).into(), 0)]);
+    let sizes: Vec<_> = mock
+        .list_offsets_requests()
+        .into_iter()
+        .map(|r| r.1)
+        .collect();
+    assert_eq!(sizes, [2, 1]);
+    consumer.close().await.unwrap();
+}
+
 /// A not-leader ListOffsets retry reloads metadata while the leader reconnects.
 #[tokio::test]
 async fn list_offsets_redials_while_refreshing_after_not_leader() {

@@ -477,6 +477,7 @@ struct State {
     list_offsets_requests: Vec<(i32, usize, i8, Option<i32>)>,
     list_offsets_not_leader: u32,
     list_offsets_fault: Option<i16>,
+    drop_list_offsets_reply: bool,
     last_list_offsets_version: Option<i16>,
     list_offsets_queries: Vec<(i32, i16, String, i32, i64)>,
     list_offsets_raw_responses: HashMap<i32, VecDeque<Vec<u8>>>,
@@ -1013,6 +1014,7 @@ fn new_state(
         list_offsets_requests: Vec::new(),
         list_offsets_not_leader: 0,
         list_offsets_fault: None,
+        drop_list_offsets_reply: false,
         last_list_offsets_version: None,
         list_offsets_queries: Vec::new(),
         list_offsets_raw_responses: HashMap::new(),
@@ -3015,6 +3017,10 @@ impl Mock {
 
     pub fn list_offsets_queries(&self) -> Vec<(i32, i16, String, i32, i64)> {
         self.state.lock().list_offsets_queries.clone()
+    }
+
+    pub fn drop_list_offsets_reply_once(&self) {
+        self.state.lock().drop_list_offsets_reply = true;
     }
 
     pub fn fail_list_offsets_once(&self, code: i16) {
@@ -6960,6 +6966,9 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                 st.last_list_offsets_isolation = Some(iso);
                 st.last_list_offsets_timeout = timeout_ms;
                 st.list_offsets_calls = st.list_offsets_calls.saturating_add(1);
+                if std::mem::take(&mut st.drop_list_offsets_reply) {
+                    return;
+                }
                 st.last_list_offsets_version = Some(header.api_version);
                 for topic in &topics {
                     for partition in &topic.partitions {

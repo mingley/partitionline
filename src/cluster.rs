@@ -781,32 +781,27 @@ impl Cluster {
             .unwrap_or(&[])
     }
 
-    /// Leader node id and `host:port` for `topic`/`partition`.
+    fn reachable_leader(&self, parts: &[i32], partition: i32) -> Option<i32> {
+        let node = *parts.get(usize::try_from(partition).ok()?)?;
+        (node >= 0 && self.brokers.contains_key(&node)).then_some(node)
+    }
+
+    /// Check routing before a metadata refresh without allocating a temporary error.
+    pub(crate) fn cached_leader_id(&self, topic: &str, partition: i32) -> Option<i32> {
+        self.reachable_leader(self.leader_ids(topic), partition)
+    }
+
+    /// Distinguish an unknown topic from a partition with no usable leader.
     pub(crate) fn leader_id(&self, topic: &str, partition: i32) -> Result<i32> {
         let parts = self
             .leaders
             .get(topic)
             .ok_or_else(|| Error::UnknownTopic(topic.to_string()))?;
-        let idx = usize::try_from(partition).map_err(|_| Error::NoLeader {
-            topic: topic.to_string(),
-            partition,
-        })?;
-        let node = parts
-            .get(idx)
-            .copied()
-            .filter(|&id| id >= 0)
+        self.reachable_leader(parts, partition)
             .ok_or_else(|| Error::NoLeader {
                 topic: topic.to_string(),
                 partition,
-            })?;
-        if self.brokers.contains_key(&node) {
-            Ok(node)
-        } else {
-            Err(Error::NoLeader {
-                topic: topic.to_string(),
-                partition,
             })
-        }
     }
 
     pub(crate) fn leader(&self, topic: &str, partition: i32) -> Result<(i32, String)> {
@@ -868,27 +863,12 @@ impl LeaderList {
         if !self.present {
             return Err(Error::UnknownTopic(topic.to_string()));
         }
-        let idx = usize::try_from(partition).map_err(|_| Error::NoLeader {
-            topic: topic.to_string(),
-            partition,
-        })?;
-        let node = self
-            .leaders
-            .get(idx)
-            .copied()
-            .filter(|&id| id >= 0)
+        cluster
+            .reachable_leader(&self.leaders, partition)
             .ok_or_else(|| Error::NoLeader {
                 topic: topic.to_string(),
                 partition,
-            })?;
-        if cluster.brokers.contains_key(&node) {
-            Ok(node)
-        } else {
-            Err(Error::NoLeader {
-                topic: topic.to_string(),
-                partition,
             })
-        }
     }
 }
 
@@ -1292,7 +1272,32 @@ mod tests {
         );
         assert_eq!(leaders.node(&cluster, "payments", 0).unwrap(), 1);
         assert!(leaders.node(&cluster, "missing", 0).is_err());
-        assert!(cluster.leader_id("missing", 0).is_err());
+        assert!(matches!(
+            cluster.leader_id("missing", 0),
+            Err(Error::UnknownTopic(_))
+        ));
+        assert_eq!(cluster.cached_leader_id("missing", 0), None);
+        assert_eq!(cluster.cached_leader_id("orders", 1), Some(1));
+        assert!(cluster
+            .leaders
+            .insert(Arc::from("unrouted"), vec![-1, 99])
+            .is_none());
+        for (topic, partition) in [
+            ("orders", -1),
+            ("orders", 2),
+            ("unrouted", 0),
+            ("unrouted", 1),
+        ] {
+            assert_eq!(cluster.cached_leader_id(topic, partition), None);
+            assert!(matches!(
+                cluster.leader_id(topic, partition),
+                Err(Error::NoLeader { .. })
+            ));
+            assert!(matches!(
+                leaders.node(&cluster, topic, partition),
+                Err(Error::NoLeader { .. })
+            ));
+        }
     }
 
     #[test]
