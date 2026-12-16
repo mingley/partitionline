@@ -1,0 +1,26 @@
+baseline 9c5262d0c4a7176f41a9eb6111906a1923fd8b41
+source sha256 baseline dc5b35fb8db9474866bd7dffd054d98205b89b6bca2d0d7de0a1d5bf24be44b3
+source sha256 candidate d3ce8626f04ecd046be2178e656a2301c866279acd9185259c0ca2d2a9a6593c
+cargo build --locked --release --example client_framing_probe
+CARGO_PROFILE_RELEASE_LTO=off CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+Linux 6.18.64 x86_64
+Architecture:                            x86_64
+CPU(s):                                  5
+Model name:                              AMD EPYC 9V74 80-Core Processor
+Hypervisor vendor:                       KVM
+cpu.max 400000 100000
+2ec5fe0f3ed95082e9dc4052628105c416e4c2e13832dea94777b8b8beb89805  client-perf-before
+97c0a2649309f9b2f5c209f1360d368a0fccfb84dd2efa87d0f16c929f5de183  client-perf-after
+d765e004d164b1f2420e2ffbdce88fe60c92771612deb0427c4e1e00e6bb27ca  client-perf-evidence/client_framing_probe.rs
+7e904a25fdacc72cb5949780223905b2b62fab7350683f97c226e390079924aa  client-perf-evidence/run.py
+f9a3a2957c0fbe5708af65039e30e1cbc7b584550b7163a79610a2a93eda1554  client-perf-evidence/controls.py
+ced78479b1685ded2d1f8d7c02b027f908ebe13f15d4040e41dea408159d3827  client-perf-evidence/summary.py
+7109c7dbc93a38c7f1fc51a33379feca6d75db7e0f5e2a8958eb02939091ad3b  client-perf-evidence/build.sh

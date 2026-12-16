@@ -1,0 +1,126 @@
+[
+  {
+    "batch": 1,
+    "cap": 256,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 264,
+    "records": 12288,
+    "payload": 885969,
+    "first": {
+      "paired_before_over_after_95ci": [
+        1.07,
+        1.1405,
+        1.183
+      ],
+      "paired_repeat_over_after_95ci": [
+        0.9537,
+        1.0194,
+        1.0998
+      ],
+      "before_ms_p50_p95_p99": [
+        2.7926,
+        3.8099,
+        17.4883
+      ],
+      "after_ms_p50_p95_p99": [
+        2.4193,
+        5.0392,
+        22.5003
+      ],
+      "repeat_ms_p50_p95_p99": [
+        2.4424,
+        5.9497,
+        28.4087
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        1.0425,
+        1.0869,
+        1.1458
+      ],
+      "paired_repeat_over_after_95ci": [
+        0.9473,
+        1.0149,
+        1.0658
+      ],
+      "before_ms_p50_p95_p99": [
+        3.4489,
+        4.8971,
+        18.2331
+      ],
+      "after_ms_p50_p95_p99": [
+        3.0727,
+        6.2277,
+        49.4531
+      ],
+      "repeat_ms_p50_p95_p99": [
+        3.1542,
+        7.6526,
+        35.4954
+      ]
+    }
+  },
+  {
+    "batch": 64,
+    "cap": 256,
+    "isolation": "ReadUncommitted",
+    "scans_per_binary": 264,
+    "records": 65536,
+    "payload": 837841,
+    "first": {
+      "paired_before_over_after_95ci": [
+        0.9429,
+        1.0668,
+        1.1879
+      ],
+      "paired_repeat_over_after_95ci": [
+        0.9017,
+        0.9527,
+        1.0191
+      ],
+      "before_ms_p50_p95_p99": [
+        1.2875,
+        4.339,
+        29.7339
+      ],
+      "after_ms_p50_p95_p99": [
+        1.2856,
+        2.1731,
+        2.9825
+      ],
+      "repeat_ms_p50_p95_p99": [
+        1.2291,
+        2.1453,
+        15.2665
+      ]
+    },
+    "full": {
+      "paired_before_over_after_95ci": [
+        0.979,
+        1.0363,
+        1.0779
+      ],
+      "paired_repeat_over_after_95ci": [
+        0.9185,
+        1.0021,
+        1.0411
+      ],
+      "before_ms_p50_p95_p99": [
+        8.0867,
+        21.4132,
+        64.7344
+      ],
+      "after_ms_p50_p95_p99": [
+        7.8272,
+        13.3087,
+        17.4632
+      ],
+      "repeat_ms_p50_p95_p99": [
+        7.781,
+        12.4423,
+        56.9633
+      ]
+    }
+  }
+]
