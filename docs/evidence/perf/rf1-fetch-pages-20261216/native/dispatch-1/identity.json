@@ -1,0 +1,88 @@
+{
+  "sha256": {
+    "before": "418fc9c32a5e61595d8dda9147e413a37109cef4083f68cbaacdc43a30f74407",
+    "candidate": "1cd4299874fa80cc545c59188831089a67758a725e437dc3d93ac6c11b3b2b73",
+    "copy": "1cd4299874fa80cc545c59188831089a67758a725e437dc3d93ac6c11b3b2b73",
+    "apache": "2880caa1bd99e060f7a8e33df1d49f6b1a989385a6758c6a127ef8bcb38bb0b1"
+  },
+  "layout": {
+    "apache": {
+      "catchup-b1": {
+        "batch_sizes": {
+          "1": 49152
+        },
+        "bytes": 3576986,
+        "epoch_normalized_sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4",
+        "leader_epochs": {
+          "0": 49152
+        },
+        "records": 49152,
+        "sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4"
+      },
+      "catchup-b64": {
+        "batch_sizes": {
+          "64": 4096
+        },
+        "bytes": 3546618,
+        "epoch_normalized_sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f",
+        "leader_epochs": {
+          "0": 4096
+        },
+        "records": 262144,
+        "sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f"
+      }
+    },
+    "rf1": {
+      "catchup-b1": {
+        "batch_sizes": {
+          "1": 49152
+        },
+        "bytes": 3576986,
+        "epoch_normalized_sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4",
+        "leader_epochs": {
+          "0": 49152
+        },
+        "records": 49152,
+        "sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4"
+      },
+      "catchup-b64": {
+        "batch_sizes": {
+          "64": 4096
+        },
+        "bytes": 3546618,
+        "epoch_normalized_sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f",
+        "leader_epochs": {
+          "0": 4096
+        },
+        "records": 262144,
+        "sha256": "68f0039eb7ee14aeca9e4e3e1cf18f3dca09cf4d040b95a249ec3ebcc62cd99f"
+      }
+    }
+  },
+  "offsets": {
+    "catchup-b1": [
+      0,
+      14516,
+      28880,
+      43244
+    ],
+    "catchup-b64": [
+      0,
+      81792,
+      158208,
+      233344
+    ]
+  },
+  "broker_cpu": 0,
+  "client_cpu": 1,
+  "blocks": 24,
+  "repeats": 4,
+  "warm_blocks": 2,
+  "page_bytes": 1048576,
+  "order_seed": 38107,
+  "version": 6,
+  "isolation": "read_committed",
+  "wait_ms": 10,
+  "min_bytes": 1,
+  "quota": "400000 100000"
+}

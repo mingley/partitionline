@@ -1,0 +1,82 @@
+--- a/partitionline-broker/src/partition.rs
++++ b/partitionline-broker/src/partition.rs
+@@ -181,13 +181,16 @@
+ }
+
+ /// Bounds for visiting adjacent journal entries already present in one Fetch.
+-pub(crate) struct FetchRead<'a> {
++pub(crate) struct FetchRead<'a, F> {
+     pub(crate) window: &'a mut journal::FetchWindow,
+     pub(crate) maximum: usize,
+     pub(crate) watermark: i64,
+-    pub(crate) keep_reading: &'a mut dyn FnMut() -> bool,
++    pub(crate) keep_reading: &'a mut F,
+ }
+
++#[cfg(test)]
++pub(crate) const NO_READ_AHEAD: Option<FetchRead<'static, fn() -> bool>> = None;
++
+ /// An exclusively owned journal whose complete payloads are validated batches.
+ pub struct Partition {
+     journal: Backend,
+@@ -637,7 +640,7 @@
+         maximum: usize,
+         remaining: segments::Work,
+         dest: &mut Vec<u8>,
+-        mut ahead: Option<FetchRead<'_>>,
++        mut ahead: Option<FetchRead<'_, impl FnMut() -> bool>>,
+     ) -> Result<(Option<journal::PayloadView>, segments::Work), Error> {
+         self.check_alive()?;
+         let offset = u64::try_from(offset).map_err(|_| Error::OffsetOverflow)?;
+@@ -863,7 +866,7 @@
+                 entries: 4,
+             },
+             &mut dest,
+-            None,
++            NO_READ_AHEAD,
+         )?;
+         assert!(view.is_some());
+         assert!(!dest.is_empty());
+--- a/partitionline-broker/src/produce.rs
++++ b/partitionline-broker/src/produce.rs
+@@ -729,7 +729,7 @@
+         offset: i64,
+         remaining: segments::Work,
+         dest: &mut Vec<u8>,
+-        ahead: Option<partition::FetchRead<'_>>,
++        ahead: Option<partition::FetchRead<'_, impl FnMut() -> bool>>,
+     ) -> Result<(Option<journal::PayloadView>, segments::Work), partition::Error> {
+         let Some(log) = log else {
+             return Ok((None, segments::Work::default()));
+@@ -2583,12 +2583,12 @@
+             };
+             store.begin_read();
+             assert!(store
+-                .read_entry_at(log, 0, remaining, &mut dest, None)?
++                .read_entry_at(log, 0, remaining, &mut dest, partition::NO_READ_AHEAD)?
+                 .0
+                 .is_some());
+             assert!(!store.take_changed());
+             assert!(matches!(
+-                store.read_entry_at(log, -1, remaining, &mut dest, None),
++                store.read_entry_at(log, -1, remaining, &mut dest, partition::NO_READ_AHEAD),
+                 Err(partition::Error::OffsetOverflow)
+             ));
+             assert!(!store.take_changed());
+@@ -2601,14 +2601,14 @@
+             std::io::Write::write_all(&mut File::create(&path)?, &bytes)?;
+             store.begin_read();
+             assert!(store
+-                .read_entry_at(log, 0, remaining, &mut dest, None)
++                .read_entry_at(log, 0, remaining, &mut dest, partition::NO_READ_AHEAD)
+                 .is_err());
+             assert_eq!(dest, [0x55]);
+             assert!(store.take_changed());
+             assert!(!store.take_changed());
+             assert_eq!(store.log_bounds(id, 0), Err(56));
+             assert!(store
+-                .read_entry_at(log, 0, remaining, &mut dest, None)
++                .read_entry_at(log, 0, remaining, &mut dest, partition::NO_READ_AHEAD)
+                 .is_err());
+             assert!(!store.take_changed());
+             assert_eq!(store.log_bounds(id, 1), Ok((0, 0)));

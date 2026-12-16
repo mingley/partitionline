@@ -1,0 +1,30 @@
+{
+  "sha256": {
+    "plain": "ee3d1ad0fac2a2698fdd775526008044015edbde7a227caaa4cc3ca3fb33712b",
+    "traced": "578fdd0bad1f5c31195e99758b8d91ccd7d4e4c6e49f49b6547a445cbd868bd6",
+    "operator": "418fc9c32a5e61595d8dda9147e413a37109cef4083f68cbaacdc43a30f74407",
+    "library": "9f5d1245dd39b2d6c22c5df8b0b18eb2595a144e33b48439d410496619df1abd",
+    "header": "09f5d9bf81240b985d1adb83d1cb4e84faa7d0591de01478b2a47e776550cd1a",
+    "apache": "2880caa1bd99e060f7a8e33df1d49f6b1a989385a6758c6a127ef8bcb38bb0b1"
+  },
+  "layout": {
+    "batch_sizes": {
+      "1": 49152
+    },
+    "bytes": 3576986,
+    "epoch_normalized_sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4",
+    "leader_epochs": {
+      "0": 49152
+    },
+    "records": 49152,
+    "sha256": "2c7a5c00c50e81e118792ec71d5eb4a466b05eae10d8dfa72cb7be65bfcb8ff4"
+  },
+  "topic": "catchup-b1",
+  "page": 1048576,
+  "seed": 47312,
+  "warmups": 2,
+  "isolation": "read_committed",
+  "broker_cpu": 3,
+  "client_cpu": 4,
+  "quota": "400000 100000"
+}

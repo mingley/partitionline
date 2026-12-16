@@ -1,0 +1,98 @@
+--- a/readback.c
++++ b/readback.c
+@@ -1,6 +1,7 @@
+ #define _POSIX_C_SOURCE 200809L
+ #include <rdkafka.h>
+ #include <inttypes.h>
++#include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -34,8 +35,57 @@
+
+ struct value { char bytes[32]; size_t len; };
+
++enum { FETCH_API = 1, MAX_EVENTS = 64 };
++struct event {
++    const char *kind;
++    uint64_t when;
++    int32_t broker, corr;
++    int16_t api, version;
++    size_t size;
++    int64_t rtt_us;
++    rd_kafka_resp_err_t err;
++};
++struct trace {
++    atomic_size_t used;
++    struct event events[MAX_EVENTS];
++};
++
++/* Broker threads reserve distinct slots. Read only after rd_kafka_destroy joins them. */
++static void record(struct trace *trace, struct event event) {
++    size_t i = atomic_fetch_add_explicit(&trace->used, 1, memory_order_relaxed);
++    if (i < MAX_EVENTS) trace->events[i] = event;
++}
++
++static rd_kafka_resp_err_t sent(rd_kafka_t *rk, int fd, const char *name, int32_t broker,
++                                int16_t api, int16_t version, int32_t corr, size_t size, void *ctx) {
++    (void)rk; (void)fd; (void)name;
++    if (api == FETCH_API)
++        record(ctx, (struct event){"send", nanos(), broker, corr, api, version, size, -1, 0});
++    return RD_KAFKA_RESP_ERR_NO_ERROR;
++}
++
++static rd_kafka_resp_err_t received(rd_kafka_t *rk, int fd, const char *name, int32_t broker,
++                                    int16_t api, int16_t version, int32_t corr, size_t size,
++                                    int64_t rtt_us, rd_kafka_resp_err_t err, void *ctx) {
++    (void)rk; (void)fd; (void)name;
++    /* Keep unclassified transport errors with api=-1 so they cannot masquerade as Fetch. */
++    if (api == FETCH_API || (api == -1 && err))
++        record(ctx, (struct event){"response", nanos(), broker, corr, api, version, size, rtt_us, err});
++    return RD_KAFKA_RESP_ERR_NO_ERROR;
++}
++
++static rd_kafka_resp_err_t attach(rd_kafka_t *rk, const rd_kafka_conf_t *conf, void *ctx,
++                                  char *error, size_t len) {
++    (void)conf; (void)error; (void)len;
++    check(rd_kafka_interceptor_add_on_request_sent(rk, "fetch", sent, ctx));
++    check(rd_kafka_interceptor_add_on_response_received(rk, "fetch", received, ctx));
++    return RD_KAFKA_RESP_ERR_NO_ERROR;
++}
++
+ static void scan(const char *address, const char *topic, size_t count, int page, size_t limit) {
+     rd_kafka_conf_t *cfg = rd_kafka_conf_new();
++    struct trace trace = {0};
++    check(rd_kafka_conf_interceptor_add_on_new(cfg, "fetch", attach, &trace));
+     char page_text[32], error[512];
+     snprintf(page_text, sizeof(page_text), "%d", page);
+     set(cfg, "bootstrap.servers", address);
+@@ -95,14 +145,25 @@
+         if (after - start > UINT64_C(20000000000)) fail("scan timed out");
+     }
+     uint64_t elapsed = nanos() - start;
+-    printf("{\"records\":%zu,\"scan_ns\":%" PRIu64 ",\"first_ns\":%" PRIu64 ",\"assign_ns\":%" PRIu64 ",\"poll_ns\":",
+-           seen, elapsed, first, assigned);
+-    array(poll_ns, polls);
+-    fputs(",\"poll_records\":", stdout); array(poll_records, polls); puts("}");
+     rd_kafka_topic_partition_list_destroy(parts);
+     rd_kafka_queue_destroy(queue);
+     check(rd_kafka_consumer_close(client));
+     rd_kafka_destroy(client);
++    size_t n = atomic_load(&trace.used);
++    if (!n || n > MAX_EVENTS) fail("missing or overflowing Fetch trace");
++    printf("{\"records\":%zu,\"scan_ns\":%" PRIu64 ",\"first_ns\":%" PRIu64 ",\"assign_ns\":%" PRIu64 ",\"poll_ns\":",
++           seen, elapsed, first, assigned);
++    array(poll_ns, polls);
++    fputs(",\"poll_records\":", stdout); array(poll_records, polls);
++    fputs(",\"fetch_events\":[", stdout);
++    for (size_t i = 0; i < n; ++i) {
++        const struct event *e = &trace.events[i];
++        printf("%s{\"kind\":\"%s\",\"ns\":%" PRId64 ",\"broker\":%" PRId32 ",\"corr\":%" PRId32
++               ",\"api\":%d,\"version\":%d,\"size\":%zu,\"rtt_us\":%" PRId64 ",\"err\":%d}",
++               i ? "," : "", e->kind, (int64_t)e->when - (int64_t)start, e->broker, e->corr,
++               e->api, e->version, e->size, e->rtt_us, (int)e->err);
++    }
++    puts("]}");
+     free(expected); free(batch); free(poll_ns); free(poll_records);
+     fflush(stdout);
+ }
