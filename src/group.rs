@@ -3542,26 +3542,15 @@ impl ConsumerGroup {
         Err(Error::protocol("cooperative-sticky did not settle"))
     }
 
-    async fn join_protocol_entries(&mut self) -> Result<Vec<(String, Vec<u8>)>> {
+    async fn join_subscription(&mut self) -> Result<Vec<u8>> {
         let owned = self.consumer.assignment_pairs_cooperative().await;
-        let names = if self.assignors.is_empty() {
-            vec![self.protocol.clone()]
-        } else {
-            self.assignors.clone()
-        };
-        let metadata =
-            ConsumerProtocol::serialize_subscription_cooperative(&ConsumerProtocolSubscription {
-                topics: clone_names(&self.topics).await,
-                owned_partitions: owned,
-                generation_id: self.generation_id,
-                rack_id: self.cfg.rack.clone(),
-            })
-            .await?;
-        let mut out = Vec::with_capacity(names.len());
-        for name in names {
-            out.push((name, metadata.clone()));
-        }
-        Ok(out)
+        ConsumerProtocol::serialize_subscription_cooperative(&ConsumerProtocolSubscription {
+            topics: clone_names(&self.topics).await,
+            owned_partitions: owned,
+            generation_id: self.generation_id,
+            rack_id: self.cfg.rack.clone(),
+        })
+        .await
     }
 
     fn rejoin_once(
@@ -3569,10 +3558,16 @@ impl ConsumerGroup {
         deadline: Instant,
     ) -> impl std::future::Future<Output = Result<Vec<(String, i32)>>> + Send + '_ {
         Box::pin(async move {
-            let entries = self.join_protocol_entries().await?;
-            let protocols: Vec<JoinGroupProtocol<'_>> = entries
+            // Each assignor advertises the same subscription, including on a member-ID retry.
+            let subscription = self.join_subscription().await?;
+            let names = if self.assignors.is_empty() {
+                std::slice::from_ref(&self.protocol)
+            } else {
+                self.assignors.as_slice()
+            };
+            let protocols: Vec<_> = names
                 .iter()
-                .map(|(n, m)| JoinGroupProtocol::new(n, m))
+                .map(|name| JoinGroupProtocol::new(name, &subscription))
                 .collect();
             let reason = self.rebalance_reason.take();
             let session_timeout_ms = self.cfg.session_timeout_ms;
@@ -3683,6 +3678,8 @@ impl ConsumerGroup {
                 }
                 break decoded;
             };
+            drop(protocols);
+            drop(subscription);
             if error != 0 {
                 return Err(Error::broker(error, "JoinGroup"));
             }

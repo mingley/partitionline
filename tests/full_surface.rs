@@ -4038,6 +4038,13 @@ async fn join_with_assignors_sends_protocols_of_n() {
     let recs = group.poll().await.unwrap();
     assert_eq!(recs.len(), 1);
     assert_eq!(recs[0].value.as_deref(), Some(&b"assignors"[..]));
+    // A rejoin has an owned partition and a generation. Keep advertising both
+    // protocols even after the coordinator picked one on the initial join.
+    let joins = mock.join_group_calls();
+    group.enforce_rebalance();
+    let _records = group.poll().await.unwrap();
+    assert!(mock.join_group_calls() > joins);
+    assert_eq!(mock.last_join_protocols_n(), Some(2));
     group.leave().await.unwrap();
 }
 
