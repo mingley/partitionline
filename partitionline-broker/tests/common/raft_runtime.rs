@@ -1448,7 +1448,10 @@ async fn observer_image_history(total: usize) -> TestResult {
     let genesis = total - 1;
     let observer = genesis;
     let mut cluster = Cluster::start_profile(total, genesis).await?;
-    let leader = cluster.leader(&[observer]).await?;
+    // Wait for all genesis voters to publish the same barrier before the first write.
+    let leader = cluster
+        .leader_when(&[observer], Cluster::startup_barrier)
+        .await?;
     let voters = (0..genesis).collect::<Vec<_>>();
     // The observer route is configured but outside genesis. No ordinary peer
     // preparation is eligible before feature negotiation starts admission.
