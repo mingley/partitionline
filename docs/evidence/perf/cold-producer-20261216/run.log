@@ -1,0 +1,39 @@
+before 1537af9e6eecffd699b35bc5d638adf7fbc31bf18527bca88c216a37e4a7167c
+after 5cfa097d230c0c39448ae8100345f07d8638c0a543dec6ebada50219f834b67a
+client jar 9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de
+cold-0-1-before write
+cold-0-1-after write
+cold-0-1-java write
+cold-0-8-after write
+cold-0-8-java write
+cold-0-8-before write
+cold-0-32-java write
+cold-0-32-before write
+cold-0-32-after write
+cold-0-1-before verified 72
+cold-0-1-after verified 72
+cold-0-1-java verified 72
+cold-0-8-after verified 576
+cold-0-8-java verified 576
+cold-0-8-before verified 576
+cold-0-32-java verified 2304
+cold-0-32-before verified 2304
+cold-0-32-after verified 2304
+cold-1-32-after write
+cold-1-32-before write
+cold-1-32-java write
+cold-1-8-before write
+cold-1-8-java write
+cold-1-8-after write
+cold-1-1-java write
+cold-1-1-after write
+cold-1-1-before write
+cold-1-32-after verified 2304
+cold-1-32-before verified 2304
+cold-1-32-java verified 2304
+cold-1-8-before verified 576
+cold-1-8-java verified 576
+cold-1-8-after verified 576
+cold-1-1-java verified 72
+cold-1-1-after verified 72
+cold-1-1-before verified 72
