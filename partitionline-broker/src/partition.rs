@@ -783,6 +783,7 @@ impl Partition {
     ///
     /// Append and recovery already walked the records. A later fetch only
     /// checks that the declared bases still form that assigned range.
+    #[inline(always)]
     fn check_fetched_slice(
         limits: records::Limits,
         first_offset: u64,

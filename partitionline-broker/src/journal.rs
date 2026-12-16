@@ -2247,6 +2247,7 @@ fn check_indexed_payload(payload: &[u8], index: &Index) -> Result<(), Error> {
     Ok(())
 }
 
+#[inline(always)]
 fn append_window_entry(
     bytes: &[u8],
     index: &Index,
