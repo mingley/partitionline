@@ -1,0 +1,23 @@
+{
+  "baseline": "a64a220265051a220a4c3733d2f069cb020ed365",
+  "candidate_code": "d5e2a7fba09d36c7e8c7daf0e9d9c9d1973cfd32",
+  "broker_code": "7a2e660b26d16ac9deec47c129d448cba749967d",
+  "rustc": "1.100.1",
+  "java": "21.0.12.1",
+  "kafka": "4.4.0",
+  "librdkafka": "2.16.0",
+  "confluent_kafka": "2.16.2",
+  "sha256": {
+    "operator": "fef1d21ee4c158bfdc4907c1afc674bdbe7a7009d19074f663c1612fd7ae8fbd",
+    "layout": "715cf3bb0f75693d11e467e87fe81d953990456d234a7716845c3d3f52d8fda9",
+    "rust_driver": "bd9cf0e14541b91e3c6baba8445115532174e964a68876c6904c1cd5b941f403",
+    "before": "2fbbd2e033d27141c8d61620ff65dfb480de3208909b6720d8feab197e51df94",
+    "candidate": "9f0e81a9b33a691c69c05b1cf18f21b0c2a94e877d689e9121522ad700f3bf57",
+    "java": "43a27abeef16be483de7f55692e187e6dbd5498b2da30a3bcf47ba9c607b1673",
+    "java_jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+    "librdkafka": "ee3d1ad0fac2a2698fdd775526008044015edbde7a227caaa4cc3ca3fb33712b",
+    "loopback_before": "2673adb6b064d1e7afef847afef00c3d12db06def461201e6c91830444b61aa7",
+    "loopback_after": "8ae2b51b13d48a6d718ad48b4f7465f43c8069161fc649f2ec2a77ac0728c229",
+    "archive": "727370c08e991cbf1bdac76a1e0d10f9285dde081e8049535c857e1cf5ee25c9"
+  }
+}

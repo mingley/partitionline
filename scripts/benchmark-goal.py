@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CURRENT = "docs/evidence/perf/short-records-20261216"
 CLIENT = "docs/evidence/perf/poll-window-20261204"
 BROKER = "docs/evidence/perf/fetch-framing-20261216"
 PEERS = ("java", "librdkafka")
@@ -45,26 +46,38 @@ def comparison(factors, intervals=None):
     }
 
 
-def client_rows(summary):
-    if summary["outcomes"]["primary"] != {"verified": 2048}:
+def scan_rows(summary, scans, *, fixed_reader=False):
+    if summary["outcomes"]["primary"] != {"verified": 16 * 4 * scans}:
         raise ValueError("incomplete primary Fetch study")
-    expected = set(product(("apache", "rf1"), ("read_committed", "read_uncommitted"),
+    expected = set(product(PEERS if fixed_reader else ("apache", "rf1"),
+                           ("read_committed", "read_uncommitted"),
                            ("catchup-b1", "catchup-b64"), (256, 8192)))
+    peers = ("apache",) if fixed_reader else PEERS
     rows = []
-    for row in summary["primary"]:
-        key = tuple(row[k] for k in ("broker", "isolation", "topic", "poll_cap"))
+    for row in summary["brokers" if fixed_reader else "primary"]:
+        if fixed_reader:
+            key = (row["reader"], row["isolation"], row["topic"], row["cap"])
+            clients = {"candidate": row["rf1"], "apache": row["apache"]}
+            results = {"apache": row}
+        else:
+            key = (row["broker"], row["isolation"], row["topic"], row["poll_cap"])
+            clients, results = row["clients"], row["ratios"]
         if key not in expected:
-            raise ValueError(f"unexpected or duplicate client workload {key}")
+            raise ValueError(f"unexpected or duplicate Fetch workload {key}")
         expected.remove(key)
-        clients = row["clients"]
-        for name in ("candidate", *PEERS):
+        required = {"candidate", *peers}
+        if not fixed_reader:
+            required.add("before")
+        if not required.issubset(clients):
+            raise ValueError(f"missing implementation for {key}")
+        for name in required:
             c = clients[name]
-            if c["verified"] != 32 or c["attempts"] != c["verified"]:
+            if c["verified"] != scans or c["attempts"] != c["verified"]:
                 raise ValueError(f"incomplete client history for {key} {name}")
 
         def paired(metric, field):
-            ratios = {p: row["ratios"][p][metric] for p in PEERS}
-            if any(r["verified_pairs"] != 32 for r in ratios.values()):
+            ratios = {p: results[p][metric] for p in peers}
+            if any(r["verified_pairs"] != scans for r in ratios.values()):
                 raise ValueError(f"incomplete pairs for {key} {metric}")
             ours = positive(field(clients["candidate"]))
             factors = {}
@@ -78,19 +91,37 @@ def client_rows(summary):
 
         def tail(metric):
             ours = positive(clients["candidate"][metric]["p99"])
-            return comparison({p: positive(clients[p][metric]["p99"]) / ours for p in PEERS})
+            return comparison({p: positive(clients[p][metric]["p99"]) / ours for p in peers})
 
         rows.append({
             "case": "/".join(map(str, key)),
-            "scans_per_peer": 32,
+            "scans_per_peer": scans,
             "throughput": paired("throughput", lambda c: c["records_per_second"]),
             "first_p50": paired("first_delivery_speedup", lambda c: c["first_ns"]["p50"]),
             "first_p99": tail("first_ns"),
             "scan_p99": tail("scan_ns"),
         })
     if expected:
-        raise ValueError(f"missing client workloads {sorted(expected)}")
+        raise ValueError(f"missing Fetch workloads {sorted(expected)}")
     return rows
+
+
+def scheduled_readers(scheduled):
+    if scheduled["calls_per_reader"] != 240 or scheduled["period_ns"] != 100_000_000:
+        raise ValueError("incomplete scheduled workload")
+    clocks = scheduled["latency_ns"]
+    percentiles = {}
+    for q in ("p50", "p95", "p99"):
+        factors, bounds = {}, {}
+        for peer in PEERS:
+            point = positive(clocks[peer][q]) / positive(clocks["candidate"][q])
+            measured = scheduled["speedup"][peer][q]
+            if not math.isclose(point, positive(measured["ratio"])):
+                raise ValueError(f"inconsistent scheduled {q} for {peer}")
+            factors[peer], bounds[peer] = point, measured["within_phase_bootstrap95"]
+        percentiles[q] = comparison(factors, bounds)
+    return {"case": "apache/read_committed/catchup-b64/8192", **scheduled,
+            "against_fastest": percentiles}
 
 
 def broker_rows(summary):
@@ -123,29 +154,33 @@ def broker_rows(summary):
     return rows
 
 
-def report():
+def report(study="short-records"):
     def read(path):
         return json.loads((ROOT / path).read_text(encoding="utf-8"))
 
     registry = read("benchmarks/scenarios.json")
     cells = [c for profile in registry["profiles"].values() for c in profile["cells"]]
     cells.extend(registry["matched_scenarios"])
+    if study == "short-records":
+        summary = read(f"{CURRENT}/summary.json")
+        builds = read(f"{CURRENT}/builds.json")
+        client = {"study": CURRENT, "revision": builds["candidate_code"],
+                  "rows": scan_rows(summary, 24), "scheduled": scheduled_readers(summary["scheduled"])}
+        broker = {"study": CURRENT, "revision": builds["broker_code"],
+                  "rows": scan_rows(summary, 24, fixed_reader=True)}
+    else:
+        client = {"study": CLIENT, "revision": read(f"{CLIENT}/builds.json")["candidate_code"],
+                  "rows": scan_rows(read(f"{CLIENT}/summary.json"), 32)}
+        broker = {"study": BROKER, "revision": "8308ef5ad08adb291f419e81c8b2de81fbeb87ae",
+                  "rows": broker_rows(read(f"{BROKER}/summary.json"))}
     return {
         "target_speedup": TARGET,
         "performance_claims_valid": False,
         "suite_hold": registry["suite_hold"]["status"],
         "required_client_scenarios": {c["id"]: c["status"] for c in cells if c["tier"] == "required"},
         "broker_campaign": "KL11-50",
-        "client": {
-            "study": CLIENT,
-            "revision": read(f"{CLIENT}/builds.json")["candidate_code"],
-            "rows": client_rows(read(f"{CLIENT}/summary.json")),
-        },
-        "broker": {
-            "study": BROKER,
-            "revision": "8308ef5ad08adb291f419e81c8b2de81fbeb87ae",
-            "rows": broker_rows(read(f"{BROKER}/summary.json")),
-        },
+        "client": client,
+        "broker": broker,
     }
 
 
@@ -168,18 +203,31 @@ def display(data):
     points = sum(r["throughput"]["point_at_target"] for r in rows)
     bounds = sum(r["throughput"]["lower95_at_target"] for r in rows)
     print(f"\nClient rate at 2x against both peers: {points}/{len(rows)} medians, {bounds}/{len(rows)} lower bounds.")
-    print("Broker 'all' pools first and later scans. The p99 estimates have no matched-load bounds.")
+    if scheduled := data["client"].get("scheduled"):
+        rows = data["broker"]["rows"]
+        points = sum(r["throughput"]["point_at_target"] for r in rows)
+        bounds = sum(r["throughput"]["lower95_at_target"] for r in rows)
+        print(f"RF1 rate at 2x against Apache in {points}/{len(rows)} medians, {bounds}/{len(rows)} lower bounds.")
+        print("Serial rates have no common latency budget. Serial p99 is the sample maximum.")
+        print(f"Scheduled client lifecycle at 10 scans/s on {scheduled['case']}, 240 scans per reader")
+        for q, result in scheduled["against_fastest"].items():
+            print(f"{q}  {result['external_peer']} / Rust {result['speedup']:.3f}  "
+                  f"weakest 95% lower bound {result['minimum_lower95']:.3f} ({result['minimum_lower95_peer']})")
+    else:
+        print("Broker 'all' pools first and later scans. The p99 estimates have no matched-load bounds.")
     required = data["required_client_scenarios"]
     print(f"Separate client registry: {sum(s == 'not_run' for s in required.values())}/{len(required)} required scenarios not run.")
-    print(f"Separate broker campaign: {data['broker_campaign']}. Neither study qualifies a 2x claim.")
+    print(f"Separate broker campaign {data['broker_campaign']}. These diagnostics cannot certify a 2x lead.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="print per-peer ratios, 95% intervals and scenario statuses")
+    parser.add_argument("--study", choices=("short-records", "original"), default="short-records",
+                        help="show the fixed-reader and scheduled replays or the original diagnostics")
     args = parser.parse_args()
     try:
-        result = report()
+        result = report(args.study)
     except (KeyError, IndexError, TypeError, ValueError, OSError) as exc:
         parser.error(f"incomplete or invalid benchmark evidence: {exc}")
     if args.json:
