@@ -24,6 +24,10 @@ Write a trusted local `runs.json` with four `lanes` entries containing `toolchai
 python3 tests/conformance/broker/interop/seal.py --source /absolute/source --integrity /absolute/integrity.json --preparation /absolute/evidence/build-attempt-1/preparation.json --runs /absolute/runs.json --output /absolute/evidence/sealed-attempt-1
 ```
 
-The ordinary RF1 listener advertises Produce v3–13, Fetch v4–6, ListOffsets v1–3, Metadata v0–13, ApiVersions v0–4, CreateTopics v2–4, DeleteTopics v1–6 and DescribeCluster v0–2. The Rust Admin check verifies the cluster ID, controller and sole broker address. For each new run, preparation adds the key 60 expectation to the scratch copy of the pinned Java peer and records both source digests. Historical seven-key results remain tied to their original source revision.
+The embedded RF1 listener exercised here (`open_with_read_store`) advertises Produce v3–13, Fetch v4–6, ListOffsets v1–3, Metadata v0–13, ApiVersions v0–4, CreateTopics v2–4, DeleteTopics v1–6 and DescribeCluster v0–2. The Rust Admin check verifies the cluster ID, controller and sole broker address. For each new run, preparation adds the key 60 expectation to the scratch copy of the pinned Java peer and records both source digests. Historical seven-key results remain tied to their original source revision.
+
+The `operator serve` profile also accepts ApiVersions v5. See the separate
+[Java 4.4.0 checks and reproduction](../../../../docs/evidence/perf/rf1-discovery-20261216/README.md).
+These embedded runs do not exercise the v5 identity fields.
 
 These local ordinary histories do not qualify replication, group coordination, transactions, idempotence, retention, optional server codecs or production readiness. Positive acks sync locally; acks-1 refers to the declared single-node ISR. acks0 has no durable client receipt and is checked through subsequent genuine reads. The deliberately corrupt input is an actual wire CRC fault. Physical journal corruption has separate storage qualification.

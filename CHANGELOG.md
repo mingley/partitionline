@@ -9,6 +9,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The classic group client [shares one encoded subscription](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/join-subscription-reuse-20261216/README.md)
+  across assignors and member-ID retries. The JoinGroup wire format is unchanged.
+- The experimental RF1 `operator serve` listener now handles ApiVersions
+  v5. Kafka 4.4 clients can check the cluster and broker IDs without
+  retrying v4. Embedded profiles retain their existing versions.
+  [Java compatibility checks and discovery timings](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/rf1-discovery-20261216/README.md)
 - Multi-group Admin offset listings now reuse live connections with
   OffsetFetch v10. Each call still resolves current topic IDs and group
   coordinators. A split batch releases the cached remote connection so it
@@ -26,6 +32,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- A classic consumer can now finish joining while Kafka loads its group
+  coordinator. During initial JoinGroup, errors 14–16 trigger bounded
+  backoff within the original request timeout. The client keeps any
+  assigned member ID. Authorization and fencing errors still stop the join.
 - Consumer group `leave` and `unsubscribe` now cancel a pending background
   coordinator lookup. This avoids spending up to 250 ms waiting for a
   handshake during shutdown. A heartbeat already sent to Kafka still has

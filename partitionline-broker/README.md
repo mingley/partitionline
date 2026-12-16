@@ -14,6 +14,12 @@ The crate includes:
   renewal stays off until a listener calls `with_reauthentication`.
   The rules are in [SASL reauthentication](https://github.com/mingley/partitionline/blob/e7c6e3cca0deb18e406ac4da4e4ae899834993e5/docs/sasl-reauthentication.md).
 
+The single-node `operator serve` listener uses `metadata::Router::open_rf1`.
+It accepts ApiVersions v0–5. Java 4.4 can connect without a v4 retry and
+check the cluster and broker IDs on later connections. Error 129 tells
+the client to bootstrap again. The embedded `open_with_read_store` profile
+keeps its v4 ceiling. [Wire cases, Java checks and timings](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/rf1-discovery-20261216/README.md)
+
 Available handlers and API versions depend on the configured router and
 features. OIDC token validation, connection reauthentication, Kerberos,
 KRaft directory identity, pre-vote, and sustained qualification remain open.

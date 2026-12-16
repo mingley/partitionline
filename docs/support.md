@@ -43,16 +43,26 @@ with its peer.
 | Fetch (1) | 4–18 | 4–18 | 4–18 | 4–6 | Direct assignment, full fetch by topic name |
 | ListOffsets (2) | 1–11 | 1–11 | 1–11 | 1–3 | Earliest and latest offsets |
 | Metadata (3) | 0–13 | 0–13 | 0–13 | 0–13 | Topic discovery and partition leader |
-| ApiVersions (18) | 0–4 | 0–4 | 0–5 | 0–4 | Per-API version negotiation |
+| ApiVersions (18) | 0–4 | 0–4 | 0–5 | 0–5 | Version negotiation and v5 cluster and node ID checks |
 | CreateTopics (19) | 0–7 | 2–7 | 2–7 | 2–4 | Local RF1 topics |
 | DeleteTopics (20) | 0–6 | 1–6 | 1–6 | 1–6 | Local topic deletion |
 | DescribeCluster (60) | 0–2 | 0–2 | 0–2 | 0–2 | Cluster ID, one live broker and controller, optional operations mask |
 
 On 16 December 2026 the [Rust discovery example](../examples/describe_cluster.rs)
 and Java Admin 4.1.2, 4.2.1, 4.3.1 and 4.4.0 reached key 60 v2.
-Java 4.4.0 first tried ApiVersions v5, then negotiated v4. The Python
+The earlier RF1 build made Java 4.4.0 retry ApiVersions at v4. The Python
 binding for librdkafka 2.16.0 reported matching cluster data using Metadata
 v10. This tests a separate path. [Interop checks](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/client/discovery-assignor-20261216/README.md)
+
+The current `operator serve` accepts ApiVersions v5 directly. On bootstrap,
+omit both IDs. After discovery, send both IDs from Metadata. A partial pair
+returns INVALID_REQUEST (42). A mismatch returns REBOOTSTRAP_REQUIRED (129).
+This check does not authenticate either peer. Java 4.4.0 Admin, Producer
+and Consumer used one negotiation per connection in the
+[live comparison](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/rf1-discovery-20261216/README.md).
+The Rust client still sends v4. Automatic client recovery from stale IDs
+remains open. Embedded `open_with_read_store` and the quorum listener keep
+their v4 ceilings.
 
 Apache 4.3.1 lists Produce v0 for negotiation compatibility with older
 librdkafka clients. Its request schema begins at v3. The version table

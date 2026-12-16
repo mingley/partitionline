@@ -72,6 +72,17 @@ benefit across 1,584 loopback scans. The one-record batch p99 rose from
 
 ### 16 December follow-up measurements
 
+- [Java discovery against RF1 and Apache 4.4.0](../evidence/perf/rf1-discovery-20261216/README.md)
+  removed one ApiVersions exchange per connection on RF1. At 300 calls/s,
+  RF1 p99 was 12.76 and 6.70 ms against Apache's 30.68 and 23.67 ms.
+  The paired ratio upper bounds were 0.91 and 1.17, above the 0.50 goal.
+  Both 100 and 400 calls/s missed the 25 ms budget on the second run.
+  Measure steady capacity under the same latency limit on independent hosts.
+- [Classic client subscription reuse](../evidence/perf/join-subscription-reuse-20261216/README.md)
+  saved 24 direct malloc calls and 7,054 requested bytes with two assignors,
+  257 owned partitions and three rebalances. All 192 JoinGroup bodies
+  matched their controls. Time real multi-member joins separately.
+
 - [Client Admin offset listings](../evidence/perf/admin-offset-batch-20261216/README.md) used four groups
   with 16 offsets each. At 100 calls/s the candidate p50 was 74–77% of
   Java's. The p99 ratios were 5.00 and 0.61 across placements. Both miss
