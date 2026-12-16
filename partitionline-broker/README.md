@@ -26,6 +26,11 @@ requested partitions and 10,000 records before writing. A batch with
 two new topics and 9,999 partitions returns error 44. Split it and
 check the local catalog limits. [Tested boundaries and wire examples](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
 
+Read each CreateTopics result before retrying. A bad partition count
+for `a.b` no longer prevents a valid `a_b` from succeeding. Creating two
+valid names that differ only by periods and underscores still causes a
+collision. [Mixed requests and restart checks](https://github.com/mingley/partitionline/blob/8b843388b7fb70ef8215346cc5775ad51e4da217/docs/evidence/perf/rf1-create-topics-20261216/README.md#when-one-topic-fails-validation)
+
 Available handlers and API versions depend on the configured router and
 features. OIDC token validation, connection reauthentication, Kerberos,
 KRaft directory identity, pre-vote, and sustained qualification remain open.

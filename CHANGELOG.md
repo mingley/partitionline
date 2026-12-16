@@ -9,6 +9,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The consumer continues decoding eligible uncompressed batches when
+  offset deltas reach 8,192. It avoids decoding the first 8,192 records
+  again in a contiguous batch. [Live consumer comparisons and tail latency](https://github.com/mingley/partitionline/blob/811e2699407881b0ef609425ee56a0c509653746/docs/evidence/perf/consumer-deltas-20261216/README.md)
 - The consumer skips duplicate leader lookups on metadata misses and
   applies configured retry backoff to unresolved ListOffsets batches and
   scalar transport retries. Completed partitions keep their results.
@@ -73,6 +76,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- RF1 CreateTopics v2–4 now reserves a normalized topic name only when
+  that topic succeeds. An invalid `a.b` with zero partitions no longer
+  blocks a valid `a_b` in the same request. [Apache comparison and restart checks](https://github.com/mingley/partitionline/blob/8b843388b7fb70ef8215346cc5775ad51e4da217/docs/evidence/perf/rf1-create-topics-20261216/README.md#when-one-topic-fails-validation)
 - `Consumer::fetch` now counts paused records against `buffer_memory`
   when decoding short, uncompressed records in `read_uncommitted`.
   A batch that would exceed the remaining budget waits for space without

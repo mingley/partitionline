@@ -70,6 +70,12 @@ combined. A larger batch can fail with `POLICY_VIOLATION` (44) even in
 validation mode. Split it before retrying. Local resource limits can be
 lower. [Batch boundaries and Apache 4.4.0 wire comparison](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
 
+Inspect each topic result before retrying. If `a.b` has an invalid
+partition count, a valid `a_b` in that request can still succeed. The
+retry then reports `TOPIC_ALREADY_EXISTS` for `a_b`. RF1 still checks for
+collisions between valid names that differ only by dots and underscores.
+[Validation, creation and retry against Apache Kafka 4.4.0](https://github.com/mingley/partitionline/blob/8b843388b7fb70ef8215346cc5775ad51e4da217/docs/evidence/perf/rf1-create-topics-20261216/README.md#when-one-topic-fails-validation)
+
 RF1 caps Produce, Fetch and ListOffsets at 1,024 partition entries per
 request by default. For larger calls see [request limits and Fetch timeouts](broker-operations.md#request-limits-and-fetch-timeouts).
 The listener can return empty before the requested maximum wait to

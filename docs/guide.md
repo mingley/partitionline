@@ -893,6 +893,13 @@ original offset. Seek, unassign, and a leader change drop that partition's
 framed batches and decoded pending records. A seek to the current offset
 also discards the waiting batch. [See pause, wakeup and seek checks](https://github.com/mingley/partitionline/blob/c0fe274e1b6b849236033ab1829a5a4af2fdf162/docs/evidence/perf/consumer-paused-20261216/README.md#what-changed).
 
+`max_poll_records` limits delivery to the application. It does not split
+a Kafka record batch. If the first poll takes longer than later polls,
+compare the broker's batch sizes as well as the poll cap. The consumer
+now handles three-byte offset deltas in one pass for eligible batches
+of small, uncompressed records without headers. [Compare first delivery,
+scan time and small-batch controls](https://github.com/mingley/partitionline/blob/811e2699407881b0ef609425ee56a0c509653746/docs/evidence/perf/consumer-deltas-20261216/README.md).
+
 With no pending records, a valid first batch larger than
 `max_partition_fetch_bytes` or `buffer_memory` is still accepted
 (KIP-74), so the consumer can make progress. The hard decode ceiling is 64 MiB
