@@ -182,7 +182,7 @@ pub(crate) struct State {
     pub(crate) metadata_delay: Duration,
     pub(crate) metadata_override: Option<Arc<[u8]>>,
     pub(crate) move_second_on_disconnect: bool,
-    moved_second: bool,
+    pub(crate) moved_second: bool,
     request_bytes: usize,
     response_bytes: usize,
 }

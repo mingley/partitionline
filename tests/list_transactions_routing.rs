@@ -345,6 +345,104 @@ async fn load_retry_is_per_broker_and_never_replays_successful_broker() {
 }
 
 #[tokio::test]
+async fn listing_reuses_authenticated_sockets_across_loading_and_fresh_discovery() {
+    let peer = Peer::start([Some((0, 1)); 2], false).await;
+    peer.state.lock().await.sasl = true;
+    for node in [1, 2] {
+        peer.script(
+            node,
+            [
+                Reply::Body(response(14, &[])),
+                Reply::Body(response(0, &broker_rows(node))),
+                Reply::Body(response(0, &broker_rows(node))),
+            ],
+        )
+        .await;
+    }
+    let mut admin = peer.admin().await.unwrap();
+    let first = admin.list_transactions_all_timeout(BUDGET).await;
+    let second = admin.list_transactions_all_timeout(BUDGET).await;
+    let closed = finish(admin, peer, "listing_reuses_authenticated_sockets").await;
+    for outcome in [first, second] {
+        let ids: Vec<_> = outcome.unwrap().iter().map(|row| row.producer_id).collect();
+        assert_eq!(ids, [1001, 41, 1002, 42]);
+    }
+    assert_no_empty_coordinator(&closed);
+    assert_eq!(closed.connection_tasks_joined, 2);
+    for node in [1, 2] {
+        let count = |key| {
+            closed
+                .observations
+                .iter()
+                .filter(|r| r.node == node && r.api_key == key)
+                .count()
+        };
+        assert_eq!(count(18), 2); // ApiVersions v4 probe and v0 fallback
+        assert_eq!(count(17), 1);
+        assert_eq!(count(36), 1);
+        assert_eq!(count(3), if node == 1 { 2 } else { 0 });
+        assert_eq!(count(66), 3);
+    }
+}
+
+#[tokio::test]
+async fn listing_reauthenticates_bootstrap_after_disconnect() {
+    let peer = Peer::start([Some((0, 1)); 2], false).await;
+    peer.state.lock().await.sasl = true;
+    peer.script(
+        1,
+        [Reply::Disconnect, Reply::Body(response(0, &broker_rows(1)))],
+    )
+    .await;
+    peer.script(2, [Reply::Body(response(0, &broker_rows(2)))])
+        .await;
+    let mut admin = peer.admin().await.unwrap();
+    let outcome = admin.list_transactions_all_timeout(BUDGET).await;
+    let closed = finish(admin, peer, "listing_reauthenticates_bootstrap").await;
+    assert_eq!(outcome.unwrap().len(), 4);
+    assert_no_empty_coordinator(&closed);
+    let requests: Vec<_> = closed
+        .observations
+        .iter()
+        .filter(|r| r.node == 1)
+        .map(|r| r.api_key)
+        .collect();
+    assert_eq!(requests, [18, 18, 17, 36, 3, 66, 18, 18, 17, 36, 3, 66]);
+    assert_eq!(closed.connection_tasks_joined, 3);
+}
+
+#[tokio::test]
+async fn listing_honors_new_address_and_versions_while_old_socket_is_live() {
+    let peer = Peer::start([Some((0, 1)); 2], false).await;
+    for node in [1, 2] {
+        peer.script(
+            node,
+            (0..2).map(|_| Reply::Body(response(0, &broker_rows(node)))),
+        )
+        .await;
+    }
+    let mut admin = peer.admin().await.unwrap();
+    let first = admin.list_transactions_all_timeout(BUDGET).await;
+    {
+        let mut state = peer.state.lock().await;
+        state.moved_second = true;
+        state.ranges[1] = Some((0, 0));
+    }
+    let second = admin.list_transactions_all_timeout(BUDGET).await;
+    let closed = finish(admin, peer, "listing_honors_new_address").await;
+    assert_eq!(first.unwrap().len(), 4);
+    assert_eq!(second.unwrap().len(), 4);
+    let destinations: Vec<_> = closed
+        .observations
+        .iter()
+        .filter(|r| r.api_key == 66)
+        .map(|r| (r.listener_slot, r.api_version))
+        .collect();
+    assert_eq!(destinations, [(0, 1), (1, 1), (0, 1), (2, 0)]);
+    assert_no_empty_coordinator(&closed);
+}
+
+#[tokio::test]
 async fn persistent_loading_has_at_most_eight_actual_attempts() {
     let peer = Peer::start([Some((0, 1)); 2], false).await;
     peer.script(1, [Reply::Body(response(0, &[]))]).await;

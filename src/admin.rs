@@ -8730,18 +8730,19 @@ impl Admin {
             let result = async {
                 self.list_transactions_connect(node, deadline).await?;
                 let version = self
-                    .conns
-                    .get(&node)
-                    .and_then(|conn| conn.negotiated(LIST_TRANSACTIONS, 0, 2))
+                    .negotiated_on(node, LIST_TRANSACTIONS, 0, 2)
                     .ok_or_else(|| {
                         Error::Unsupported(format!(
                             "broker {node} does not support ListTransactions v0-2"
                         ))
                     })?;
-                let conn = self
-                    .conns
-                    .get_mut(&node)
-                    .ok_or_else(|| Error::protocol("missing ListTransactions broker connection"))?;
+                let conn: &mut BrokerConn = if self.targets_bootstrap(node) {
+                    &mut self.conn
+                } else {
+                    self.conns.get_mut(&node).ok_or_else(|| {
+                        Error::protocol("missing ListTransactions broker connection")
+                    })?
+                };
                 crate::protocol::admin::ListTransactionsRequest::build_with_pattern(
                     version,
                     query.duration_ms,
@@ -8792,7 +8793,11 @@ impl Admin {
             .await;
             match result {
                 Err(error) if list_transactions_retryable(&error) && attempt < 7 => {
-                    self.discard_node_conn(node).await;
+                    // Loading is a complete broker response. Keep the authenticated
+                    // socket and its API ranges while backing off on this broker.
+                    if error.broker_code() != Some(error::COORDINATOR_LOAD_IN_PROGRESS) {
+                        self.drop_node_conn(node).await;
+                    }
                     if matches!(&error, Error::Io(_)) && budget.refreshes < 3 {
                         budget.refreshes += 1;
                         let _ = self.list_transactions_broker_ids(deadline).await?;
@@ -8805,11 +8810,18 @@ impl Admin {
     }
 
     async fn list_transactions_connect(&mut self, node: i32, deadline: Instant) -> Result<()> {
-        if self
-            .conns
-            .get(&node)
-            .is_some_and(|conn| conn.idle_expired(self.cfg.connections_max_idle))
-        {
+        if self.targets_bootstrap(node) {
+            return self.ensure_bootstrap(deadline).await;
+        }
+        if self.conns.get(&node).is_some_and(|conn| {
+            conn.is_closed()
+                || conn.idle_expired(self.cfg.connections_max_idle)
+                || self
+                    .cluster
+                    .brokers
+                    .get(&node)
+                    .is_none_or(|addr| addr != conn.addr())
+        }) {
             self.discard_node_conn(node).await;
         }
         if self.conns.contains_key(&node) {
