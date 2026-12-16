@@ -340,7 +340,7 @@ pub struct Router {
     failed: AtomicBool,
     task: Mutex<Option<JoinHandle<()>>>,
     data: bool,
-    check_broker_identity: bool,
+    rf1_profile: bool,
     list_offsets_mode: fetch::ListOffsetsMode,
     data_slots: Arc<Semaphore>,
     reads: Option<fetch::Limits>,
@@ -449,6 +449,10 @@ impl Router {
     /// DescribeCluster. Clients may omit both on their bootstrap connection.
     /// A mismatched pair requests rebootstrap. This check does not authenticate
     /// a peer. See [`RF1_API_VERSIONS`] for all advertised ranges.
+    ///
+    /// On the TCP transport, Fetch long polls reserve up to one second of
+    /// the remaining handler budget for the final snapshot. A client can
+    /// receive an empty response before its requested maximum wait elapses.
     pub async fn open_rf1(
         path: impl Into<PathBuf>,
         config: Config,
@@ -456,7 +460,7 @@ impl Router {
         reads: fetch::Limits,
     ) -> Result<(Self, journal::Recovery), Error> {
         let (mut router, recovery) = Self::open_with_read_store(path, config, store, reads).await?;
-        router.check_broker_identity = true;
+        router.rf1_profile = true;
         Ok((router, recovery))
     }
     /// Open the explicit rolling RF1 read/write/retention profile, adding API21.
@@ -763,7 +767,7 @@ impl Router {
                 failed: AtomicBool::new(false),
                 task: Mutex::new(Some(task)),
                 data,
-                check_broker_identity: false,
+                rf1_profile: false,
                 list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 data_slots,
                 reads,
@@ -874,7 +878,7 @@ impl Router {
     /// Dispatch a bounded payload; `None` means successful acks0 and no wire bytes.
     /// Errors close the transport connection. Metadata-only routers reject Produce.
     pub async fn dispatch(&self, request: Vec<u8>) -> Result<Option<Vec<u8>>, Error> {
-        self.dispatch_reusing(request, Vec::new())
+        self.dispatch_reusing(request, Vec::new(), None)
             .await
             .map(|reused| reused.response)
     }
@@ -882,6 +886,7 @@ impl Router {
         &self,
         mut request: Vec<u8>,
         mut spare: Vec<u8>,
+        handler_deadline: Option<Instant>,
     ) -> Result<Reused, Error> {
         if self.stopping.load(Ordering::Acquire) {
             return Err(Error::Stopped);
@@ -972,9 +977,10 @@ impl Router {
                         });
                     }
                     DataReply::Read { snapshot } => {
-                        let deadline = admitted
-                            .checked_add(snapshot.wait)
-                            .ok_or(Error::InvalidConfig)?;
+                        let wait = handler_deadline.map_or(snapshot.wait, |end| {
+                            snapshot.wait.min(fetch_wait_budget(admitted, end))
+                        });
+                        let deadline = admitted.checked_add(wait).ok_or(Error::InvalidConfig)?;
                         if snapshot.immediate
                             || snapshot.record_bytes >= snapshot.minimum_bytes
                             || Instant::now() >= deadline
@@ -1026,7 +1032,7 @@ impl Router {
         let (key, _) = prefix(&request, &self.config)?;
         if key == 18 {
             let identity = self
-                .check_broker_identity
+                .rf1_profile
                 .then_some((self.config.cluster_id.as_str(), self.config.broker_id));
             let handler = if identity.is_some() {
                 ApiVersionsHandler::with_advertised(self.config.protocol_limits, &RF1_API_VERSIONS)
@@ -1092,11 +1098,16 @@ impl Handler for Router {
 
     async fn exchange_request(
         &self,
-        _peer: &Peer,
+        peer: &Peer,
         request: Vec<u8>,
         spare: Vec<u8>,
     ) -> Result<ExchangeOutcome, Error> {
-        let reused = self.dispatch_reusing(request, spare).await?;
+        let deadline = if self.rf1_profile {
+            peer.handler_deadline
+        } else {
+            None
+        };
+        let reused = self.dispatch_reusing(request, spare, deadline).await?;
         Ok(ExchangeOutcome {
             response: reused.response,
             request: reused.request,
@@ -1104,6 +1115,15 @@ impl Handler for Router {
         })
     }
 }
+
+/// A wake enqueues one more snapshot. Leave it up to a second, or a
+/// quarter of the remaining time for small budgets. Both endpoints stay
+/// fixed through permit contention and repeated change notifications.
+fn fetch_wait_budget(admitted: Instant, end: Instant) -> Duration {
+    let remaining = end.saturating_duration_since(admitted);
+    remaining - (remaining / 4).min(Duration::from_secs(1))
+}
+
 fn reserve_count<T>(items: &mut Vec<T>, count: usize) {
     if items.capacity() < count {
         items.reserve(count - items.len());
@@ -3100,6 +3120,20 @@ mod tests {
     use std::{error::Error as StdError, sync::atomic::AtomicU64};
 
     #[test]
+    fn rf1_fetch_wait_accounts_for_permit_time_and_final_snapshot() {
+        let start = Instant::now();
+        let end = start + Duration::from_secs(30);
+        assert_eq!(fetch_wait_budget(start, end), Duration::from_secs(29));
+        let delayed = start + Duration::from_secs(28);
+        assert_eq!(fetch_wait_budget(delayed, end), Duration::from_millis(1500));
+        assert_eq!(fetch_wait_budget(end, end), Duration::ZERO);
+        assert_eq!(
+            fetch_wait_budget(end + Duration::from_secs(1), end),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
     fn reused_job_list_reserves_the_requested_total() {
         let mut items = Vec::with_capacity(32);
         items.extend_from_slice(&[1_u8, 2, 3]);
@@ -3884,7 +3918,7 @@ mod tests {
         });
         (
             Arc::new(Router {
-                check_broker_identity: false,
+                rf1_profile: false,
                 list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 config,
                 sender,
@@ -4000,7 +4034,7 @@ mod tests {
         });
         (
             Arc::new(Router {
-                check_broker_identity: false,
+                rf1_profile: false,
                 list_offsets_mode: crate::fetch::ListOffsetsMode::Legacy,
                 config,
                 sender,

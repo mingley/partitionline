@@ -1051,6 +1051,47 @@ async fn receive(socket: &mut TcpStream) -> std::io::Result<Vec<u8>> {
     socket.read_exact(&mut bytes).await?;
     Ok(bytes)
 }
+
+#[tokio::test]
+async fn rf1_long_poll_replies_before_handler_deadline_and_reuses_connection(
+) -> Result<(), Box<dyn StdError>> {
+    let root = scratch("rf1-long-poll");
+    seed(root.clone(), false, false).await?;
+    let (router, _) = Router::open_rf1(
+        root.join("catalog.journal"),
+        common(),
+        produce::Config::new(root.join("partitions")),
+        fetch::Limits::default(),
+    )
+    .await?;
+    let router = Arc::new(router);
+    let config = transport::Config::new(
+        2,
+        1,
+        128 * 1024,
+        128 * 1024,
+        Duration::from_secs(5),
+        Duration::from_secs(2),
+        Duration::from_secs(5),
+    )?;
+    let mut transport =
+        Transport::bind(([127, 0, 0, 1], 0).into(), config, Arc::clone(&router)).await?;
+    let mut socket = TcpStream::connect(transport.local_addr()).await?;
+    let request = |wait| fetch_request(6, 0, wait, 1, 4096, &[(0, 4096)]);
+    let expected = router.respond(request(0)).await?;
+    assert!(records(&expected, 6).is_empty());
+    for wait in [31_000, 0] {
+        send(&mut socket, &request(wait)).await?;
+        assert_eq!(receive(&mut socket).await?, expected);
+    }
+    drop(socket);
+    let report = transport.shutdown().await?;
+    assert_eq!(report.handler_deadlines, 0);
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn real_tcp_supported_goldens_and_unsupported_version_eof() -> Result<(), Box<dyn StdError>> {
     let root = scratch("tcp");

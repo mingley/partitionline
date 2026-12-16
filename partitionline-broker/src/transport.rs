@@ -51,6 +51,8 @@ use tokio::{
 #[derive(Debug, Clone)]
 pub struct Peer {
     address: SocketAddr,
+    // The current request's absolute deadline includes the handler permit wait.
+    pub(crate) handler_deadline: Option<std::time::Instant>,
     #[cfg(feature = "sasl")]
     identity: Option<Arc<crate::security::sasl::Identity>>,
     #[cfg(feature = "tls")]
@@ -611,7 +613,7 @@ async fn run<H: Handler + 'static>(
                     continue;
                 }
                 report.accepted_connections = report.accepted_connections.saturating_add(1);
-                let peer = Peer { address, #[cfg(feature = "tls")] tls: None, #[cfg(feature = "sasl")] identity: None };
+                let peer = Peer { address, handler_deadline: None, #[cfg(feature = "tls")] tls: None, #[cfg(feature = "sasl")] identity: None };
                 workers.spawn(connection(socket, (config, flow.clone()), handler.clone(), handlers.clone(), stop.subscribe(), peer, security.admit()));
                 report.peak_connections = report.peak_connections.max(workers.len());
             }
@@ -1610,7 +1612,7 @@ async fn exchange<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrit
     config: Config,
     handler: Arc<H>,
     handlers: Arc<Semaphore>,
-    #[allow(unused_mut)] mut peer: Peer,
+    mut peer: Peer,
     flow: impl FlowControl,
     #[cfg(feature = "sasl")] mut auth: Option<Box<crate::security::session::Session>>,
 ) -> Exit {
@@ -1716,6 +1718,7 @@ async fn exchange<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrit
                         }
                     }
                     let throttle = flow.charge(&request, deadline).await?;
+                    peer.handler_deadline = Some(deadline.into_std());
                     let outcome = handler
                         .exchange_request(&peer, dispatch_frame(request), response_buf)
                         .await
@@ -2146,6 +2149,7 @@ mod tls_deadline_tests {
             Arc::new(Nop),
             Arc::new(Semaphore::new(1)),
             Peer {
+                handler_deadline: None,
                 address: "127.0.0.1:9"
                     .parse::<SocketAddr>()
                     .unwrap_or_else(|error| panic!("{error}")),
@@ -2643,6 +2647,7 @@ mod read_deadline_tests {
             Arc::new(Nop),
             Arc::new(Semaphore::new(1)),
             Peer {
+                handler_deadline: None,
                 address: "127.0.0.1:9"
                     .parse::<SocketAddr>()
                     .unwrap_or_else(|error| panic!("{error}")),
@@ -3468,6 +3473,7 @@ mod handler_deadline_tests {
             Arc::new(Stuck),
             Arc::new(Semaphore::new(1)),
             Peer {
+                handler_deadline: None,
                 address: "127.0.0.1:9"
                     .parse::<SocketAddr>()
                     .unwrap_or_else(|error| panic!("{error}")),
@@ -3566,6 +3572,7 @@ mod handler_deadline_tests {
                 Arc::new(Stuck),
                 Arc::new(Semaphore::new(1)),
                 Peer {
+                    handler_deadline: None,
                     address: "127.0.0.1:9"
                         .parse::<SocketAddr>()
                         .unwrap_or_else(|error| panic!("{error}")),
