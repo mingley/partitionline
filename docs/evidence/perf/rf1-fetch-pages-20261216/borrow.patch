@@ -1,0 +1,141 @@
+diff --git a/partitionline-broker/src/journal.rs b/partitionline-broker/src/journal.rs
+index 858b18c2..6142f2ba 100644
+--- a/partitionline-broker/src/journal.rs
++++ b/partitionline-broker/src/journal.rs
+@@ -313,10 +313,14 @@ impl FetchWindow {
+         }
+     }
+
+-    fn entry(&self, index: &Index) -> Option<&[u8]> {
++    fn entry_range(&self, index: &Index) -> Option<std::ops::Range<usize>> {
+         let at = usize::try_from(index.position.checked_sub(self.position)?).ok()?;
+         let len = ENTRY_HEADER + index.payload_len as usize;
+-        self.bytes.get(at..at.checked_add(len)?)
++        Some(at..at.checked_add(len)?)
++    }
++
++    fn entry(&self, index: &Index) -> Option<&[u8]> {
++        self.bytes.get(self.entry_range(index)?)
+     }
+ }
+
+@@ -1082,17 +1086,17 @@ impl Journal {
+             .fetch_one_into(first_offset, max_bytes, dest, ahead)
+     }
+
+-    /// Append the next complete entry already in this Fetch window. A miss
+-    /// leaves the cursor and output alone, so normal Fetch can handle an
+-    /// interior offset, a partial page, or the next disk window.
+-    pub(crate) fn fetch_cached_into(
++    /// Check the next complete cached entry and reserve response space. The
++    /// caller checks Kafka assignment on the borrowed payload before copying.
++    /// A miss leaves the cursor and output alone.
++    pub(crate) fn reserve_cached<'a>(
+         &mut self,
+-        window: &mut FetchWindow,
++        window: &'a mut FetchWindow,
+         offset: u64,
+         end_offset: u64,
+         available: usize,
+         dest: &mut Vec<u8>,
+-    ) -> Result<Option<PayloadView>, Error> {
++    ) -> Result<Option<(u32, &'a [u8])>, Error> {
+         let Some(index) = self.inner.index.get(window.next_index) else {
+             return Ok(None);
+         };
+@@ -1100,21 +1104,23 @@ impl Journal {
+         if index.first_offset != offset || index.next_offset > end_offset || len > available {
+             return Ok(None);
+         }
+-        let Some(bytes) = window.entry(index) else {
++        let Some(bytes) = window
++            .entry_range(index)
++            .and_then(|range| window.bytes.get(range))
++        else {
+             return Ok(None);
+         };
+-        if let Err(error) = append_window_entry(bytes, index, self.inner.limits, dest) {
+-            self.inner.read_pos = None;
+-            self.inner.length_ok = false;
+-            self.inner.poisoned = true;
+-            return Err(error);
+-        }
++        let payload = match reserve_window_entry(bytes, index, self.inner.limits, dest) {
++            Ok(payload) => payload,
++            Err(error) => {
++                self.inner.read_pos = None;
++                self.inner.length_ok = false;
++                self.inner.poisoned = true;
++                return Err(error);
++            }
++        };
+         window.next_index += 1;
+-        Ok(Some(PayloadView {
+-            first_offset: offset,
+-            record_count: index.record_count,
+-            len,
+-        }))
++        Ok(Some((index.record_count, payload)))
+     }
+
+     /// Configured first logical offset.
+@@ -2254,6 +2260,18 @@ fn append_window_entry(
+     limits: Limits,
+     dest: &mut Vec<u8>,
+ ) -> Result<(), Error> {
++    let payload = reserve_window_entry(bytes, index, limits, dest)?;
++    dest.extend_from_slice(payload);
++    Ok(())
++}
++
++#[inline(always)]
++fn reserve_window_entry<'a>(
++    bytes: &'a [u8],
++    index: &Index,
++    limits: Limits,
++    dest: &mut Vec<u8>,
++) -> Result<&'a [u8], Error> {
+     let (header, payload) = bytes
+         .split_first_chunk::<ENTRY_HEADER>()
+         .ok_or_else(|| corrupt(index.position, Corruption::Length))?;
+@@ -2261,8 +2279,7 @@ fn append_window_entry(
+     check_indexed_payload(payload, index)?;
+     dest.try_reserve(payload.len())
+         .map_err(|_| Error::AllocationFailed)?;
+-    dest.extend_from_slice(payload);
+-    Ok(())
++    Ok(payload)
+ }
+
+ #[cfg(test)]
+diff --git a/partitionline-broker/src/partition.rs b/partitionline-broker/src/partition.rs
+index 48b8db1e..07c2073b 100644
+--- a/partitionline-broker/src/partition.rs
++++ b/partitionline-broker/src/partition.rs
+@@ -692,20 +692,16 @@ impl Partition {
+                 if !(read.keep_reading)() {
+                     break;
+                 }
+-                let from = dest.len();
+                 let space = (available - view.len).min(entry_limit);
+-                let Some(entry) = log.fetch_cached_into(read.window, next, end, space, dest)?
++                let Some((count, payload)) =
++                    log.reserve_cached(read.window, next, end, space, dest)?
+                 else {
+                     break;
+                 };
+-                next = Self::check_fetched_slice(
+-                    self.record_limits,
+-                    entry.first_offset,
+-                    entry.record_count,
+-                    &dest[from..],
+-                )?;
+-                view.record_count += entry.record_count;
+-                view.len += entry.len;
++                next = Self::check_fetched_slice(self.record_limits, next, count, payload)?;
++                dest.extend_from_slice(payload);
++                view.record_count += count;
++                view.len += payload.len();
+                 work.entries += 1;
+             }
+             Ok(())

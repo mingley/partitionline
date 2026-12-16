@@ -1,0 +1,17 @@
+{
+  "before": "7b0e8fabb2b5a46868d51f703b6322d886469904",
+  "after": "2a6f667e3c1bc2b14df00fc3d73184b7006c0afd",
+  "platform": "Linux x86_64 AMD EPYC 9V74, shared, CPU quota 400000/100000",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "python": "Python 3.12.14",
+  "jdk": "openjdk version \"21.0.12.1\" 2026-08-18",
+  "kafka": "kafka_2.13-4.4.0",
+  "profile": "release, locked, default features",
+  "sha256": {
+    "client_before": "a9165f029dd50c4975793dda9c0fecc73ef58fb4f156ca76226a4e9a2877d76b",
+    "client_after": "34f46fb5f11de3013453390a2644886af8a119aec31f10128b6cb6673b75f5c3",
+    "operator_before": "48527b1ef001026c2d20aaf98c6818f1e4d7cabff65e17d08e2dda58772b5faa",
+    "operator_after": "418fc9c32a5e61595d8dda9147e413a37109cef4083f68cbaacdc43a30f74407",
+    "operator_cache_experiment": "4f41c60050e194ae89bf913be6fca14e3195b6697b8dc8b1899fe5d9f4282119"
+  }
+}
