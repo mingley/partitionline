@@ -24,18 +24,22 @@ def comparison(factors, intervals=None):
     """Each factor favors Partitionline above one. Never mix the peers' samples."""
     best = min(factors, key=lambda p: positive(factors[p]))
     lower = None
+    lower_peer = None
     if intervals is not None:
         for peer, point in factors.items():
             lo, hi = intervals[peer]
             if not positive(lo) <= point <= positive(hi):
                 raise ValueError(f"inconsistent bounds for {peer}")
         # The weakest lower bound can come from a different peer than the fastest median.
-        lower = min(intervals[p][0] for p in factors)
+        lower_peer = min(factors, key=lambda p: intervals[p][0])
+        lower = intervals[lower_peer][0]
     return {
         "external_peer": best,
         "speedup": factors[best],
         "peer_speedups": factors,
+        "peer_intervals95": intervals,
         "minimum_lower95": lower,
+        "minimum_lower95_peer": lower_peer,
         "point_at_target": factors[best] >= TARGET,
         "lower95_at_target": None if lower is None else lower >= TARGET,
     }
@@ -148,18 +152,18 @@ def report():
 def display(data):
     print("2x target | Historical Fetch diagnostics only | Suite HOLD:", data["suite_hold"])
     print("Higher favors Partitionline. n = scans per implementation. Each metric uses its strongest peer.")
-    print("LB = lowest paired 95% lower bound across peers. '-' means no bound.")
+    print("LB = lowest paired 95% lower bound on throughput. Its peer can differ from the rate peer. '-' means no bound.")
     for side in ("client", "broker"):
         section = data[side]
         print(f"\n{side.upper()}  {section['study']}  ({section['revision'][:8]})")
-        print(f"{'case':42} {'n':>3} {'rate peer':>10} {'rate':>7} {'LB':>7} {'first50':>8} {'first99':>8} {'scan99':>8}")
+        print(f"{'case':42} {'n':>3} {'rate peer':>10} {'rate':>7} {'LB':>7} {'first50':>8} {'first99':>8} {'scan99':>8} {'LB peer':>10}")
         for row in section["rows"]:
             rate = row["throughput"]
             low = rate["minimum_lower95"]
             lb = "-" if low is None else f"{low:.3f}"
             print(f"{row['case']:42} {row['scans_per_peer']:3d} {rate['external_peer']:>10} {rate['speedup']:7.3f} {lb:>7}"
                   f" {row['first_p50']['speedup']:8.3f} {row['first_p99']['speedup']:8.3f}"
-                  f" {row['scan_p99']['speedup']:8.3f}")
+                  f" {row['scan_p99']['speedup']:8.3f} {rate['minimum_lower95_peer'] or '-':>10}")
     rows = data["client"]["rows"]
     points = sum(r["throughput"]["point_at_target"] for r in rows)
     bounds = sum(r["throughput"]["lower95_at_target"] for r in rows)
@@ -172,7 +176,7 @@ def display(data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json", action="store_true", help="print all per-peer ratios and scenario statuses")
+    parser.add_argument("--json", action="store_true", help="print per-peer ratios, 95% intervals and scenario statuses")
     args = parser.parse_args()
     try:
         result = report()

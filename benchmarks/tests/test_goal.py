@@ -30,6 +30,25 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(sum(r["throughput"]["point_at_target"] for r in rows), 1)
         self.assertFalse(any(r["throughput"]["lower95_at_target"] for r in rows))
         self.assertFalse(any(r["first_p50"]["point_at_target"] for r in rows))
+        rate = next(r["throughput"] for r in rows if r["case"] == "rf1/read_committed/catchup-b64/8192")
+        self.assertEqual(rate["external_peer"], "librdkafka")
+        self.assertEqual(rate["minimum_lower95_peer"], "java")
+        self.assertEqual(rate["peer_intervals95"], {
+            "java": [1.7456022660356807, 2.6195930203077555],
+            "librdkafka": [1.942702152471433, 2.467787868799191],
+        })
+        self.assertEqual(rate["minimum_lower95"], rate["peer_intervals95"]["java"][0])
+
+    def test_text_names_the_peer_setting_the_lower_bound(self):
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT)], cwd=ROOT / "benchmarks",
+                                text=True, capture_output=True, check=True)
+        lines = result.stdout.splitlines()
+        self.assertTrue(any(line.startswith("case ") and line.endswith("LB peer") for line in lines))
+        row = next(line.split() for line in lines if line.startswith("rf1/read_committed/catchup-b64/8192 "))
+        self.assertEqual(row[2:5], ["librdkafka", "2.179", "1.746"])
+        self.assertEqual(row[-1], "java")
+        first = next(line.split() for line in lines if line.startswith("first "))
+        self.assertEqual((first[4], first[-1]), ("-", "-"))
 
     def test_each_metric_selects_its_own_peer(self):
         rows = GOAL["client_rows"](summary("CLIENT"))
@@ -39,6 +58,8 @@ class GoalTests(unittest.TestCase):
         self.assertAlmostEqual(row["first_p50"]["speedup"], 3533800.5 / 3986999)
         self.assertAlmostEqual(row["first_p99"]["speedup"], 20702497 / 16947185)
         self.assertIsNone(row["scan_p99"]["lower95_at_target"])
+        self.assertIsNone(row["scan_p99"]["minimum_lower95_peer"])
+        self.assertIsNone(row["scan_p99"]["peer_intervals95"])
 
     def test_lower_bound_must_clear_target_for_every_peer(self):
         factors = {"a": 2, "b": 2.2}
@@ -46,6 +67,7 @@ class GoalTests(unittest.TestCase):
         metric = GOAL["comparison"](factors, bounds)
         self.assertTrue(metric["point_at_target"])
         self.assertFalse(metric["lower95_at_target"])
+        self.assertEqual(metric["minimum_lower95_peer"], "b")
         bounds["b"] = (2, 4)
         self.assertTrue(GOAL["comparison"](factors, bounds)["lower95_at_target"])
 
@@ -55,6 +77,9 @@ class GoalTests(unittest.TestCase):
         self.assertFalse(rows["all"]["lower95_at_target"])
         self.assertFalse(rows["later"]["point_at_target"])
         self.assertIsNone(rows["first"]["lower95_at_target"])
+        self.assertIsNone(rows["first"]["minimum_lower95_peer"])
+        self.assertIsNone(rows["first"]["peer_intervals95"])
+        self.assertEqual(rows["all"]["minimum_lower95_peer"], "apache")
 
     def test_missing_unverified_or_duplicate_results_are_not_dropped(self):
         for problem in ("duplicate", "missing", "failed", "peer", "pairs"):
