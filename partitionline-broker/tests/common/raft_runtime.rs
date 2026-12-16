@@ -1382,6 +1382,9 @@ fn observer_image_allows_only_election_barriers_around_exact_writes() -> TestRes
     verify_observer_prefix(&displaced, &expected[..1], 2, 2)?;
     assert!(verify_observer_prefix(&displaced, &expected, 8, 3).is_err());
     verify_observer_prefix(&data, &expected, 2, 3)?;
+    let between = format!("2:1:1:;2:2:0:{first};3:3:1:;3:4:0:{second}");
+    verify_observer_prefix(&between, &[(2, 2, 71), (3, 4, 72)], 3, 4)?;
+    assert!(verify_observer_prefix(&between, &[(2, 2, 71), (2, 4, 72)], 3, 4).is_err());
     let elected = format!("{data};4:4:1:;4:5:2:ab");
     verify_observer_prefix(&elected, &expected, 4, 4)?;
     assert!(verify_observer_prefix(&data, &expected, 2, 2).is_err());
@@ -1448,19 +1451,23 @@ async fn observer_image_history(total: usize) -> TestResult {
     let genesis = total - 1;
     let observer = genesis;
     let mut cluster = Cluster::start_profile(total, genesis).await?;
-    // Wait for all genesis voters to publish the same barrier before the first write.
-    let leader = cluster
-        .leader_when(&[observer], Cluster::startup_barrier)
-        .await?;
     let voters = (0..genesis).collect::<Vec<_>>();
-    // The observer route is configured but outside genesis. No ordinary peer
-    // preparation is eligible before feature negotiation starts admission.
-    assert_eq!(cluster.state(observer)?.3, 0);
     let mut expected = [(0_u64, 0_u64, 0_u8); 2];
     for (slot, byte) in [71u8, 72u8].into_iter().enumerate() {
-        let answer = cluster
-            .command(leader, &format!("propose {}", hex(&vec![byte; 40 * 1024])?))
-            .await?;
+        let command = format!("propose {}", hex(&vec![byte; 40 * 1024])?);
+        let leader = if slot == 0 {
+            let initial = cluster
+                .leader_when(&[observer], Cluster::startup_barrier)
+                .await?;
+            // The configured observer is outside genesis until admission.
+            assert_eq!(cluster.state(observer)?.3, 0);
+            initial
+        } else {
+            // A new term may have started while checking the first write
+            // on every voter. Select again before sending, never replay it.
+            cluster.leader(&[observer]).await?
+        };
+        let answer = cluster.command(leader, &command).await?;
         let (term, index) = cluster.response(
             leader,
             "observer-prefix-proposal",
