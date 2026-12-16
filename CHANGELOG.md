@@ -9,6 +9,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The experimental RF1 server accepts interleaved topic blocks in Kafka
+  Fetch v4–6. Distinct partitions keep request order and byte priority.
+  True duplicate keys still get error 42.
+  [Java and RF1 compatibility checks](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/rf1-split-fetch-20261216/README.md)
+- The consumer validates the two lengths together for small null-key
+  records and keeps the existing timestamp, offset and framing checks. First delivery
+  improved on some batched workloads. Full-scan and p99 results varied.
+  [Raw results, comparisons and replay](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/short-records-20261216/README.md)
 - Admin transaction listings reuse authenticated connections while a
   coordinator loads and reconnect when a broker moves. Each listing
   still refreshes broker membership. Admin shutdown signals all sockets

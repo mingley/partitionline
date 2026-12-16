@@ -73,7 +73,10 @@ lower. [Batch boundaries and Apache 4.4.0 wire comparison](https://github.com/mi
 With RF1 Fetch v4–6, a missing partition alone returns error 3 immediately.
 If the request also includes a live partition, its `min_bytes` and
 `max_wait_ms` still apply. Match replies by topic and partition. Apache
-can return one topic in multiple blocks. RF1 keeps the input layout.
+can return one topic in multiple blocks. RF1 accepts interleaved topic
+blocks and keeps the input layout and byte priority. It still returns
+error 42 for each copy of a repeated topic and partition pair.
+[Java-generated requests on both brokers](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/rf1-split-fetch-20261216/README.md) ·
 [Long polls, append wakeups and remaining wire differences](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
 
 For `Admin::list_offsets`, you can request the earliest and latest offsets

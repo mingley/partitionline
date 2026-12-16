@@ -26,6 +26,7 @@ From a source checkout, inspect the retained December Fetch results offline.
 ```sh
 python3 -B scripts/benchmark-goal.py
 python3 -B scripts/benchmark-goal.py --json
+python3 -B scripts/benchmark-goal.py --study original
 ```
 
 A speedup of 2.0 means twice as fast. The report divides Partitionline
@@ -33,10 +34,17 @@ throughput by peer throughput and peer latency by Partitionline latency.
 `LB` is the lowest paired 95% throughput lower bound among the measured
 peers. `LB peer` names the peer setting that bound. It may differ from
 the fastest median in `rate peer`. `first50` and `first99` measure first delivery. `scan99` covers the
-whole scan. The small samples have no matched-load tail bounds. These
-historical studies leave the formal qualification scenarios open.
+whole scan. The serial results have no shared latency budget.
+
+The [16 December replay](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/short-records-20261216/README.md) holds the broker fixed to compare
+clients and holds an external reader fixed to compare servers. Two of 16
+client workloads and zero of 16 broker workloads reached the 2× rate on
+all measured lower bounds. At ten scheduled scans/s on Apache the Rust
+consumer's p50 was 38.68 ms versus 69.95 ms for librdkafka. The p99 ratio
+against Java had a wide interval of 0.99–6.85×. Both goals remain open.
+Use `--study original` for the previous pair of studies.
 [Measurement plan](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/plan/performance-leadership.md#measuring-the-competitive-margin) ·
-[Report source](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/scripts/benchmark-goal.py) ·
+[Report source](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/scripts/benchmark-goal.py) ·
 [Rejected Fetch optimization and raw measurements](https://github.com/mingley/partitionline/blob/fa9a71dfb0a2db5fa23785d18f7d8f3094cd40b8/docs/evidence/perf/fetch-reserve-20261216/README.md)
 
 ## Reproduce the client and broker comparisons

@@ -55,6 +55,12 @@ earliest and latest on the same partition in one request. Split those
 queries before switching. Both modes advertise the same versions.
 [Java and Rust compatibility checks](https://github.com/mingley/partitionline/blob/999d4f12308af464977d8ce0b0204ccd6b72200c/docs/evidence/perf/rf1-list-offsets-20261216/README.md)
 
+Fetch v4–6 accepts the same topic in multiple blocks. In a request for
+`alpha/0, bravo/0, alpha/1`, RF1 considers partitions in that order when
+applying the byte budget. Repeating a topic **and** partition still returns
+error 42 for each copy. An in-memory lookup covers the keys in split topics
+while processing a snapshot. [Java requests and live responses](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/rf1-split-fetch-20261216/README.md)
+
 When a Fetch v4–6 request mixes live and missing partitions, RF1 waits
 for the live partitions to meet `min_bytes` or reach the wait limit.
 A read error on a live partition ends the wait early.

@@ -57,18 +57,22 @@ the 2× goal. An x86-only run supports only a scoped x86 comparison.
 From a source checkout, run `python3 -B scripts/benchmark-goal.py`. Use
 `--json` for per-peer ratios and intervals, measured revisions and required
 client scenario statuses. This [offline report](../../scripts/benchmark-goal.py)
-reads two dated studies. The [frozen client scenarios](../../benchmarks/scenarios.json)
-and the broker campaign have separate qualification requirements.
+defaults to the [fixed histories and scheduled reads](../evidence/perf/short-records-20261216/README.md).
+Use `--study original` for the earlier client and broker reports. The
+[frozen client scenarios](../../benchmarks/scenarios.json) and the
+broker campaign have separate qualification requirements.
 
-Read `rate peer` and `LB peer` separately. The first names the fastest
-median. The second sets the weakest 95% lower bound. They differ in
-three of the 16 client rows. In `rf1/read_committed/catchup-b64/8192`,
-librdkafka sets the 2.179× point estimate and Java sets the 1.746× lower
-bound. Check `peer_intervals95` before deciding which comparison to repeat.
-A missing interval stays null.
+`rate peer` identifies the fastest median. `LB peer` identifies the weakest
+95% lower bound. In the current `rf1/read_committed/catchup-b1/8192`
+comparison librdkafka sets the median and Java sets the lower bound.
+Inspect `peer_intervals95` for each peer. A missing interval stays null.
+The serial p99 is the sample maximum. Only the scheduled workload has
+paired burst intervals for p99.
 
 | Study | Where the goal is still open | Next experiment |
 | --- | --- | --- |
+| [Client · 16 December](../evidence/perf/short-records-20261216/README.md#matched-offered-load-on-apache) | At 10 scans/s, previous and updated Rust p99 estimates were 341 and 182 ms. The paired interval crosses one. The new p50 is 1.81× faster than librdkafka and the p99 speedup against Java has a 0.99× lower bound. | Vary offered load and poll limits. Compare sustained reads separately from consumer creation and close. |
+| [Broker with fixed readers · 16 December](../evidence/perf/short-records-20261216/README.md#broker-comparisons) | No serial read rate cleared 2× Apache. Even the best ratio of 1.80× had worse p99. | Prioritize the 0.77× committed small-batch case. Compare server work and reader overhead on identical histories before changing write sizes. |
 | [Client · 4 December](../evidence/perf/poll-window-20261204/README.md) | Of 16 workloads, one reached 2× median throughput against both Java and native librdkafka. None reached 2× on both lower bounds or on median first delivery. | On Apache, committed reads with one record per batch and an 8,192-record poll cap reached 1.27× the fastest peer. Profile framing and first delivery separately, then check the 256-record cap for tail regressions. |
 | [RF1 broker · 16 December](../evidence/perf/fetch-framing-20261216/README.md) | The pooled rate was 2.07× Apache (1.46–3.21). Later scans were 1.97× (1.38–2.41). The three first scans have no interval. | Time assignment, first Fetch arrival, first response write, first delivery and verification on the same clock. Alternate order with an identical-binary control. Check the earlier 1 MiB page losses with fixed readers. |
 
