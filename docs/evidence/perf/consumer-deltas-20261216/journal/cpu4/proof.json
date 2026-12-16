@@ -1,0 +1,63 @@
+{
+  "sha256": {
+    "before": "901599affb5c316a38b0a74d6b681db62d532e5e66270c342488a552dfb44566",
+    "trial": "398368cb9583ecbf4d0cf9bea750fd400376e0ea3fb3e4c96a9439da57a24821",
+    "copy": "398368cb9583ecbf4d0cf9bea750fd400376e0ea3fb3e4c96a9439da57a24821"
+  },
+  "layouts": {
+    "before": {
+      "delta-large": {
+        "records": 32768,
+        "records_per_batch": 16384,
+        "batches": 2,
+        "timestamp_ms": 1797462364312,
+        "bytes": 431252,
+        "sha256": "fe9ffada10f8d4138db069f09bab76f0f756d6928de2909e10f4334889851622"
+      },
+      "delta-small": {
+        "records": 32768,
+        "records_per_batch": 64,
+        "batches": 512,
+        "timestamp_ms": 1797462364312,
+        "bytes": 413338,
+        "sha256": "b836a9dc2ccd8213178e18dc4111cd314d433e03d61b19ddb74c25d23cf31d17"
+      }
+    },
+    "trial": {
+      "delta-large": {
+        "records": 32768,
+        "records_per_batch": 16384,
+        "batches": 2,
+        "timestamp_ms": 1797462364312,
+        "bytes": 431252,
+        "sha256": "fe9ffada10f8d4138db069f09bab76f0f756d6928de2909e10f4334889851622"
+      },
+      "delta-small": {
+        "records": 32768,
+        "records_per_batch": 64,
+        "batches": 512,
+        "timestamp_ms": 1797462364312,
+        "bytes": 413338,
+        "sha256": "b836a9dc2ccd8213178e18dc4111cd314d433e03d61b19ddb74c25d23cf31d17"
+      }
+    },
+    "copy": {
+      "delta-large": {
+        "records": 32768,
+        "records_per_batch": 16384,
+        "batches": 2,
+        "timestamp_ms": 1797462364312,
+        "bytes": 431252,
+        "sha256": "fe9ffada10f8d4138db069f09bab76f0f756d6928de2909e10f4334889851622"
+      },
+      "delta-small": {
+        "records": 32768,
+        "records_per_batch": 64,
+        "batches": 512,
+        "timestamp_ms": 1797462364312,
+        "bytes": 413338,
+        "sha256": "b836a9dc2ccd8213178e18dc4111cd314d433e03d61b19ddb74c25d23cf31d17"
+      }
+    }
+  }
+}

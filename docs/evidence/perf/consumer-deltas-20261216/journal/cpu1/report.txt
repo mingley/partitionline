@@ -1,0 +1,12 @@
+librdkafka before median syscr 6.0 scan us p50/max 8037 10538 first us p50/max 6263 8556
+librdkafka trial median syscr 4.0 scan us p50/max 7984 9351 first us p50/max 6298 7310
+librdkafka copy median syscr 4.0 scan us p50/max 8128 9488 first us p50/max 6128 7027
+librdkafka trial vs before rate, inverse p50 1.035 [1.002,1.069]  1.007 [0.972,1.086]
+librdkafka copy vs before rate, inverse p50 1.032 [0.994,1.073]  0.989 [0.966,1.072]
+librdkafka copy vs trial rate, inverse p50 0.998 [0.965,1.030]  0.982 [0.957,1.039]
+java before median syscr 6.0 scan us p50/max 21554 139006 first us p50/max 5158 88599
+java trial median syscr 4.0 scan us p50/max 20100 223504 first us p50/max 4541 14296
+java copy median syscr 4.0 scan us p50/max 24114 66330 first us p50/max 8567 17682
+java trial vs before rate, inverse p50 0.973 [0.633,1.587]  1.072 [0.890,1.783]
+java copy vs before rate, inverse p50 1.053 [0.779,1.491]  0.894 [0.707,1.109]
+java copy vs trial rate, inverse p50 1.083 [0.676,1.611]  0.834 [0.454,1.008]

@@ -1,0 +1,93 @@
+--- a/partitionline-broker/src/journal.rs
++++ b/partitionline-broker/src/journal.rs
+@@ -2895,2 +2895,90 @@
+     #[test]
++    fn direct_large_fetch_reads_two_entries_and_retries_short_reads() -> Result<(), Error> {
++        let mut log = engine(0)?;
++        // Payload lengths from the two 16,384-record batches in delta-large.
++        let entries = [vec![3; 210_071], vec![7; 221_181]];
++        for payload in &entries {
++            log.append(16_384, payload)?;
++        }
++        let mut dest = Vec::with_capacity(512 * 1024);
++        for partial in [false, true] {
++            if partial {
++                log.storage.read_chunk = 4096;
++                log.storage.interruptions = 1;
++            }
++            dest.clear();
++            dest.push(42);
++            let mut window = FetchWindow::default();
++            for (i, payload) in entries.iter().enumerate() {
++                let offset = i as u64 * 16_384;
++                let mark = dest.len();
++                let calls = log.storage.read_calls;
++                let view = log
++                    .fetch_one_into(
++                        offset,
++                        512 * 1024,
++                        &mut dest,
++                        Some(window.bounded(512 * 1024 - mark, 2 - i)),
++                    )?
++                    .ok_or(Error::InvalidEntry)?;
++                let reads = log.storage.read_calls - calls;
++                if !partial {
++                    eprintln!(
++                        "payload_bytes={} header_and_payload_reads={reads}",
++                        payload.len()
++                    );
++                }
++                assert!(window.bytes.is_empty());
++                assert_eq!(view.first_offset, offset);
++                assert_eq!(view.record_count, 16_384);
++                assert_eq!(view.len, payload.len());
++                assert_eq!(&dest[mark..], payload.as_slice());
++            }
++            assert_eq!(dest[0], 42);
++            assert_eq!(&dest[1..1 + entries[0].len()], entries[0].as_slice());
++            assert_eq!(log.storage.interruptions, 0);
++        }
++        Ok(())
++    }
++
++    #[test]
++    fn direct_large_fetch_rolls_back_on_short_file_or_bad_checksum() -> Result<(), Error> {
++        let payload = vec![7; 221_181];
++        for damaged in [false, true] {
++            let mut log = engine(0)?;
++            log.append(16_384, &payload)?;
++            if damaged {
++                let bytes = log.storage.cursor.get_mut();
++                *bytes.last_mut().ok_or(Error::InvalidEntry)? ^= 1;
++            } else {
++                log.storage.read_budget = Some(ENTRY_HEADER + payload.len() - 1);
++            }
++            let mut dest = b"prefix".to_vec();
++            let mut window = FetchWindow::default();
++            let result = log.fetch_one_into(
++                0,
++                512 * 1024,
++                &mut dest,
++                Some(window.bounded(512 * 1024, 1)),
++            );
++            if damaged {
++                assert!(matches!(
++                    result,
++                    Err(Error::Corrupt {
++                        kind: Corruption::PayloadChecksum,
++                        ..
++                    })
++                ));
++            } else {
++                assert!(
++                    matches!(result, Err(Error::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof)
++                );
++            }
++            assert_eq!(dest, b"prefix");
++            assert!(log.poisoned && log.read_pos.is_none() && !log.length_ok);
++        }
++        Ok(())
++    }
++
++    #[test]
+     fn fetch_window_keeps_oversize_entries_on_the_direct_path() -> Result<(), Error> {

@@ -1,0 +1,43 @@
+--- a/partitionline-broker/src/journal.rs
++++ b/partitionline-broker/src/journal.rs
+@@ -35,2 +35,3 @@
+ pub(crate) const ENTRY_HEADER: usize = 32;
++const WINDOW_BYTES: usize = 32 * 1024;
+ const MAX_BYTES: usize = 64 * 1024 * 1024;
+@@ -564,3 +565,3 @@
+             entry.payload.clear();
+-            read_indexed_entry(&mut reader, index, log.limits, &mut entry.payload)?;
++            read_indexed_entry::<false>(&mut reader, index, log.limits, &mut entry.payload)?;
+             entry.first_offset = index.first_offset;
+@@ -2152,3 +2153,2 @@
+         // entry counts the Fetch is still allowed to visit.
+-        const WINDOW_BYTES: usize = 32 * 1024;
+         let mut len = 0;
+@@ -2197,3 +2197,3 @@
+         let mark = dest.len();
+-        if let Err(error) = read_indexed_entry(&mut self.storage, index, self.limits, dest) {
++        if let Err(error) = read_indexed_entry::<true>(&mut self.storage, index, self.limits, dest) {
+             dest.truncate(mark);
+@@ -2208,3 +2208,3 @@
+ // Direct disk reads and memory windows share the header and payload checks.
+-fn read_indexed_entry(
++fn read_indexed_entry<const DIRECT: bool>(
+     source: &mut impl Read,
+@@ -2218,3 +2218,12 @@
+     let mark = dest.len();
+-    read_exact_into(source, dest, index.payload_len as usize)?;
++    let len = index.payload_len as usize;
++    if DIRECT && len > WINDOW_BYTES {
++        // Offer the entire indexed payload on the first read. The caller
++        // restores the original response on a short read or checksum error.
++        dest.try_reserve(len).map_err(|_| Error::AllocationFailed)?;
++        dest.resize(mark + len, 0);
++        require_read(source, &mut dest[mark..])?;
++    } else {
++        read_exact_into(source, dest, len)?;
++    }
+     check_indexed_payload(&dest[mark..], index)
+@@ -2929,2 +2938,3 @@
+                     );
++                    assert_eq!(reads, 2);
+                 }
