@@ -1,6 +1,8 @@
 use partitionline_broker::raft::{
+    election::LogPosition,
     membership::{Bootstrap, Endpoint, Key, Voter, Voters},
     protocol,
+    replication::ChangeReceipt,
     runtime::{Config, Limits, Paths, Peer, Runtime, StorageLimits},
     snapshot,
 };
@@ -137,19 +139,23 @@ fn image_response(answer: &str) -> TestResult<(u64, u64, u64)> {
         })?,
     ))
 }
-fn change_response(answer: &str) -> TestResult<(u64, u64, bool)> {
-    let [epoch, index, committed] = response_fields(answer, "change")?;
-    Ok((
-        response_value(epoch, || {
-            format!("voter change response {}", diagnostic_snippet(answer))
-        })?,
-        response_value(index, || {
-            format!("voter change response {}", diagnostic_snippet(answer))
-        })?,
-        response_value(committed, || {
-            format!("voter change response {}", diagnostic_snippet(answer))
-        })?,
-    ))
+fn change_answer(r: ChangeReceipt) -> String {
+    format!(
+        "change {} {} {} {}",
+        r.epoch, r.position.term, r.position.index, r.committed
+    )
+}
+fn change_response(answer: &str) -> TestResult<ChangeReceipt> {
+    let [epoch, term, index, committed] = response_fields(answer, "change")?;
+    let context = || format!("voter change response {}", diagnostic_snippet(answer));
+    Ok(ChangeReceipt {
+        epoch: response_value(epoch, context)?,
+        position: LogPosition {
+            term: response_value(term, context)?,
+            index: response_value(index, context)?,
+        },
+        committed: response_value(committed, context)?,
+    })
 }
 
 #[test]
@@ -211,7 +217,12 @@ fn proposal_responses_require_a_complete_position_and_retain_failures() {
 #[test]
 fn checkpoint_and_voter_responses_retain_the_actual_failure() {
     assert_eq!(image_response("image 2 17 8192").unwrap(), (2, 17, 8192));
-    assert_eq!(change_response("change 3 18 true").unwrap(), (3, 18, true));
+    let receipt = ChangeReceipt {
+        epoch: 3,
+        position: LogPosition { term: 7, index: 18 },
+        committed: false,
+    };
+    assert_eq!(change_response(&change_answer(receipt)).unwrap(), receipt);
     for answer in [
         "error private peer runtime: Node(NotLeader)",
         "image 2 17 x",
@@ -225,11 +236,12 @@ fn checkpoint_and_voter_responses_retain_the_actual_failure() {
     }
     for answer in [
         "error private peer runtime: Deadline",
-        "change x 18 true",
-        "change 3 x true",
-        "change 3 18 x",
-        "change 3 18",
-        "change 3 18 true extra",
+        "change x 7 18 true",
+        "change 3 x 18 true",
+        "change 3 7 x true",
+        "change 3 7 18 x",
+        "change 3 18 true",
+        "change 3 7 18 true extra",
     ] {
         let error = change_response(answer).unwrap_err().to_string();
         assert!(error.contains(answer), "the actual reply was lost: {error}");
@@ -424,7 +436,7 @@ fn runtime_child_process() -> TestResult {
                         let value: usize = value.trim().parse()?;
                         if value >= routes.len() { return Err("add route bound".into()); }
                         match handle.add_voter(voter(value as u32, routes[value])?.key()).await {
-                            Ok(r) => format!("change {} {} {}", r.epoch, r.position.index, r.committed),
+                            Ok(r) => change_answer(r),
                             Err(e) => format!("error {e}"),
                         }
                     } else if let Some(value) = command.strip_prefix("remove ") {
@@ -433,9 +445,7 @@ fn runtime_child_process() -> TestResult {
                             .remove_voter(voter(value as u32, routes[value])?.key())
                             .await
                         {
-                            Ok(r) => {
-                                format!("change {} {} {}", r.epoch, r.position.index, r.committed)
-                            }
+                            Ok(r) => change_answer(r),
                             Err(e) => format!("error {e}"),
                         }
                     } else if command.trim() == "exit" {
@@ -1385,6 +1395,55 @@ fn observer_image_allows_only_election_barriers_around_exact_writes() -> TestRes
     Ok(())
 }
 
+fn verify_observer_addition(prefix: &str, expected: &Voters) -> TestResult {
+    let LogPosition { term, index } = expected.position();
+    let slot = usize::try_from(index.checked_sub(1).ok_or("invalid addition index")?)?;
+    let entry = prefix
+        .split(';')
+        .nth(slot)
+        .ok_or("addition absent from committed prefix")?;
+    let (header, payload) = entry.rsplit_once(':').ok_or("malformed addition record")?;
+    if header != format!("{term}:{index}:2") {
+        return Err(format!(
+            "expected term:index:kind={term}:{index}:2 observed={}",
+            diagnostic_snippet(header)
+        )
+        .into());
+    }
+    let actual = Voters::decode(&unhex(payload)?)?;
+    if &actual != expected {
+        return Err(format!(
+            "unexpected voter configuration epoch={} position={:?} count={}",
+            actual.epoch(),
+            actual.position(),
+            actual.voters().len()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn observer_addition_rejects_replaced_position_and_wrong_membership() -> TestResult {
+    let position = LogPosition { term: 5, index: 2 };
+    let original = voter(0, "127.0.0.1:9000".parse()?)?;
+    let added = voter(1, "127.0.0.1:9001".parse()?)?;
+    let expected = Voters::new(1, position, 1, vec![original.clone(), added])?;
+    let bytes = hex(&expected.encode()?)?;
+    verify_observer_addition(&format!("5:1:1:;5:2:2:{bytes}"), &expected)?;
+    let other = voter(1, "127.0.0.1:9002".parse()?)?;
+    let wrong = Voters::new(1, position, 1, vec![original, other])?;
+    for prefix in [
+        "5:1:1:".to_string(),
+        "5:1:1:;6:2:1:".to_string(),
+        format!("5:1:1:;6:2:2:{bytes}"),
+        format!("5:1:1:;5:2:2:{}", hex(&wrong.encode()?)?),
+    ] {
+        assert!(verify_observer_addition(&prefix, &expected).is_err());
+    }
+    Ok(())
+}
+
 async fn observer_image_history(total: usize) -> TestResult {
     let genesis = total - 1;
     let observer = genesis;
@@ -1446,13 +1505,41 @@ async fn observer_image_history(total: usize) -> TestResult {
     assert_eq!((base_term, base), (term, committed));
     assert_eq!(cluster.image_base(observer)?.1, 0);
     let added = cluster.command(leader, &format!("add {observer}")).await?;
-    let (_, addition, _) = cluster
+    let receipt = cluster
         .response(leader, "observer-addition", change_response(&added))
         .map_err(|error| format!("observer target {observer}: {error}"))?;
+    let addition = receipt.position.index;
+    // The first change must add the exact configured observer to genesis.
+    // A local receipt can still be pending when another term wins the slot.
+    let expected_voters = Voters::new(
+        1,
+        receipt.position,
+        1,
+        cluster
+            .routes
+            .iter()
+            .enumerate()
+            .map(|(id, address)| voter(id as u32, *address))
+            .collect::<TestResult<_>>()?,
+    )?;
+    assert_eq!(receipt.epoch, expected_voters.epoch());
     let all = (0..total).collect::<Vec<_>>();
-    cluster
+    if let Err(error) = cluster
         .commit("observer-addition-all", addition, &all)
-        .await?;
+        .await
+    {
+        for &id in &all {
+            let sample = match cluster
+                .state(id)
+                .and_then(|state| verify_observer_addition(&state.4, &expected_voters))
+            {
+                Ok(()) => "exact committed addition".into(),
+                Err(error) => diagnostic_snippet(&error.to_string()),
+            };
+            eprintln!("PL_OBSERVER_ADDITION non_atomic_state_sample node={id} leader={leader} receipt={receipt:?} {sample}");
+        }
+        return Err(error);
+    }
     assert_eq!(
         cluster.image_base(observer)?,
         (base_term, base),
@@ -1460,6 +1547,8 @@ async fn observer_image_history(total: usize) -> TestResult {
     );
     cluster.require_completed_image_frames(leader, observer)?;
     let prefix = cluster.state(observer)?.4;
+    // The commit wait compared this prefix across all peers through addition.
+    verify_observer_addition(&prefix, &expected_voters)?;
     verify_observer_prefix(&prefix, &expected, base_term, base)?;
     cluster.crash(observer).await?;
     cluster.spawn(observer)?;
@@ -1660,7 +1749,7 @@ async fn fault_history(count: usize) -> TestResult {
     let removed = cluster
         .command(current, &format!("remove {current}"))
         .await?;
-    let (_, removal, _) = cluster.response(
+    let removal = cluster.response(
         current,
         "fault-current-leader-removal",
         change_response(&removed),
@@ -1671,7 +1760,11 @@ async fn fault_history(count: usize) -> TestResult {
         .filter(|i| *i != current)
         .collect::<Vec<_>>();
     cluster
-        .commit("fault-removed-leader-new-set", removal, &remaining)
+        .commit(
+            "fault-removed-leader-new-set",
+            removal.position.index,
+            &remaining,
+        )
         .await?;
     let next = cluster.leader(&[current]).await?;
     assert_ne!(current, next);

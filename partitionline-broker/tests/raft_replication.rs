@@ -715,6 +715,84 @@ async fn snapshot_actor_checkpoint_and_joined_partial_cleanup_are_owner_local() 
     Ok(())
 }
 
+fn bounded_pair(temp: &Temp, limits: Limits) -> Result<Vec<Node>> {
+    let mut nodes = Vec::new();
+    for id in [1, 2] {
+        let mut c = config(id, &[1, 2])?;
+        c.limits = limits;
+        nodes.push(Node::open(temp.wal(id), temp.election(id), c, 0)?);
+    }
+    elect(&mut nodes, 0, &[1], 5)?;
+    catch_up(&mut nodes, 0, 1, 5)?;
+    Ok(nodes)
+}
+
+#[test]
+fn catch_up_bounds_copies_by_chunk_before_fetching_the_backlog() -> Result {
+    let temp = Temp::new()?;
+    let mut nodes = bounded_pair(
+        &temp,
+        Limits::new(473, 1024, 16, 8192, 64, 64 * 1024, 8192)?,
+    )?;
+
+    // Two 472-byte records fill the frame exactly (32 + 2 * (24 + 472)).
+    // A single extra byte forces the following record into the next exchange.
+    for byte in 1..=11 {
+        let size = if byte == 3 { 473 } else { 472 };
+        nodes[0].propose(&vec![byte; size], 6)?;
+    }
+    let mut capacities = Vec::new();
+    let mut previous = 1;
+    for count in [2, 1, 2, 2, 2, 2, 0] {
+        let request = nodes[0].prepare(2, 7)?;
+        assert_eq!(request.previous.index, previous);
+        assert_eq!(request.entries.len(), count);
+        if count == 2 {
+            capacities.push(request.entries.capacity());
+        }
+        previous += count as u64;
+        let response = nodes[1].receive(&request, 7)?;
+        assert!(response.success);
+        assert_eq!(response.matched.index, previous);
+        nodes[0].acknowledge(2, response, 7)?;
+    }
+    // Equal-sized batches should reserve the same storage regardless of the
+    // remaining backlog. Truncating a full fetch retains its larger allocation.
+    println!("two-record capacities={capacities:?}");
+    assert!(
+        capacities.windows(2).all(|pair| pair[0] == pair[1]),
+        "{capacities:?}"
+    );
+    let leader = nodes[0].fetch_committed(1, 16, 8192)?;
+    assert_eq!(leader.len(), 12);
+    assert_eq!(nodes[1].fetch_committed(1, 16, 8192)?, leader);
+    Ok(())
+}
+
+#[test]
+fn catch_up_honors_fetch_memory_even_when_the_chunk_is_larger() -> Result {
+    let temp = Temp::new()?;
+    let mut nodes = bounded_pair(
+        &temp,
+        Limits::new(512, 8192, 16, 8192, 64, 64 * 1024, 1024)?,
+    )?;
+    let size = 512 - std::mem::size_of::<Record>();
+    for n in [size, size, size + 1, size] {
+        nodes[0].propose(&vec![7; n], 6)?;
+    }
+    for count in [2, 1, 1, 0] {
+        let request = nodes[0].prepare(2, 7)?;
+        assert_eq!(request.entries.len(), count);
+        let response = nodes[1].receive(&request, 7)?;
+        assert!(response.success);
+        nodes[0].acknowledge(2, response, 7)?;
+    }
+    assert_eq!(nodes[1].state().committed_end, 5);
+    assert_eq!(nodes[1].fetch_committed(2, 16, 1024)?.len(), 2);
+    assert_eq!(nodes[1].fetch_committed(2, 16, 1023)?.len(), 1);
+    Ok(())
+}
+
 #[test]
 fn strict_majority_barrier_and_committed_visibility_survive_reopen() -> Result {
     let temp = Temp::new()?;

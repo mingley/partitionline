@@ -1463,7 +1463,8 @@ impl Log {
         from: u64,
         end: u64,
         entries: usize,
-        bytes: usize,
+        mut bytes: usize,
+        wire_budget: Option<usize>,
     ) -> Result<Vec<Record>, Error> {
         if entries == 0
             || entries > self.limits.live_entries
@@ -1476,15 +1477,18 @@ impl Log {
         }
         let start = usize::try_from(from - 1).map_err(|_| Error::Bounds)?;
         let mut out = Vec::new();
-        let mut used = 0usize;
+        let mut wire_bytes = wire_budget.unwrap_or(usize::MAX);
         for record in self.records.get(start..).unwrap_or(&[]) {
             if record.index > end || out.len() == entries {
                 break;
             }
+            // A typed record and its encoded header have different sizes.
+            // Check both budgets before reserving or copying a catch-up entry.
             let cost = std::mem::size_of::<Record>()
                 .checked_add(record.payload.len())
                 .ok_or(Error::Bounds)?;
-            if used.checked_add(cost).is_none_or(|n| n > bytes) {
+            let wire_cost = RECORD_HEADER + record.payload.len();
+            if cost > bytes || wire_cost > wire_bytes {
                 break;
             }
             // Geometric growth: a catch-up fetch copies one record at a time.
@@ -1495,7 +1499,8 @@ impl Log {
                 payload,
                 ..record.clone_header()
             });
-            used += cost;
+            bytes -= cost;
+            wire_bytes -= wire_cost;
         }
         Ok(out)
     }
@@ -2789,6 +2794,13 @@ impl Node {
         }
         self.prepare_inner(peer, now_ms)
     }
+    fn request_overhead(&self) -> usize {
+        32 + if self.dynamic.is_some() {
+            self.config.limits.record_bytes.min(MAX_CONFIGURATION_BYTES) + 8 + 80
+        } else {
+            0
+        }
+    }
     fn prepare_inner(&mut self, peer: u32, now_ms: u64) -> Result<Request, Error> {
         let term = self.leader(now_ms)?;
         let position = self.peer_position(peer)?;
@@ -2800,29 +2812,19 @@ impl Node {
             index: next - 1,
             term: self.log.term_at(next - 1).ok_or(Error::Corrupt)?,
         };
-        let mut entries = self.log.fetch(
+        let wire_budget = self
+            .config
+            .limits
+            .chunk_bytes
+            .checked_sub(self.request_overhead())
+            .ok_or(Error::Bounds)?;
+        let entries = self.log.fetch(
             next,
             self.log.last().index,
             self.config.limits.live_entries,
             self.config.limits.fetch_bytes,
+            Some(wire_budget),
         )?;
-        let mut wire_bytes = 32usize
-            + if self.dynamic.is_some() {
-                self.config.limits.record_bytes.min(MAX_CONFIGURATION_BYTES) + 8 + 80
-            } else {
-                0
-            };
-        let mut count = 0;
-        for record in &entries {
-            wire_bytes = wire_bytes
-                .checked_add(RECORD_HEADER + record.payload.len())
-                .ok_or(Error::Bounds)?;
-            if wire_bytes > self.config.limits.chunk_bytes {
-                break;
-            }
-            count += 1;
-        }
-        entries.truncate(count);
         if entries.is_empty() && next <= self.log.last().index {
             return Err(Error::Bounds);
         }
@@ -2883,12 +2885,7 @@ impl Node {
             return Err(Error::InvalidPeer);
         }
         let mut target = request.previous;
-        let mut bytes = 32usize
-            + if self.dynamic.is_some() {
-                self.config.limits.record_bytes.min(MAX_CONFIGURATION_BYTES) + 8 + 80
-            } else {
-                0
-            };
+        let mut bytes = self.request_overhead();
         for r in &request.entries {
             let index = target.index.checked_add(1).ok_or(Error::Bounds)?;
             if r.index != index
@@ -3223,7 +3220,8 @@ impl Node {
         bytes: usize,
     ) -> Result<Vec<Record>, Error> {
         self.ready()?;
-        self.log.fetch(from, self.log.committed, entries, bytes)
+        self.log
+            .fetch(from, self.log.committed, entries, bytes, None)
     }
     /// Look up a confirmed term for future snapshot/replay boundary reconciliation.
     pub fn term_at(&self, index: u64) -> Result<Option<u64>, Error> {
