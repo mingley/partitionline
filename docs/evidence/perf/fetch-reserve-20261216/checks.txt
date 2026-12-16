@@ -1,0 +1,35 @@
+running 16 tests
+test admin::pagination_tests::dtp_requested_names_deferred_index_has_capped_initial_capacity ... ok
+test consumer::an_empty_fetch_does_not_allocate_a_record_buffer ... ok
+test consumer::retained_topics_keep_their_table_when_a_paused_partition_stays ... ok
+test consumer::tests::a_capped_drain_returns_the_ready_prefix_without_walking_later_runs ... ok
+test consumer::tests::a_capped_fetch_returns_its_record_buffer ... ok
+test consumer::tests::applying_many_one_record_fetch_batches_does_not_hold_the_caller ... ok
+test consumer::tests::cancelling_retained_fetch_cleanup_preserves_frames_and_their_charge ... ok
+test consumer::tests::capped_drain_counts_payload_by_topic_and_releases_header_bytes ... ok
+test consumer::tests::listing_many_paused_partitions_does_not_hold_the_caller ... ok
+test consumer::tests::seeking_many_assigned_partitions_does_not_hold_the_caller ... ok
+test protocol::records::tests::crc_valid_inflated_counts_obey_the_shared_metadata_budget ... ok
+test protocol::records::tests::encoded_batch_declared_count_matches_header ... ok
+test protocol::records::tests::framing_accumulates_only_complete_usable_record_hints ... ok
+test protocol::records::tests::reserve_hint_ignores_a_count_larger_than_the_section ... ok
+test protocol::records::tests::short_visit_falls_back_on_negative_counts_and_compression ... ok
+test protocol::records::tests::short_visit_uses_the_checked_header_and_preserves_a_partial_tail ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 2348 filtered out; finished in 8.54s
+running 15 tests
+test capped_partition_charges_retained_headers_and_drains_each_offset_once ... ok
+test capped_pending_order_survives_pause_and_later_fetch_rounds ... ok
+test fetch_metadata_limit_has_a_finite_validated_override ... ok
+test fetch_offset_filter_compressed_batches ... ok
+test fetch_offset_filter_multiple_partitions ... ok
+test fetch_offset_filter_must_not_bypass_aborted_or_control_filtering ... ok
+test fetch_offset_filter_must_not_regress_position_or_lose_later_records ... ok
+test fetch_offset_filter_sparse_and_compacted_offsets ... ok
+test fetch_session_metadata_exhaustion_returns_without_retry ... ok
+test fetch_session_recovery_cancelled_round_and_wakeup_recreate_without_position_advance ... ok
+test fetch_session_recovery_pause_all_unassign_and_leader_move_retire_server_state ... ok
+test incremental_fetch_sessions_forget_paused_partitions_and_add_resumed_partitions ... ok
+test read_committed_repeated_metadata_and_spanning_markers_survive_seek ... ok
+test seek_inside_batch_must_not_return_earlier_records ... ok
+test seek_to_end_finishes_an_inflight_fetch ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 158 filtered out; finished in 2.77s

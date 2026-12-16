@@ -1,0 +1,57 @@
+{
+  "base": "1a83afeb35e1b9a873bff860e09415841388daa6",
+  "experiment_sha256": "6c08c477d8efca2361ab3a41cadd80cd7a51d5308027e3b8492aea838a0215a7",
+  "additional_test_sha256": "a9774e79009251e3d4fd07bc6a69ca139568990cb308e2326fa18710e04e0fbd",
+  "controls_utc": [
+    "2026-12-16T17:23:42Z",
+    "2026-12-16T17:24:04Z"
+  ],
+  "toolchain": [
+    "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "binary: rustc",
+    "commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "commit-date: 2026-11-25",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.100.1",
+    "LLVM version: 23.1.5"
+  ],
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "python": "3.12.14",
+  "system": "Linux",
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "cpu_max": "400000 100000",
+  "cpus": [
+    3,
+    4
+  ],
+  "profile": {
+    "release": true,
+    "incremental": false,
+    "lto": "off",
+    "codegen_units": 1,
+    "build_jobs": 2
+  },
+  "timed_scans": 1584,
+  "timed_records": 61636608,
+  "before": {
+    "src/consumer.rs": "3033a8c93db55e630538e6c93b3365f10d2b92b40e2d40b7faa2166ff215f267",
+    "src/protocol/records.rs": "d3ce8626f04ecd046be2178e656a2301c866279acd9185259c0ca2d2a9a6593c",
+    "binary": "3534df91566275e4ab5dc6d2d7fbcdc0afdf3a6f3272dc4b66efaf7eb06fb018"
+  },
+  "after": {
+    "src/consumer.rs": "f34fdab814b138d4ae4a2832dbe8eacbac5690c276aa5546b526e99de0977c3c",
+    "src/protocol/records.rs": "30d2f45ab6e43aa40944ceeacf10628c1c5eb9b6a140d98392f98df958d02619",
+    "binary": "3a8497a1e9e0d9af5a14bedad27ef6ddbdb32aeaf62c20610defd7c6f5804ddd"
+  },
+  "inputs": {
+    "client_framing_probe.rs": "d765e004d164b1f2420e2ffbdce88fe60c92771612deb0427c4e1e00e6bb27ca",
+    "controls.py": "f9a3a2957c0fbe5708af65039e30e1cbc7b584550b7163a79610a2a93eda1554",
+    "summary.py": "ced78479b1685ded2d1f8d7c02b027f908ebe13f15d4040e41dea408159d3827"
+  },
+  "results": {
+    "controls.csv": "e1de640f8c339060df4c0c700dae8574164e0bfb32623843510053e2d630b517",
+    "controls.json": "6de75d7263d9c53af13d5f0826e29e6f0a060401b07b246b659ccf9a206f4034"
+  }
+}

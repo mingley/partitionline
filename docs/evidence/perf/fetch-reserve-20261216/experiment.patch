@@ -1,0 +1,142 @@
+--- a/src/consumer.rs
++++ b/src/consumer.rs
+@@ -2972,6 +2972,9 @@
+     /// Framed, CRC-checked batches per `[topic][partition]`, decoded only
+     /// when applied so batches past the buffer budget are never inflated.
+     batches: SlotList<SlotList<BatchList>>,
++    /// Network batches already contributed their bounded reservation hints
++    /// during framing. Held batches need a fresh hint for the resumed window.
++    framed_hint: Option<(usize, bool)>,
+     endpoints: Vec<crate::protocol::api::NodeEndpoint>,
+     metadata: DecodeMetadataBudget,
+ }
+@@ -8666,12 +8669,25 @@
+                 .await?;
+             retained_topics = retained;
+             let mut batches = SlotList::try_with_budget(raw.len(), &mut metadata)?;
++            let mut declared = 0usize;
++            let mut saw_batch = false;
++            let mut walked = 0usize;
+             for partitions in raw {
+                 let mut split = SlotList::try_with_budget(partitions.len(), &mut metadata)?;
+                 for bytes in partitions {
+-                    let batch =
+-                        split_record_batches_cooperative_with_budget(bytes, &mut metadata).await?;
++                    let batch = split_record_batches_cooperative_with_budget(
++                        bytes,
++                        &mut metadata,
++                        &mut declared,
++                    )
++                    .await?;
++                    saw_batch |= !batch.is_empty();
+                     split.try_push_with_budget(batch, &mut metadata)?;
++                    walked = walked.saturating_add(1);
++                    if walked == 2048 {
++                        walked = 0;
++                        tokio::task::yield_now().await;
++                    }
+                 }
+                 batches.try_push_with_budget(split, &mut metadata)?;
+             }
+@@ -8707,6 +8723,7 @@
+             Ok(FetchBody {
+                 topics,
+                 batches,
++                framed_hint: Some((declared, saw_batch)),
+                 endpoints,
+                 metadata,
+             })
+@@ -8800,21 +8817,27 @@
+         let FetchBody {
+             topics: fetched,
+             batches,
++            framed_hint,
+             endpoints,
+             mut metadata,
+         } = body;
+-        let mut declared = 0usize;
+-        let mut saw_batch = false;
+-        let mut walked_declared = 0usize;
+-        for batch in batches.iter().flatten().flatten() {
+-            saw_batch = true;
+-            declared = declared.saturating_add(batch.reserve_hint());
+-            walked_declared = walked_declared.saturating_add(1);
+-            if walked_declared == 2 * 1024 {
+-                walked_declared = 0;
+-                tokio::task::yield_now().await;
++        let (declared, saw_batch) = if let Some(hint) = framed_hint {
++            hint
++        } else {
++            let mut declared = 0usize;
++            let mut saw_batch = false;
++            let mut walked_declared = 0usize;
++            for batch in batches.iter().flatten().flatten() {
++                saw_batch = true;
++                declared = declared.saturating_add(batch.reserve_hint());
++                walked_declared = walked_declared.saturating_add(1);
++                if walked_declared == 2 * 1024 {
++                    walked_declared = 0;
++                    tokio::task::yield_now().await;
++                }
+             }
+-        }
++            (declared, saw_batch)
++        };
+         metadata.charge::<FetchedRecord>(out.capacity())?;
+         reserve_fetch_records(
+             out,
+@@ -11431,6 +11454,7 @@
+             Some(FetchBody {
+                 topics,
+                 batches: all_batches,
++                framed_hint: None,
+                 endpoints: Vec::new(),
+                 metadata: DecodeMetadataBudget::with_limit(self.cfg.fetch_metadata_max_bytes),
+             })
+@@ -16218,6 +16242,7 @@
+                 ],
+             }],
+             batches: topics,
++            framed_hint: None,
+             endpoints: Vec::new(),
+             metadata: fetch_metadata_budget(),
+         };
+@@ -16306,6 +16331,7 @@
+                 ],
+             }],
+             batches: topics,
++            framed_hint: None,
+             endpoints: Vec::new(),
+             metadata: fetch_metadata_budget(),
+         };
+@@ -16367,6 +16393,7 @@
+                 ],
+             }],
+             batches: topics,
++            framed_hint: None,
+             endpoints: Vec::new(),
+             metadata: fetch_metadata_budget(),
+         };
+--- a/src/protocol/records.rs
++++ b/src/protocol/records.rs
+@@ -4352,10 +4352,12 @@
+ pub(crate) async fn split_record_batches_cooperative_with_budget(
+     mut buf: Bytes,
+     metadata: &mut DecodeMetadataBudget,
++    declared: &mut usize,
+ ) -> Result<BatchList> {
+     let Some(first) = next_framed_batch(&mut buf)? else {
+         return Ok(BatchList::Empty);
+     };
++    *declared = declared.saturating_add(first.reserve_hint());
+     if buf.remaining() < 12 {
+         return Ok(BatchList::One(first));
+     }
+@@ -4368,6 +4370,7 @@
+     many.push(first);
+     let mut walked = 0usize;
+     while let Some(batch) = next_framed_batch(&mut buf)? {
++        *declared = declared.saturating_add(batch.reserve_hint());
+         many.push(batch);
+         walked = walked.saturating_add(1);
+         if walked == 64 {

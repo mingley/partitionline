@@ -1,0 +1,40 @@
+--- a/src/protocol/records.rs
++++ b/src/protocol/records.rs
+@@ -6622,6 +6622,37 @@
+         }
+     }
+
++    #[tokio::test]
++    async fn framing_accumulates_only_complete_usable_record_hints() {
++        let mut metadata = DecodeMetadataBudget::for_wire_limit(1024 * 1024);
++        let mut declared = 0usize;
++        let mut plain = BytesMut::new();
++        encode_record_batch(
++            &mut plain,
++            &RecordBatch::from_records(vec![sample_record(), sample_record()]),
++        )
++        .unwrap();
++        let mut wire = plain.clone();
++        wire.extend_from_slice(&test_batch_with_records(1, Compression::Gzip as i16, b"x"));
++        wire.extend_from_slice(&test_batch_with_records(i32::MAX, 0, b"x"));
++        wire.extend_from_slice(&test_batch_with_records(-1, 0, &[]));
++        wire.extend_from_slice(&plain);
++        wire.extend_from_slice(&plain[..plain.len() - 1]);
++        for (data, expected) in [(Bytes::new(), 0), (plain.freeze(), 2), (wire.freeze(), 6)] {
++            let prior = declared;
++            let frames =
++                split_record_batches_cooperative_with_budget(data, &mut metadata, &mut declared)
++                    .await
++                    .unwrap();
++            assert_eq!(declared, expected);
++            assert_eq!(
++                declared,
++                frames.iter().fold(prior, |total, batch| total
++                    .saturating_add(batch.reserve_hint()))
++            );
++        }
++    }
++
+     #[test]
+     fn slot_list_hints_and_growth_obey_the_shared_budget() {
+         let hinted = SlotList::<u8>::with_capacity(usize::MAX);
