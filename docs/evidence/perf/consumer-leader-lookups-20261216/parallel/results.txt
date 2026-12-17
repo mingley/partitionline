@@ -1,0 +1,64 @@
+CPU 4 warm 2 spacing_ns=0 samples=144/process
+before p50/p99 us 47.99 975.61 p50 allocations/bytes 48.0 10687.0 misses -
+after p50/p99 us 49.81 331.89 p50 allocations/bytes 44.0 10046.0 misses -
+copy p50/p99 us 47.55 274.4 p50 allocations/bytes 44.0 10046.0 misses -
+old/new p50 0.964 [0.863, 1.088]
+old/new p99 2.940 [0.555, 5.911]
+new/copy p50 1.047 [0.869, 1.191]
+new/copy p99 1.209 [0.213, 2.127]
+CPU 4 warm 1024 spacing_ns=0 samples=144/process
+before p50/p99 us 875.62 2313.77 p50 allocations/bytes 1115.0 448611.0 misses -
+after p50/p99 us 873.35 1256.42 p50 allocations/bytes 1111.0 447970.0 misses -
+copy p50/p99 us 883.24 1559.04 p50 allocations/bytes 1111.0 447970.0 misses -
+old/new p50 1.003 [0.954, 1.034]
+old/new p99 1.842 [1.013, 2.956]
+new/copy p50 0.989 [0.946, 1.030]
+new/copy p99 0.806 [0.599, 1.063]
+CPU 4 fresh 2 spacing_ns=0 samples=144/process
+before p50/p99 us 790.97 2906.44 p50 allocations/bytes 2199.0 468234.0 misses -
+after p50/p99 us 725.51 1973.62 p50 allocations/bytes 2198.0 467800.0 misses -
+copy p50/p99 us 720.54 4636.24 p50 allocations/bytes 2198.0 467800.0 misses -
+old/new p50 1.090 [1.030, 1.189]
+old/new p99 1.473 [0.429, 21.565]
+new/copy p50 1.007 [0.901, 1.086]
+new/copy p99 0.426 [0.093, 2.106]
+CPU 4 warm 1024 spacing_ns=5000000 samples=384/process
+before p50/p99 us 1095.11 2297.59 p50 allocations/bytes 1115.0 448611.0 misses 0
+after p50/p99 us 1152.58 2137.03 p50 allocations/bytes 1111.0 447970.0 misses 0
+copy p50/p99 us 1123.02 31789.92 p50 allocations/bytes 1111.0 447970.0 misses 20
+old/new p50 0.950 [0.904, 0.989]
+old/new p99 1.075 [0.475, 1.358]
+new/copy p50 1.026 [0.963, 1.076]
+new/copy p99 0.067 [0.057, 1.021]
+CPU 1 warm 2 spacing_ns=0 samples=144/process
+before p50/p99 us 44.41 361.43 p50 allocations/bytes 48.0 10687.0 misses -
+after p50/p99 us 43.72 159.16 p50 allocations/bytes 44.0 10046.0 misses -
+copy p50/p99 us 42.3 182.32 p50 allocations/bytes 44.0 10046.0 misses -
+old/new p50 1.016 [0.927, 1.215]
+old/new p99 2.271 [1.099, 2.688]
+new/copy p50 1.034 [0.852, 1.241]
+new/copy p99 0.873 [0.259, 1.034]
+CPU 1 warm 1024 spacing_ns=0 samples=144/process
+before p50/p99 us 686.3 1092.12 p50 allocations/bytes 1115.0 448611.0 misses -
+after p50/p99 us 678.13 1392.02 p50 allocations/bytes 1111.0 447970.0 misses -
+copy p50/p99 us 719.52 1549.57 p50 allocations/bytes 1111.0 447970.0 misses -
+old/new p50 1.012 [0.917, 1.100]
+old/new p99 0.785 [0.702, 0.970]
+new/copy p50 0.942 [0.893, 1.050]
+new/copy p99 0.898 [0.625, 1.358]
+CPU 1 fresh 2 spacing_ns=0 samples=144/process
+before p50/p99 us 651.79 1502.85 p50 allocations/bytes 2198.0 468226.0 misses -
+after p50/p99 us 654.39 1601.35 p50 allocations/bytes 2197.0 467792.0 misses -
+copy p50/p99 us 656.41 2330.51 p50 allocations/bytes 2197.0 467792.0 misses -
+old/new p50 0.996 [0.941, 1.066]
+old/new p99 0.938 [0.357, 1.795]
+new/copy p50 0.997 [0.946, 1.047]
+new/copy p99 0.687 [0.389, 2.173]
+CPU 1 warm 1024 spacing_ns=5000000 samples=384/process
+before p50/p99 us 982.1 7769.72 p50 allocations/bytes 1115.0 448611.0 misses 7
+after p50/p99 us 966.36 2468.33 p50 allocations/bytes 1111.0 447970.0 misses 0
+copy p50/p99 us 1032.84 4749.71 p50 allocations/bytes 1111.0 447970.0 misses 3
+old/new p50 1.016 [0.951, 1.103]
+old/new p99 3.148 [1.521, 6.550]
+new/copy p50 0.936 [0.853, 1.009]
+new/copy p99 0.520 [0.335, 1.079]
