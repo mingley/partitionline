@@ -5917,7 +5917,12 @@ mod ownership_tests {
     async fn expired_outer_budget_cannot_admit_a_genuine_leader_write() -> TestResult {
         let source = LocalOwner::open(0, 5, 16).await?;
         tokio::time::sleep(Duration::from_millis(3)).await;
-        let requests = match source.control.internal(Command::Tick).await? {
+        let requests = match source
+            .control
+            .internal(Command::Tick)
+            .await
+            .map_err(|error| format!("expired-write campaign: {error:?}"))?
+        {
             Reply::Votes(jobs) => jobs,
             _ => return Err("campaign reply".into()),
         };
@@ -5927,13 +5932,20 @@ mod ownership_tests {
                 return Err("vote job".into());
             };
             let peer = LocalOwner::open(request.context.peer.id, 5, 16).await?;
+            let voter = request.context.peer.id;
+            let vote = grant(&peer, request).await?;
             source
                 .control
-                .internal(Command::Acknowledge(grant(&peer, request).await?))
-                .await?;
+                .internal(Command::Acknowledge(vote))
+                .await
+                .map_err(|error| format!("expired-write vote from peer {voter}: {error:?}"))?;
             peers.push(peer);
         }
-        source.control.internal(Command::Tick).await?;
+        source
+            .control
+            .internal(Command::Tick)
+            .await
+            .map_err(|error| format!("expired-write activation: {error:?}"))?;
         let before = source.state().await?;
         assert_eq!(before.election.role, Role::Leader);
         assert_eq!(before.active_term, Some(before.election.persistent.term));
@@ -5947,6 +5959,8 @@ mod ownership_tests {
                 .await,
             Err(Error::Deadline)
         ));
+        let admissions = &source.control.metrics.gauges[0].peak;
+        assert_eq!(admissions.load(Ordering::Acquire), 0);
         let after = source.state().await?;
         assert_eq!(after.last_position, before.last_position);
         assert_eq!(after.wal_durable_ops, before.wal_durable_ops);
@@ -5956,13 +5970,15 @@ mod ownership_tests {
         );
         // A real proposal with a live budget confirms that the old assertion
         // was about expiry, not an inactive/invalid writer or malformed input.
-        assert!(matches!(
-            handle
-                .call(Command::Propose(b"live budget".to_vec()))
-                .await?,
-            Reply::Position(_)
-        ));
-        assert!(source.state().await?.last_position.index > before.last_position.index);
+        let position = handle
+            .propose(b"live budget".to_vec())
+            .await
+            .map_err(|error| format!("live proposal after expired write: {error:?}"))?;
+        assert_eq!(admissions.load(Ordering::Acquire), 1);
+        let written = source.state().await?;
+        assert_eq!(written.last_position, position);
+        assert!(position.index > before.last_position.index);
+        assert!(written.wal_durable_ops > before.wal_durable_ops);
         for peer in peers {
             peer.finish().await?;
         }

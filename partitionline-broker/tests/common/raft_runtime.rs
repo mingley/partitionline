@@ -14,7 +14,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     time::Duration,
 };
@@ -556,6 +556,41 @@ async fn packet<R: AsyncRead + Unpin>(r: &mut R) -> TestResult<Vec<u8>> {
     r.read_exact(&mut bytes[4..]).await?;
     Ok(bytes)
 }
+const DELAYED_RECORD: &[u8] = b"reordered-late-ack";
+
+/// The fault belongs to one data Append RPC on this TCP connection. Holding
+/// an earlier heartbeat instead can start an election before the proposal.
+#[derive(Default)]
+struct DelayedAppend {
+    // PLPEER01 RPC id and log position (term, index), in wire order.
+    expected: OnceLock<([u8; 8], [u8; 16])>,
+}
+
+impl DelayedAppend {
+    fn is_ack(&self, reply: bool, frame: &[u8]) -> TestResult<bool> {
+        // All voters have the same prefix before this single data Append.
+        // Match the entry count, type and complete payload before the checksum.
+        if !reply
+            && frame[14] == 20
+            && frame.len() == 156 + DELAYED_RECORD.len() + 4
+            && frame[124..128] == 1_u32.to_be_bytes()
+            && frame[148] == 0
+            && &frame[156..frame.len() - 4] == DELAYED_RECORD
+        {
+            let _ = self
+                .expected
+                .set((frame[16..24].try_into()?, frame[132..148].try_into()?));
+        }
+        Ok(reply
+            && frame[14] == 21
+            && frame.len() == 136
+            && frame[100] == 1
+            && self.expected.get().is_some_and(|(rpc, position)| {
+                frame[16..24] == *rpc && frame[108..124] == *position
+            }))
+    }
+}
+
 struct ForwardReceipt {
     source: usize,
     target: usize,
@@ -590,6 +625,7 @@ async fn pipe<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     target: usize,
     reply: bool,
     connection: u64,
+    delayed: &DelayedAppend,
     mut stop: watch::Receiver<bool>,
 ) -> TestResult {
     let mut ordinal = 0;
@@ -604,7 +640,7 @@ async fn pipe<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         // source times out while the proxy is holding it. Forwarding is a later
         // fact; only the owner's ACK command proves response consumption.
         gate.capture_file(&name, &bytes)?;
-        let delay = if reply {
+        let delay = if delayed.is_ack(reply, &bytes)? {
             gate.delay[source * gate.count + target].swap(0, Ordering::AcqRel)
         } else {
             0
@@ -693,7 +729,11 @@ async fn proxy(
                     // while it holds an already-read delayed response. Dropping
                     // its write half shuts down that direction; stop also wakes
                     // both pipes, so proxy shutdown still joins every task.
-                    let (request,response)=tokio::join!(pipe(cr,sw,gate.clone(),source,target,false,id,stop.clone()),pipe(sr,cw,gate,source,target,true,id,stop));
+                    let delayed = DelayedAppend::default();
+                    let (request, response) = tokio::join!(
+                        pipe(cr, sw, gate.clone(), source, target, false, id, &delayed, stop.clone()),
+                        pipe(sr, cw, gate, source, target, true, id, &delayed, stop)
+                    );
                     request.and(response)
                 });
             }
@@ -972,13 +1012,18 @@ impl Cluster {
     // its term while the other children are still publishing their first
     // states. Require one common committed barrier before sending any data.
     fn startup_barrier(&self, candidate: usize) -> bool {
+        self.settled_leader(candidate, true)
+    }
+    fn settled_leader(&self, candidate: usize, require_barrier: bool) -> bool {
         let Ok((term, role, last, committed, prefix)) = self.state(candidate) else {
             return false;
         };
+        let tail = prefix.split(';').next_back().unwrap_or_default();
         if role != "Leader"
             || last != committed
             || committed == 0
-            || prefix.split(';').next_back() != Some(format!("{term}:{committed}:1:").as_str())
+            || !tail.starts_with(&format!("{term}:{committed}:"))
+            || (require_barrier && tail != format!("{term}:{committed}:1:"))
         {
             return false;
         }
@@ -1654,14 +1699,18 @@ async fn fault_history(count: usize) -> TestResult {
     // A caught-up peer can win an election during restart. Choose the route
     // before issuing the command once, since a refusal can be ambiguous.
     let previous_leader = leader;
-    let leader = cluster.leader(&[]).await?;
+    // A common prefix through `after` can coexist with an election on the
+    // restarted voter. Wait for a single term and fully committed tail.
+    let leader = cluster
+        .leader_when(&[], |c, id| c.settled_leader(id, false))
+        .await?;
     let delayed_peer = if leader == follower {
         previous_leader
     } else {
         follower
     };
     let route = leader * count + delayed_peer;
-    let payload = hex(b"reordered-late-ack")?;
+    let payload = hex(DELAYED_RECORD)?;
     cluster.gate.delay[route].store(800, Ordering::Release);
     let answer = cluster
         .command(leader, &format!("propose {payload}"))
@@ -1677,7 +1726,7 @@ async fn fault_history(count: usize) -> TestResult {
     assert_eq!(
         cluster.gate.delay[route].load(Ordering::Acquire),
         0,
-        "proxy saw no reply on route {leader} -> {delayed_peer}"
+        "proxy saw no matching data acknowledgement on route {leader} -> {delayed_peer}"
     );
     // A later leader's barrier at the same index can also produce equal prefixes.
     let expected = format!("{term}:{reordered}:0:{payload}");
