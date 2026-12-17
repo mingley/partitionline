@@ -2084,7 +2084,7 @@ async fn drop_stale_preferred(
     }
 }
 
-/// Framed batches from one fetch response that the memory budget did not decode.
+/// Shared connection settings for one wave of leader handshakes.
 struct LeaderDialConfig {
     client_id: String,
     connect_timeout: Duration,
@@ -2094,10 +2094,36 @@ struct LeaderDialConfig {
     sasl_scram_sha512: Option<(String, String)>,
     sasl_oauthbearer: Option<String>,
     sasl_oauthbearer_oidc: Option<crate::OidcConfig>,
-    /// ApiVersions already learned for each node, used when that socket is replaced.
-    node_keys: HashMap<i32, Vec<ApiVersion>>,
-    /// ApiVersions already learned for a broker address.
-    addr_keys: HashMap<String, Vec<ApiVersion>>,
+}
+
+impl LeaderDialConfig {
+    fn spawn(
+        self: &Arc<Self>,
+        inflight: &mut tokio::task::JoinSet<LeaderDialAttempt>,
+        node: i32,
+        addr: String,
+        deadline: Instant,
+    ) {
+        // Every socket negotiates its own ApiVersions. It does not need a
+        // copy of the previous handshakes for this node or its siblings.
+        let cfg = Arc::clone(self);
+        let _ = inflight.spawn(async move {
+            let result = Consumer::open_fetch_conn(
+                &addr,
+                &cfg.client_id,
+                cfg.connect_timeout,
+                cfg.tls.as_ref(),
+                cfg.sasl_plain.as_ref(),
+                cfg.sasl_scram.as_ref(),
+                cfg.sasl_scram_sha512.as_ref(),
+                cfg.sasl_oauthbearer.as_deref(),
+                cfg.sasl_oauthbearer_oidc.as_ref(),
+                deadline,
+            )
+            .await;
+            (node, result)
+        });
+    }
 }
 
 type LeaderDialAttempt = (i32, Result<(BrokerConn, ApiVersionsResponse)>);
@@ -5895,102 +5921,19 @@ impl Consumer {
             }
             return Ok(());
         }
-        let client_id = self.cfg.client_id.clone();
-        let connect_timeout = self.cfg.connect_timeout;
-        let tls = self.cfg.tls.clone();
-        let sasl_plain = self.cfg.sasl_plain.clone();
-        let sasl_scram = self.cfg.sasl_scram.clone();
-        let sasl_scram_sha512 = self.cfg.sasl_scram_sha512.clone();
-        let sasl_oauthbearer = self.cfg.sasl_oauthbearer.clone();
-        let sasl_oauthbearer_oidc = self.cfg.sasl_oauthbearer_oidc.clone();
-        let bootstrap_addr = self.conn.addr().to_string();
-        let known_keys = if self.versions.is_empty() {
-            Vec::new()
-        } else {
-            self.copy_api_keys()
-        };
-        let node_api_keys = self.node_api_keys.clone();
-        let learned_broker_keys = self.learned_broker_keys.clone();
+        let cfg = Arc::new(self.leader_dial_config());
         let mut waiting: VecDeque<(i32, String)> = dials.into();
         let mut waiting_ids: HashSet<i32> = waiting.iter().map(|(id, _)| *id).collect();
         let mut inflight = tokio::task::JoinSet::new();
         let mut inflight_ids = HashSet::new();
         let mut stop_scheduling = false;
-        let spawn = |inflight: &mut tokio::task::JoinSet<(
-            i32,
-            Result<(BrokerConn, ApiVersionsResponse)>,
-        )>,
-                     node: i32,
-                     addr: String| {
-            let client_id = client_id.clone();
-            let tls = tls.clone();
-            let sasl_plain = sasl_plain.clone();
-            let sasl_scram = sasl_scram.clone();
-            let sasl_scram_sha512 = sasl_scram_sha512.clone();
-            let sasl_oauthbearer = sasl_oauthbearer.clone();
-            let sasl_oauthbearer_oidc = sasl_oauthbearer_oidc.clone();
-            let known_keys = known_keys.clone();
-            let bootstrap_addr = bootstrap_addr.clone();
-            let node_keys = node_api_keys
-                .get(&node)
-                .cloned()
-                .or_else(|| learned_broker_keys.get(&addr).cloned());
-            let _ = inflight.spawn(async move {
-                let result = if addr == bootstrap_addr && !known_keys.is_empty() {
-                    Consumer::open_fetch_conn_known(
-                        &addr,
-                        &client_id,
-                        connect_timeout,
-                        tls.as_ref(),
-                        sasl_plain.as_ref(),
-                        sasl_scram.as_ref(),
-                        sasl_scram_sha512.as_ref(),
-                        sasl_oauthbearer.as_deref(),
-                        sasl_oauthbearer_oidc.as_ref(),
-                        &known_keys,
-                        deadline,
-                    )
-                    .await
-                } else if let Some(keys) = node_keys {
-                    Consumer::open_fetch_conn_known(
-                        &addr,
-                        &client_id,
-                        connect_timeout,
-                        tls.as_ref(),
-                        sasl_plain.as_ref(),
-                        sasl_scram.as_ref(),
-                        sasl_scram_sha512.as_ref(),
-                        sasl_oauthbearer.as_deref(),
-                        sasl_oauthbearer_oidc.as_ref(),
-                        &keys,
-                        deadline,
-                    )
-                    .await
-                } else {
-                    Consumer::open_fetch_conn(
-                        &addr,
-                        &client_id,
-                        connect_timeout,
-                        tls.as_ref(),
-                        sasl_plain.as_ref(),
-                        sasl_scram.as_ref(),
-                        sasl_scram_sha512.as_ref(),
-                        sasl_oauthbearer.as_deref(),
-                        sasl_oauthbearer_oidc.as_ref(),
-                        deadline,
-                    )
-                    .await
-                };
-                (node, result)
-            });
-        };
         while inflight.len() < Self::FETCH_DIAL_PARALLELISM {
             let Some((node, addr)) = waiting.pop_front() else {
                 break;
             };
             let _ = waiting_ids.remove(&node);
             let _ = inflight_ids.insert(node);
-            spawn(&mut inflight, node, addr);
+            cfg.spawn(&mut inflight, node, addr, deadline);
         }
         let mut retry = Vec::new();
         let mut wake = self.wakeup_tx.subscribe();
@@ -6099,7 +6042,7 @@ impl Consumer {
                 };
                 let _ = waiting_ids.remove(&node);
                 let _ = inflight_ids.insert(node);
-                spawn(&mut inflight, node, addr);
+                cfg.spawn(&mut inflight, node, addr, deadline);
             }
         }
         for node in retry {
@@ -9860,7 +9803,6 @@ impl Consumer {
             let by_node =
                 Self::group_offset_query_leaders(&self.cluster, queries, &pending, &mut slots)
                     .await;
-            pending.retain(|&index| matches!(slots.get(index), Some(None)));
             if prefix_failed(&slots) {
                 break;
             }
@@ -10185,8 +10127,6 @@ impl Consumer {
             sasl_scram_sha512: self.cfg.sasl_scram_sha512.clone(),
             sasl_oauthbearer: self.cfg.sasl_oauthbearer.clone(),
             sasl_oauthbearer_oidc: self.cfg.sasl_oauthbearer_oidc.clone(),
-            node_keys: self.node_api_keys.clone(),
-            addr_keys: self.learned_broker_keys.clone(),
         }
     }
 
@@ -10284,64 +10224,12 @@ impl Consumer {
         }
         let mut waiting: VecDeque<(i32, String)> = dials.into();
         let mut inflight = tokio::task::JoinSet::<LeaderDialAttempt>::new();
-        let spawn =
-            |inflight: &mut tokio::task::JoinSet<LeaderDialAttempt>, node: i32, addr: String| {
-                let cfg = LeaderDialConfig {
-                    client_id: cfg.client_id.clone(),
-                    connect_timeout: cfg.connect_timeout,
-                    tls: cfg.tls.clone(),
-                    sasl_plain: cfg.sasl_plain.clone(),
-                    sasl_scram: cfg.sasl_scram.clone(),
-                    sasl_scram_sha512: cfg.sasl_scram_sha512.clone(),
-                    sasl_oauthbearer: cfg.sasl_oauthbearer.clone(),
-                    sasl_oauthbearer_oidc: cfg.sasl_oauthbearer_oidc.clone(),
-                    node_keys: cfg.node_keys.clone(),
-                    addr_keys: cfg.addr_keys.clone(),
-                };
-                let node_keys = cfg
-                    .node_keys
-                    .get(&node)
-                    .cloned()
-                    .or_else(|| cfg.addr_keys.get(&addr).cloned());
-                let _ = inflight.spawn(async move {
-                    let result = if let Some(keys) = node_keys {
-                        Consumer::open_fetch_conn_known(
-                            &addr,
-                            &cfg.client_id,
-                            cfg.connect_timeout,
-                            cfg.tls.as_ref(),
-                            cfg.sasl_plain.as_ref(),
-                            cfg.sasl_scram.as_ref(),
-                            cfg.sasl_scram_sha512.as_ref(),
-                            cfg.sasl_oauthbearer.as_deref(),
-                            cfg.sasl_oauthbearer_oidc.as_ref(),
-                            &keys,
-                            deadline,
-                        )
-                        .await
-                    } else {
-                        Consumer::open_fetch_conn(
-                            &addr,
-                            &cfg.client_id,
-                            cfg.connect_timeout,
-                            cfg.tls.as_ref(),
-                            cfg.sasl_plain.as_ref(),
-                            cfg.sasl_scram.as_ref(),
-                            cfg.sasl_scram_sha512.as_ref(),
-                            cfg.sasl_oauthbearer.as_deref(),
-                            cfg.sasl_oauthbearer_oidc.as_ref(),
-                            deadline,
-                        )
-                        .await
-                    };
-                    (node, result)
-                });
-            };
+        let cfg = Arc::new(cfg);
         while inflight.len() < Self::FETCH_DIAL_PARALLELISM {
             let Some((node, addr)) = waiting.pop_front() else {
                 break;
             };
-            spawn(&mut inflight, node, addr);
+            cfg.spawn(&mut inflight, node, addr, deadline);
         }
         let mut opened = Vec::new();
         let mut watch_live = true;
@@ -10392,7 +10280,7 @@ impl Consumer {
                 let Some((node, addr)) = waiting.pop_front() else {
                     break;
                 };
-                spawn(&mut inflight, node, addr);
+                cfg.spawn(&mut inflight, node, addr, deadline);
             }
         }
         opened
@@ -10411,6 +10299,9 @@ impl Consumer {
     /// left for [`Self::connect_node`], which reports that error and retries.
     pub(crate) async fn warm_leader_conns(&mut self, nodes: &[i32], deadline: Instant) {
         let dials = self.leader_dials_for(nodes).await;
+        if dials.is_empty() {
+            return;
+        }
         let opened = Self::open_leader_dials(
             self.leader_dial_config(),
             dials,
@@ -13059,13 +12950,11 @@ struct ListedOffsets {
 }
 
 fn prefix_failed(slots: &[OffsetSlot]) -> bool {
-    let mut saw_gap = false;
     for slot in slots {
         match slot {
-            Some(Err(_)) => return !saw_gap,
-            Some(Ok(_)) if saw_gap => return false,
             Some(Ok(_)) => {}
-            None => saw_gap = true,
+            Some(Err(_)) => return true,
+            None => return false,
         }
     }
     false
@@ -17169,8 +17058,6 @@ mod tests {
                 sasl_scram_sha512: None,
                 sasl_oauthbearer: None,
                 sasl_oauthbearer_oidc: None,
-                node_keys: HashMap::new(),
-                addr_keys: HashMap::new(),
             },
             vec![(2, addr)],
             Arc::clone(&wakeup),
@@ -17253,14 +17140,6 @@ mod tests {
             std::future::pending::<()>().await;
             drop(answered);
         });
-        let mut node_keys = HashMap::new();
-        let learned = vec![ApiVersion {
-            api_key: FETCH,
-            min_version: 0,
-            max_version: 4,
-        }];
-        let _ = node_keys.insert(1, learned.clone());
-        let _ = node_keys.insert(2, learned);
         let opened = Consumer::open_leader_dials(
             LeaderDialConfig {
                 client_id: "dial-drain".to_string(),
@@ -17271,8 +17150,6 @@ mod tests {
                 sasl_scram_sha512: None,
                 sasl_oauthbearer: None,
                 sasl_oauthbearer_oidc: None,
-                node_keys,
-                addr_keys: HashMap::new(),
             },
             vec![(1, addr_a), (2, addr_b)],
             wakeup,
@@ -17308,8 +17185,6 @@ mod tests {
                 sasl_scram_sha512: None,
                 sasl_oauthbearer: None,
                 sasl_oauthbearer_oidc: None,
-                node_keys: HashMap::new(),
-                addr_keys: HashMap::new(),
             },
             vec![(2, addr)],
             Arc::new(AtomicBool::new(false)),
@@ -20227,6 +20102,16 @@ mod tests {
             multi_leader_grace(Duration::ZERO, Duration::ZERO),
             Duration::ZERO
         );
+    }
+
+    #[test]
+    fn list_offsets_prefix_stops_at_the_first_unresolved_slot() {
+        let ok = Some(Ok((0, 0, 0)));
+        let failed = Some(Err(Error::Timeout));
+        assert!(!prefix_failed(&[]));
+        assert!(!prefix_failed(&[ok.clone(), None, failed.clone()]));
+        assert!(!prefix_failed(&[None, ok.clone(), failed.clone()]));
+        assert!(prefix_failed(&[ok, failed, None]));
     }
 
     #[test]

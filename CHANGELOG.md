@@ -9,6 +9,11 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Parallel Consumer offset lookups now count time spent preparing and
+  queueing leader requests against the original deadline. When a queued
+  request expires before it starts, the consumer keeps the socket open
+  and sends nothing. Parallel Fetch and ListOffsets connections share
+  settings and still negotiate API versions on each new socket.
 - Batched Consumer ListOffsets lookups can recover from a dropped
   single-leader exchange above 1,024 keys. Retries page unresolved
   keys within the original deadline. The consumer also reuses leader
