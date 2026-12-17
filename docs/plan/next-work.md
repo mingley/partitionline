@@ -36,6 +36,21 @@ bounds for all eight 64-record batch cases and none of the eight
 comparisons. Verify the raw results offline with
 `bash docs/evidence/perf/consumer-deltas-20261216/replay.sh verify`.
 
+## TODOs before release
+
+- [ ] Investigate `consumer::tests::prepending_many_pending_runs_does_not_hold_the_caller`.
+  It failed during the interrupted Linux `cargo test --locked --offline --lib`
+  run on 17 December. The elapsed time and cause remain unknown. Run
+  `cargo test --locked --lib prepending_many_pending_runs -- --nocapture`,
+  retain the 80 ms limit, then finish the full client suite.
+- [ ] Check hosted client and broker results on the exact candidate.
+  Verify the codec budgets and investigate any Raft deadline or leadership
+  failures with the [wire checks](../evidence/broker/raft-delayed-append-20261217/README.md).
+  Keep publication on hold.
+- [ ] Repeat the [parallel lookup study](../evidence/perf/consumer-leader-lookups-20261216/parallel/README.md)
+  against real peers. Investigate the 1,024-key p99 regression and report
+  client and broker results separately.
+
 ## Start here on 17 December
 
 The [support matrix](../support.md#what-the-standalone-broker-accepts)
