@@ -9,6 +9,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- Consumer groups check the auto-commit interval once per poll so a
+  classic commit coming due between clock reads cannot delay Fetch.
+  OffsetCommit v10 and interceptors retain their ordering.
 - Parallel Consumer offset lookups now count time spent preparing and
   queueing leader requests against the original deadline. When a queued
   request expires before it starts, the consumer keeps the socket open

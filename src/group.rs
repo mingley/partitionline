@@ -2934,13 +2934,12 @@ impl ConsumerGroup {
         &mut self,
         wait: Option<Duration>,
     ) -> Result<ConsumerRecords> {
+        // Decide once. If the interval expires between two clock reads, a
+        // classic commit must not slip into the serial fallback for v10 or interceptors.
         if !self.cfg.enable_auto_commit
             || self.cfg.auto_commit_interval.is_zero()
             || self.last_auto_commit.elapsed() < self.cfg.auto_commit_interval
-            || self.coord.offset_commit_version == 10
-            || !self.cfg.interceptors.is_empty()
         {
-            self.maybe_auto_commit_interval().await?;
             return self.consumer.fetch_for_group(wait).await;
         }
         let Some(positions) = self.last_delivered_positions.as_deref() else {
@@ -2955,6 +2954,11 @@ impl ConsumerGroup {
         )
         .await;
         if to_commit.is_empty() {
+            return self.consumer.fetch_for_group(wait).await;
+        }
+        if self.coord.offset_commit_version == 10 || !self.cfg.interceptors.is_empty() {
+            self.commit_interval_before_fetch(&to_commit).await?;
+            self.last_auto_commit = Instant::now();
             return self.consumer.fetch_for_group(wait).await;
         }
         let timeout = self.cfg.request_timeout;
@@ -3031,48 +3035,29 @@ impl ConsumerGroup {
         fetched
     }
 
-    async fn maybe_auto_commit_interval(&mut self) -> Result<()> {
-        if !self.cfg.enable_auto_commit || self.cfg.auto_commit_interval.is_zero() {
-            return Ok(());
+    async fn commit_interval_before_fetch(
+        &mut self,
+        positions: &[(Arc<str>, i32, i64)],
+    ) -> Result<()> {
+        let timeout = self.cfg.request_timeout;
+        if self.cfg.interceptors.is_empty() {
+            return self.commit_shared_positions(positions, timeout).await;
         }
-        if self.last_auto_commit.elapsed() < self.cfg.auto_commit_interval {
-            return Ok(());
-        }
-        let Some(positions) = self.last_delivered_positions.as_deref() else {
-            return Ok(());
-        };
-        let mut to_commit = clone_delivered_positions(positions).await;
-        retain_interval_commits(
-            &mut to_commit,
-            &self.last_delivered_topic_ids,
-            |topic, partition| self.consumer.is_assigned(topic, partition),
-            |topic, partition| self.consumer.assigned_topic_id(topic, partition),
-        )
-        .await;
-        if !to_commit.is_empty() {
-            let timeout = self.cfg.request_timeout;
-            if self.cfg.interceptors.is_empty() {
-                self.commit_shared_positions(&to_commit, timeout).await?;
-            } else {
-                let mut owned = Vec::with_capacity(to_commit.len());
-                let mut walked = 0usize;
-                for (topic, partition, offset) in &to_commit {
-                    let epoch = self.auto_commit_epoch(topic, *partition);
-                    owned.push((
-                        TopicPartition::new(topic.as_ref(), *partition),
-                        OffsetAndMetadata::from_wire(*offset, epoch, String::new()),
-                    ));
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
-                }
-                self.commit_with_metadata_timeout(owned, timeout).await?;
+        let mut owned = Vec::with_capacity(positions.len());
+        let mut walked = 0usize;
+        for (topic, partition, offset) in positions {
+            let epoch = self.auto_commit_epoch(topic, *partition);
+            owned.push((
+                TopicPartition::new(topic.as_ref(), *partition),
+                OffsetAndMetadata::from_wire(*offset, epoch, String::new()),
+            ));
+            walked = walked.saturating_add(1);
+            if walked == 1024 {
+                walked = 0;
+                tokio::task::yield_now().await;
             }
-            self.last_auto_commit = Instant::now();
         }
-        Ok(())
+        self.commit_with_metadata_timeout(owned, timeout).await
     }
 
     fn check_max_poll_interval(&self) -> Result<()> {

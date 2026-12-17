@@ -7957,7 +7957,11 @@ async fn group_unsubscribe_closes_fetch_sessions_while_leaving() {
 /// An interval commit and a fetch-leader redial share one poll.
 #[tokio::test]
 async fn group_poll_commits_while_redialing_the_leader() {
+    use common::WireEventKind;
+    use partitionline::protocol::api_keys::OFFSET_COMMIT;
+
     let mock = common::Mock::start_two_node().await;
+    mock.enable_wire_trace(512);
     mock.set_topic_partitions("t", 1);
     mock.set_partition_leader("t", 0, 2);
     let producer =
@@ -7987,6 +7991,10 @@ async fn group_poll_commits_while_redialing_the_leader() {
     mock.set_api_versions_delay(Duration::from_millis(250));
     // Refresh the coordinator socket. The fetch leader stays idle.
     group.commit().await.unwrap();
+    // An explicit commit resets the interval. Without this pause the poll
+    // can skip the commit entirely and still pass the latency check.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let start = mock.wire_trace().len();
     let started = Instant::now();
     let second = group.poll().await.unwrap();
     assert!(second.is_empty());
@@ -7994,6 +8002,32 @@ async fn group_poll_commits_while_redialing_the_leader() {
         started.elapsed() < Duration::from_millis(450),
         "poll committed offsets before redialing the leader: {:?}",
         started.elapsed()
+    );
+    let trace = mock.wire_trace();
+    let recent = &trace[start..];
+    let interval = |node, api| {
+        let sent = recent
+            .iter()
+            .find(|e| {
+                e.node == node
+                    && matches!(e.kind, WireEventKind::Request { api_key, .. } if api_key == api)
+            })
+            .expect("poll must send both OffsetCommit and the leader handshake");
+        let reply = recent
+            .iter()
+            .find(|e| {
+                e.socket == sent.socket
+                    && e.sequence > sent.sequence
+                    && matches!(e.kind, WireEventKind::Response { api_key, .. } if api_key == api)
+            })
+            .expect("each operation must get a reply on its own socket");
+        (sent.sequence, reply.sequence)
+    };
+    let (commit, committed) = interval(1, OFFSET_COMMIT);
+    let (dial, ready) = interval(2, API_VERSIONS);
+    assert!(
+        commit < ready && dial < committed,
+        "commit and leader dial must overlap"
     );
     group.leave().await.unwrap();
 }
