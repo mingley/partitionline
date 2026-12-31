@@ -5,7 +5,7 @@
 //! transaction methods retry on coordinator errors.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::hash::BuildHasher;
 use std::sync::Arc;
@@ -2953,16 +2953,8 @@ pub struct Admin {
     /// the broker directory reloads.
     controller_redial: Option<i32>,
     reconnect_fails: HashMap<i32, u32>,
-    group_coord: Option<(String, i32)>,
-    group_coords: HashMap<String, i32>,
-    /// Group coordinators dropped after a retriable coordinator error.
-    /// Dialed again while FindCoordinator reloads those groups.
-    group_coord_redial: Vec<i32>,
-    txn_coord: Option<(String, i32)>,
-    txn_coords: HashMap<String, i32>,
-    /// Transaction coordinators dropped after a retriable coordinator error.
-    /// Dialed again while FindCoordinator reloads those ids.
-    txn_coord_redial: Vec<i32>,
+    group_coords: CoordinatorCache,
+    txn_coords: CoordinatorCache,
     stats: Arc<crate::metrics::AdminTracker>,
 }
 
@@ -3420,9 +3412,9 @@ fn alterable_resources(updates: &[ConfigResourceUpdate]) -> Vec<AlterableResourc
         .collect()
 }
 
-fn creatable_from_new<'a>(topics: impl IntoIterator<Item = &'a NewTopic>) -> Vec<CreatableTopic> {
+fn creatable_from_new(topics: &[&NewTopic]) -> Vec<CreatableTopic> {
     topics
-        .into_iter()
+        .iter()
         .map(|t| CreatableTopic {
             name: t.name.clone(),
             num_partitions: t.num_partitions,
@@ -3444,6 +3436,51 @@ fn borrowed_ids<'a, T: AsRef<str>>(ids: &'a [T], idxs: &[usize]) -> Vec<&'a str>
     idxs.iter()
         .filter_map(|&i| ids.get(i).map(AsRef::as_ref))
         .collect()
+}
+
+/// The coordinators the client knows for one kind of key.
+#[derive(Debug, Default)]
+struct CoordinatorCache {
+    /// Last single-key lookup.
+    last: Option<(String, i32)>,
+    /// Coordinators found by the multi-key calls.
+    nodes: HashMap<String, i32>,
+    /// Coordinators whose connection was dropped, to dial again while
+    /// looking up the new ones.
+    redial: Vec<i32>,
+}
+
+/// One ID's answer from a coordinator.
+trait CoordinatorReply {
+    /// API name for error messages.
+    const API: &'static str;
+    const KEY_TYPE: i8 = COORDINATOR_GROUP;
+    fn id(&self) -> &str;
+    fn error_code(&self) -> i16;
+}
+
+macro_rules! coordinator_reply {
+    ($($reply:ty, $api:literal, $id:ident $(, $key_type:expr)?;)*) => {$(
+        impl CoordinatorReply for $reply {
+            const API: &'static str = $api;
+            $(const KEY_TYPE: i8 = $key_type;)?
+            fn id(&self) -> &str {
+                &self.$id
+            }
+            fn error_code(&self) -> i16 {
+                self.error_code
+            }
+        }
+    )*};
+}
+
+coordinator_reply! {
+    DescribedGroup, "DescribeGroups", group_id;
+    DeletableGroupResult, "DeleteGroups", group_id;
+    DescribedConsumerGroup, "ConsumerGroupDescribe", group_id;
+    DescribedShareGroup, "ShareGroupDescribe", group_id;
+    DescribedShareGroupOffsetsWithLag, "DescribeShareGroupOffsets", group_id;
+    TransactionState, "DescribeTransactions", transactional_id, COORDINATOR_TRANSACTION;
 }
 
 type CoordinatorSlot = (i16, i32, String, i32);
@@ -3508,69 +3545,66 @@ fn group_named<T>(
     grouped
 }
 
-fn first_name_index<'a, I>(names: I) -> HashMap<&'a str, usize>
-where
-    I: IntoIterator<Item = &'a str>,
-    I::IntoIter: Send,
-{
-    let mut slots = HashMap::new();
-    for (index, name) in names.into_iter().enumerate() {
-        if let std::collections::hash_map::Entry::Vacant(slot) = slots.entry(name) {
-            let _ = slot.insert(index);
-        }
+/// A topic in a request, named or given by ID.
+trait TopicKey {
+    fn name(&self) -> Option<&str>;
+    fn topic_id(&self) -> [u8; 16] {
+        [0; 16]
     }
-    slots
 }
 
-struct DeletePendingIndex<'a> {
+impl TopicKey for NewTopic {
+    fn name(&self) -> Option<&str> {
+        Some(&self.name)
+    }
+}
+
+impl TopicKey for NewPartitions {
+    fn name(&self) -> Option<&str> {
+        Some(&self.name)
+    }
+}
+
+impl TopicKey for DeleteTopicState {
+    fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+    fn topic_id(&self) -> [u8; 16] {
+        self.topic_id
+    }
+}
+
+/// Finds which requested topic a result belongs to. The first copy of a
+/// repeated topic wins.
+struct TopicSlots<'a> {
     by_name: HashMap<&'a str, usize>,
     by_id: HashMap<[u8; 16], usize>,
 }
 
-fn index_delete_selection<'a>(
-    topics: &'a [DeleteTopicState],
-    selected: &[usize],
-) -> DeletePendingIndex<'a> {
-    let mut by_name = HashMap::new();
-    let mut by_id = HashMap::new();
-    for &index in selected {
-        let Some(topic) = topics.get(index) else {
-            continue;
-        };
-        if let Some(name) = topic.name.as_deref() {
-            let _ = by_name.entry(name).or_insert(index);
-        } else if topic.topic_id != [0; 16] {
-            let _ = by_id.entry(topic.topic_id).or_insert(index);
+impl<'a> TopicSlots<'a> {
+    fn new<T: TopicKey>(topics: &'a [T]) -> Self {
+        let mut by_name = HashMap::new();
+        let mut by_id = HashMap::new();
+        for (index, topic) in topics.iter().enumerate() {
+            if let Some(name) = topic.name() {
+                let _ = by_name.entry(name).or_insert(index);
+            } else if topic.topic_id() != [0; 16] {
+                let _ = by_id.entry(topic.topic_id()).or_insert(index);
+            }
         }
+        Self { by_name, by_id }
     }
-    DeletePendingIndex { by_name, by_id }
-}
 
-fn delete_pending_slot(index: &DeletePendingIndex<'_>, result: &TopicResult) -> Option<usize> {
-    let by_name = index.by_name.get(result.name.as_str()).copied();
-    let by_id = (result.topic_id != [0; 16])
-        .then(|| index.by_id.get(&result.topic_id).copied())
-        .flatten();
-    match (by_name, by_id) {
-        (Some(name), Some(id)) => Some(name.min(id)),
-        (Some(name), None) => Some(name),
-        (None, Some(id)) => Some(id),
-        (None, None) => None,
+    fn find(&self, result: &TopicResult) -> Option<usize> {
+        let by_name = self.by_name.get(result.name.as_str()).copied();
+        let by_id = self.by_id.get(&result.topic_id).copied();
+        by_name.into_iter().chain(by_id).min()
     }
 }
 
-fn delete_state_matches(topic: &DeleteTopicState, result: &TopicResult) -> bool {
-    match &topic.name {
-        Some(name) => *name == result.name,
-        None => topic.topic_id != [0; 16] && topic.topic_id == result.topic_id,
-    }
-}
-
-fn partitions_from_new<'a>(
-    topics: impl IntoIterator<Item = &'a NewPartitions>,
-) -> Vec<CreatePartitionsTopic> {
+fn partitions_from_new(topics: &[&NewPartitions]) -> Vec<CreatePartitionsTopic> {
     topics
-        .into_iter()
+        .iter()
         .map(|t| CreatePartitionsTopic {
             name: t.name.clone(),
             count: t.total_count,
@@ -4841,12 +4875,8 @@ impl Admin {
             peer_versions,
             controller_redial: None,
             reconnect_fails: HashMap::new(),
-            group_coord: None,
-            group_coords: HashMap::new(),
-            group_coord_redial: Vec::new(),
-            txn_coord: None,
-            txn_coords: HashMap::new(),
-            txn_coord_redial: Vec::new(),
+            group_coords: CoordinatorCache::default(),
+            txn_coords: CoordinatorCache::default(),
             stats,
         })
     }
@@ -5061,96 +5091,23 @@ impl Admin {
         timeout: Duration,
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
-        let mut pending: Vec<usize> = (0..topics.len()).collect();
-        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str()));
-        let mut finished: Vec<Option<TopicResult>> = Vec::new();
-        finished.resize_with(topics.len(), || None);
         let version = self.create_version;
-        let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            let request = CreateTopicsRequest {
-                topics: creatable_from_new(pending.iter().filter_map(|&index| topics.get(index))),
-                timeout_ms,
-                validate_only,
-            };
-            let mut payload = BytesMut::new();
-            encode_create_topics_request(&mut payload, version, &request)?;
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = self
-                .roundtrip_known_node(
-                    node,
-                    deadline,
-                    CREATE_TOPICS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await;
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_create_topics_response(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            let slots = first_name_index(
-                pending
-                    .iter()
-                    .filter_map(|&index| topics.get(index).map(|topic| topic.name.as_str())),
-            );
-            let mut next_pending = Vec::new();
-            for r in results {
-                if retry_on_quota_violation && r.error_code == error::THROTTLING_QUOTA_EXCEEDED {
-                    if let Some(&index) = slots
-                        .get(r.name.as_str())
-                        .and_then(|pending_at| pending.get(*pending_at))
-                    {
-                        next_pending.push(index);
-                    }
-                } else if let Some(&index) = original.get(r.name.as_str()) {
-                    if let Some(slot) = finished.get_mut(index) {
-                        *slot = Some(r);
-                    }
-                }
-            }
-            if next_pending.is_empty() {
-                let mut out = Vec::with_capacity(topics.len());
-                for (index, t) in topics.iter().enumerate() {
-                    let r = finished
-                        .get_mut(index)
-                        .and_then(Option::take)
-                        .ok_or_else(|| {
-                            Error::protocol(format!("missing create_topics result for {}", t.name))
-                        })?;
-                    out.push(r);
-                }
-                return Ok(out);
-            }
-            pending = next_pending;
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
+        self.call_controller_per_topic(
+            (CREATE_TOPICS, version),
+            topics,
+            Instant::now() + timeout,
+            retry_on_quota_violation,
+            |buf, topics| {
+                let request = CreateTopicsRequest {
+                    topics: creatable_from_new(topics),
+                    timeout_ms,
+                    validate_only,
+                };
+                encode_create_topics_request(buf, version, &request)
+            },
+            |body| Ok(decode_create_topics_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Delete topics (`DeleteTopics`).
@@ -5410,100 +5367,24 @@ impl Admin {
 
     async fn delete_topics_states_with(
         &mut self,
-        original: &[DeleteTopicState],
+        topics: &[DeleteTopicState],
         timeout_ms: i32,
         timeout: Duration,
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
-        let mut pending: Vec<usize> = (0..original.len()).collect();
-        let mut finished: Vec<Option<TopicResult>> = Vec::new();
-        finished.resize_with(original.len(), || None);
         let version = self.delete_version;
-        let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let requested: Vec<DeleteTopicState> = pending
-                .iter()
-                .filter_map(|&index| original.get(index).cloned())
-                .collect();
-            let mut payload = BytesMut::new();
-            encode_delete_topics_states_request(&mut payload, version, &requested, timeout_ms)?;
-            let body = self
-                .roundtrip_known_node(
-                    node,
-                    deadline,
-                    DELETE_TOPICS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await;
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_delete_topics_response(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            let slots = index_delete_selection(original, &pending);
-            let mut next_pending = Vec::new();
-            for r in results {
-                let Some(index) = delete_pending_slot(&slots, &r) else {
-                    continue;
-                };
-                let Some(topic) = original.get(index) else {
-                    continue;
-                };
-                if !delete_state_matches(topic, &r) {
-                    continue;
-                }
-                if retry_on_quota_violation && r.error_code == error::THROTTLING_QUOTA_EXCEEDED {
-                    next_pending.push(index);
-                } else if let Some(slot) = finished.get_mut(index) {
-                    *slot = Some(r);
-                }
-            }
-            if next_pending.is_empty() {
-                let mut out = Vec::with_capacity(original.len());
-                for (index, t) in original.iter().enumerate() {
-                    let r = finished
-                        .get_mut(index)
-                        .and_then(Option::take)
-                        .ok_or_else(|| {
-                            Error::protocol(format!(
-                                "missing delete_topics result for {}",
-                                t.name.as_deref().unwrap_or("topic id")
-                            ))
-                        })?;
-                    out.push(r);
-                }
-                return Ok(out);
-            }
-            pending = next_pending;
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
+        self.call_controller_per_topic(
+            (DELETE_TOPICS, version),
+            topics,
+            Instant::now() + timeout,
+            retry_on_quota_violation,
+            |buf, topics| {
+                let topics: Vec<DeleteTopicState> = topics.iter().copied().cloned().collect();
+                encode_delete_topics_states_request(buf, version, &topics, timeout_ms)
+            },
+            |body| Ok(decode_delete_topics_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Cluster topics (Java `Admin.listTopics`).
@@ -6064,104 +5945,21 @@ impl Admin {
         timeout: Duration,
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
-        let mut pending: Vec<usize> = (0..topics.len()).collect();
-        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str()));
-        let mut finished: Vec<Option<TopicResult>> = Vec::new();
-        finished.resize_with(topics.len(), || None);
         let version = self.partitions_version.ok_or_else(|| {
             Error::Unsupported("broker does not support CreatePartitions v0-3".into())
         })?;
-        let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            let encoded =
-                partitions_from_new(pending.iter().filter_map(|&index| topics.get(index)));
-            let mut payload = BytesMut::new();
-            encode_create_partitions_request(
-                &mut payload,
-                version,
-                &encoded,
-                timeout_ms,
-                validate_only,
-            )?;
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = self
-                .roundtrip_known_node(
-                    node,
-                    deadline,
-                    CREATE_PARTITIONS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await;
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_create_partitions_response(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            let slots = first_name_index(
-                pending
-                    .iter()
-                    .filter_map(|&index| topics.get(index).map(|topic| topic.name.as_str())),
-            );
-            let mut next_pending = Vec::new();
-            for r in results {
-                if retry_on_quota_violation && r.error_code == error::THROTTLING_QUOTA_EXCEEDED {
-                    if let Some(&index) = slots
-                        .get(r.name.as_str())
-                        .and_then(|pending_at| pending.get(*pending_at))
-                    {
-                        next_pending.push(index);
-                    }
-                } else if let Some(&index) = original.get(r.name.as_str()) {
-                    if let Some(slot) = finished.get_mut(index) {
-                        *slot = Some(r);
-                    }
-                }
-            }
-            if next_pending.is_empty() {
-                let mut out = Vec::with_capacity(topics.len());
-                for (index, t) in topics.iter().enumerate() {
-                    let r = finished
-                        .get_mut(index)
-                        .and_then(Option::take)
-                        .ok_or_else(|| {
-                            Error::protocol(format!(
-                                "missing create_partitions result for {}",
-                                t.name
-                            ))
-                        })?;
-                    out.push(r);
-                }
-                return Ok(out);
-            }
-            pending = next_pending;
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
+        self.call_controller_per_topic(
+            (CREATE_PARTITIONS, version),
+            topics,
+            Instant::now() + timeout,
+            retry_on_quota_violation,
+            |buf, topics| {
+                let topics = partitions_from_new(topics);
+                encode_create_partitions_request(buf, version, &topics, timeout_ms, validate_only)
+            },
+            |body| Ok(decode_create_partitions_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Alter configs incrementally (`IncrementalAlterConfigs`).
@@ -6255,57 +6053,25 @@ impl Admin {
         })?;
         let resources = alterable_resources(updates);
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_incremental_alter_configs_resources_request(
-            &mut encoded,
-            version,
-            &resources,
-            validate_only,
-        )?;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    INCREMENTAL_ALTER_CONFIGS,
+        self.call_controller(
+            (INCREMENTAL_ALTER_CONFIGS, version),
+            deadline,
+            |buf| {
+                encode_incremental_alter_configs_resources_request(
+                    buf,
                     version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
+                    &resources,
+                    validate_only,
                 )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) =
-                decode_incremental_alter_configs_resource_results(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            return Ok(results);
-        }
+            },
+            |body| Ok(decode_incremental_alter_configs_resource_results(body, version)?.0),
+            |results| {
+                results
+                    .iter()
+                    .any(|r| r.error_code == error::NOT_CONTROLLER)
+            },
+        )
+        .await
     }
 
     /// Create ACL bindings (`CreateAcls`).
@@ -6342,52 +6108,18 @@ impl Admin {
             .create_acls_version
             .ok_or_else(|| Error::Unsupported("broker does not support CreateAcls v0-3".into()))?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_create_acls_request(&mut encoded, version, acls)?;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    CREATE_ACLS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_create_acls_response(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            return Ok(results);
-        }
+        self.call_controller(
+            (CREATE_ACLS, version),
+            deadline,
+            |buf| encode_create_acls_request(buf, version, acls),
+            |body| Ok(decode_create_acls_response(body, version)?.0),
+            |results| {
+                results
+                    .iter()
+                    .any(|r| r.error_code == error::NOT_CONTROLLER)
+            },
+        )
+        .await
     }
 
     /// Alter partition replicas (AlterPartitionReassignments api 45).
@@ -6681,53 +6413,22 @@ impl Admin {
         let version = self.list_reassign_version.ok_or_else(|| {
             Error::Unsupported("broker does not support ListPartitionReassignments".into())
         })?;
-        let mut payload = BytesMut::new();
-        encode_list_partition_reassignments_request(&mut payload, timeout_ms, topics.as_deref())?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    LIST_PARTITION_REASSIGNMENTS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_list_partition_reassignments_response(&mut body.clone())?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(resp.error_code, "ListPartitionReassignments"));
-            }
-            return Ok(flatten_list_reassignments(&resp.topics));
+        let resp = self
+            .call_controller(
+                (LIST_PARTITION_REASSIGNMENTS, version),
+                deadline,
+                |buf| {
+                    encode_list_partition_reassignments_request(buf, timeout_ms, topics.as_deref())
+                },
+                decode_list_partition_reassignments_response,
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(resp.error_code, "ListPartitionReassignments"));
         }
+        Ok(flatten_list_reassignments(&resp.topics))
     }
 
     /// Update finalized feature versions using UpdateFeatures v0–v2.
@@ -6837,88 +6538,45 @@ impl Admin {
         let version = self.update_features_version.ok_or_else(|| {
             Error::Unsupported("broker does not support UpdateFeatures v0-2".into())
         })?;
-        let mut attempt = 0u32;
-        loop {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(Error::Timeout);
-            }
-            let wire_timeout_ms = timeout_ms.min(
-                i32::try_from(remaining.as_millis())
-                    .unwrap_or(i32::MAX)
-                    .max(1),
-            );
-            let mut payload = BytesMut::new();
-            encode_update_features_request(
-                &mut payload,
-                version,
-                wire_timeout_ms,
-                &keys,
-                validate_only,
-            )?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    UPDATE_FEATURES,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    remaining,
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_update_features_response(&mut body.clone(), version)?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(resp.error_code, "UpdateFeatures"));
-            }
-            if version >= 2 || resp.results.is_empty() {
-                return Ok(updates
-                    .iter()
-                    .map(|update| FeatureUpdateResult {
-                        name: update.name.clone(),
-                        error_code: 0,
-                        error_message: None,
-                    })
-                    .collect());
-            }
-            return Ok(resp
-                .results
-                .into_iter()
-                .map(|r| FeatureUpdateResult {
-                    name: r.name,
-                    error_code: r.error_code,
-                    error_message: r.error_message,
+        let resp = self
+            .call_controller(
+                (UPDATE_FEATURES, version),
+                deadline,
+                |buf| {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(Error::Timeout);
+                    }
+                    let timeout_ms =
+                        timeout_ms.min(crate::consumer::duration_millis_i32(remaining).max(1));
+                    encode_update_features_request(buf, version, timeout_ms, &keys, validate_only)
+                },
+                |body| decode_update_features_response(body, version),
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(resp.error_code, "UpdateFeatures"));
+        }
+        if version >= 2 || resp.results.is_empty() {
+            return Ok(updates
+                .iter()
+                .map(|update| FeatureUpdateResult {
+                    name: update.name.clone(),
+                    error_code: 0,
+                    error_message: None,
                 })
                 .collect());
         }
+        Ok(resp
+            .results
+            .into_iter()
+            .map(|r| FeatureUpdateResult {
+                name: r.name,
+                error_code: r.error_code,
+                error_message: r.error_message,
+            })
+            .collect())
     }
 
     /// Supported and finalized features (Java `describeFeatures`).
@@ -7063,59 +6721,27 @@ impl Admin {
             Error::Unsupported("broker does not support AlterUserScramCredentials".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_alter_user_scram_credentials_request(&mut encoded, &deletions, &upsertions)?;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    ALTER_USER_SCRAM_CREDENTIALS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_alter_user_scram_credentials_response(&mut body.clone())?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            return Ok(results
-                .into_iter()
-                .map(|r| UserScramCredentialResult {
-                    user: r.user,
-                    error_code: r.error_code,
-                    error_message: r.error_message,
-                })
-                .collect());
-        }
+        let results = self
+            .call_controller(
+                (ALTER_USER_SCRAM_CREDENTIALS, version),
+                deadline,
+                |buf| encode_alter_user_scram_credentials_request(buf, &deletions, &upsertions),
+                |body| Ok(decode_alter_user_scram_credentials_response(body)?.0),
+                |results| {
+                    results
+                        .iter()
+                        .any(|r| r.error_code == error::NOT_CONTROLLER)
+                },
+            )
+            .await?;
+        Ok(results
+            .into_iter()
+            .map(|r| UserScramCredentialResult {
+                user: r.user,
+                error_code: r.error_code,
+                error_message: r.error_message,
+            })
+            .collect())
     }
 
     /// Describe user SCRAM credentials (DescribeUserScramCredentials
@@ -7155,55 +6781,22 @@ impl Admin {
             Error::Unsupported("broker does not support DescribeUserScramCredentials".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_describe_user_scram_credentials_ids(&mut encoded, users_wire)?;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    DESCRIBE_USER_SCRAM_CREDENTIALS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_describe_user_scram_credentials_response(&mut body.clone())?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(
-                    resp.error_code,
-                    "DescribeUserScramCredentials",
-                ));
-            }
-            return Ok(resp.results);
+        let resp = self
+            .call_controller(
+                (DESCRIBE_USER_SCRAM_CREDENTIALS, version),
+                deadline,
+                |buf| encode_describe_user_scram_credentials_ids(buf, users_wire),
+                decode_describe_user_scram_credentials_response,
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(
+                resp.error_code,
+                "DescribeUserScramCredentials",
+            ));
         }
+        Ok(resp.results)
     }
 
     /// Describe every user's SCRAM credentials (Java
@@ -7258,47 +6851,19 @@ impl Admin {
             .unregister_broker_version
             .ok_or_else(|| Error::Unsupported("broker does not support UnregisterBroker".into()))?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    UNREGISTER_BROKER,
-                    version,
-                    |buf| encode_unregister_broker_request(buf, broker_id),
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_unregister_broker_response(&mut body.clone())?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(resp.error_code, "UnregisterBroker"));
-            }
-            return Ok(());
+        let resp = self
+            .call_controller(
+                (UNREGISTER_BROKER, version),
+                deadline,
+                |buf| encode_unregister_broker_request(buf, broker_id),
+                decode_unregister_broker_response,
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(resp.error_code, "UnregisterBroker"));
         }
+        Ok(())
     }
 
     /// Describe client quotas (DescribeClientQuotas api 48, KIP-219).
@@ -7440,52 +7005,18 @@ impl Admin {
             Error::Unsupported("broker does not support AlterClientQuotas v0-1".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_alter_client_quotas_request(&mut encoded, version, entries, validate_only)?;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    ALTER_CLIENT_QUOTAS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (results, ..) = decode_alter_client_quotas_response(&mut body.clone(), version)?;
-            if results
-                .iter()
-                .any(|r| r.error_code == error::NOT_CONTROLLER)
-            {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            return Ok(results);
-        }
+        self.call_controller(
+            (ALTER_CLIENT_QUOTAS, version),
+            deadline,
+            |buf| encode_alter_client_quotas_request(buf, version, entries, validate_only),
+            |body| Ok(decode_alter_client_quotas_response(body, version)?.0),
+            |results| {
+                results
+                    .iter()
+                    .any(|r| r.error_code == error::NOT_CONTROLLER)
+            },
+        )
+        .await
     }
 
     /// Allocate a producer-id block (AllocateProducerIds api 67).
@@ -7521,50 +7052,22 @@ impl Admin {
             Error::Unsupported("broker does not support AllocateProducerIds".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    ALLOCATE_PRODUCER_IDS,
-                    version,
-                    |buf| encode_allocate_producer_ids_request(buf, broker_id, broker_epoch),
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_allocate_producer_ids_response(&mut body.clone())?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(resp.error_code, "AllocateProducerIds"));
-            }
-            return Ok(ProducerIdBlock {
-                producer_id_start: resp.producer_id_start,
-                producer_id_len: resp.producer_id_len,
-            });
+        let resp = self
+            .call_controller(
+                (ALLOCATE_PRODUCER_IDS, version),
+                deadline,
+                |buf| encode_allocate_producer_ids_request(buf, broker_id, broker_epoch),
+                decode_allocate_producer_ids_response,
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(resp.error_code, "AllocateProducerIds"));
         }
+        Ok(ProducerIdBlock {
+            producer_id_start: resp.producer_id_start,
+            producer_id_len: resp.producer_id_len,
+        })
     }
 
     /// Fence transactional producers (Java `Admin.fenceProducers`).
@@ -7631,7 +7134,9 @@ impl Admin {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            let by_node = self.txn_coord_nodes(&refs, &pending, deadline).await?;
+            let by_node = self
+                .coordinator_nodes(COORDINATOR_TRANSACTION, &refs, &pending, deadline)
+                .await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
             nodes.sort_unstable();
             let mut wave: Vec<(i32, usize)> = Vec::new();
@@ -7703,14 +7208,16 @@ impl Admin {
                     return Err(Error::protocol("missing transactional id"));
                 }
                 let Some((spoken, body)) = finished.remove(&node) else {
-                    self.invalidate_txn_coord_idxs(&refs, &[index], node).await;
+                    self.forget_coordinator(COORDINATOR_TRANSACTION, &refs, &[index], node)
+                        .await;
                     again.push(index);
                     continue;
                 };
                 match body {
                     Err(error) if matches!(error, Error::Timeout) => return Err(error),
                     Err(error) if error.is_retriable() => {
-                        self.invalidate_txn_coord_idxs(&refs, &[index], node).await;
+                        self.forget_coordinator(COORDINATOR_TRANSACTION, &refs, &[index], node)
+                            .await;
                         again.push(index);
                     }
                     Err(error) => return Err(error),
@@ -7722,7 +7229,8 @@ impl Admin {
                                 *slot = Some((producer_id, epoch));
                             }
                         } else if error::coordinator_retriable(err) {
-                            self.invalidate_txn_coord_idxs(&refs, &[index], node).await;
+                            self.forget_coordinator(COORDINATOR_TRANSACTION, &refs, &[index], node)
+                                .await;
                             again.push(index);
                         } else {
                             return Err(Error::broker(err, "InitProducerId"));
@@ -7804,64 +7312,31 @@ impl Admin {
             .get(&INIT_PRODUCER_ID)
             .and_then(|v| pick_version(v.min_version, v.max_version, 0, 5))
             .ok_or_else(|| Error::Unsupported("broker does not support InitProducerId".into()))?;
-        let mut attempt = 0u32;
-        loop {
-            let stale = self
-                .txn_coord
-                .as_ref()
-                .is_none_or(|(k, _)| k != transactional_id);
-            if stale {
-                let node = self.discover_txn_coord(transactional_id, deadline).await?;
-                self.txn_coord = Some((transactional_id.to_string(), node));
-            }
-            let node = self
-                .txn_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing transaction coordinator"))?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    INIT_PRODUCER_ID,
-                    version,
-                    |buf| {
-                        encode_init_producer_id_request(
-                            buf,
-                            version,
-                            Some(transactional_id),
-                            txn_timeout_ms,
-                            crate::RecordBatch::NO_PRODUCER_ID,
-                            crate::RecordBatch::NO_PRODUCER_EPOCH,
-                        )
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.txn_coord = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (err, producer_id, epoch, ..) =
-                decode_init_producer_id_response(&mut body.clone(), version)?;
-            if err == 0 {
-                return Ok((producer_id, epoch));
-            }
-            if error::coordinator_retriable(err) {
-                self.txn_coord = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
+        let (err, producer) = self
+            .call_coordinator(
+                (COORDINATOR_TRANSACTION, transactional_id),
+                (INIT_PRODUCER_ID, version),
+                deadline,
+                |buf| {
+                    encode_init_producer_id_request(
+                        buf,
+                        version,
+                        Some(transactional_id),
+                        txn_timeout_ms,
+                        crate::RecordBatch::NO_PRODUCER_ID,
+                        crate::RecordBatch::NO_PRODUCER_EPOCH,
+                    )
+                },
+                |body| {
+                    let (err, id, epoch, ..) = decode_init_producer_id_response(body, version)?;
+                    Ok((err, (id, epoch)))
+                },
+            )
+            .await?;
+        if err != 0 {
             return Err(Error::broker(err, "InitProducerId"));
         }
+        Ok(producer)
     }
 
     /// Force-abort an open transaction on a partition (Java `abortTransaction`).
@@ -8035,102 +7510,23 @@ impl Admin {
         transactional_ids: &[&str],
         timeout: Duration,
     ) -> Result<Vec<TransactionState>> {
-        let ids = transactional_ids;
-        if ids.is_empty() {
+        if transactional_ids.is_empty() {
             return Ok(Vec::new());
         }
         let version = self.describe_transactions_version.ok_or_else(|| {
             Error::Unsupported("broker does not support DescribeTransactions".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<TransactionState>> = open_result_slots(ids.len());
-        let mut pending = pending_indexes(ids.len());
-        loop {
-            let by_node = self.txn_coord_nodes(ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset = borrowed_ids(ids, idxs);
-                    let mut payload = BytesMut::new();
-                    encode_describe_transactions_ids(&mut payload, &subset)?;
-                    let _previous = prepared.insert(*node, payload.freeze());
-                }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared.get(&node).cloned().ok_or_else(|| {
-                            Error::protocol("missing describe transactions request")
-                        })?;
-                        Ok(LeaderFrame::ready(DESCRIBE_TRANSACTIONS, version, payload))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((_spoken, body)) = finished.remove(node) else {
-                        self.invalidate_txn_coord_idxs(ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_txn_coord_idxs(ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done = Self::apply_describe_transactions_body(ids, &idxs, body)?;
-                            for (i, t) in done {
-                                if error::coordinator_retriable(t.error_code) {
-                                    self.invalidate_txn_coord_idxs(ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(t);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .describe_transactions_on_node(node, ids, &idxs, version, deadline)
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, t) in done {
-                                if error::coordinator_retriable(t.error_code) {
-                                    self.invalidate_txn_coord_idxs(ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(t);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_txn_coord_idxs(ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(t, id)| {
-                t.ok_or_else(|| Error::protocol(format!("DescribeTransactions missing {id}")))
-            })
-            .collect()
+        self.call_coordinators(
+            transactional_ids,
+            (DESCRIBE_TRANSACTIONS, version),
+            deadline,
+            |buf, idxs| {
+                encode_describe_transactions_ids(buf, &borrowed_ids(transactional_ids, idxs))
+            },
+            |body| Ok(decode_describe_transactions_response(body)?.0),
+        )
+        .await
     }
 
     /// List transactional.id state from every broker (ListTransactions api 66).
@@ -9072,6 +8468,110 @@ impl Admin {
             .is_some_and(|addr| addr == self.conn.addr())
     }
 
+    /// Send one request to the controller and decode the reply.
+    ///
+    /// `moved` says whether the reply is `NOT_CONTROLLER`. That reply, or a
+    /// lost connection, drops the socket, finds the controller again and
+    /// retries until `deadline`.
+    async fn call_controller<T>(
+        &mut self,
+        (api_key, version): (i16, i16),
+        deadline: Instant,
+        encode: impl Fn(&mut BytesMut) -> Result<()>,
+        decode: impl Fn(&mut Bytes) -> Result<T>,
+        moved: impl Fn(&T) -> bool,
+    ) -> Result<T> {
+        let mut attempt = 0u32;
+        loop {
+            if self.cluster.controller().is_err() {
+                self.refresh_broker_directory(deadline).await?;
+            }
+            let node = self.cluster.controller()?;
+            let mut payload = BytesMut::new();
+            encode(&mut payload)?;
+            let body = self
+                .send_to_node(node, (api_key, version), &payload, deadline)
+                .await;
+            let lost_connection = match body {
+                Ok(mut body) => {
+                    let reply = decode(&mut body)?;
+                    if !moved(&reply) {
+                        return Ok(reply);
+                    }
+                    false
+                }
+                Err(error) if error.is_retriable() => true,
+                Err(error) => return Err(error),
+            };
+            self.forget_controller();
+            self.drop_node_conn(node).await;
+            self.wait_retry(&mut attempt, deadline).await?;
+            if !lost_connection {
+                self.refresh_broker_directory(deadline).await?;
+            }
+        }
+    }
+
+    /// Send a per-topic request to the controller and return one result for
+    /// each of `topics`, in order.
+    ///
+    /// With `retry_on_quota` set, topics that answer
+    /// `THROTTLING_QUOTA_EXCEEDED` are sent again until `deadline`.
+    async fn call_controller_per_topic<T: TopicKey>(
+        &mut self,
+        (api_key, version): (i16, i16),
+        topics: &[T],
+        deadline: Instant,
+        retry_on_quota: bool,
+        encode: impl Fn(&mut BytesMut, &[&T]) -> Result<()>,
+        decode: impl Fn(&mut Bytes) -> Result<Vec<TopicResult>>,
+    ) -> Result<Vec<TopicResult>> {
+        let slots = TopicSlots::new(topics);
+        let mut finished: Vec<Option<TopicResult>> = Vec::new();
+        finished.resize_with(topics.len(), || None);
+        let mut pending: Vec<&T> = topics.iter().collect();
+        let mut attempt = 0u32;
+        loop {
+            let results = self
+                .call_controller(
+                    (api_key, version),
+                    deadline,
+                    |buf| encode(buf, &pending),
+                    &decode,
+                    |results| {
+                        results
+                            .iter()
+                            .any(|r| r.error_code == error::NOT_CONTROLLER)
+                    },
+                )
+                .await?;
+            pending.clear();
+            for result in results {
+                let Some(index) = slots.find(&result) else {
+                    continue;
+                };
+                if retry_on_quota && result.error_code == error::THROTTLING_QUOTA_EXCEEDED {
+                    pending.extend(topics.get(index));
+                } else if let Some(entry) = finished.get_mut(index) {
+                    *entry = Some(result);
+                }
+            }
+            if pending.is_empty() {
+                return topics
+                    .iter()
+                    .zip(finished)
+                    .map(|(topic, result)| {
+                        result.ok_or_else(|| {
+                            let name = topic.name().unwrap_or("topic id");
+                            Error::protocol(format!("broker sent no result for {name}"))
+                        })
+                    })
+                    .collect();
+            }
+            self.wait_retry(&mut attempt, deadline).await?;
+        }
+    }
+
     /// Send on the bootstrap socket when `node` is that broker.
     ///
     /// A one-broker cluster would otherwise open a second connection and
@@ -9159,12 +8659,8 @@ impl Admin {
             peer_versions: HashMap::new(),
             controller_redial: None,
             reconnect_fails: HashMap::new(),
-            group_coord: None,
-            group_coords: HashMap::new(),
-            group_coord_redial: Vec::new(),
-            txn_coord: None,
-            txn_coords: HashMap::new(),
-            txn_coord_redial: Vec::new(),
+            group_coords: CoordinatorCache::default(),
+            txn_coords: CoordinatorCache::default(),
             stats: Arc::new(crate::metrics::AdminTracker::default()),
         }
     }
@@ -11079,58 +10575,23 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         let version = self
             .offset_delete_version
             .ok_or_else(|| Error::Unsupported("broker does not support OffsetDelete".into()))?;
-        let mut payload = BytesMut::new();
-        encode_offset_delete_named_topics(&mut payload, group_id, &topics)?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
-            let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    OFFSET_DELETE,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&payload);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coord = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (top, results, ..) = decode_offset_delete_response(&mut body.clone())?;
-            if error::coordinator_retriable(top) {
-                // 14/15/16: FindCoordinator, then the new group coordinator.
-                self.group_coord = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            if top != 0 {
-                return Err(Error::broker(top, "OffsetDelete"));
-            }
-            return Ok(results);
+        let (err, results) = self
+            .call_coordinator(
+                (COORDINATOR_GROUP, group_id),
+                (OFFSET_DELETE, version),
+                deadline,
+                |buf| encode_offset_delete_named_topics(buf, group_id, &topics),
+                |body| {
+                    let (err, results, ..) = decode_offset_delete_response(body)?;
+                    Ok((err, results))
+                },
+            )
+            .await?;
+        if err != 0 {
+            return Err(Error::broker(err, "OffsetDelete"));
         }
+        Ok(results)
     }
 
     /// Delete committed offsets (Java `Admin.deleteConsumerGroupOffsets`).
@@ -11433,7 +10894,9 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                         .iter()
                         .filter_map(|&i| jobs.get(i).map(|j| j.0.as_str()))
                         .collect();
-                    let coords = self.discover_group_coords(&group_ids, deadline).await?;
+                    let coords = self
+                        .discover_coords(&group_ids, COORDINATOR_GROUP, deadline)
+                        .await?;
                     let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
                     for &i in &remaining {
                         let group_id = jobs
@@ -11502,7 +10965,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                             let idxs = by_node.get(node).cloned().unwrap_or_default();
                             let Some((version, body)) = finished.remove(node) else {
                                 self.discard_node_conn(*node).await;
-                                self.group_coord = None;
+                                self.group_coords.last = None;
                                 next_remaining.extend(idxs);
                                 retry = true;
                                 continue;
@@ -11510,7 +10973,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                             match body {
                                 Err(error) if error.is_retriable() => {
                                     self.discard_node_conn(*node).await;
-                                    self.group_coord = None;
+                                    self.group_coords.last = None;
                                     next_remaining.extend(idxs);
                                     retry = true;
                                 }
@@ -11521,7 +10984,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                                     )
                                     .await?
                                     {
-                                        self.group_coord = None;
+                                        self.group_coords.last = None;
                                         self.discard_node_conn(*node).await;
                                         next_remaining.extend(idxs);
                                         retry = true;
@@ -11564,7 +11027,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                                 Ok(b) => b,
                                 Err(e) if e.is_retriable() => {
                                     self.drop_node_conn(node).await;
-                                    self.group_coord = None;
+                                    self.group_coords.last = None;
                                     next_remaining.extend(idxs);
                                     retry = true;
                                     continue;
@@ -11580,7 +11043,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                                     if e.broker_code()
                                         .is_some_and(error::coordinator_retriable) =>
                                 {
-                                    self.group_coord = None;
+                                    self.group_coords.last = None;
                                     self.drop_node_conn(node).await;
                                     next_remaining.extend(idxs);
                                     retry = true;
@@ -11592,7 +11055,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                                 .iter()
                                 .any(|r| error::coordinator_retriable(r.error_code))
                             {
-                                self.group_coord = None;
+                                self.group_coords.last = None;
                                 self.drop_node_conn(node).await;
                                 next_remaining.extend(idxs);
                                 retry = true;
@@ -11757,16 +11220,9 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
             let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
+                .coordinator_node(COORDINATOR_GROUP, group_id, deadline)
+                .await?;
             self.prepare_node_until(node, deadline).await?;
             let version = self.offset_version_on(node, OFFSET_FETCH, client_min, 9)?;
             let timeout = deadline.saturating_duration_since(Instant::now());
@@ -11801,7 +11257,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                 Ok(b) => b,
                 Err(e) if e.is_retriable() => {
                     self.drop_node_conn(node).await;
-                    self.group_coord = None;
+                    self.group_coords.last = None;
                     self.wait_retry(&mut attempt, deadline).await?;
                     continue;
                 }
@@ -11810,7 +11266,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             match decode_offset_fetch_response(&mut body.clone(), version) {
                 Ok(t) => return Ok(t),
                 Err(e) if e.broker_code().is_some_and(error::coordinator_retriable) => {
-                    self.group_coord = None;
+                    self.group_coords.last = None;
                     self.drop_node_conn(node).await;
                     self.wait_retry(&mut attempt, deadline).await?;
                 }
@@ -11881,16 +11337,9 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
             let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
+                .coordinator_node(COORDINATOR_GROUP, group_id, deadline)
+                .await?;
             self.prepare_node_until(node, deadline).await?;
             let version = self.offset_version_on(node, OFFSET_COMMIT, 2, 9)?;
             let timeout = deadline.saturating_duration_since(Instant::now());
@@ -11926,7 +11375,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                 Ok(b) => b,
                 Err(e) if e.is_retriable() => {
                     self.drop_node_conn(node).await;
-                    self.group_coord = None;
+                    self.group_coords.last = None;
                     self.wait_retry(&mut attempt, deadline).await?;
                     continue;
                 }
@@ -11934,7 +11383,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             };
             let err = decode_offset_commit_response(&mut body.clone(), version)?;
             if error::coordinator_retriable(err) {
-                self.group_coord = None;
+                self.group_coords.last = None;
                 self.drop_node_conn(node).await;
                 self.wait_retry(&mut attempt, deadline).await?;
                 continue;
@@ -11991,119 +11440,28 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         include_authorized_operations: bool,
         timeout: Duration,
     ) -> Result<Vec<DescribedConsumerGroup>> {
-        let ids = group_ids;
-        if ids.is_empty() {
+        if group_ids.is_empty() {
             return Ok(Vec::new());
         }
         let version = self.consumer_group_describe_version.ok_or_else(|| {
             Error::Unsupported("broker does not support ConsumerGroupDescribe v0-1".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedConsumerGroup>> = open_result_slots(ids.len());
-        let mut pending = pending_indexes(ids.len());
-        loop {
-            let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset = borrowed_ids(ids, idxs);
-                    let mut payload = BytesMut::new();
-                    encode_consumer_group_describe_ids(
-                        &mut payload,
-                        version,
-                        &subset,
-                        include_authorized_operations,
-                    )?;
-                    let _previous = prepared.insert(*node, payload.freeze());
-                }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared.get(&node).cloned().ok_or_else(|| {
-                            Error::protocol("missing consumer group describe request")
-                        })?;
-                        Ok(LeaderFrame::ready(
-                            CONSUMER_GROUP_DESCRIBE,
-                            version,
-                            payload,
-                        ))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((spoken, body)) = finished.remove(node) else {
-                        self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done =
-                                Self::apply_consumer_group_describe_body(spoken, ids, &idxs, body)?;
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .consumer_group_describe_on_node(
-                            node,
-                            version,
-                            ids,
-                            &idxs,
-                            include_authorized_operations,
-                            deadline,
-                        )
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(g, id)| {
-                g.ok_or_else(|| Error::protocol(format!("ConsumerGroupDescribe missing {id}")))
-            })
-            .collect()
+        self.call_coordinators(
+            group_ids,
+            (CONSUMER_GROUP_DESCRIBE, version),
+            deadline,
+            |buf, idxs| {
+                encode_consumer_group_describe_ids(
+                    buf,
+                    version,
+                    &borrowed_ids(group_ids, idxs),
+                    include_authorized_operations,
+                )
+            },
+            |body| Ok(decode_consumer_group_describe_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Describe classic consumer groups (DescribeGroups api 15).
@@ -12149,113 +11507,28 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         include_authorized_operations: bool,
         timeout: Duration,
     ) -> Result<Vec<DescribedGroup>> {
-        let ids = group_ids;
-        if ids.is_empty() {
+        if group_ids.is_empty() {
             return Ok(Vec::new());
         }
         let version = self.describe_groups_version.ok_or_else(|| {
             Error::Unsupported("broker does not support DescribeGroups v0-6".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedGroup>> = open_result_slots(ids.len());
-        let mut pending = pending_indexes(ids.len());
-        loop {
-            let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset = borrowed_ids(ids, idxs);
-                    let mut payload = BytesMut::new();
-                    encode_describe_groups_ids(
-                        &mut payload,
-                        version,
-                        &subset,
-                        include_authorized_operations,
-                    )?;
-                    let _previous = prepared.insert(*node, payload.freeze());
-                }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared
-                            .get(&node)
-                            .cloned()
-                            .ok_or_else(|| Error::protocol("missing describe groups request"))?;
-                        Ok(LeaderFrame::ready(DESCRIBE_GROUPS, version, payload))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((spoken, body)) = finished.remove(node) else {
-                        self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done = Self::apply_describe_groups_body(spoken, ids, &idxs, body)?;
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .describe_groups_on_node(
-                            node,
-                            version,
-                            ids,
-                            &idxs,
-                            include_authorized_operations,
-                            deadline,
-                        )
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(g, id)| g.ok_or_else(|| Error::protocol(format!("DescribeGroups missing {id}"))))
-            .collect()
+        self.call_coordinators(
+            group_ids,
+            (DESCRIBE_GROUPS, version),
+            deadline,
+            |buf, idxs| {
+                encode_describe_groups_ids(
+                    buf,
+                    version,
+                    &borrowed_ids(group_ids, idxs),
+                    include_authorized_operations,
+                )
+            },
+            |body| Ok(decode_describe_groups_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Describe classic groups (Java `Admin.describeClassicGroups`).
@@ -12616,95 +11889,14 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             Error::Unsupported("broker does not support DeleteGroups v0-2".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<DeletableGroupResult>> = open_result_slots(ids.len());
-        let mut pending = pending_indexes(ids.len());
-        loop {
-            let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset = borrowed_ids(ids, idxs);
-                    let mut payload = BytesMut::new();
-                    encode_delete_groups_ids(&mut payload, version, &subset)?;
-                    let _previous = prepared.insert(*node, payload.freeze());
-                }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared
-                            .get(&node)
-                            .cloned()
-                            .ok_or_else(|| Error::protocol("missing delete groups request"))?;
-                        Ok(LeaderFrame::ready(DELETE_GROUPS, version, payload))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((spoken, body)) = finished.remove(node) else {
-                        self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done = Self::apply_delete_groups_body(spoken, ids, &idxs, body)?;
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .delete_groups_on_node(node, version, ids, &idxs, deadline)
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(g, id)| {
-                g.ok_or_else(|| Error::protocol(format!("DeleteGroups missing {}", id.as_ref())))
-            })
-            .collect()
+        self.call_coordinators(
+            ids,
+            (DELETE_GROUPS, version),
+            deadline,
+            |buf, idxs| encode_delete_groups_ids(buf, version, &borrowed_ids(ids, idxs)),
+            |body| Ok(decode_delete_groups_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Delete share groups (Java `Admin.deleteShareGroups`).
@@ -12987,64 +12179,29 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             })
             .collect();
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_leave_group_request_members(&mut encoded, version, group_id, &members)?;
-        loop {
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
-            let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    LEAVE_GROUP,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coord = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (err, results, ..) =
-                decode_leave_group_response_version(&mut body.clone(), version)?;
-            if error::coordinator_retriable(err) {
-                self.group_coord = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            if err != 0 {
-                return Err(Error::broker(err, "LeaveGroup"));
-            }
-            return Ok(results
-                .into_iter()
-                .map(|m| RemovedMember {
-                    member_id: m.member_id,
-                    group_instance_id: m.group_instance_id,
-                    error_code: m.error_code,
-                })
-                .collect());
+        let (err, results) = self
+            .call_coordinator(
+                (COORDINATOR_GROUP, group_id),
+                (LEAVE_GROUP, version),
+                deadline,
+                |buf| encode_leave_group_request_members(buf, version, group_id, &members),
+                |body| {
+                    let (err, results, ..) = decode_leave_group_response_version(body, version)?;
+                    Ok((err, results))
+                },
+            )
+            .await?;
+        if err != 0 {
+            return Err(Error::broker(err, "LeaveGroup"));
         }
+        Ok(results
+            .into_iter()
+            .map(|m| RemovedMember {
+                member_id: m.member_id,
+                group_instance_id: m.group_instance_id,
+                error_code: m.error_code,
+            })
+            .collect())
     }
 
     /// Describe KIP-932 share groups (ShareGroupDescribe api 77).
@@ -13095,115 +12252,28 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         include_authorized_operations: bool,
         timeout: Duration,
     ) -> Result<Vec<DescribedShareGroup>> {
-        let ids = group_ids;
-        if ids.is_empty() {
+        if group_ids.is_empty() {
             return Ok(Vec::new());
         }
         let version = self.share_group_describe_version.ok_or_else(|| {
             Error::Unsupported("broker does not support ShareGroupDescribe v0-1".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedShareGroup>> = open_result_slots(ids.len());
-        let mut pending = pending_indexes(ids.len());
-        loop {
-            let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset = borrowed_ids(ids, idxs);
-                    let mut payload = BytesMut::new();
-                    encode_share_group_describe_ids(
-                        &mut payload,
-                        version,
-                        &subset,
-                        include_authorized_operations,
-                    )?;
-                    let _previous = prepared.insert(*node, payload.freeze());
-                }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared.get(&node).cloned().ok_or_else(|| {
-                            Error::protocol("missing share group describe request")
-                        })?;
-                        Ok(LeaderFrame::ready(SHARE_GROUP_DESCRIBE, version, payload))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((spoken, body)) = finished.remove(node) else {
-                        self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done =
-                                Self::apply_share_group_describe_body(spoken, ids, &idxs, body)?;
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .share_group_describe_on_node(
-                            node,
-                            version,
-                            ids,
-                            &idxs,
-                            include_authorized_operations,
-                            deadline,
-                        )
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_group_coord_idxs(ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(g, id)| {
-                g.ok_or_else(|| Error::protocol(format!("ShareGroupDescribe missing {id}")))
-            })
-            .collect()
+        self.call_coordinators(
+            group_ids,
+            (SHARE_GROUP_DESCRIBE, version),
+            deadline,
+            |buf, idxs| {
+                encode_share_group_describe_ids(
+                    buf,
+                    version,
+                    &borrowed_ids(group_ids, idxs),
+                    include_authorized_operations,
+                )
+            },
+            |body| Ok(decode_share_group_describe_response(body, version)?.0),
+        )
+        .await
     }
 
     /// Describe share groups (Java `Admin.describeShareGroups`).
@@ -13329,111 +12399,26 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         let deadline = Instant::now()
             .checked_add(timeout)
             .ok_or_else(|| Error::protocol("DescribeShareGroupOffsets deadline overflow"))?;
-        let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedShareGroupOffsetsWithLag>> =
-            open_result_slots(groups.len());
-        let mut pending = pending_indexes(groups.len());
-        loop {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            let by_node = self.group_coord_nodes(&ids, &pending, deadline).await?;
-            let mut nodes: Vec<i32> = by_node.keys().copied().collect();
-            nodes.sort_unstable();
-            let mut still = Vec::new();
-            if nodes.len() > 1 {
-                let mut prepared = HashMap::new();
-                for node in &nodes {
-                    let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                    let subset: Vec<&DescribeShareGroupOffsetsGroup> =
-                        idxs.iter().filter_map(|&i| groups.get(i)).collect();
-                    let mut payload = BytesMut::new();
-                    encode_describe_share_group_offsets_request_refs(
-                        &mut payload,
-                        version,
-                        &subset,
-                    )?;
-                    let _previous = prepared.insert(*node, payload.freeze());
+        self.call_coordinators(
+            &ids,
+            (DESCRIBE_SHARE_GROUP_OFFSETS, version),
+            deadline,
+            |buf, idxs| {
+                let groups: Vec<_> = idxs.iter().filter_map(|&i| groups.get(i)).collect();
+                encode_describe_share_group_offsets_request_refs(buf, version, &groups)
+            },
+            |body| {
+                let (results, ..) =
+                    decode_describe_share_group_offsets_response_versioned(body, version)?;
+                if !body.is_empty() {
+                    return Err(Error::protocol(
+                        "DescribeShareGroupOffsets trailing response bytes",
+                    ));
                 }
-                let mut finished = self
-                    .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let payload = prepared.get(&node).cloned().ok_or_else(|| {
-                            Error::protocol("missing describe share group offsets request")
-                        })?;
-                        Ok(LeaderFrame::ready(
-                            DESCRIBE_SHARE_GROUP_OFFSETS,
-                            version,
-                            payload,
-                        ))
-                    })
-                    .await;
-                for node in &nodes {
-                    let idxs = by_node.get(node).cloned().unwrap_or_default();
-                    let Some((spoken, body)) = finished.remove(node) else {
-                        self.invalidate_group_coord_idxs(&ids, &idxs, *node).await;
-                        still.extend(idxs);
-                        continue;
-                    };
-                    match body {
-                        Err(error) if error.is_retriable() => {
-                            self.invalidate_group_coord_idxs(&ids, &idxs, *node).await;
-                            still.extend(idxs);
-                        }
-                        Err(error) => return Err(error),
-                        Ok(body) => {
-                            let done = Self::apply_describe_share_group_offsets_body(
-                                spoken, groups, &idxs, body,
-                            )?;
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(&ids, &[i], *node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for node in nodes {
-                    let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                    match self
-                        .describe_share_group_offsets_on_node(
-                            node, version, groups, &idxs, deadline,
-                        )
-                        .await
-                    {
-                        Ok(done) => {
-                            for (i, g) in done {
-                                if error::coordinator_retriable(g.error_code) {
-                                    self.invalidate_group_coord_idxs(&ids, &[i], node).await;
-                                    still.push(i);
-                                } else if let Some(slot) = out.get_mut(i) {
-                                    *slot = Some(g);
-                                }
-                            }
-                        }
-                        Err(e) if e.is_retriable() => {
-                            self.invalidate_group_coord_idxs(&ids, &idxs, node).await;
-                            still.extend(idxs);
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            pending = still;
-            if pending.is_empty() {
-                break;
-            }
-            self.wait_retry(&mut attempt, deadline).await?;
-        }
-        out.into_iter()
-            .zip(ids)
-            .map(|(g, id)| {
-                g.ok_or_else(|| Error::protocol(format!("DescribeShareGroupOffsets missing {id}")))
-            })
-            .collect()
+                Ok(results)
+            },
+        )
+        .await
     }
 
     /// List share-group offsets (Java `Admin.listShareGroupOffsets`).
@@ -13512,54 +12497,19 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             Error::Unsupported("broker does not support AlterShareGroupOffsets".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        let mut encoded = BytesMut::new();
-        encode_alter_share_group_offsets_request(&mut encoded, group_id, topics)?;
-        loop {
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
-            let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    ALTER_SHARE_GROUP_OFFSETS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coord = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let result = decode_alter_share_group_offsets_response(&mut body.clone())?;
-            if error::coordinator_retriable(result.error_code) {
-                // 14/15/16: FindCoordinator, then the new group coordinator.
-                self.group_coord = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            return Ok(result);
-        }
+        let (_, result) = self
+            .call_coordinator(
+                (COORDINATOR_GROUP, group_id),
+                (ALTER_SHARE_GROUP_OFFSETS, version),
+                deadline,
+                |buf| encode_alter_share_group_offsets_request(buf, group_id, topics),
+                |body| {
+                    let result = decode_alter_share_group_offsets_response(body)?;
+                    Ok((result.error_code, result))
+                },
+            )
+            .await?;
+        Ok(result)
     }
 
     /// Delete KIP-932 share-group offsets (DeleteShareGroupOffsets
@@ -13609,54 +12559,19 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             Error::Unsupported("broker does not support DeleteShareGroupOffsets".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
-        loop {
-            let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
-            if stale {
-                let node = self.discover_group_coord(group_id, deadline).await?;
-                self.group_coord = Some((group_id.to_string(), node));
-            }
-            let node = self
-                .group_coord
-                .as_ref()
-                .map(|(_, n)| *n)
-                .ok_or_else(|| Error::protocol("missing group coordinator"))?;
-            let mut encoded = BytesMut::new();
-            encode_delete_share_group_offsets_request(&mut encoded, group_id, topics)?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    DELETE_SHARE_GROUP_OFFSETS,
-                    version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coord = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let result = decode_delete_share_group_offsets_response(&mut body.clone())?;
-            if error::coordinator_retriable(result.error_code) {
-                // 14/15/16: FindCoordinator, then the new group coordinator.
-                self.group_coord = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            return Ok(result);
-        }
+        let (_, result) = self
+            .call_coordinator(
+                (COORDINATOR_GROUP, group_id),
+                (DELETE_SHARE_GROUP_OFFSETS, version),
+                deadline,
+                |buf| encode_delete_share_group_offsets_request(buf, group_id, topics),
+                |body| {
+                    let result = decode_delete_share_group_offsets_response(body)?;
+                    Ok((result.error_code, result))
+                },
+            )
+            .await?;
+        Ok(result)
     }
 
     /// Describe topic partitions (DescribeTopicPartitions api 75,
@@ -14149,48 +13064,20 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             Error::Unsupported("broker does not support AssignReplicasToDirs".into())
         })?;
         let deadline = Instant::now() + timeout;
-        let mut attempt = 0u32;
         let req = AssignReplicasToDirsRequest::new(broker_id, broker_epoch, directories);
-        loop {
-            if self.cluster.controller().is_err() {
-                self.refresh_broker_directory(deadline).await?;
-            }
-            let node = self.cluster.controller()?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    ASSIGN_REPLICAS_TO_DIRS,
-                    version,
-                    |buf| encode_assign_replicas_to_dirs_request(buf, &req),
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.forget_controller();
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let resp = decode_assign_replicas_to_dirs_response(&mut body.clone())?;
-            if resp.error_code == error::NOT_CONTROLLER {
-                // NOT_CONTROLLER (41): Metadata, then the new controller.
-                self.forget_controller();
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                self.refresh_broker_directory(deadline).await?;
-                continue;
-            }
-            if resp.error_code != 0 {
-                return Err(Error::broker(resp.error_code, "AssignReplicasToDirs"));
-            }
-            return Ok(resp);
+        let resp = self
+            .call_controller(
+                (ASSIGN_REPLICAS_TO_DIRS, version),
+                deadline,
+                |buf| encode_assign_replicas_to_dirs_request(buf, &req),
+                decode_assign_replicas_to_dirs_response,
+                |resp| resp.error_code == error::NOT_CONTROLLER,
+            )
+            .await?;
+        if resp.error_code != 0 {
+            return Err(Error::broker(resp.error_code, "AssignReplicasToDirs"));
         }
+        Ok(resp)
     }
 
     /// Alter replica log directories (AlterReplicaLogDirs api 34,
@@ -15227,83 +14114,6 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         Ok(())
     }
 
-    async fn discover_group_coord(&mut self, group_id: &str, deadline: Instant) -> Result<i32> {
-        if group_id.len() > i16::MAX as usize {
-            return Err(Error::protocol("coordinator key exceeds discovery limit"));
-        }
-        if self.find_coord_version.is_none() {
-            return Err(Error::Unsupported(
-                "broker does not support FindCoordinator v0-6".into(),
-            ));
-        }
-        let mut attempt = 0u32;
-        loop {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            if attempt >= 8 {
-                return Err(Error::protocol("FindCoordinator retry limit"));
-            }
-            self.ensure_bootstrap(deadline).await?;
-            let version = self.find_coord_version.ok_or_else(|| {
-                Error::Unsupported("broker does not support FindCoordinator v0-6".into())
-            })?;
-            let body = self
-                .roundtrip_bootstrap(
-                    FIND_COORDINATOR,
-                    version,
-                    |buf| {
-                        encode_find_coordinator_request_typed(
-                            buf,
-                            version,
-                            group_id,
-                            COORDINATOR_GROUP,
-                        )
-                    },
-                    deadline.saturating_duration_since(Instant::now()),
-                )
-                .await;
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let (err, node, host, port) =
-                decode_find_coordinator_response(&mut body.clone(), version)?;
-            if err == 0 {
-                self.ensure_coordinator_node(node, &host, port, deadline)
-                    .await?;
-                return Ok(node);
-            }
-            if error::coordinator_retriable(err) {
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            return Err(Error::broker(err, "FindCoordinator"));
-        }
-    }
-
-    async fn discover_group_coords(
-        &mut self,
-        group_ids: &[&str],
-        deadline: Instant,
-    ) -> Result<HashMap<String, i32>> {
-        self.discover_coords(group_ids, COORDINATOR_GROUP, deadline)
-            .await
-    }
-
-    async fn discover_txn_coords(
-        &mut self,
-        transactional_ids: &[&str],
-        deadline: Instant,
-    ) -> Result<HashMap<String, i32>> {
-        self.discover_coords(transactional_ids, COORDINATOR_TRANSACTION, deadline)
-            .await
-    }
-
     async fn discover_coords(
         &mut self,
         keys: &[&str],
@@ -15320,11 +14130,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         if version < 4 {
             let mut out = HashMap::new();
             for k in &uniq {
-                let node = if key_type == COORDINATOR_TRANSACTION {
-                    self.discover_txn_coord(k, deadline).await?
-                } else {
-                    self.discover_group_coord(k, deadline).await?
-                };
+                let node = self.discover_coord(key_type, k, deadline).await?;
                 let _prev = out.insert((*k).to_owned(), node);
             }
             return Ok(out);
@@ -15380,496 +14186,299 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         }
     }
 
-    async fn group_coord_nodes<T: AsRef<str>>(
-        &mut self,
-        ids: &[T],
-        pending: &[usize],
-        deadline: Instant,
-    ) -> Result<HashMap<i32, Vec<usize>>> {
-        let need = first_seen_missing_ids(ids, pending, &self.group_coords);
-        if !need.is_empty() {
-            let (mut known_nodes, mut seen_nodes) =
-                cached_coordinator_nodes(ids, pending, &self.group_coords);
-            for node in self.group_coord_redial.drain(..) {
-                if seen_nodes.insert(node) {
-                    known_nodes.push(node);
-                }
-            }
-            let dials = self.take_broker_dials(&known_nodes).await;
-            let found = if dials.is_empty() {
-                self.discover_group_coords(&need, deadline).await?
-            } else {
-                let cfg = self.cfg.clone();
-                let stats = Arc::clone(&self.stats);
-                let dialed = Self::dial_admin_nodes(cfg, stats, dials, deadline);
-                let found = self.discover_group_coords(&need, deadline);
-                let (dialed, found) = tokio::join!(dialed, found);
-                self.store_admin_dials(dialed);
-                found?
-            };
-            self.group_coords.extend(found);
+    /// Find the coordinator of `key`, asking again while it is loading or moving.
+    async fn discover_coord(&mut self, key_type: i8, key: &str, deadline: Instant) -> Result<i32> {
+        const MAX_GROUP_ATTEMPTS: u32 = 8;
+        if key.len() > i16::MAX as usize {
+            return Err(Error::protocol("coordinator key exceeds discovery limit"));
         }
-        group_ids_by_coordinator(ids, pending, &self.group_coords, "missing group id")
-    }
-
-    async fn invalidate_group_coord_idxs<T: AsRef<str>>(
-        &mut self,
-        ids: &[T],
-        idxs: &[usize],
-        node: i32,
-    ) {
-        if node >= 0 && !self.group_coord_redial.contains(&node) {
-            self.group_coord_redial.push(node);
-        }
-        if let Some(mut conn) = self.conns.remove(&node) {
-            conn.inner.close();
-            conn.inner.release_if_closed().await;
-        }
-        for &i in idxs {
-            if let Some(id) = ids.get(i) {
-                let _ = self.group_coords.remove(id.as_ref());
-            }
-        }
-    }
-
-    async fn txn_coord_nodes<T: AsRef<str>>(
-        &mut self,
-        ids: &[T],
-        pending: &[usize],
-        deadline: Instant,
-    ) -> Result<HashMap<i32, Vec<usize>>> {
-        let need = first_seen_missing_ids(ids, pending, &self.txn_coords);
-        if !need.is_empty() {
-            let (mut known_nodes, mut seen_nodes) =
-                cached_coordinator_nodes(ids, pending, &self.txn_coords);
-            for node in self.txn_coord_redial.drain(..) {
-                if seen_nodes.insert(node) {
-                    known_nodes.push(node);
-                }
-            }
-            let dials = self.take_broker_dials(&known_nodes).await;
-            let found = if dials.is_empty() {
-                self.discover_txn_coords(&need, deadline).await?
-            } else {
-                let cfg = self.cfg.clone();
-                let stats = Arc::clone(&self.stats);
-                let dialed = Self::dial_admin_nodes(cfg, stats, dials, deadline);
-                let found = self.discover_txn_coords(&need, deadline);
-                let (dialed, found) = tokio::join!(dialed, found);
-                self.store_admin_dials(dialed);
-                found?
-            };
-            self.txn_coords.extend(found);
-        }
-        group_ids_by_coordinator(ids, pending, &self.txn_coords, "missing transactional id")
-    }
-
-    async fn invalidate_txn_coord_idxs<T: AsRef<str>>(
-        &mut self,
-        ids: &[T],
-        idxs: &[usize],
-        node: i32,
-    ) {
-        if node >= 0 && !self.txn_coord_redial.contains(&node) {
-            self.txn_coord_redial.push(node);
-        }
-        if let Some(mut conn) = self.conns.remove(&node) {
-            conn.inner.close();
-            conn.inner.release_if_closed().await;
-        }
-        for &i in idxs {
-            if let Some(id) = ids.get(i) {
-                let _ = self.txn_coords.remove(id.as_ref());
-            }
-        }
-    }
-
-    async fn describe_groups_on_node<T: AsRef<str>>(
-        &mut self,
-        node: i32,
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        include_authorized_operations: bool,
-        deadline: Instant,
-    ) -> Result<Vec<(usize, DescribedGroup)>> {
-        let subset = borrowed_ids(ids, idxs);
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_describe_groups_ids(
-            &mut encoded,
-            version,
-            &subset,
-            include_authorized_operations,
-        )?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                DESCRIBE_GROUPS,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_describe_groups_body(version, ids, idxs, body)
-    }
-
-    fn apply_describe_groups_body<T: AsRef<str>>(
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, DescribedGroup)>> {
-        let (results, ..) = decode_describe_groups_response(&mut body.clone(), version)?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = ids
-                .get(i)
-                .map(AsRef::as_ref)
-                .ok_or_else(|| Error::protocol("missing group id"))?;
-            let g = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| Error::protocol(format!("DescribeGroups missing {id}")))?;
-            out.push((i, g));
-        }
-        Ok(out)
-    }
-
-    async fn delete_groups_on_node<T: AsRef<str>>(
-        &mut self,
-        node: i32,
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        deadline: Instant,
-    ) -> Result<Vec<(usize, DeletableGroupResult)>> {
-        let subset = borrowed_ids(ids, idxs);
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_delete_groups_ids(&mut encoded, version, &subset)?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                DELETE_GROUPS,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_delete_groups_body(version, ids, idxs, body)
-    }
-
-    fn apply_delete_groups_body<T: AsRef<str>>(
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, DeletableGroupResult)>> {
-        let (results, ..) = decode_delete_groups_response(&mut body.clone(), version)?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = ids
-                .get(i)
-                .map(AsRef::as_ref)
-                .ok_or_else(|| Error::protocol("missing group id"))?;
-            let g = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| Error::protocol(format!("DeleteGroups missing {id}")))?;
-            out.push((i, g));
-        }
-        Ok(out)
-    }
-
-    async fn consumer_group_describe_on_node<T: AsRef<str>>(
-        &mut self,
-        node: i32,
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        include_authorized_operations: bool,
-        deadline: Instant,
-    ) -> Result<Vec<(usize, DescribedConsumerGroup)>> {
-        let subset = borrowed_ids(ids, idxs);
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_consumer_group_describe_ids(
-            &mut encoded,
-            version,
-            &subset,
-            include_authorized_operations,
-        )?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                CONSUMER_GROUP_DESCRIBE,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_consumer_group_describe_body(version, ids, idxs, body)
-    }
-
-    fn apply_consumer_group_describe_body<T: AsRef<str>>(
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, DescribedConsumerGroup)>> {
-        let (results, ..) = decode_consumer_group_describe_response(&mut body.clone(), version)?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = ids
-                .get(i)
-                .map(AsRef::as_ref)
-                .ok_or_else(|| Error::protocol("missing group id"))?;
-            let g = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| Error::protocol(format!("ConsumerGroupDescribe missing {id}")))?;
-            out.push((i, g));
-        }
-        Ok(out)
-    }
-
-    async fn share_group_describe_on_node<T: AsRef<str>>(
-        &mut self,
-        node: i32,
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        include_authorized_operations: bool,
-        deadline: Instant,
-    ) -> Result<Vec<(usize, DescribedShareGroup)>> {
-        let subset = borrowed_ids(ids, idxs);
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_share_group_describe_ids(
-            &mut encoded,
-            version,
-            &subset,
-            include_authorized_operations,
-        )?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                SHARE_GROUP_DESCRIBE,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_share_group_describe_body(version, ids, idxs, body)
-    }
-
-    fn apply_share_group_describe_body<T: AsRef<str>>(
-        version: i16,
-        ids: &[T],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, DescribedShareGroup)>> {
-        let (results, ..) = decode_share_group_describe_response(&mut body.clone(), version)?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = ids
-                .get(i)
-                .map(AsRef::as_ref)
-                .ok_or_else(|| Error::protocol("missing group id"))?;
-            let g = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| Error::protocol(format!("ShareGroupDescribe missing {id}")))?;
-            out.push((i, g));
-        }
-        Ok(out)
-    }
-
-    async fn describe_share_group_offsets_on_node(
-        &mut self,
-        node: i32,
-        version: i16,
-        groups: &[DescribeShareGroupOffsetsGroup],
-        idxs: &[usize],
-        deadline: Instant,
-    ) -> Result<Vec<(usize, DescribedShareGroupOffsetsWithLag)>> {
-        let subset: Vec<&DescribeShareGroupOffsetsGroup> =
-            idxs.iter().filter_map(|&i| groups.get(i)).collect();
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_describe_share_group_offsets_request_refs(&mut encoded, version, &subset)?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                DESCRIBE_SHARE_GROUP_OFFSETS,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_describe_share_group_offsets_body(version, groups, idxs, body)
-    }
-
-    fn apply_describe_share_group_offsets_body(
-        version: i16,
-        groups: &[DescribeShareGroupOffsetsGroup],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, DescribedShareGroupOffsetsWithLag)>> {
-        let mut cursor = body;
-        let (results, ..) =
-            decode_describe_share_group_offsets_response_versioned(&mut cursor, version)?;
-        if !cursor.is_empty() {
-            return Err(Error::protocol(
-                "DescribeShareGroupOffsets trailing response bytes",
-            ));
-        }
-        let mut by_id = group_named(results, |group| group.group_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = groups
-                .get(i)
-                .map(|g| g.group_id.as_str())
-                .ok_or_else(|| Error::protocol("missing group id"))?;
-            let g = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| {
-                    Error::protocol(format!("DescribeShareGroupOffsets missing {id}"))
-                })?;
-            out.push((i, g));
-        }
-        Ok(out)
-    }
-
-    async fn describe_transactions_on_node<T: AsRef<str>>(
-        &mut self,
-        node: i32,
-        ids: &[T],
-        idxs: &[usize],
-        version: i16,
-        deadline: Instant,
-    ) -> Result<Vec<(usize, TransactionState)>> {
-        let subset = borrowed_ids(ids, idxs);
-        let timeout = startup_remaining(deadline)?;
-        let mut encoded = BytesMut::new();
-        encode_describe_transactions_ids(&mut encoded, &subset)?;
-        let body = self
-            .roundtrip_known_node(
-                node,
-                deadline,
-                DESCRIBE_TRANSACTIONS,
-                version,
-                |buf| {
-                    buf.extend_from_slice(&encoded);
-                    Ok(())
-                },
-                timeout,
-            )
-            .await?;
-        Self::apply_describe_transactions_body(ids, idxs, body)
-    }
-
-    fn apply_describe_transactions_body<T: AsRef<str>>(
-        ids: &[T],
-        idxs: &[usize],
-        body: Bytes,
-    ) -> Result<Vec<(usize, TransactionState)>> {
-        let (results, ..) = decode_describe_transactions_response(&mut body.clone())?;
-        let mut by_id = group_named(results, |txn| txn.transactional_id.as_str());
-        let mut out = Vec::new();
-        for &i in idxs {
-            let id = ids
-                .get(i)
-                .map(AsRef::as_ref)
-                .ok_or_else(|| Error::protocol("missing transactional id"))?;
-            let t = by_id
-                .get_mut(id)
-                .and_then(VecDeque::pop_front)
-                .ok_or_else(|| Error::protocol(format!("DescribeTransactions missing {id}")))?;
-            out.push((i, t));
-        }
-        Ok(out)
-    }
-
-    async fn discover_txn_coord(
-        &mut self,
-        transactional_id: &str,
-        deadline: Instant,
-    ) -> Result<i32> {
-        let version = self.find_coord_version.ok_or_else(|| {
-            Error::Unsupported("broker does not support FindCoordinator v1-6".into())
-        })?;
-        if version == 0 {
-            return Err(Error::Unsupported(
-                "transaction discovery requires FindCoordinator v1-6".into(),
-            ));
+        let unsupported =
+            || Error::Unsupported("broker does not support FindCoordinator v0-6".into());
+        if self.find_coord_version.is_none() {
+            return Err(unsupported());
         }
         let mut attempt = 0u32;
         loop {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
+            if key_type == COORDINATOR_GROUP && attempt >= MAX_GROUP_ATTEMPTS {
+                return Err(Error::protocol("FindCoordinator retry limit"));
+            }
+            self.ensure_bootstrap(deadline).await?;
+            let version = self.find_coord_version.ok_or_else(unsupported)?;
+            if key_type == COORDINATOR_TRANSACTION && version == 0 {
+                return Err(Error::Unsupported(
+                    "transaction discovery requires FindCoordinator v1-6".into(),
+                ));
+            }
             let body = self
                 .roundtrip_bootstrap(
                     FIND_COORDINATOR,
                     version,
-                    |buf| {
-                        encode_find_coordinator_request_typed(
-                            buf,
-                            version,
-                            transactional_id,
-                            COORDINATOR_TRANSACTION,
-                        )
-                    },
+                    |buf| encode_find_coordinator_request_typed(buf, version, key, key_type),
                     deadline.saturating_duration_since(Instant::now()),
                 )
                 .await;
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
+            match body {
+                Ok(mut body) => {
+                    let (err, node, host, port) =
+                        decode_find_coordinator_response(&mut body, version)?;
+                    if err == 0 {
+                        self.ensure_coordinator_node(node, &host, port, deadline)
+                            .await?;
+                        return Ok(node);
+                    }
+                    if !error::coordinator_retriable(err) {
+                        return Err(Error::broker(err, "FindCoordinator"));
+                    }
                 }
-                Err(e) => return Err(e),
+                Err(error) if error.is_retriable() => {}
+                Err(error) => return Err(error),
+            }
+            self.wait_retry(&mut attempt, deadline).await?;
+        }
+    }
+
+    fn coordinators(&mut self, key_type: i8) -> &mut CoordinatorCache {
+        if key_type == COORDINATOR_TRANSACTION {
+            &mut self.txn_coords
+        } else {
+            &mut self.group_coords
+        }
+    }
+
+    /// The coordinator of one key, from the last lookup when it was for the same key.
+    async fn coordinator_node(
+        &mut self,
+        key_type: i8,
+        key: &str,
+        deadline: Instant,
+    ) -> Result<i32> {
+        if let Some((last, node)) = &self.coordinators(key_type).last {
+            if last == key {
+                return Ok(*node);
+            }
+        }
+        let node = self.discover_coord(key_type, key, deadline).await?;
+        self.coordinators(key_type).last = Some((key.to_owned(), node));
+        Ok(node)
+    }
+
+    /// Send one request to the coordinator of `key`, following it when it moves.
+    ///
+    /// `decode` returns the reply's error code beside the reply. A lost
+    /// connection or a "not my group" code drops the socket, finds the
+    /// coordinator again and retries until `deadline`. Any other code is the
+    /// caller's to handle.
+    async fn call_coordinator<T>(
+        &mut self,
+        (key_type, key): (i8, &str),
+        (api_key, version): (i16, i16),
+        deadline: Instant,
+        encode: impl Fn(&mut BytesMut) -> Result<()>,
+        decode: impl Fn(&mut Bytes) -> Result<(i16, T)>,
+    ) -> Result<(i16, T)> {
+        let mut attempt = 0u32;
+        loop {
+            let node = self.coordinator_node(key_type, key, deadline).await?;
+            let mut payload = BytesMut::new();
+            encode(&mut payload)?;
+            match self
+                .send_to_node(node, (api_key, version), &payload, deadline)
+                .await
+            {
+                Ok(mut body) => {
+                    let (code, reply) = decode(&mut body)?;
+                    if !error::coordinator_retriable(code) {
+                        return Ok((code, reply));
+                    }
+                }
+                Err(error) if error.is_retriable() => {}
+                Err(error) => return Err(error),
+            }
+            self.coordinators(key_type).last = None;
+            self.drop_node_conn(node).await;
+            self.wait_retry(&mut attempt, deadline).await?;
+        }
+    }
+
+    async fn send_to_node(
+        &mut self,
+        node: i32,
+        (api_key, version): (i16, i16),
+        payload: &[u8],
+        deadline: Instant,
+    ) -> Result<Bytes> {
+        self.roundtrip_known_node(
+            node,
+            deadline,
+            api_key,
+            version,
+            |buf| {
+                buf.extend_from_slice(payload);
+                Ok(())
+            },
+            startup_remaining(deadline)?,
+        )
+        .await
+    }
+
+    /// Ask the coordinators of `ids` and return one reply per ID, in order.
+    ///
+    /// IDs that share a coordinator go in one request, and different
+    /// coordinators are asked at the same time. `encode` gets the indexes to
+    /// send. IDs whose coordinator moved or dropped the connection are asked
+    /// again until `deadline`.
+    async fn call_coordinators<R: CoordinatorReply, T: AsRef<str>>(
+        &mut self,
+        ids: &[T],
+        (api_key, version): (i16, i16),
+        deadline: Instant,
+        encode: impl Fn(&mut BytesMut, &[usize]) -> Result<()>,
+        decode: impl Fn(&mut Bytes) -> Result<Vec<R>>,
+    ) -> Result<Vec<R>> {
+        let missing = |id: &str| Error::protocol(format!("{} missing {id}", R::API));
+        let mut replies: Vec<Option<R>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
+        let mut attempt = 0u32;
+        loop {
+            let by_node = self
+                .coordinator_nodes(R::KEY_TYPE, ids, &pending, deadline)
+                .await?;
+            let mut requests = Vec::with_capacity(by_node.len());
+            for (node, indexes) in &by_node {
+                let mut payload = BytesMut::new();
+                encode(&mut payload, indexes)?;
+                requests.push((*node, payload.freeze()));
+            }
+            let mut answers = self
+                .send_to_nodes(&requests, (api_key, version), deadline)
+                .await;
+            pending.clear();
+            for (node, indexes) in by_node {
+                let mut retry = Vec::new();
+                match answers.remove(&node) {
+                    Some(Ok(mut body)) => {
+                        let mut by_id = group_named(decode(&mut body)?, R::id);
+                        for index in indexes {
+                            let id = ids.get(index).map_or("", AsRef::as_ref);
+                            let reply = by_id
+                                .get_mut(id)
+                                .and_then(VecDeque::pop_front)
+                                .ok_or_else(|| missing(id))?;
+                            if error::coordinator_retriable(reply.error_code()) {
+                                retry.push(index);
+                            } else if let Some(slot) = replies.get_mut(index) {
+                                *slot = Some(reply);
+                            }
+                        }
+                    }
+                    Some(Err(error)) if !error.is_retriable() => return Err(error),
+                    Some(Err(_)) | None => retry = indexes,
+                }
+                if !retry.is_empty() {
+                    self.forget_coordinator(R::KEY_TYPE, ids, &retry, node)
+                        .await;
+                    pending.extend(retry);
+                }
+            }
+            if pending.is_empty() {
+                return replies
+                    .into_iter()
+                    .zip(ids)
+                    .map(|(reply, id)| reply.ok_or_else(|| missing(id.as_ref())))
+                    .collect();
+            }
+            self.wait_retry(&mut attempt, deadline).await?;
+        }
+    }
+
+    /// Send one prepared request to each node. A single node reuses the
+    /// bootstrap connection when it can. A node without an answer is left out.
+    async fn send_to_nodes(
+        &mut self,
+        requests: &[(i32, Bytes)],
+        (api_key, version): (i16, i16),
+        deadline: Instant,
+    ) -> HashMap<i32, Result<Bytes>> {
+        if let [(node, payload)] = requests {
+            let answer = self
+                .send_to_node(*node, (api_key, version), payload, deadline)
+                .await;
+            return HashMap::from([(*node, answer)]);
+        }
+        let nodes: Vec<i32> = requests.iter().map(|(node, _)| *node).collect();
+        self.exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
+            let payload = requests
+                .iter()
+                .find(|(to, _)| *to == node)
+                .map(|(_, payload)| payload.clone())
+                .ok_or_else(|| Error::protocol("missing coordinator request"))?;
+            Ok(LeaderFrame::ready(api_key, version, payload))
+        })
+        .await
+        .into_iter()
+        .map(|(node, (_, answer))| (node, answer))
+        .collect()
+    }
+
+    /// Group `pending` by coordinator, looking up the ones not cached yet.
+    async fn coordinator_nodes<T: AsRef<str>>(
+        &mut self,
+        key_type: i8,
+        ids: &[T],
+        pending: &[usize],
+        deadline: Instant,
+    ) -> Result<BTreeMap<i32, Vec<usize>>> {
+        let cache = self.coordinators(key_type);
+        let need = first_seen_missing_ids(ids, pending, &cache.nodes);
+        if !need.is_empty() {
+            let (mut known_nodes, mut seen_nodes) =
+                cached_coordinator_nodes(ids, pending, &cache.nodes);
+            for node in cache.redial.drain(..) {
+                if seen_nodes.insert(node) {
+                    known_nodes.push(node);
+                }
+            }
+            let dials = self.take_broker_dials(&known_nodes).await;
+            let found = if dials.is_empty() {
+                self.discover_coords(&need, key_type, deadline).await?
+            } else {
+                let dialed = Self::dial_admin_nodes(
+                    self.cfg.clone(),
+                    Arc::clone(&self.stats),
+                    dials,
+                    deadline,
+                );
+                let found = self.discover_coords(&need, key_type, deadline);
+                let (dialed, found) = tokio::join!(dialed, found);
+                self.store_admin_dials(dialed);
+                found?
             };
-            let (err, node, host, port) =
-                decode_find_coordinator_response(&mut body.clone(), version)?;
-            if err == 0 {
-                self.ensure_coordinator_node(node, &host, port, deadline)
-                    .await?;
-                return Ok(node);
-            }
-            if error::coordinator_retriable(err) {
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            return Err(Error::broker(err, "FindCoordinator"));
+            self.coordinators(key_type).nodes.extend(found);
+        }
+        group_ids_by_coordinator(ids, pending, &self.coordinators(key_type).nodes)
+    }
+
+    /// Drop `node`'s connection and its claim on the given IDs.
+    async fn forget_coordinator<T: AsRef<str>>(
+        &mut self,
+        key_type: i8,
+        ids: &[T],
+        indexes: &[usize],
+        node: i32,
+    ) {
+        let cache = self.coordinators(key_type);
+        if node >= 0 && !cache.redial.contains(&node) {
+            cache.redial.push(node);
+        }
+        for id in indexes.iter().filter_map(|&index| ids.get(index)) {
+            let _ = cache.nodes.remove(id.as_ref());
+        }
+        if let Some(mut conn) = self.conns.remove(&node) {
+            conn.inner.close();
+            conn.inner.release_if_closed().await;
         }
     }
 }
@@ -16671,14 +15280,13 @@ fn group_ids_by_coordinator<T: AsRef<str>>(
     ids: &[T],
     pending: &[usize],
     coords: &HashMap<String, i32>,
-    missing_id: &'static str,
-) -> Result<HashMap<i32, Vec<usize>>> {
-    let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
+) -> Result<BTreeMap<i32, Vec<usize>>> {
+    let mut by_node: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
     for &index in pending {
         let id = ids
             .get(index)
             .map(AsRef::as_ref)
-            .ok_or_else(|| Error::protocol(missing_id))?;
+            .ok_or_else(|| Error::protocol("missing coordinator key"))?;
         let node = *coords
             .get(id)
             .ok_or_else(|| Error::protocol(format!("missing coordinator for {id}")))?;
@@ -17202,7 +15810,9 @@ mod tests {
         let _stored = admin
             .conns
             .insert(4, super::offsets::AdminOffsetConn::test_holding(leader));
-        admin.invalidate_group_coord_idxs(&["group"], &[0], 4).await;
+        admin
+            .forget_coordinator(COORDINATOR_GROUP, &["group"], &[0], 4)
+            .await;
         assert_eq!(
             open.load(Ordering::SeqCst),
             0,
@@ -17997,38 +16607,19 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn the_first_pending_topic_is_the_one_a_result_finds() {
-        let slots = first_name_index(["orders", "payments", "orders"]);
-        assert_eq!(slots.get("orders").copied(), Some(0));
-        assert_eq!(slots.get("payments").copied(), Some(1));
-        assert_eq!(slots.get("other"), None);
-        let pending = [
+    #[test]
+    fn a_result_finds_the_first_topic_it_matches() {
+        let topics = [
             DeleteTopicState::by_id([9; 16]),
             DeleteTopicState::by_name("orders"),
             DeleteTopicState::by_name("orders"),
         ];
-        let index = index_delete_selection(&pending, &[0, 1, 2]);
-        let both = TopicResult::error(0, Some("orders"), [9; 16]);
-        assert_eq!(delete_pending_slot(&index, &both), Some(0));
-        assert!(pending
-            .first()
-            .is_some_and(|topic| delete_state_matches(topic, &both)));
-        assert!(pending
-            .get(1)
-            .is_some_and(|topic| delete_state_matches(topic, &both)));
-        assert_eq!(
-            delete_pending_slot(&index, &TopicResult::error(0, Some("orders"), [0; 16])),
-            Some(1)
-        );
-        assert_eq!(
-            delete_pending_slot(&index, &TopicResult::error(0, None, [9; 16])),
-            Some(0)
-        );
-        assert_eq!(
-            delete_pending_slot(&index, &TopicResult::error(0, Some("other"), [1; 16])),
-            None
-        );
+        let slots = TopicSlots::new(&topics);
+        let find = |name, id| slots.find(&TopicResult::error(0, name, id));
+        assert_eq!(find(Some("orders"), [9; 16]), Some(0));
+        assert_eq!(find(Some("orders"), [0; 16]), Some(1));
+        assert_eq!(find(None, [9; 16]), Some(0));
+        assert_eq!(find(Some("other"), [1; 16]), None);
     }
 
     #[test]
