@@ -72,8 +72,9 @@ jobs:
           mkdir -p "$package_dir"
           tar -xzf "target/package/$crate_stem.crate" -C "$package_dir"
           manifest="$package_dir/$crate_stem/Cargo.toml"
-          test -f "$package_dir/$crate_stem/tests/fixtures/produce_wire/apache-v4-v6-v7-v12.txt"
-          test -f "$package_dir/$crate_stem/tests/fixtures/produce_wire/apache-v3-through-v13.txt"
+          # The crate ships no tests. Run the checkout's test against its source.
+          cp -R tests "$package_dir/$crate_stem/tests"
+          printf '\n[[test]]\nname = "produce_wire_conformance"\npath = "tests/produce_wire_conformance.rs"\n' >> "$manifest"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo test --locked --manifest-path "$manifest" --test produce_wire_conformance produce_wire_committed_corpus -- --exact
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo test --locked --all-features --manifest-path "$manifest" --test produce_wire_conformance produce_wire_committed_corpus -- --exact
       - name: Check formatting

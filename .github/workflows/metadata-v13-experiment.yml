@@ -122,9 +122,9 @@ jobs:
           mkdir -p "$package_dir"
           tar -xzf "target/package/$crate_stem.crate" -C "$package_dir"
           manifest="$package_dir/$crate_stem/Cargo.toml"
-          test -f "$package_dir/$crate_stem/tests/fixtures/metadata_wire/apache-pairs.txt"
-          test -f "$package_dir/$crate_stem/tests/fixtures/metadata_wire/rust-pairs.txt"
-          test -f "$package_dir/$crate_stem/tests/fixtures/metadata_wire/v13-nested-pairs.txt"
+          # The crate ships no tests. Run the checkout's test against its source.
+          cp -R tests "$package_dir/$crate_stem/tests"
+          printf '\n[[test]]\nname = "metadata_wire_conformance"\npath = "tests/metadata_wire_conformance.rs"\n' >> "$manifest"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo test --locked --manifest-path "$manifest" --test metadata_wire_conformance committed_corpus
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo test --locked --all-features --manifest-path "$manifest" --test metadata_wire_conformance committed_corpus
       - name: Strict lint
