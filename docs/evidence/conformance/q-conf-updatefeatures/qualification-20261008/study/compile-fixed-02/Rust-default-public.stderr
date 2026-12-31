@@ -1,3 +1,0 @@
-error: no test target named `full_surface` in default-run packages
-help: available test targets:
-    update_features_conformance

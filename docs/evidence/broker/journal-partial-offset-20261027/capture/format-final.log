@@ -1,2 +1,0 @@
-cargo +stable fmt --manifest-path partitionline-broker/Cargo.toml --check
-exit: 0

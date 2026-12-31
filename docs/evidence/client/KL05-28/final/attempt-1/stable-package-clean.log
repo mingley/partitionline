@@ -1,2 +1,0 @@
-$ taskset -c 0-2,4 cargo +stable clean -p partitionline
-     Removed 76 files, 298.6MiB total

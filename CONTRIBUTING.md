@@ -123,3 +123,7 @@ Do not claim Suite HOLD / signed bench wins without the process in `docs/STATUS.
 
 When mapping Java helpers, name the Java API and spoken version range in the
 commit message (existing convention).
+
+Keep raw captures, journals and build trees out of `docs/evidence`. See the
+[evidence README](docs/evidence/README.md) for what to commit and how to restore
+older raw data.

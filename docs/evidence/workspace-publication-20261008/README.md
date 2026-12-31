@@ -10,6 +10,9 @@ the compressed stream is split into files of at most 32 MiB. The manifest
 records each original path, SHA-256, size and permissions. `SHA256SUMS` covers
 the manifest and chunks.
 
+The chunks are no longer in the working tree. Restore this directory from
+`9dfa2768` first, as described in the [evidence README](../README.md).
+
 Verify every chunk and reconstructed file from the repository root:
 
 ```sh

@@ -1,3 +1,0 @@
-Exception in thread "main" java.lang.AssertionError: Rust known fields differ case-9-response.bin
-	at ConformanceAssignReplicasToDirsRaw.verify(ConformanceAssignReplicasToDirsRaw.java:110)
-	at ConformanceAssignReplicasToDirsRaw.main(ConformanceAssignReplicasToDirsRaw.java:155)
