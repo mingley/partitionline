@@ -143,16 +143,13 @@ pub fn census_report() -> serde_json::Value {
             let (packed, ra, rb) = census(|| raw_compress(compression, black_box(&input)));
             let (unpacked, rda, rdb) = census(|| raw_decompress(compression, black_box(&packed)));
             assert_eq!(unpacked, input);
-            // Snappy raw framing differs by exactly the Xerial header/chunk prefix.
-            assert_eq!(
-                compressed_bytes,
-                packed.len()
-                    + if compression == Compression::Snappy {
-                        20
-                    } else {
-                        0
-                    }
-            );
+            match compression {
+                // Raw framing differs by exactly the Xerial header/chunk prefix.
+                Compression::Snappy => assert_eq!(compressed_bytes, packed.len() + 20),
+                // The client writes LZ4 frames itself.
+                Compression::Lz4 => assert!(compressed_bytes <= packed.len()),
+                _ => assert_eq!(compressed_bytes, packed.len()),
+            }
             for (operation, allocations, allocated_bytes, output_bytes) in [
                 ("micro-compress", ca, cb, compressed_bytes),
                 ("micro-decompress", da, db, compressed_bytes),

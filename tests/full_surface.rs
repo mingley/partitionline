@@ -578,18 +578,15 @@ async fn idempotent_batch_behind_a_retried_batch_is_not_failed() {
 }
 
 #[tokio::test]
-async fn idempotent_batch_behind_a_failed_batch_fails_at_once() {
+async fn idempotent_batch_behind_a_failed_batch_is_sent_again() {
     let started = std::time::Instant::now();
     let (mock, first, second) = pipelined_pair(error::INVALID_TOPIC_EXCEPTION, true).await;
     assert_eq!(
         first.unwrap_err().broker_code(),
         Some(error::INVALID_TOPIC_EXCEPTION)
     );
-    assert_eq!(
-        second.unwrap_err().broker_code(),
-        Some(error::OUT_OF_ORDER_SEQUENCE_NUMBER)
-    );
-    assert_eq!(mock.log_len("t", 0), 0);
+    assert_eq!(second.unwrap(), 0);
+    assert_eq!(mock.log_len("t", 0), 1);
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
@@ -2104,6 +2101,60 @@ async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() 
         .unwrap();
     assert_eq!(mock.log_len("t", 0), RECORDS);
     producer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn idempotent_sequences_wrap_past_the_largest_one() {
+    let mock = common::Mock::start().await;
+    mock.set_first_sequence(i32::MAX - 2);
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::from_millis(20);
+    pcfg.enable_idempotence = true;
+    pcfg.retry_backoff = Duration::from_millis(5);
+    let producer = Producer::new(pcfg).await.unwrap();
+    producer.__test_set_next_sequence("t", 0, i64::from(i32::MAX - 2));
+    let record = || ProduceRecord::to("t").partition(0).value(&b"value"[..]);
+    // One batch before the largest sequence, one across it and one after it.
+    // The second batch holds i32::MAX and then 0.
+    for (round, base) in [i32::MAX - 2, i32::MAX, 1, 3].into_iter().enumerate() {
+        // The answer to the batch across the end is lost, so it is sent twice.
+        if round == 1 {
+            mock.set_produce_drop_response_times(1);
+        }
+        producer.send_all([record(), record()]).await.unwrap();
+        assert_eq!(mock.last_produce_base_sequence(), Some(base));
+        assert_eq!(mock.log_len("t", 0), 2 * (round + 1));
+    }
+    producer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn idempotent_sends_work_again_after_an_outage_past_the_delivery_timeout() {
+    for connections in [1, 4] {
+        let mock = common::Mock::start().await;
+        let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+        pcfg.linger = Duration::from_millis(1);
+        pcfg.enable_idempotence = true;
+        pcfg.connections = connections;
+        pcfg.retry_backoff = Duration::from_millis(5);
+        pcfg.retry_backoff_max = Duration::from_millis(5);
+        pcfg.delivery_timeout = Duration::from_secs(3);
+        let producer = Producer::new(pcfg).await.unwrap();
+        let record = || ProduceRecord::to("t").partition(0).value(&b"value"[..]);
+        producer.send(record()).await.unwrap();
+        mock.set_produce_error(error::NOT_ENOUGH_REPLICAS);
+        assert!(producer.send(record()).await.is_err());
+        mock.set_produce_error(0);
+        // The broker never saw the failed record, so it expects its sequence.
+        let sent = [
+            producer.send(record()).await,
+            producer.send(record()).await,
+            producer.send(record()).await,
+        ];
+        assert!(sent.iter().all(Result::is_ok), "{sent:?}");
+        assert_eq!(mock.log_len("t", 0), 4);
+        producer.close().await.unwrap();
+    }
 }
 
 #[tokio::test]

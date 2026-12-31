@@ -56,7 +56,7 @@ impl SequencedBatch {
     }
 
     /// Sorts the batches of one partition.
-    fn order(&self) -> Option<(u64, Option<i32>)> {
+    fn order(&self) -> Option<(u64, Option<i64>)> {
         self.records
             .first()
             .map(|first| (first.epoch_gen, first.batch_base_seq))
@@ -122,6 +122,29 @@ impl PendingQueue {
         if !records.is_empty() {
             self.sequenced.push(SequencedBatch { records });
         }
+    }
+
+    /// The whole sequenced batches of one partition, oldest first.
+    pub(super) fn whole_batches(
+        &mut self,
+        topic: &Arc<str>,
+        partition: i32,
+    ) -> Vec<&mut [Pending]> {
+        let mut batches: Vec<_> = self
+            .sequenced
+            .iter_mut()
+            .filter(|batch| batch.complete())
+            .filter(|batch| {
+                batch.records.first().is_some_and(|first| {
+                    first.rec.partition == Some(partition) && first.rec.topic == *topic
+                })
+            })
+            .collect();
+        batches.sort_by_key(|batch| batch.order());
+        batches
+            .into_iter()
+            .map(|batch| batch.records.as_mut_slice())
+            .collect()
     }
 
     /// Take the oldest whole batch of each partition that passes `sendable`.

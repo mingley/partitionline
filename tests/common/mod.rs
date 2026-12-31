@@ -426,6 +426,7 @@ struct State {
     topic_id_overrides: HashMap<String, [u8; 16]>,
     metadata_calls: u32,
     metadata_unknown_topics_left: u32,
+    first_sequence: i32,
     last_metadata_allow_auto: Option<bool>,
     last_metadata_version: Option<i16>,
     last_api_versions_version: Option<i16>,
@@ -977,6 +978,7 @@ fn new_state(
         topic_id_overrides: HashMap::new(),
         metadata_calls: 0,
         metadata_unknown_topics_left: 0,
+        first_sequence: 0,
         last_metadata_allow_auto: None,
         last_metadata_version: None,
         last_api_versions_version: None,
@@ -2592,6 +2594,11 @@ impl Mock {
         let mut st = self.state.lock();
         st.produce_delay = Some(delay);
         st.produce_delay_left = Some(n);
+    }
+
+    /// Expect a producer that this broker has not seen to start at `sequence`.
+    pub fn set_first_sequence(&self, sequence: i32) {
+        self.state.lock().first_sequence = sequence;
     }
 
     /// Report every topic as unknown in the next `n` Metadata responses, as a
@@ -7643,7 +7650,8 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                                 if pid >= 0 && seq >= 0 {
                                     let skey = (pid, epoch, topic.topic.clone(), p.index);
                                     let bkey = (pid, epoch, topic.topic.clone(), p.index, seq);
-                                    let expected = *st.expected_seq.get(&skey).unwrap_or(&0);
+                                    let expected =
+                                        *st.expected_seq.get(&skey).unwrap_or(&st.first_sequence);
                                     if let Some(&(prev_offset, prev_count)) =
                                         st.appended_batches.get(&bkey)
                                     {
@@ -7656,7 +7664,9 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                                     } else if seq != expected {
                                         error_code = 45;
                                     } else {
-                                        st.expected_seq.insert(skey, expected + nrec);
+                                        // 0 follows i32::MAX.
+                                        let next = expected.wrapping_add(nrec) & i32::MAX;
+                                        st.expected_seq.insert(skey, next);
                                     }
                                 }
                                 let start = *st.next_offset.get(&key).unwrap_or(&0);

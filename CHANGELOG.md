@@ -26,7 +26,7 @@ read their sections below too.
 - **Producer speed.** Queued records are copied and allocated far less, and LZ4
   frames are written in place. With 100-byte records, one connection and Apache
   Kafka 4.4.0 on a 4-core Linux machine, the producer went from 1,060,000 to
-  2,530,000 records per second, and from 785,000 to 1,910,000 with LZ4.
+  2,530,000 records per second, and from 860,000 to 1,820,000 with LZ4.
   Single-record latency did not change.
 - **Producer throughput.** The producer no longer visits every queued record
   for each batch. With a full 32 MiB buffer against the experimental broker, 3
@@ -63,6 +63,12 @@ read their sections below too.
   not know the topic yet. Later records then failed with
   `OUT_OF_ORDER_SEQUENCE_NUMBER`.
 - Retried records no longer fail with `QueueFull` when many are waiting.
+- An idempotent producer works again after an outage longer than
+  `delivery_timeout`. Before, every later record for a partition with a timed-out
+  batch failed. A metadata timeout from the outage could also fail every later
+  send.
+- Idempotent sequence numbers wrap after 2,147,483,647 records to one partition
+  instead of stopping there.
 Producer:
 
 - A broker rejection for one partition no longer fails the other requests in

@@ -870,8 +870,10 @@ struct Pending {
     rec: ProduceRecord,
     size: RecordSize,
     tx: Option<oneshot::Sender<Result<RecordMetadata>>>,
-    seq: Option<i32>,
-    batch_base_seq: Option<i32>,
+    /// Counts every record of the partition under one epoch and never wraps, so
+    /// sequences can be compared. [`wire_sequence`] is what the broker sees.
+    seq: Option<i64>,
+    batch_base_seq: Option<i64>,
     batch_len: usize,
     /// [`Shared::epoch_gen`] observed when the sequence was assigned. A
     /// mismatch means a producer-epoch bump (or identity renewal) happened
@@ -1255,7 +1257,12 @@ struct CoordinatorConnection {
 /// How often a connection checks batches that wait for another one's.
 const HELD_BATCH_POLL: Duration = Duration::from_millis(5);
 
-type SequenceMap = HashMap<Arc<str>, HashMap<i32, i32>>;
+type SequenceMap = HashMap<Arc<str>, HashMap<i32, i64>>;
+
+/// A sequence as brokers count it: 0 follows [`i32::MAX`].
+fn wire_sequence(sequence: i64) -> i32 {
+    i32::try_from(sequence & i64::from(i32::MAX)).unwrap_or(0)
+}
 
 const TXN_ERROR_KIND_MASK: u64 = 7;
 const TXN_ERROR_NONE: u64 = 0;
@@ -1304,6 +1311,9 @@ struct Shared {
     epoch_gen: AtomicU64,
     /// How far each partition's sequences have settled under `epoch_gen`.
     settled: parking_lot::Mutex<SettledSequences>,
+    /// How often each partition alone restarted its sequences. Each restart
+    /// adds one to the producer epoch and to `epoch_gen` for that partition.
+    restarts: parking_lot::Mutex<SequenceMap>,
     /// After an abortable transactional produce failure, abort re-inits with
     /// the last producer id and epoch (KIP-360). Set only when
     /// [`client_epoch_bump_capable`] holds; transaction V2 (`EndTxn` v5+)
@@ -1606,6 +1616,37 @@ impl Shared {
         let _ = self.epoch_gen.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// The current [`Pending::epoch_gen`] of a partition.
+    fn generation(&self, topic: &str, partition: i32) -> u64 {
+        let restarts = sequence_at(&self.restarts.lock(), topic, partition);
+        self.epoch_gen
+            .load(Ordering::SeqCst)
+            .saturating_add(restarts.unsigned_abs())
+    }
+
+    /// Start a partition's sequences at zero under a new epoch.
+    ///
+    /// Brokers track the epoch of an idempotent producer per partition, so the
+    /// others keep theirs. A retry there can still be recognized as a duplicate.
+    /// False when no epoch is left.
+    fn restart_partition(&self, topic: &Arc<str>, partition: i32) -> bool {
+        let mut restarts = self.restarts.lock();
+        let next = sequence_at(&restarts, topic, partition) + 1;
+        let epoch = i64::from(self.producer_epoch.load(Ordering::SeqCst));
+        if epoch < 0 || epoch + next > i64::from(i16::MAX) {
+            return false;
+        }
+        let mut seqs = self.seqs.lock();
+        if let Some(parts) = seqs.get_mut(topic) {
+            let _ = parts.remove(&partition);
+        }
+        let _ = restarts
+            .entry(Arc::clone(topic))
+            .or_default()
+            .insert(partition, next);
+        true
+    }
+
     /// Whether the broker rejected this batch only because of another batch.
     ///
     /// A pipelined batch arrives before its predecessor is retried, so the
@@ -1626,7 +1667,7 @@ impl Shared {
         let Some((first, base)) = pendings.first().and_then(|p| p.seq.map(|seq| (p, seq))) else {
             return false;
         };
-        if first.epoch_gen != self.epoch_gen.load(Ordering::SeqCst) {
+        if first.epoch_gen != self.generation(topic, partition) {
             return self.cfg.transactional_id.is_none();
         }
         code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
@@ -1645,7 +1686,7 @@ impl Shared {
         };
         let topic = first.rec.topic.as_ref();
         // A superseded epoch means the batch takes new sequences first.
-        first.epoch_gen != self.epoch_gen.load(Ordering::SeqCst)
+        first.epoch_gen != self.generation(topic, partition)
             || base <= sent.next(first.epoch_gen, topic, partition)
             || base <= self.settled.lock().next(first.epoch_gen, topic, partition)
     }
@@ -2524,6 +2565,7 @@ impl Producer {
             producer_epoch: AtomicI16::new(producer_epoch),
             epoch_gen: AtomicU64::new(0),
             settled: parking_lot::Mutex::default(),
+            restarts: parking_lot::Mutex::default(),
             epoch_bump_required: AtomicBool::new(false),
             txn_error_state: AtomicU64::new(0),
             txn_error: parking_lot::Mutex::new(None),
@@ -2674,7 +2716,7 @@ impl Producer {
             if self.inner.shared.closed.load(Ordering::SeqCst) {
                 return Err(Error::Closed);
             }
-            if let Some(e) = peek_meta_err(&self.inner.shared) {
+            if let Some(e) = report_meta_err(&self.inner.shared) {
                 return Err(e);
             }
             let fresh = self
@@ -3240,7 +3282,7 @@ impl Producer {
             if shared.closed.load(Ordering::SeqCst) {
                 return Err(Error::Closed);
             }
-            if let Some(err) = peek_meta_err(shared) {
+            if let Some(err) = report_meta_err(shared) {
                 return Err(err);
             }
             let now = Instant::now();
@@ -3591,6 +3633,20 @@ impl Producer {
             .shared
             .producer_epoch
             .store(epoch, Ordering::SeqCst);
+    }
+
+    /// Test hook: continue a partition's sequences at `next`.
+    #[doc(hidden)]
+    pub fn __test_set_next_sequence(&self, topic: &str, partition: i32, next: i64) {
+        let shared = &self.inner.shared;
+        let topic: Arc<str> = Arc::from(topic);
+        let epoch_gen = shared.generation(&topic, partition);
+        shared
+            .settled
+            .lock()
+            .settle(epoch_gen, &topic, partition, next - 1);
+        let mut seqs = shared.seqs.lock();
+        let _ = seqs.entry(topic).or_default().insert(partition, next);
     }
 
     /// Test hook: sleeping reconnect timers.
@@ -6691,6 +6747,7 @@ fn test_shared(cfg: ProducerConfig, meta: BrokerConn) -> Arc<Shared> {
         producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
         epoch_gen: AtomicU64::new(0),
         settled: parking_lot::Mutex::default(),
+        restarts: parking_lot::Mutex::default(),
         epoch_bump_required: AtomicBool::new(false),
         txn_error_state: AtomicU64::new(0),
         txn_error: parking_lot::Mutex::new(None),
@@ -6873,7 +6930,11 @@ fn retry_loop(
                 match refresh_queued_topics(&shared, &topics, meta_timeout).await {
                     None | Some(Ok(())) => true,
                     Some(Err(error)) => {
-                        publish_meta_err(&shared, Some(clone_err(&error)));
+                        // The retried records wait for a passing error. New
+                        // sends must not fail because of it.
+                        if !leader_may_appear(&error) {
+                            publish_meta_err(&shared, Some(clone_err(&error)));
+                        }
                         false
                     }
                 }
@@ -7704,12 +7765,37 @@ impl Worker {
         !groups.is_empty()
     }
 
+    /// Give new sequences to `rejected` and to the batches behind it here, so
+    /// that newer records cannot get in between.
+    fn renumber_waiting(&mut self, topic: &Arc<str>, partition: i32, rejected: &mut [Pending]) {
+        let epoch_gen = self.shared.generation(topic, partition);
+        let mut seqs = self.shared.seqs.lock();
+        let mut renumber = |batch: &mut [Pending]| {
+            refresh_sequence_epoch(batch, epoch_gen);
+            stamp_sequences(batch, sequence_of(&mut seqs, topic, partition, batch.len()));
+        };
+        renumber(rejected);
+        for sent in &mut self.in_flight {
+            for (name, part, batch) in sent.groups.as_mut_slice() {
+                if *part == partition && name == topic {
+                    renumber(batch);
+                }
+            }
+        }
+        self.pending
+            .whole_batches(topic, partition)
+            .into_iter()
+            .for_each(renumber);
+    }
+
     /// Forget what was sent for the partitions of `lost`, so that later batches
     /// wait until these are settled or sent again.
     fn forget_sent(&mut self, lost: &[Pending]) {
         for record in lost {
             if record.batch_base_seq.is_some() && record.batch_base_seq == record.seq {
-                self.sent.forget(&record.rec);
+                if let Some(partition) = record.rec.partition {
+                    self.sent.forget(&record.rec.topic, partition);
+                }
             }
         }
     }
@@ -8392,7 +8478,7 @@ impl Worker {
         let producer_id = self.shared.producer_id.load(Ordering::SeqCst);
         let producer_epoch = self.shared.producer_epoch.load(Ordering::SeqCst);
         let epoch_gen = self.shared.epoch_gen.load(Ordering::SeqCst);
-        assign_sequences(&mut groups, producer_id, &self.shared.seqs, epoch_gen);
+        assign_sequences(&mut groups, &self.shared);
         if self.shared.sticky.is_none() && !self.hold_early_batches(&mut groups) {
             return Ok(());
         }
@@ -8482,6 +8568,7 @@ impl Worker {
             now,
             producer_id,
             producer_epoch,
+            epoch_gen,
             transactional_id,
             &mut self.compress_scratch,
             &mut self.group_scratch,
@@ -8800,6 +8887,22 @@ impl Worker {
                             &pendings,
                         ) {
                             let mut pendings = pendings;
+                            for p in &mut pendings {
+                                p.skip_meta_refresh = true;
+                            }
+                            self.requeue_pendings(pendings).await;
+                        } else if r.error_code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
+                            && self.shared.cfg.transactional_id.is_none()
+                            && pendings
+                                .first()
+                                .and_then(|p| p.seq)
+                                .is_some_and(|seq| seq > 0)
+                            && self.shared.restart_partition(&topic, part)
+                        {
+                            // An earlier batch failed for good and left a gap.
+                            // Everything behind it was rejected as well.
+                            let mut pendings = pendings;
+                            self.renumber_waiting(&topic, part, &mut pendings);
                             for p in &mut pendings {
                                 p.skip_meta_refresh = true;
                             }
@@ -9722,49 +9825,43 @@ where
     (kept, taken)
 }
 
-/// The next sequence per partition that has no unsettled batch before it.
-///
-/// Entries belong to one [`Shared::epoch_gen`]. A newer one starts over.
-#[derive(Default)]
-struct SettledSequences {
-    epoch_gen: u64,
-    next: SequenceMap,
+fn sequence_at(map: &SequenceMap, topic: &str, partition: i32) -> i64 {
+    let parts = map.get(topic);
+    parts
+        .and_then(|parts| parts.get(&partition))
+        .copied()
+        .unwrap_or(0)
 }
 
+/// The next sequence per partition that has no unsettled batch before it, with
+/// the [`Pending::epoch_gen`] it belongs to. A newer one starts over.
+#[derive(Default)]
+struct SettledSequences(HashMap<Arc<str>, HashMap<i32, (u64, i64)>>);
+
 impl SettledSequences {
-    fn next(&self, epoch_gen: u64, topic: &str, partition: i32) -> i32 {
-        if self.epoch_gen != epoch_gen {
-            return 0;
-        }
-        self.next
+    fn next(&self, epoch_gen: u64, topic: &str, partition: i32) -> i64 {
+        self.0
             .get(topic)
             .and_then(|parts| parts.get(&partition))
-            .copied()
-            .unwrap_or(0)
+            .filter(|(current, _)| *current == epoch_gen)
+            .map_or(0, |(_, next)| *next)
     }
 
-    fn forget(&mut self, record: &ProduceRecord) {
-        if let Some(partition) = record.partition {
-            if let Some(parts) = self.next.get_mut(record.topic.as_ref()) {
-                let _ = parts.remove(&partition);
-            }
+    fn forget(&mut self, topic: &str, partition: i32) {
+        if let Some(parts) = self.0.get_mut(topic) {
+            let _ = parts.remove(&partition);
         }
     }
 
-    fn settle(&mut self, epoch_gen: u64, topic: &Arc<str>, partition: i32, sequence: i32) {
-        if epoch_gen < self.epoch_gen {
-            return;
+    fn settle(&mut self, epoch_gen: u64, topic: &Arc<str>, partition: i32, sequence: i64) {
+        if !self.0.contains_key(topic) {
+            let _ = self.0.insert(Arc::clone(topic), HashMap::new());
         }
-        if epoch_gen > self.epoch_gen {
-            self.epoch_gen = epoch_gen;
-            self.next.clear();
-        }
-        if !self.next.contains_key(topic.as_ref()) {
-            let _ = self.next.insert(Arc::clone(topic), HashMap::new());
-        }
-        if let Some(parts) = self.next.get_mut(topic.as_ref()) {
-            let next = parts.entry(partition).or_insert(0);
-            *next = (*next).max(sequence.saturating_add(1));
+        if let Some(parts) = self.0.get_mut(topic) {
+            let next = (epoch_gen, sequence.saturating_add(1));
+            let current = parts.entry(partition).or_insert(next);
+            // A newer epoch_gen wins whatever its sequence is.
+            *current = (*current).max(next);
         }
     }
 }
@@ -9804,13 +9901,13 @@ fn sequences_already_assigned(pendings: &[Pending]) -> bool {
     true
 }
 
-fn stamp_sequences(pendings: &mut [Pending], base: i32) {
+fn stamp_sequences(pendings: &mut [Pending], base: i64) {
     let count = pendings.len();
     let mut index = 0usize;
     while index < pendings.len() {
         if let Some(pending) = pendings.get_mut(index) {
             if pending.seq.is_none() {
-                pending.seq = Some(base.saturating_add(i32::try_from(index).unwrap_or(0)));
+                pending.seq = Some(base.saturating_add(i64::try_from(index).unwrap_or(0)));
                 pending.batch_base_seq = Some(base);
                 pending.batch_len = count;
             }
@@ -9819,65 +9916,28 @@ fn stamp_sequences(pendings: &mut [Pending], base: i32) {
     }
 }
 
-fn assign_sequences(
-    groups: &mut [(Arc<str>, i32, Vec<Pending>)],
-    producer_id: i64,
-    seqs: &parking_lot::Mutex<SequenceMap>,
-    epoch_gen: u64,
-) {
-    if producer_id <= RecordBatch::NO_PRODUCER_ID {
+fn assign_sequences(groups: &mut [(Arc<str>, i32, Vec<Pending>)], shared: &Shared) {
+    if shared.producer_id.load(Ordering::SeqCst) <= RecordBatch::NO_PRODUCER_ID {
         return;
     }
-    let one_topic = groups
-        .first()
-        .is_some_and(|(topic, _, _)| groups.iter().all(|(name, _, _)| Arc::ptr_eq(name, topic)));
-    if one_topic {
-        let Some(topic) = groups.first().map(|(topic, _, _)| Arc::clone(topic)) else {
-            return;
-        };
-        {
-            let mut map = seqs.lock();
-            if !map.contains_key(topic.as_ref()) {
-                let _ = map.insert(Arc::clone(&topic), HashMap::new());
-            }
-        }
-        for (_, partition, pendings) in groups.iter_mut() {
-            refresh_sequence_epoch(pendings, epoch_gen);
-            if sequences_already_assigned(pendings) {
-                continue;
-            }
-            let base = {
-                let mut map = seqs.lock();
-                let Some(parts) = map.get_mut(topic.as_ref()) else {
-                    return;
-                };
-                sequence_in(parts, *partition, pendings.len())
-            };
-            stamp_sequences(pendings, base);
-        }
-        return;
-    }
-    for (topic, partition, pendings) in groups.iter_mut() {
-        refresh_sequence_epoch(pendings, epoch_gen);
+    for (topic, partition, pendings) in groups {
+        refresh_sequence_epoch(pendings, shared.generation(topic, *partition));
         if sequences_already_assigned(pendings) {
             continue;
         }
-        let base = {
-            let mut map = seqs.lock();
-            sequence_of(&mut map, topic, *partition, pendings.len())
-        };
+        let base = sequence_of(&mut shared.seqs.lock(), topic, *partition, pendings.len());
         stamp_sequences(pendings, base);
     }
 }
 
-fn rewind_sequence(parts: &mut HashMap<i32, i32>, partition: i32, pendings: &[Pending]) {
+fn rewind_sequence(parts: &mut HashMap<i32, i64>, partition: i32, pendings: &[Pending]) {
     let Some(first) = pendings.first() else {
         return;
     };
     let Some(base) = first.seq else {
         return;
     };
-    let count = i32::try_from(pendings.len()).unwrap_or(0);
+    let count = i64::try_from(pendings.len()).unwrap_or(0);
     if let Some(curr) = parts.get_mut(&partition) {
         if *curr == base.saturating_add(count) {
             *curr = base;
@@ -10256,6 +10316,7 @@ fn encode_produce_body(
             now,
             producer_id,
             producer_epoch,
+            0,
             transactional_id,
             scratch,
             groups_scratch,
@@ -10277,6 +10338,7 @@ async fn encode_produce_body_async(
     now: i64,
     producer_id: i64,
     producer_epoch: i16,
+    epoch_gen: u64,
     transactional_id: Option<&str>,
     scratch: &mut CompressScratch,
     groups_scratch: &mut ProduceGroupScratch,
@@ -10311,6 +10373,7 @@ async fn encode_produce_body_async(
         now,
         producer_id,
         producer_epoch,
+        epoch_gen,
         transactional,
         scratch,
         groups_scratch,
@@ -10338,6 +10401,7 @@ async fn write_indexed_produce_topics(
     now: i64,
     producer_id: i64,
     producer_epoch: i16,
+    epoch_gen: u64,
     transactional: bool,
     scratch: &mut CompressScratch,
     groups_scratch: &ProduceGroupScratch,
@@ -10380,13 +10444,21 @@ async fn write_indexed_produce_topics(
                 continue;
             };
             buf.put_i32(*partition);
-            let base_sequence = pendings.first().and_then(|p| p.seq).unwrap_or(
-                if producer_id <= RecordBatch::NO_PRODUCER_ID {
+            // A partition that restarted alone is that many epochs ahead.
+            let restarts = pendings
+                .first()
+                .map_or(0, |first| first.epoch_gen.saturating_sub(epoch_gen));
+            let producer_epoch =
+                producer_epoch.saturating_add(i16::try_from(restarts).unwrap_or(i16::MAX));
+            let base_sequence = pendings
+                .first()
+                .and_then(|p| p.seq)
+                .map(wire_sequence)
+                .unwrap_or(if producer_id <= RecordBatch::NO_PRODUCER_ID {
                     RecordBatch::NO_SEQUENCE
                 } else {
                     0
-                },
-            );
+                });
             if flexible {
                 let mark = buf.len();
                 if let Err(error) = encode_flexible_partition_async(
@@ -10591,8 +10663,8 @@ fn measure_pending_batch(
     Ok((header, size))
 }
 
-fn sequence_in(parts: &mut HashMap<i32, i32>, partition: i32, count: usize) -> i32 {
-    let added = i32::try_from(count).unwrap_or(i32::MAX);
+fn sequence_in(parts: &mut HashMap<i32, i64>, partition: i32, count: usize) -> i64 {
+    let added = i64::try_from(count).unwrap_or(i64::MAX);
     if let Some(slot) = parts.get_mut(&partition) {
         let base = *slot;
         *slot = slot.saturating_add(added);
@@ -10602,11 +10674,11 @@ fn sequence_in(parts: &mut HashMap<i32, i32>, partition: i32, count: usize) -> i
     0
 }
 
-fn sequence_of(map: &mut SequenceMap, topic: &Arc<str>, partition: i32, count: usize) -> i32 {
+fn sequence_of(map: &mut SequenceMap, topic: &Arc<str>, partition: i32, count: usize) -> i64 {
     if let Some(parts) = map.get_mut(topic.as_ref()) {
         return sequence_in(parts, partition, count);
     }
-    let added = i32::try_from(count).unwrap_or(i32::MAX);
+    let added = i64::try_from(count).unwrap_or(i64::MAX);
     let mut parts = HashMap::new();
     let _ = parts.insert(partition, added);
     let _ = map.insert(Arc::clone(topic), parts);
@@ -10923,6 +10995,18 @@ fn peek_meta_err(shared: &Shared) -> Option<Error> {
         return None;
     }
     shared.last_meta_err.lock().as_ref().map(clone_err)
+}
+
+/// The metadata error a send must return.
+///
+/// One that may pass is reported once. The next send then looks again instead of
+/// repeating an error from an outage that is over.
+fn report_meta_err(shared: &Shared) -> Option<Error> {
+    let error = peek_meta_err(shared)?;
+    if leader_may_appear(&error) {
+        publish_meta_err(shared, None);
+    }
+    Some(error)
 }
 
 fn now_ms() -> i64 {
@@ -14232,6 +14316,7 @@ mod tests {
                         now,
                         57,
                         3,
+                        0,
                         Some("writer"),
                         &mut scratch,
                         &mut grouped,
@@ -14596,7 +14681,7 @@ mod tests {
 
     #[test]
     fn a_retried_batch_is_sent_whole_and_before_newer_ones() {
-        let record = |partition, base: Option<i32>, len| {
+        let record = |partition, base: Option<i64>, len| {
             let mut pending = queued("t", Some(partition));
             pending.batch_base_seq = base;
             pending.batch_len = len;
@@ -15426,6 +15511,7 @@ mod rediscover_stop_tests {
             producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
             epoch_gen: AtomicU64::new(0),
             settled: parking_lot::Mutex::default(),
+            restarts: parking_lot::Mutex::default(),
             epoch_bump_required: AtomicBool::new(false),
             txn_error_state: AtomicU64::new(0),
             txn_error: parking_lot::Mutex::new(None),

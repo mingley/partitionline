@@ -2212,9 +2212,8 @@ fn snappy_decompress(src: &[u8], max_bytes: usize) -> Result<Vec<u8>> {
     }
 }
 
-/// Input bytes per LZ4 block. Blocks this small use the 8 KiB match table,
-/// which stays in the L1 cache.
-const LZ4_BLOCK: usize = 65_534;
+/// Input bytes per LZ4 block, the largest that the frame header allows.
+const LZ4_BLOCK: usize = 64 * 1024;
 
 /// Start an LZ4 frame of independent blocks of up to 64 KiB, with the content
 /// size and no checksums over the data.
@@ -2225,6 +2224,9 @@ fn lz4_begin_frame(content: usize, out: &mut Vec<u8>) -> Result<()> {
     const VERSION_1_INDEPENDENT_BLOCKS_CONTENT_SIZE: u8 = 0b0110_1000;
     const MAX_64_KIB_BLOCKS: u8 = 4 << 4;
     out.clear();
+    // Half the input, and room to compress the last block.
+    let last_block = lz4_flex::block::get_maximum_output_size(content.min(LZ4_BLOCK));
+    out.reserve((content / 2).saturating_add(last_block));
     out.extend_from_slice(&0x184D_2204_u32.to_le_bytes());
     let descriptor = out.len();
     out.push(VERSION_1_INDEPENDENT_BLOCKS_CONTENT_SIZE);
@@ -2269,7 +2271,7 @@ fn lz4_end_frame(out: &mut Vec<u8>) {
 }
 
 fn lz4_compress_into(src: &[u8], out: &mut Vec<u8>) -> Result<()> {
-    let mut table = CompressTable::small();
+    let mut table = CompressTable::large();
     lz4_begin_frame(src.len(), out)?;
     for block in src.chunks(LZ4_BLOCK) {
         lz4_append_block(block, out, &mut table)?;
@@ -3334,7 +3336,7 @@ async fn compress_packed_payload(
             lz4_compress_into_cooperative(
                 &scratch.section,
                 &mut scratch.packed,
-                scratch.lz4_table.get_or_insert_with(CompressTable::small),
+                scratch.lz4_table.get_or_insert_with(CompressTable::large),
             )
             .await?
         }
