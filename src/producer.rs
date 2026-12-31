@@ -1193,6 +1193,8 @@ struct Shared {
     /// can detect that their assigned sequence belongs to a superseded
     /// epoch and must be re-assigned (KL03-09).
     epoch_gen: AtomicU64,
+    /// How far each partition's sequences have settled under `epoch_gen`.
+    settled: parking_lot::Mutex<SettledSequences>,
     /// After an abortable transactional produce failure, abort re-inits with
     /// the last producer id and epoch (KIP-360). Set only when
     /// [`client_epoch_bump_capable`] holds; transaction V2 (`EndTxn` v5+)
@@ -1494,6 +1496,42 @@ impl Shared {
             .store(epoch.saturating_add(1), Ordering::SeqCst);
         self.seqs.lock().clear();
         let _ = self.epoch_gen.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Whether the broker rejected this batch only because of another batch.
+    ///
+    /// A pipelined batch arrives before its predecessor is retried, so the
+    /// broker sees a sequence gap that the retry will fill. A batch sent before
+    /// an epoch bump takes a new sequence on its next send. Either way the
+    /// rejected records were not appended. A gap with nothing left to fill it is
+    /// a real failure.
+    fn sequence_rejection_is_transient(
+        &self,
+        code: i16,
+        topic: &str,
+        partition: i32,
+        pendings: &[Pending],
+    ) -> bool {
+        if code != error::OUT_OF_ORDER_SEQUENCE_NUMBER && code != error::INVALID_PRODUCER_EPOCH {
+            return false;
+        }
+        let Some((first, base)) = pendings.first().and_then(|p| p.seq.map(|seq| (p, seq))) else {
+            return false;
+        };
+        if first.epoch_gen != self.epoch_gen.load(Ordering::SeqCst) {
+            return self.cfg.transactional_id.is_none();
+        }
+        code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
+            && base > self.settled.lock().next(first.epoch_gen, topic, partition)
+    }
+
+    /// Record that sequences through `last` need no further attempt.
+    fn settle_sequence(&self, last: &Pending) {
+        if let (Some(seq), Some(partition)) = (last.seq, last.rec.partition) {
+            self.settled
+                .lock()
+                .settle(last.epoch_gen, &last.rec.topic, partition, seq);
+        }
     }
 
     /// Fail with the remembered error while fatal or abort-required.
@@ -2410,6 +2448,7 @@ impl Producer {
             producer_id: AtomicI64::new(producer_id),
             producer_epoch: AtomicI16::new(producer_epoch),
             epoch_gen: AtomicU64::new(0),
+            settled: parking_lot::Mutex::default(),
             epoch_bump_required: AtomicBool::new(false),
             txn_error_state: AtomicU64::new(0),
             txn_error: parking_lot::Mutex::new(None),
@@ -6613,6 +6652,7 @@ fn test_shared(cfg: ProducerConfig, meta: BrokerConn) -> Arc<Shared> {
         producer_id: AtomicI64::new(RecordBatch::NO_PRODUCER_ID),
         producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
         epoch_gen: AtomicU64::new(0),
+        settled: parking_lot::Mutex::default(),
         epoch_bump_required: AtomicBool::new(false),
         txn_error_state: AtomicU64::new(0),
         txn_error: parking_lot::Mutex::new(None),
@@ -8562,6 +8602,10 @@ impl Worker {
         Ok(())
     }
 
+    /// Settle the oldest request.
+    ///
+    /// An error means the connection's responses can no longer be trusted. A
+    /// rejected partition is kept for the next flush instead.
     async fn wait_one(&mut self) -> Result<()> {
         let Some(inf) = self.in_flight.pop_front() else {
             return Ok(());
@@ -8762,6 +8806,17 @@ impl Worker {
                                 // per faulted batch.
                             }
                             self.requeue_pendings(pendings).await;
+                        } else if self.shared.sequence_rejection_is_transient(
+                            r.error_code,
+                            topic.as_ref(),
+                            part,
+                            &pendings,
+                        ) {
+                            let mut pendings = pendings;
+                            for p in &mut pendings {
+                                p.skip_meta_refresh = true;
+                            }
+                            self.requeue_pendings(pendings).await;
                         } else if r.error_code == error::UNKNOWN_PRODUCER_ID
                             && self.shared.cfg.transactional_id.is_none()
                             && self.shared.producer_id.load(Ordering::SeqCst) >= 0
@@ -8835,6 +8890,9 @@ impl Worker {
                     Some(r) => {
                         let mut pendings = pendings;
                         let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
+                        if let Some(last) = pendings.last() {
+                            self.shared.settle_sequence(last);
+                        }
                         self.shared.retire_sticky(&pendings, false);
                         self.shared.release_buffer(sum_pending_bytes(&pendings));
                         let tracker = self
@@ -8895,10 +8953,12 @@ impl Worker {
         self.ack_slots = slots;
         self.spare_acks = responses;
         self.stash_group_shell(shell);
-        match first_err {
-            Some(e) => Err(e),
-            None => Ok(()),
+        // The broker rejected these partitions in a valid response. Requests
+        // behind it still get their own answers.
+        if let Some(error) = first_err {
+            self.note_fail(error);
         }
+        Ok(())
     }
 
     fn requeue_sync(&mut self, groups: ProduceGroups) {
@@ -10120,6 +10180,45 @@ fn estimate(p: &Pending) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+/// The next sequence per partition that has no unsettled batch before it.
+///
+/// Entries belong to one [`Shared::epoch_gen`]. A newer one starts over.
+#[derive(Default)]
+struct SettledSequences {
+    epoch_gen: u64,
+    next: SequenceMap,
+}
+
+impl SettledSequences {
+    fn next(&self, epoch_gen: u64, topic: &str, partition: i32) -> i32 {
+        if self.epoch_gen != epoch_gen {
+            return 0;
+        }
+        self.next
+            .get(topic)
+            .and_then(|parts| parts.get(&partition))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn settle(&mut self, epoch_gen: u64, topic: &Arc<str>, partition: i32, sequence: i32) {
+        if epoch_gen < self.epoch_gen {
+            return;
+        }
+        if epoch_gen > self.epoch_gen {
+            self.epoch_gen = epoch_gen;
+            self.next.clear();
+        }
+        if !self.next.contains_key(topic.as_ref()) {
+            let _ = self.next.insert(Arc::clone(topic), HashMap::new());
+        }
+        if let Some(parts) = self.next.get_mut(topic.as_ref()) {
+            let next = parts.entry(partition).or_insert(0);
+            *next = (*next).max(sequence.saturating_add(1));
+        }
+    }
+}
+
 /// Drop sequences assigned under a superseded producer epoch.
 ///
 /// A retained batch whose sequence was assigned under a superseded epoch (shared
@@ -11161,6 +11260,7 @@ fn fail_one_pending(shared: &Shared, pending: Pending, err: &Error, one_topic: b
     if !one_topic {
         shared.note_errors(&pending.rec.topic, 1);
     }
+    shared.settle_sequence(&pending);
     shared.interceptors.on_error(err);
     if let Some(tx) = pending.tx {
         drop(tx.send(Err(clone_err(err))));
@@ -15980,6 +16080,7 @@ mod rediscover_stop_tests {
             producer_id: AtomicI64::new(RecordBatch::NO_PRODUCER_ID),
             producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
             epoch_gen: AtomicU64::new(0),
+            settled: parking_lot::Mutex::default(),
             epoch_bump_required: AtomicBool::new(false),
             txn_error_state: AtomicU64::new(0),
             txn_error: parking_lot::Mutex::new(None),

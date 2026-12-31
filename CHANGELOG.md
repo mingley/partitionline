@@ -17,6 +17,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- A broker rejection for one partition no longer fails the other produce
+  requests in flight on that connection. Those records could be reported as
+  failed although the broker had stored them.
+- With idempotence on, a batch rejected with `OUT_OF_ORDER_SEQUENCE_NUMBER`
+  because an earlier batch is still being retried is now retried too. It also
+  retries when the producer epoch was bumped after the batch was sent.
 - A producer record whose broker disconnected while its reply was due is
   retried even when the connection's background watcher sees the disconnect
   first. It could fail with `Error::Closed` instead.

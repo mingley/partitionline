@@ -516,6 +516,81 @@ async fn idempotent_unknown_producer_id_retained_batch_resequenced() {
     producer.close().await.unwrap();
 }
 
+/// Send two one-record batches so the second is on the wire before the broker
+/// answers the first with `code`.
+async fn pipelined_pair(
+    code: i16,
+    idempotent: bool,
+) -> (
+    common::Mock,
+    partitionline::Result<i64>,
+    partitionline::Result<i64>,
+) {
+    let mock = common::Mock::start().await;
+    mock.set_produce_delay(Duration::from_millis(100));
+    mock.set_produce_error_times(code, 1);
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::ZERO;
+    pcfg.enable_idempotence = idempotent;
+    pcfg.connections = 1;
+    pcfg.max_in_flight = 5;
+    pcfg.retry_backoff = Duration::from_millis(20);
+    pcfg.retry_backoff_max = Duration::from_millis(20);
+    pcfg.delivery_timeout = Duration::from_secs(10);
+    let producer = Producer::new(pcfg).await.unwrap();
+    let send = |value: &'static [u8]| {
+        let producer = producer.clone();
+        tokio::spawn(async move {
+            let record = ProduceRecord::to("t").partition(0).value(value);
+            producer.send(record).await.map(|sent| sent.offset)
+        })
+    };
+    let first = send(b"first");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let second = send(b"second");
+    let results = (first.await.unwrap(), second.await.unwrap());
+    producer.close().await.unwrap_or(());
+    (mock, results.0, results.1)
+}
+
+#[tokio::test]
+async fn a_rejected_batch_does_not_fail_the_batch_behind_it() {
+    let (mock, first, second) = pipelined_pair(error::INVALID_TOPIC_EXCEPTION, false).await;
+    assert_eq!(
+        first.unwrap_err().broker_code(),
+        Some(error::INVALID_TOPIC_EXCEPTION)
+    );
+    assert_eq!(second.unwrap(), 0);
+    assert_eq!(mock.log_len("t", 0), 1);
+}
+
+#[tokio::test]
+async fn idempotent_batch_behind_a_retried_batch_is_not_failed() {
+    for code in [error::NOT_ENOUGH_REPLICAS, error::UNKNOWN_PRODUCER_ID] {
+        let (mock, first, second) = pipelined_pair(code, true).await;
+        let mut offsets = [first.unwrap(), second.unwrap()];
+        offsets.sort_unstable();
+        assert_eq!(offsets, [0, 1], "after broker error {code}");
+        assert_eq!(mock.log_len("t", 0), 2, "after broker error {code}");
+    }
+}
+
+#[tokio::test]
+async fn idempotent_batch_behind_a_failed_batch_fails_at_once() {
+    let started = std::time::Instant::now();
+    let (mock, first, second) = pipelined_pair(error::INVALID_TOPIC_EXCEPTION, true).await;
+    assert_eq!(
+        first.unwrap_err().broker_code(),
+        Some(error::INVALID_TOPIC_EXCEPTION)
+    );
+    assert_eq!(
+        second.unwrap_err().broker_code(),
+        Some(error::OUT_OF_ORDER_SEQUENCE_NUMBER)
+    );
+    assert_eq!(mock.log_len("t", 0), 0);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
 #[tokio::test]
 async fn idempotent_unknown_producer_id_other_partition_progresses() {
     let mock = common::Mock::start_two_node().await;
