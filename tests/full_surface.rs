@@ -546,7 +546,9 @@ async fn pipelined_pair(
         })
     };
     let first = send(b"first");
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    while mock.produce_request_nodes().is_empty() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     let second = send(b"second");
     let results = (first.await.unwrap(), second.await.unwrap());
     producer.close().await.unwrap_or(());
