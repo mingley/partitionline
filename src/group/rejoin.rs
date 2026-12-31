@@ -20,29 +20,29 @@ use super::offset_topics::refill_offset_fetch_topics;
 use super::topics::{clone_names, extend_unique_topics, remember_existing_topics};
 use super::{ConsumerGroup, MAX_COORDINATOR_STARTUP_ATTEMPTS};
 use crate::config::{AutoOffsetReset, IsolationLevel};
-use crate::consumer::{duration_millis_i32, LeaderDialFlight, OffsetAndMetadata, TopicPartition};
+use crate::consumer::{duration_millis_i32, LeaderDialFlight, TopicPartition};
 use crate::error;
 use crate::error::{Error, Result};
 use crate::group::offsets;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api_keys::{JOIN_GROUP, SYNC_GROUP};
 use crate::protocol::group::{
     decode_assignment, decode_join_group_response, decode_offset_fetch_response,
     decode_sync_group_response, encode_join_group_protocols_request, encode_sync_group_request,
-    encode_tp_assignment, ConsumerProtocol, ConsumerProtocolSubscription, JoinGroupProtocol,
-    JoinGroupProtocolsRequest, JoinGroupRequest, JoinGroupResponse, SyncGroupRequest,
-    COORDINATOR_GROUP,
+    encode_tp_assignment, ConsumerProtocol, ConsumerProtocolSubscription, FetchedOffset,
+    FetchedOffsetTopic, JoinGroupProtocol, JoinGroupProtocolsRequest, JoinGroupRequest,
+    JoinGroupResponse, OffsetFetchTopic, SyncGroupRequest, COORDINATOR_GROUP,
 };
 use bytes::BytesMut;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 impl ConsumerGroup {
     #[cfg_attr(feature = "tracing", tracing::instrument(skip(self), fields(protocol = %self.protocol)))]
     pub(super) async fn rejoin(&mut self) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.rejoin_within(deadline).await
     }
 
@@ -98,10 +98,7 @@ impl ConsumerGroup {
             let mut metadata_prefetch: Option<Result<()>> = None;
             let mut startup_attempt = 0;
             let (error, generation, protocol, leader, assigned_id, skip_assignment, members, ..) = loop {
-                let timeout = deadline.saturating_duration_since(Instant::now());
-                if timeout.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let timeout = time_left(deadline)?;
                 let consumer = &self.consumer;
                 let prefetch = metadata_prefetch.is_none()
                     && !crate::consumer::topics_metadata_fresh(
@@ -246,10 +243,7 @@ impl ConsumerGroup {
                 owned_claims.push((m.member_id.clone(), sub.owned_partitions, sub.generation_id));
             }
             let owned_prev = resolve_sticky_owned_partitions(&owned_claims);
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             // A rejoin of topics already in the metadata image does not ask again.
             // Any missing or stale name refreshes the whole set: a subset response
             // would replace the image `partition_ids` reads.
@@ -313,10 +307,7 @@ impl ConsumerGroup {
                     );
                 }
             }
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             let bootstrap_keys = self.consumer.copy_api_keys();
             let address_keys = self.consumer.copy_learned_broker_keys();
             let mut flight = if leaders.is_empty() {
@@ -436,6 +427,14 @@ impl ConsumerGroup {
         flight.finish(&mut self.consumer, deadline).await;
     }
 
+    /// Take over `wanted`, starting each new partition at its committed offset.
+    ///
+    /// Returns the partitions that were given up. With auto-commit on, their
+    /// delivered positions are committed first, so the next owner does not
+    /// replay them (KL03-14). A failed commit fails the rebalance.
+    ///
+    /// `pre_flight` holds leader dials already in progress. `overlap_metadata`
+    /// refreshes metadata at the same time as the offset fetch.
     pub(super) fn assign_committed<'a>(
         &'a mut self,
         wanted: &'a [(String, i32)],
@@ -445,432 +444,52 @@ impl ConsumerGroup {
     ) -> impl std::future::Future<Output = Result<Vec<(String, i32)>>> + Send + 'a {
         Box::pin(async move {
             let identities = clone_topic_ids(self.consumer.topic_name_ids());
-            let all_current = self.consumer.assigned_offsets().to_vec();
+            let assigned = self.consumer.assigned_offsets().to_vec();
+            // Partitions whose topic was not recreated keep their position.
             let mut current: HashMap<String, HashMap<i32, i64>> = HashMap::new();
-            for (topic, partition, offset) in &all_current {
-                if self.consumer.assigned_topic_id(topic.as_ref(), *partition)
-                    == identities
-                        .get(topic.as_ref())
-                        .copied()
-                        .filter(|id| *id != [0; 16])
-                {
-                    remember_i64(&mut current, topic.as_ref(), *partition, *offset);
+            for (topic, partition, offset) in &assigned {
+                let known_id = identities
+                    .get(topic.as_ref())
+                    .copied()
+                    .filter(|id| *id != [0; 16]);
+                if self.consumer.assigned_topic_id(topic, *partition) == known_id {
+                    remember_i64(&mut current, topic, *partition, *offset);
                 }
             }
-            let mut prev: HashMap<String, HashSet<i32>> = HashMap::new();
-            remember_current_partitions(&mut prev, &all_current);
             let mut next: HashMap<String, HashSet<i32>> = HashMap::new();
             remember_wanted_partitions(&mut next, wanted);
-            let mut revoked = Vec::new();
-            for (topic, parts) in &prev {
-                for partition in parts {
-                    let still_wanted = next.get(topic).is_some_and(|kept| kept.contains(partition));
-                    let same_identity = nested_i64(&current, topic, *partition).is_some();
-                    if !still_wanted || !same_identity {
-                        revoked.push((topic.clone(), *partition));
-                    }
+            let revoked = revoked_partitions(&assigned, &next, &current);
+            if let Err(error) = self.commit_revoked(&revoked, deadline).await {
+                if let Some(flight) = pre_flight {
+                    self.keep_leader_flight(flight, deadline).await;
                 }
+                return Err(error);
             }
-            // KL03-14: with auto-commit on, commit the revoked partitions'
-            // delivered positions before the new assignment drops their pending
-            // records, so the next owner resumes after delivered work instead of
-            // replaying it. Retained partitions keep their positions and pending
-            // records untouched; the poll-interval commit covers them. A commit
-            // failure propagates: the rebalance reports the error rather than
-            // silently handing over uncommitted work.
-            if !revoked.is_empty() && self.cfg.enable_auto_commit {
-                // Membership uses the names `revoked` already owns. A
-                // `(String, i32)` set would copy each name again on insert and
-                // once more for every position that asks.
-                let revoked_parts = index_revoked(&revoked);
-                let positions = self.consumer.positions();
-                let to_commit = revoked_commits(
-                    positions,
-                    |topic, partition| self.auto_commit_epoch(topic, partition),
-                    |tp, offset| {
-                        position_is_committable(offset)
-                            && revoked_contains(&revoked_parts, &tp.topic, tp.partition)
-                    },
-                );
-                if !to_commit.is_empty() {
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        if let Some(flight) = pre_flight {
-                            self.keep_leader_flight(flight, deadline).await;
-                        }
-                        return Err(Error::Timeout);
-                    }
-                    if let Err(error) = self.commit_metadata_offsets(to_commit, timeout).await {
-                        if let Some(flight) = pre_flight {
-                            self.keep_leader_flight(flight, deadline).await;
-                        }
-                        return Err(error);
-                    }
-                }
-            }
+
             let mut kept_epochs: HashMap<String, HashMap<i32, i32>> = HashMap::new();
-            for (topic, partition) in wanted {
-                if nested_i64(&current, topic, *partition).is_some() {
-                    remember_i32(
-                        &mut kept_epochs,
-                        topic,
-                        *partition,
-                        self.consumer.last_fetched_epoch(topic, *partition),
-                    );
-                }
-            }
             let mut added = Vec::new();
             for (topic, partition) in wanted {
-                if nested_i64(&current, topic, *partition).is_none() {
+                if nested_i64(&current, topic, *partition).is_some() {
+                    let epoch = self.consumer.last_fetched_epoch(topic, *partition);
+                    remember_i32(&mut kept_epochs, topic, *partition, epoch);
+                } else {
                     added.push((topic.clone(), *partition));
                 }
             }
-            let reset = self.cfg.auto_offset_reset;
-            let mut warm_leaders = false;
             let fetched = if added.is_empty() {
-                if let Some(mut flight) = pre_flight.take() {
-                    if overlap_metadata {
-                        let timeout = deadline.saturating_duration_since(Instant::now());
-                        if timeout.is_zero() {
-                            self.keep_leader_flight(flight, deadline).await;
-                            return Err(Error::Timeout);
-                        }
-                        let (refreshed, ()) = tokio::join!(
-                            self.consumer
-                                .refresh_metadata_timeout(Some(&self.topics), timeout),
-                            &mut flight,
-                        );
-                        flight.store(&mut self.consumer);
-                        refreshed?;
-                    } else {
-                        (&mut flight).await;
-                        flight.store(&mut self.consumer);
-                    }
-                } else if overlap_metadata {
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        return Err(Error::Timeout);
-                    }
-                    self.consumer
-                        .refresh_metadata_timeout(Some(&self.topics), timeout)
-                        .await?;
-                }
+                self.finish_dials(pre_flight.take(), overlap_metadata, deadline)
+                    .await?;
                 Vec::new()
             } else {
-                let mut topics = std::mem::take(&mut self.classic_fetch_topics);
-                refill_offset_fetch_topics(&mut topics, &added);
-                let timeout = deadline.saturating_duration_since(Instant::now());
-                if timeout.is_zero() {
-                    self.classic_fetch_topics = topics;
-                    if let Some(flight) = pre_flight.take() {
-                        self.keep_leader_flight(flight, deadline).await;
-                    }
-                    return Err(Error::Timeout);
-                }
-                let overlap_dials = self.coord.offset_fetch_version != 10
-                    && !matches!(reset, AutoOffsetReset::None);
-                if !overlap_dials {
-                    if let Some(mut flight) = pre_flight.take() {
-                        (&mut flight).await;
-                        flight.store(&mut self.consumer);
-                    }
-                    if overlap_metadata {
-                        self.consumer
-                            .refresh_metadata_timeout(Some(&self.topics), timeout)
-                            .await?;
-                    }
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        self.classic_fetch_topics = topics;
-                        return Err(Error::Timeout);
-                    }
-                    let fetched = self.offset_fetch(&topics, timeout).await;
-                    self.classic_fetch_topics = topics;
-                    fetched?
-                } else if overlap_metadata {
-                    let mut dials = if let Some(flight) = pre_flight.take() {
-                        flight
-                    } else {
-                        let mut leaders = Vec::new();
-                        let mut seen_leaders = HashSet::new();
-                        remember_partition_leaders(
-                            self.consumer.cluster(),
-                            &added,
-                            &mut leaders,
-                            &mut seen_leaders,
-                        );
-                        self.consumer.start_leader_dials(&leaders, deadline).await
-                    };
-                    let require_stable = self.cfg.isolation_level == IsolationLevel::ReadCommitted;
-                    let member_epoch = if self.kip848 { self.generation_id } else { -1 };
-                    let member_id = if self.kip848 {
-                        Some(self.member_id.clone())
-                    } else {
-                        None
-                    };
-                    let group_id = self.group_id.clone();
-                    let bootstrap_keys = self.consumer.copy_api_keys();
-                    let address_keys = self.consumer.copy_learned_broker_keys();
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        self.classic_fetch_topics = topics;
-                        self.keep_leader_flight(dials, deadline).await;
-                        return Err(Error::Timeout);
-                    }
-                    let fetched = {
-                        let refresh_fut = self
-                            .consumer
-                            .refresh_metadata_timeout(Some(&self.topics), timeout);
-                        let request = offsets::LegacyOffsetRequest::Fetch {
-                            group_id: &group_id,
-                            member_id: member_id.as_deref(),
-                            member_epoch,
-                            require_stable,
-                            topics: Some(&topics),
-                        };
-                        let fetch_fut = offsets::coord_offsets_typed(
-                            &mut self.coord,
-                            &self.cfg,
-                            &group_id,
-                            COORDINATOR_GROUP,
-                            &request,
-                            &bootstrap_keys,
-                            &address_keys,
-                            &mut self.prior_coords,
-                            timeout,
-                        );
-                        let (fetched_rpc, metadata_refresh) = {
-                            tokio::pin!(refresh_fut);
-                            tokio::pin!(fetch_fut);
-                            let mut metadata_refresh = None;
-                            let fetched_rpc = loop {
-                                tokio::select! {
-                                    biased;
-                                    result = &mut fetch_fut => break result,
-                                    result = &mut refresh_fut, if metadata_refresh.is_none() => {
-                                        metadata_refresh = Some(result);
-                                    }
-                                    _ = &mut dials, if !warm_leaders => {
-                                        warm_leaders = true;
-                                    }
-                                }
-                            };
-                            if metadata_refresh.is_none() {
-                                metadata_refresh = Some((&mut refresh_fut).await);
-                            }
-                            (fetched_rpc, metadata_refresh)
-                        };
-                        let (version, body) = match fetched_rpc {
-                            Ok(pair) => pair,
-                            Err(error) => {
-                                self.classic_fetch_topics = topics;
-                                self.keep_leader_flight(dials, deadline).await;
-                                return Err(error);
-                            }
-                        };
-                        let fetched = match decode_offset_fetch_response(&mut body.clone(), version)
-                        {
-                            Ok(fetched) => fetched,
-                            Err(error) => {
-                                self.classic_fetch_topics = topics;
-                                self.keep_leader_flight(dials, deadline).await;
-                                return Err(group_decode_context(
-                                    error,
-                                    "OffsetFetch",
-                                    version,
-                                    body.len(),
-                                ));
-                            }
-                        };
-                        if let Some(Err(error)) = metadata_refresh {
-                            self.classic_fetch_topics = topics;
-                            self.keep_leader_flight(dials, deadline).await;
-                            return Err(error);
-                        }
-                        let committed = index_fetched_offsets(&fetched);
-                        let mut needs_reset = false;
-                        for (topic, partition) in &added {
-                            let offset = committed
-                                .get(&(topic.as_str(), *partition))
-                                .copied()
-                                .map(|part| part.offset)
-                                .unwrap_or(OffsetAndMetadata::INVALID_OFFSET);
-                            if offset < 0 {
-                                needs_reset = true;
-                                break;
-                            }
-                        }
-                        if needs_reset && !warm_leaders {
-                            (&mut dials).await;
-                        }
-                        self.keep_leader_flight(dials, deadline).await;
-                        fetched
-                    };
-                    self.classic_fetch_topics = topics;
-                    fetched
-                } else {
-                    let mut dials = if let Some(flight) = pre_flight.take() {
-                        flight
-                    } else {
-                        let mut leaders = Vec::new();
-                        let mut seen_leaders = HashSet::new();
-                        remember_partition_leaders(
-                            self.consumer.cluster(),
-                            &added,
-                            &mut leaders,
-                            &mut seen_leaders,
-                        );
-                        self.consumer.start_leader_dials(&leaders, deadline).await
-                    };
-                    let require_stable = self.cfg.isolation_level == IsolationLevel::ReadCommitted;
-                    let member_epoch = if self.kip848 { self.generation_id } else { -1 };
-                    let member_id = if self.kip848 {
-                        Some(self.member_id.clone())
-                    } else {
-                        None
-                    };
-                    let group_id = self.group_id.clone();
-                    let bootstrap_keys = self.consumer.copy_api_keys();
-                    let address_keys = self.consumer.copy_learned_broker_keys();
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        self.classic_fetch_topics = topics;
-                        self.keep_leader_flight(dials, deadline).await;
-                        return Err(Error::Timeout);
-                    }
-                    let fetched = {
-                        let request = offsets::LegacyOffsetRequest::Fetch {
-                            group_id: &group_id,
-                            member_id: member_id.as_deref(),
-                            member_epoch,
-                            require_stable,
-                            topics: Some(&topics),
-                        };
-                        let fetch_fut = offsets::coord_offsets_typed(
-                            &mut self.coord,
-                            &self.cfg,
-                            &group_id,
-                            COORDINATOR_GROUP,
-                            &request,
-                            &bootstrap_keys,
-                            &address_keys,
-                            &mut self.prior_coords,
-                            timeout,
-                        );
-                        let fetched_rpc = {
-                            tokio::pin!(fetch_fut);
-                            tokio::select! {
-                                biased;
-                                result = &mut fetch_fut => result,
-                                () = &mut dials, if !warm_leaders => {
-                                    warm_leaders = true;
-                                    (&mut fetch_fut).await
-                                }
-                            }
-                        };
-                        let (version, body) = match fetched_rpc {
-                            Ok(pair) => pair,
-                            Err(error) => {
-                                self.classic_fetch_topics = topics;
-                                self.keep_leader_flight(dials, deadline).await;
-                                return Err(error);
-                            }
-                        };
-                        let fetched = match decode_offset_fetch_response(&mut body.clone(), version)
-                        {
-                            Ok(fetched) => fetched,
-                            Err(error) => {
-                                self.classic_fetch_topics = topics;
-                                self.keep_leader_flight(dials, deadline).await;
-                                return Err(group_decode_context(
-                                    error,
-                                    "OffsetFetch",
-                                    version,
-                                    body.len(),
-                                ));
-                            }
-                        };
-                        let committed = index_fetched_offsets(&fetched);
-                        let mut needs_reset = false;
-                        for (topic, partition) in &added {
-                            let offset = committed
-                                .get(&(topic.as_str(), *partition))
-                                .copied()
-                                .map(|part| part.offset)
-                                .unwrap_or(OffsetAndMetadata::INVALID_OFFSET);
-                            if offset < 0 {
-                                needs_reset = true;
-                                break;
-                            }
-                        }
-                        if needs_reset && !warm_leaders {
-                            (&mut dials).await;
-                        }
-                        self.keep_leader_flight(dials, deadline).await;
-                        fetched
-                    };
-                    self.classic_fetch_topics = topics;
-                    fetched
-                }
+                self.fetch_added_offsets(&added, pre_flight.take(), overlap_metadata, deadline)
+                    .await?
             };
             check_fetched_offsets(&fetched)?;
             let committed = index_fetched_offsets(&fetched);
-            let mut starts: Vec<Option<(String, i32, i64)>> = Vec::with_capacity(wanted.len());
-            let mut reset_slots = Vec::new();
-            for (topic, part) in wanted {
-                if let Some(offset) = nested_i64(&current, topic, *part) {
-                    starts.push(Some((topic.clone(), *part, offset)));
-                } else {
-                    let offset = committed
-                        .get(&(topic.as_str(), *part))
-                        .copied()
-                        .map(|part| part.offset)
-                        .unwrap_or(OffsetAndMetadata::INVALID_OFFSET);
-                    if offset >= 0 {
-                        starts.push(Some((topic.clone(), *part, offset)));
-                    } else if matches!(reset, AutoOffsetReset::None) {
-                        return Err(Error::protocol(format!(
-                            "no committed offset for {topic}-{part}"
-                        )));
-                    } else {
-                        reset_slots.push(starts.len());
-                        starts.push(None);
-                    }
-                }
-            }
-            if !reset_slots.is_empty() {
-                let timeout = deadline.saturating_duration_since(Instant::now());
-                if timeout.is_zero() {
-                    return Err(Error::Timeout);
-                }
-                let mut partitions = Vec::with_capacity(reset_slots.len());
-                for index in &reset_slots {
-                    let Some((topic, part)) = wanted.get(*index) else {
-                        return Err(Error::protocol("ListOffsets returned no reset offset"));
-                    };
-                    partitions.push(TopicPartition::new(topic.as_str(), *part));
-                }
-                let listed = match reset {
-                    AutoOffsetReset::Earliest => {
-                        self.consumer
-                            .beginning_offsets_timeout(partitions, timeout)
-                            .await?
-                    }
-                    AutoOffsetReset::Latest => {
-                        self.consumer
-                            .end_offsets_timeout(partitions, timeout)
-                            .await?
-                    }
-                    AutoOffsetReset::None => {
-                        return Err(Error::protocol("no committed offset"));
-                    }
-                };
-                if listed.len() != reset_slots.len() {
-                    return Err(Error::protocol("ListOffsets returned no reset offset"));
-                }
-                apply_reset_offsets(&mut starts, &reset_slots, listed)?;
-            }
-            let starts = flatten_reset_starts(starts);
+
+            let starts = self
+                .start_offsets(wanted, &current, &committed, deadline)
+                .await?;
             let verify_uuid =
                 self.coord.offset_fetch_version == 10 || self.coord.offset_commit_version == 10;
             self.consumer
@@ -886,28 +505,308 @@ impl ConsumerGroup {
                     "topic identity changed while assigning committed offsets",
                 ));
             }
-            for (topic, part) in wanted {
-                if let Some(epoch) = nested_i32(&kept_epochs, topic, *part) {
-                    self.consumer.set_last_fetched_epoch(topic, *part, epoch);
-                } else if let Some(found) = committed.get(&(topic.as_str(), *part)).copied() {
+            for (topic, partition) in wanted {
+                let epoch = nested_i32(&kept_epochs, topic, *partition).or_else(|| {
+                    committed
+                        .get(&(topic.as_str(), *partition))
+                        .map(|found| found.leader_epoch)
+                });
+                if let Some(epoch) = epoch {
                     self.consumer
-                        .set_last_fetched_epoch(topic, *part, found.leader_epoch);
+                        .set_last_fetched_epoch(topic, *partition, epoch);
                 }
             }
-            let mut added_tps = Vec::new();
+
+            let mut unique_added = Vec::new();
             for (topic, parts) in &next {
                 for partition in parts {
                     if nested_i64(&current, topic, *partition).is_none() {
-                        added_tps.push((topic.clone(), *partition));
+                        unique_added.push((topic.clone(), *partition));
                     }
                 }
             }
-            if !revoked.is_empty() || !added_tps.is_empty() {
-                let revoked_parts = TopicPartition::list_from(&revoked);
-                let added_parts = TopicPartition::list_from(&added_tps);
-                self.cfg.rebalance.call(&revoked_parts, &added_parts);
+            if !revoked.is_empty() || !unique_added.is_empty() {
+                self.cfg.rebalance.call(
+                    &TopicPartition::list_from(&revoked),
+                    &TopicPartition::list_from(&unique_added),
+                );
             }
             Ok(revoked)
         })
     }
+
+    /// Commit what was delivered from partitions this member gives up.
+    ///
+    /// Partitions it keeps are covered by the poll-interval commit.
+    async fn commit_revoked(&mut self, revoked: &[(String, i32)], deadline: Instant) -> Result<()> {
+        if revoked.is_empty() || !self.cfg.enable_auto_commit {
+            return Ok(());
+        }
+        let revoked = index_revoked(revoked);
+        let offsets = revoked_commits(
+            self.consumer.positions(),
+            |topic, partition| self.auto_commit_epoch(topic, partition),
+            |tp, offset| {
+                position_is_committable(offset)
+                    && revoked_contains(&revoked, &tp.topic, tp.partition)
+            },
+        );
+        if offsets.is_empty() {
+            return Ok(());
+        }
+        self.commit_metadata_offsets(offsets, time_left(deadline)?)
+            .await
+    }
+
+    /// Finish leader dials, and a metadata refresh when one is due.
+    async fn finish_dials(
+        &mut self,
+        flight: Option<LeaderDialFlight>,
+        refresh_metadata: bool,
+        deadline: Instant,
+    ) -> Result<()> {
+        let timeout = if refresh_metadata {
+            time_left(deadline)
+        } else {
+            Ok(Duration::ZERO)
+        };
+        let Some(mut flight) = flight else {
+            if refresh_metadata {
+                self.consumer
+                    .refresh_metadata_timeout(Some(&self.topics), timeout?)
+                    .await?;
+            }
+            return Ok(());
+        };
+        let timeout = match timeout {
+            Ok(timeout) => timeout,
+            Err(error) => {
+                self.keep_leader_flight(flight, deadline).await;
+                return Err(error);
+            }
+        };
+        let refreshed = if refresh_metadata {
+            let refresh = self
+                .consumer
+                .refresh_metadata_timeout(Some(&self.topics), timeout);
+            tokio::join!(refresh, &mut flight).0
+        } else {
+            (&mut flight).await;
+            Ok(())
+        };
+        flight.store(&mut self.consumer);
+        refreshed
+    }
+
+    /// Committed offsets of partitions this member did not own before.
+    async fn fetch_added_offsets(
+        &mut self,
+        added: &[(String, i32)],
+        flight: Option<LeaderDialFlight>,
+        refresh_metadata: bool,
+        deadline: Instant,
+    ) -> Result<Vec<FetchedOffsetTopic>> {
+        if let Err(error) = time_left(deadline) {
+            if let Some(flight) = flight {
+                self.keep_leader_flight(flight, deadline).await;
+            }
+            return Err(error);
+        }
+        let mut topics = std::mem::take(&mut self.classic_fetch_topics);
+        refill_offset_fetch_topics(&mut topics, added);
+        // OffsetFetch v10 names topics by id, so metadata comes first. Without
+        // a reset policy, no lookup needs the leaders right after the fetch.
+        let needs_metadata_first = self.coord.offset_fetch_version == 10
+            || matches!(self.cfg.auto_offset_reset, AutoOffsetReset::None);
+        let fetched = if needs_metadata_first {
+            self.fetch_offsets_after_metadata(&topics, flight, refresh_metadata, deadline)
+                .await
+        } else {
+            let mut dials = match flight {
+                Some(flight) => flight,
+                None => {
+                    let mut leaders = Vec::new();
+                    remember_partition_leaders(
+                        self.consumer.cluster(),
+                        added,
+                        &mut leaders,
+                        &mut HashSet::new(),
+                    );
+                    self.consumer.start_leader_dials(&leaders, deadline).await
+                }
+            };
+            let fetched = self
+                .fetch_offsets_while_dialing(&topics, added, &mut dials, refresh_metadata, deadline)
+                .await;
+            self.keep_leader_flight(dials, deadline).await;
+            fetched
+        };
+        self.classic_fetch_topics = topics;
+        fetched
+    }
+
+    async fn fetch_offsets_after_metadata(
+        &mut self,
+        topics: &[OffsetFetchTopic],
+        flight: Option<LeaderDialFlight>,
+        refresh_metadata: bool,
+        deadline: Instant,
+    ) -> Result<Vec<FetchedOffsetTopic>> {
+        if let Some(mut flight) = flight {
+            (&mut flight).await;
+            flight.store(&mut self.consumer);
+        }
+        if refresh_metadata {
+            self.consumer
+                .refresh_metadata_timeout(Some(&self.topics), time_left(deadline)?)
+                .await?;
+        }
+        self.offset_fetch(topics, time_left(deadline)?).await
+    }
+
+    /// Fetch offsets while leader connections open and metadata reloads.
+    ///
+    /// Waits for the dials only when a partition has no committed offset,
+    /// because the reset lookup needs those leaders next.
+    async fn fetch_offsets_while_dialing(
+        &mut self,
+        topics: &[OffsetFetchTopic],
+        added: &[(String, i32)],
+        dials: &mut LeaderDialFlight,
+        refresh_metadata: bool,
+        deadline: Instant,
+    ) -> Result<Vec<FetchedOffsetTopic>> {
+        let member_id = self.kip848.then(|| self.member_id.clone());
+        let member_epoch = if self.kip848 { self.generation_id } else { -1 };
+        let bootstrap_keys = self.consumer.copy_api_keys();
+        let address_keys = self.consumer.copy_learned_broker_keys();
+        let timeout = time_left(deadline)?;
+        let request = offsets::LegacyOffsetRequest::Fetch {
+            group_id: &self.group_id,
+            member_id: member_id.as_deref(),
+            member_epoch,
+            require_stable: self.cfg.isolation_level == IsolationLevel::ReadCommitted,
+            topics: Some(topics),
+        };
+        let fetch = offsets::coord_offsets_typed(
+            &mut self.coord,
+            &self.cfg,
+            &self.group_id,
+            COORDINATOR_GROUP,
+            &request,
+            &bootstrap_keys,
+            &address_keys,
+            &mut self.prior_coords,
+            timeout,
+        );
+        let refresh = async {
+            if refresh_metadata {
+                self.consumer
+                    .refresh_metadata_timeout(Some(&self.topics), timeout)
+                    .await
+            } else {
+                Ok(())
+            }
+        };
+        tokio::pin!(fetch);
+        tokio::pin!(refresh);
+        let mut refreshed = None;
+        let mut dialed = false;
+        let reply = loop {
+            tokio::select! {
+                biased;
+                reply = &mut fetch => break reply,
+                result = &mut refresh, if refreshed.is_none() => refreshed = Some(result),
+                () = &mut *dials, if !dialed => dialed = true,
+            }
+        };
+        let refreshed = match refreshed {
+            Some(result) => result,
+            None => refresh.await,
+        };
+        let (version, body) = reply?;
+        let fetched = decode_offset_fetch_response(&mut body.clone(), version)
+            .map_err(|error| group_decode_context(error, "OffsetFetch", version, body.len()))?;
+        refreshed?;
+        let committed = index_fetched_offsets(&fetched);
+        let needs_reset = added.iter().any(|(topic, partition)| {
+            committed
+                .get(&(topic.as_str(), *partition))
+                .is_none_or(|found| found.offset < 0)
+        });
+        if needs_reset && !dialed {
+            dials.await;
+        }
+        Ok(fetched)
+    }
+
+    /// Where each wanted partition starts: its current position, then its
+    /// committed offset, then `auto.offset.reset`.
+    async fn start_offsets(
+        &mut self,
+        wanted: &[(String, i32)],
+        current: &HashMap<String, HashMap<i32, i64>>,
+        committed: &HashMap<(&str, i32), &FetchedOffset>,
+        deadline: Instant,
+    ) -> Result<Vec<(String, i32, i64)>> {
+        let reset = self.cfg.auto_offset_reset;
+        let mut starts = Vec::with_capacity(wanted.len());
+        let mut reset_slots = Vec::new();
+        let mut unset = Vec::new();
+        for (topic, partition) in wanted {
+            let offset = nested_i64(current, topic, *partition).or_else(|| {
+                committed
+                    .get(&(topic.as_str(), *partition))
+                    .map(|found| found.offset)
+                    .filter(|offset| *offset >= 0)
+            });
+            if offset.is_none() {
+                if matches!(reset, AutoOffsetReset::None) {
+                    return Err(Error::protocol(format!(
+                        "no committed offset for {topic}-{partition}"
+                    )));
+                }
+                reset_slots.push(starts.len());
+                unset.push(TopicPartition::new(topic.as_str(), *partition));
+            }
+            starts.push(offset.map(|offset| (topic.clone(), *partition, offset)));
+        }
+        if !unset.is_empty() {
+            let timeout = time_left(deadline)?;
+            let listed = if matches!(reset, AutoOffsetReset::Earliest) {
+                self.consumer
+                    .beginning_offsets_timeout(unset, timeout)
+                    .await?
+            } else {
+                self.consumer.end_offsets_timeout(unset, timeout).await?
+            };
+            if listed.len() != reset_slots.len() {
+                return Err(Error::protocol("ListOffsets returned no reset offset"));
+            }
+            apply_reset_offsets(&mut starts, &reset_slots, listed)?;
+        }
+        Ok(flatten_reset_starts(starts))
+    }
+}
+
+/// Assigned partitions that are no longer wanted, or whose topic was recreated.
+fn revoked_partitions(
+    assigned: &[(Arc<str>, i32, i64)],
+    wanted: &HashMap<String, HashSet<i32>>,
+    current: &HashMap<String, HashMap<i32, i64>>,
+) -> Vec<(String, i32)> {
+    let mut owned: HashMap<String, HashSet<i32>> = HashMap::new();
+    remember_current_partitions(&mut owned, assigned);
+    let mut revoked = Vec::new();
+    for (topic, parts) in &owned {
+        for partition in parts {
+            let kept = wanted
+                .get(topic)
+                .is_some_and(|parts| parts.contains(partition));
+            if !kept || nested_i64(current, topic, *partition).is_none() {
+                revoked.push((topic.clone(), *partition));
+            }
+        }
+    }
+    revoked
 }

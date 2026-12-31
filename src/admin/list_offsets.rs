@@ -7,6 +7,7 @@ use super::leaders::{group_pending_by_leader, topics_missing_leaders, LeaderFram
 use super::Admin;
 use crate::cluster::Cluster;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::api_keys::LIST_OFFSETS;
 use crate::protocol::offsets::{
     decode_list_offsets_topics_response, encode_list_offsets_named_topics,
@@ -337,10 +338,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                     "broker does not support requested ListOffsets selector/isolation (requires v{minimum}+)"
                 ))
             })?;
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let mut encoded = BytesMut::new();
         encode_list_offsets_named_topics(
             &mut encoded,

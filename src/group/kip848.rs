@@ -8,6 +8,7 @@ use super::ConsumerGroup;
 use crate::consumer::duration_millis_i32;
 use crate::error;
 use crate::error::{Error, Result};
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api_keys::CONSUMER_GROUP_HEARTBEAT;
 use crate::protocol::cgheartbeat::{
     decode_consumer_group_heartbeat_response, encode_consumer_group_heartbeat_request,
@@ -21,17 +22,12 @@ use std::time::{Duration, Instant};
 
 impl ConsumerGroup {
     pub(super) async fn heartbeat_join(&mut self) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         Box::pin(self.heartbeat_join_within(deadline)).await
     }
 
     pub(super) async fn heartbeat_join_within(&mut self, deadline: Instant) -> Result<()> {
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let version = spoken_consumer_group_heartbeat(self.coord.consumer_group_heartbeat_version)?;
         if version >= ConsumerGroupHeartbeatRequest::CONSUMER_GENERATED_MEMBER_ID_REQUIRED_VERSION
             && self.member_id.is_empty()
@@ -103,10 +99,7 @@ impl ConsumerGroup {
             metadata_refresh = Some(refresh);
             rpc?
         } else {
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             let bootstrap_keys = self.consumer.copy_api_keys();
             let address_keys = self.consumer.copy_learned_broker_keys();
             let prepared = negotiated_coord_version(&self.coord, CONSUMER_GROUP_HEARTBEAT).ok();
@@ -170,10 +163,7 @@ impl ConsumerGroup {
         if metadata_refresh.is_none()
             && assignment_has_unknown_topic_id(&assignment, self.consumer.topic_id_names())
         {
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             self.consumer
                 .refresh_metadata_timeout(Some(&self.topics), timeout)
                 .await?;
@@ -244,10 +234,7 @@ impl ConsumerGroup {
         // A stale image can reload while OffsetFetch runs.
         let overlap_metadata = stale && !missing_topic;
         if missing_topic {
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             self.consumer
                 .refresh_metadata_timeout(Some(&self.topics), timeout)
                 .await?;

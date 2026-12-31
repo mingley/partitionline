@@ -9,6 +9,7 @@ use super::Consumer;
 use crate::cluster::Cluster;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::{
     pick_version, FETCH, GET_TELEMETRY_SUBSCRIPTIONS, LIST_OFFSETS, METADATA,
@@ -111,15 +112,6 @@ fn configure_fetch_conn(conn: &mut BrokerConn, versions_resp: &ApiVersionsRespon
     sasl::apply_api_keys(conn, &versions_resp.api_keys);
 }
 
-pub(super) fn startup_remaining(deadline: Instant) -> Result<Duration> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        Err(Error::Timeout)
-    } else {
-        Ok(remaining)
-    }
-}
-
 /// An aborted idle watcher may keep the socket until the runtime polls it
 /// again. Retire an unfinished handshake even when its caller is cancelled.
 struct PendingConsumerHandshake<'a> {
@@ -201,9 +193,7 @@ impl Consumer {
 
     /// Connect using `cfg`.
     pub async fn new(cfg: ConsumerConfig) -> Result<Self> {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         Self::connect_within(cfg, deadline).await
     }
 
@@ -213,9 +203,7 @@ impl Consumer {
     /// awaits hide a handshake that was only aborted.
     #[doc(hidden)]
     pub async fn test_race_bootstrap(cfg: ConsumerConfig) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         let _opened = Self::open_bootstrap(&cfg, deadline).await?;
         Ok(())
     }
@@ -227,7 +215,7 @@ impl Consumer {
         deadline: Instant,
     ) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
         let opened = async {
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             let mut conn = tokio::time::timeout(
                 remaining,
                 BrokerConn::connect_tls(
@@ -240,7 +228,7 @@ impl Consumer {
             .await
             .map_err(|_| Error::Timeout)??;
             let handshake = PendingConsumerHandshake::new(&mut conn);
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             let resp = tokio::time::timeout(
                 remaining,
                 crate::protocol::api::negotiate_api_versions(handshake.conn, remaining),
@@ -248,7 +236,7 @@ impl Consumer {
             .await
             .map_err(|_| Error::Timeout)??;
             sasl::apply_api_keys(handshake.conn, &resp.api_keys);
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             tokio::time::timeout(
                 remaining,
                 sasl::authenticate(
@@ -827,7 +815,7 @@ impl Consumer {
         deadline: Instant,
     ) -> Result<(BrokerConn, ApiVersionsResponse)> {
         let opened = async {
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             let mut conn = tokio::time::timeout(
                 remaining,
                 BrokerConn::connect_tls(addr, client_id, connect_timeout.min(remaining), tls),
@@ -835,7 +823,7 @@ impl Consumer {
             .await
             .map_err(|_| Error::Timeout)??;
             let handshake = PendingConsumerHandshake::new(&mut conn);
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             let versions_resp = tokio::time::timeout(
                 remaining,
                 crate::protocol::api::negotiate_api_versions(handshake.conn, remaining),
@@ -843,7 +831,7 @@ impl Consumer {
             .await
             .map_err(|_| Error::Timeout)??;
             configure_fetch_conn(handshake.conn, &versions_resp);
-            let remaining = startup_remaining(deadline)?;
+            let remaining = time_left(deadline)?;
             tokio::time::timeout(
                 remaining,
                 sasl::authenticate(

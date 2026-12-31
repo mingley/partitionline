@@ -12,6 +12,7 @@ use crate::error;
 use crate::error::{Error, Result};
 use crate::group::offsets;
 use crate::net::BrokerConn;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::{
     pick_version, CONSUMER_GROUP_HEARTBEAT, FIND_COORDINATOR, HEARTBEAT, JOIN_GROUP, LEAVE_GROUP,
@@ -65,9 +66,7 @@ pub(crate) async fn discover_coord(
     group_id: &str,
     key_type: i8,
 ) -> Result<BrokerConn> {
-    let deadline = Instant::now()
-        .checked_add(cfg.request_timeout)
-        .ok_or(Error::Timeout)?;
+    let deadline = deadline_after(cfg.request_timeout)?;
     discover_coord_within(cfg, group_id, key_type, deadline).await
 }
 
@@ -117,10 +116,7 @@ pub(crate) fn connect_member_and_coordinator<'a>(
     }
     let mut consumer = opened_member.ok_or_else(|| Error::protocol("member connection"))?;
     if !topics.is_empty() || prefetch_all {
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let refresh = if topics.is_empty() {
             consumer.refresh_metadata_timeout(None, timeout)
         } else {
@@ -892,9 +888,7 @@ pub(crate) async fn connect_known_coord(
     known: &KnownCoord,
 ) -> Result<BrokerConn> {
     let opened = async {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         let bound = crate::net::Deadline::from_std(deadline);
         let remaining = bound.remaining()?;
         let mut conn = tokio::time::timeout(
@@ -1012,9 +1006,7 @@ pub(crate) async fn rediscover_known_coord(
         return Box::pin(rediscover_coord(cfg, group_id, key_type, &known.addr)).await;
     }
     if cfg.bootstrap.len() != 1 {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         let deadline = crate::net::Deadline::from_std(deadline);
         let bounded = bounded_coord_config(cfg, deadline)?;
         let (conn, _) = Box::pin(discover_coord_raced(
@@ -1028,9 +1020,7 @@ pub(crate) async fn rediscover_known_coord(
         .await?;
         return Ok(conn);
     }
-    let deadline = Instant::now()
-        .checked_add(cfg.request_timeout)
-        .ok_or(Error::Timeout)?;
+    let deadline = deadline_after(cfg.request_timeout)?;
     let bounded = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
     // The lookup and the previous address are dialed together. The lookup
     // future has to finish, including a broker error, before this returns,
@@ -1171,9 +1161,7 @@ async fn rediscover_coord(
     if cfg.bootstrap.len() != 1 {
         return discover_coord(cfg, group_id, key_type).await;
     }
-    let deadline = Instant::now()
-        .checked_add(cfg.request_timeout)
-        .ok_or(Error::Timeout)?;
+    let deadline = deadline_after(cfg.request_timeout)?;
     let bounded = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
     let discovered = async {
         let speculative = open_coord_with_find_version(&bounded, previous);
@@ -1298,9 +1286,7 @@ async fn open_coord_socket(
     cfg: &ConsumerConfig,
     addr: &str,
 ) -> Result<(BrokerConn, crate::net::Deadline)> {
-    let deadline = Instant::now()
-        .checked_add(cfg.request_timeout)
-        .ok_or(Error::Timeout)?;
+    let deadline = deadline_after(cfg.request_timeout)?;
     let bound = crate::net::Deadline::from_std(deadline);
     let remaining = bound.remaining()?;
     let conn = tokio::time::timeout(
@@ -1394,11 +1380,7 @@ where
     F: FnMut(i16, &mut BytesMut) -> Result<()> + Send + 'a,
 {
     Box::pin(async move {
-        let deadline = crate::net::Deadline::from_std(
-            Instant::now()
-                .checked_add(request_timeout)
-                .ok_or(Error::Timeout)?,
-        );
+        let deadline = crate::net::Deadline::from_std(deadline_after(request_timeout)?);
         if api_key == OFFSET_COMMIT || api_key == OFFSET_FETCH {
             let version = negotiated_coord_version(coord, api_key)?;
             return offsets::coord_offsets_legacy(

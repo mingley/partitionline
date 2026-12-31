@@ -12,6 +12,7 @@ use crate::group::offset_topics::refill_offset_topics;
 use crate::group::versions::coordinator_error;
 use crate::group::versions::offset_commit_error;
 use crate::group::versions::offset_fetch_error;
+use crate::net::deadline_after;
 use crate::net::{BrokerConn, Deadline};
 use crate::offsets::{OffsetClient, OffsetOptions};
 use crate::protocol::api_keys::pick_version;
@@ -715,9 +716,7 @@ pub(super) async fn coord_offsets_v10(
     prior: &mut std::collections::HashMap<String, super::KnownCoord>,
     timeout: Duration,
 ) -> Result<bytes::Bytes> {
-    let target = std::time::Instant::now()
-        .checked_add(timeout)
-        .ok_or(Error::Timeout)?;
+    let target = deadline_after(timeout)?;
     let deadline = Deadline::from_std(target);
     if coord.idle_expired(cfg.connections_max_idle) {
         replace_known_coord(coord, cfg, deadline).await?;
@@ -797,9 +796,7 @@ pub(super) async fn coord_offsets_legacy(
             "name-only offset RPC cannot use v10".into(),
         ));
     }
-    let target = std::time::Instant::now()
-        .checked_add(timeout)
-        .ok_or(Error::Timeout)?;
+    let target = deadline_after(timeout)?;
     let deadline = Deadline::from_std(target);
     if coord.idle_expired(cfg.connections_max_idle) {
         replace_known_coord(coord, cfg, deadline).await?;
@@ -1047,11 +1044,7 @@ pub(super) async fn coord_offsets_typed(
     prior: &mut std::collections::HashMap<String, super::KnownCoord>,
     timeout: Duration,
 ) -> Result<(i16, bytes::Bytes)> {
-    let deadline = Deadline::from_std(
-        std::time::Instant::now()
-            .checked_add(timeout)
-            .ok_or(Error::Timeout)?,
-    );
+    let deadline = Deadline::from_std(deadline_after(timeout)?);
     let api = request.api();
     if coord.idle_expired(cfg.connections_max_idle) {
         replace_known_coord(coord, cfg, deadline).await?;

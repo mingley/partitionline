@@ -7,6 +7,7 @@ use super::{duration_millis_i32, Consumer};
 use crate::cluster::Cluster;
 use crate::error;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::net::BrokerConn;
 use crate::protocol::api_keys::{pick_version, LIST_OFFSETS};
 use crate::protocol::offsets::{
@@ -115,10 +116,7 @@ impl Consumer {
             let isolation = self.cfg.isolation_level.as_i8();
             let minimum = minimum_version_for_timestamp(timestamp, isolation);
             let version = self.list_offsets_version(node, minimum)?;
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             let current_leader_epoch = self.cluster.leader_epoch(topic, partition);
             let body = {
                 let conn = self.broker_conn_mut(node)?;

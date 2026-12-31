@@ -3,6 +3,7 @@
 use super::uuid::Uuid;
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     encode_describe_quorum_request, AddRaftVoterResponse, DescribeQuorumNode,
     DescribeQuorumReplicaState, DescribeQuorumRequest, DescribeQuorumTopic, RaftVoterEndpoint,
@@ -178,10 +179,7 @@ impl Admin {
                     self.refresh_broker_directory(deadline).await?;
                     refresh = false;
                 }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let remaining = time_left(deadline)?;
                 request.timeout_ms = i32::try_from(remaining.as_millis())
                     .unwrap_or(i32::MAX)
                     .max(1);
@@ -305,10 +303,7 @@ impl Admin {
                     self.refresh_broker_directory(deadline).await?;
                     refresh = false;
                 }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let remaining = time_left(deadline)?;
                 let mut body = self
                     .conn
                     .roundtrip(
@@ -404,10 +399,7 @@ impl Admin {
                     self.refresh_broker_directory(deadline).await?;
                     refresh = false;
                 }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let remaining = time_left(deadline)?;
                 let request = DescribeQuorumRequest {
                     topics: vec![DescribeQuorumTopic {
                         topic: "__cluster_metadata".into(),

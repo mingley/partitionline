@@ -3,6 +3,7 @@
 use super::helpers::group_by_name;
 use super::Admin;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     encode_elect_leaders_request, ElectLeadersPartitionResult, ElectLeadersRequest,
     ElectLeadersResponse, ElectLeadersResult, ElectLeadersTopic,
@@ -115,10 +116,7 @@ impl Admin {
             let topics = pending
                 .as_ref()
                 .map(|partitions| election_request_topics(&selection.names, partitions));
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let remaining = time_left(deadline)?;
             let election_type = options.election_type.wire();
             let timeout_ms = crate::consumer::duration_millis_i32(remaining);
             let mut payload = BytesMut::new();

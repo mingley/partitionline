@@ -4,6 +4,7 @@ use super::heartbeat::finish_heartbeat_task;
 use super::topics::{clone_names, collect_topics, filter_matching_topics};
 use super::{ConsumerGroup, LEAVE_GROUP_REASON_UNSUBSCRIBED};
 use crate::error::{Error, Result};
+use crate::net::{deadline_after, time_left};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -121,9 +122,7 @@ impl ConsumerGroup {
         &mut self,
         matches: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.topic_match = Some(Arc::new(matches));
         let topics = self.matching_topic_names_within(deadline).await?;
         self.last_match_refresh = Instant::now();
@@ -131,9 +130,7 @@ impl ConsumerGroup {
     }
 
     async fn apply_subscription(&mut self, topics: Vec<String>) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.apply_subscription_within(topics, deadline).await
     }
 
@@ -153,10 +150,7 @@ impl ConsumerGroup {
             if self.cfg.enable_auto_commit {
                 let to_commit = self.consumer.delivered_commit_offsets();
                 if !to_commit.is_empty() {
-                    let timeout = deadline.saturating_duration_since(Instant::now());
-                    if timeout.is_zero() {
-                        return Err(Error::Timeout);
-                    }
+                    let timeout = time_left(deadline)?;
                     let consumer = &self.consumer;
                     let stale = !crate::consumer::topics_metadata_fresh(
                         topics.iter().map(String::as_str),
@@ -207,10 +201,7 @@ impl ConsumerGroup {
         let Some(pred) = self.topic_match.clone() else {
             return Ok(clone_names(&self.topics));
         };
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let infos = self.consumer.list_topics_timeout(timeout).await?;
         Ok(filter_matching_topics(
             infos.into_iter().map(|info| info.topic),
@@ -226,9 +217,7 @@ impl ConsumerGroup {
         if !age.is_zero() && self.last_match_refresh.elapsed() < age {
             return Ok(());
         }
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         let topics = self.matching_topic_names_within(deadline).await?;
         self.last_match_refresh = Instant::now();
         self.apply_subscription_within(topics, deadline).await

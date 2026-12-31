@@ -8,7 +8,8 @@ use super::{
 };
 use crate::consumer::{duration_millis_i32, ConsumerConfig};
 use crate::error;
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::net::deadline_after;
 use crate::protocol::cgheartbeat::ConsumerGroupHeartbeatRequest;
 use crate::protocol::group::{
     ConsumerProtocolSubscription, OffsetCommitRequestData, OffsetFetchRequestData,
@@ -138,9 +139,7 @@ impl ConsumerGroup {
                 .first()
                 .cloned()
                 .ok_or_else(reject_java_no_assignors)?;
-            let started = Instant::now()
-                .checked_add(cfg.request_timeout)
-                .ok_or(Error::Timeout)?;
+            let started = deadline_after(cfg.request_timeout)?;
             let (mut consumer, coord) = connect_member_and_coordinator(
                 &cfg,
                 &group_id,
@@ -365,9 +364,7 @@ impl ConsumerGroup {
         reject_java_empty_group_id(&group_id)?;
         let mut cfg = cfg;
         cfg.bootstrap = crate::net::parse_and_validate_addresses(&cfg.bootstrap)?;
-        let started = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let started = deadline_after(cfg.request_timeout)?;
         let (mut consumer, coord) = connect_member_and_coordinator(
             &cfg,
             &group_id,

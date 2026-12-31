@@ -31,10 +31,10 @@ mod wakeup;
 use crate::cluster::Cluster;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{ApiVersion, MetadataResponse};
 use crate::protocol::fetch::FetchPartition;
 use crate::protocol::records::EncodedBatch;
-use connection::startup_remaining;
 use fetch::{DecodedFetchReply, FetchReply};
 use fetch_apply::{sum_fetched_bytes, AbortedIntervals};
 use fetch_session::{BrokerFetchSession, SessionFetchRequest};
@@ -256,7 +256,7 @@ impl Consumer {
             return Ok(crate::Uuid::from_bytes(id));
         }
         self.reject_pending_wakeup()?;
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         if self.conn.idle_expired(self.cfg.connections_max_idle) {
             let addr = self.conn.addr().to_string();
             let (conn, versions) = self.open_leader_socket(&addr, deadline).await?;
@@ -272,7 +272,7 @@ impl Consumer {
         let id = crate::admin::fetch_client_instance_id(
             &mut self.conn,
             version,
-            startup_remaining(deadline)?,
+            time_left(deadline)?,
             [0; 16],
         )
         .await?;

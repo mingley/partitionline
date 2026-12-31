@@ -9,6 +9,7 @@ use super::ShareGroup;
 use crate::error;
 use crate::error::{Error, Result};
 use crate::group::coord_roundtrip_with_bootstrap;
+use crate::net::time_left;
 use crate::protocol::api_keys::{SHARE_ACKNOWLEDGE, SHARE_GROUP_HEARTBEAT};
 use crate::protocol::group::COORDINATOR_GROUP;
 use crate::protocol::share::{
@@ -417,10 +418,7 @@ impl ShareGroup {
 
     pub(super) async fn leave_coordinator(&mut self, deadline: Instant) -> Result<()> {
         self.adopt_share_member_id();
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let req = ShareGroupHeartbeatRequest {
             group_id: self.group_id.clone(),
             member_id: self.member_id.clone(),

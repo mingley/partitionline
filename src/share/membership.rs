@@ -6,6 +6,7 @@ use super::{reject_java_share_group_id, ShareAcquireMode, ShareGroup};
 use crate::consumer::ConsumerConfig;
 use crate::error::{Error, Result};
 use crate::group::{collect_topics, coord_roundtrip_with_bootstrap, TopicMatch};
+use crate::net::deadline_after;
 use crate::protocol::api_keys::SHARE_GROUP_HEARTBEAT;
 use crate::protocol::group::COORDINATOR_GROUP;
 use crate::protocol::share::{
@@ -250,9 +251,7 @@ impl ShareGroup {
     }
 
     pub(super) async fn heartbeat_join(&mut self) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.heartbeat_join_within(deadline).await
     }
 

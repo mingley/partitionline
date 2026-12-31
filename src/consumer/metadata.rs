@@ -1,6 +1,5 @@
 //! Topic metadata, partition lists and leaders.
 
-use super::connection::startup_remaining;
 use super::partition_map::PartitionMap;
 use super::preferred::{drop_stale_preferred, snapshot_preferred_epochs};
 #[cfg(test)]
@@ -9,6 +8,7 @@ use super::topic_partition::{PartitionInfo, TopicPartition};
 use super::Consumer;
 use crate::cluster::Cluster;
 use crate::error::{Error, Result};
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{
     decode_metadata_response_into, encode_metadata_request_ref, metadata_v0_names_ref,
     MetadataResponse, PartitionMetadata,
@@ -66,7 +66,7 @@ impl Consumer {
         topics: Option<&[T]>,
         timeout: Duration,
     ) -> Result<()> {
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         self.refresh_metadata_until(topics, deadline).await
     }
 
@@ -99,7 +99,7 @@ impl Consumer {
                     buf.extend_from_slice(&encoded);
                     Ok(())
                 },
-                startup_remaining(deadline)?,
+                time_left(deadline)?,
             )
             .await
         {
@@ -118,7 +118,7 @@ impl Consumer {
                             buf.extend_from_slice(&encoded);
                             Ok(())
                         },
-                        startup_remaining(deadline)?,
+                        time_left(deadline)?,
                     )
                     .await?
             }

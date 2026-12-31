@@ -10,6 +10,7 @@ use super::versions::{
 use super::ShareGroup;
 use crate::consumer::Consumer;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::net::BrokerConn;
 use crate::protocol::api_keys::{pick_version, SHARE_ACKNOWLEDGE, SHARE_FETCH};
 use std::collections::HashMap;
@@ -388,10 +389,7 @@ impl ShareGroup {
                     .or(scanned)
                     .or_else(|| self.share_addresses.get(&node).cloned())
                     .ok_or_else(|| Error::protocol(format!("unknown share broker {node}")))?;
-                let rest = deadline.saturating_duration_since(Instant::now());
-                if rest.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let _ = time_left(deadline)?;
                 let reuse = addr == self.consumer.bootstrap_addr() && self.consumer.has_api_keys();
                 let remembered = if reuse {
                     None

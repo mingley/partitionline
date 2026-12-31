@@ -6,6 +6,7 @@ use super::helpers::{
 use super::leaders::{group_pending_by_leader, topics_missing_leaders, LeaderFrame};
 use super::Admin;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     decode_delete_records_topics_response, encode_delete_records_topics_request,
     DeleteRecordsPartition, DeleteRecordsTopic,
@@ -403,10 +404,7 @@ impl Admin {
         deadline: Instant,
     ) -> Result<(Vec<(usize, i64, i16)>, Vec<usize>)> {
         let topics = delete_records_topics(records, idxs);
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let mut payload = BytesMut::new();
         encode_delete_records_topics_request(&mut payload, version, &topics, timeout_ms)?;
         let body = self

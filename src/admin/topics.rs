@@ -5,6 +5,7 @@ use super::topic_partitions::DESCRIBE_TOPIC_PARTITIONS_LIMIT;
 use super::uuid::Uuid;
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::deadline_after;
 use crate::protocol::admin::{
     decode_create_partitions_response, decode_create_topics_response,
     decode_delete_topics_response, encode_create_partitions_request, encode_create_topics_request,
@@ -1315,7 +1316,7 @@ impl Admin {
         include_authorized_operations: bool,
         timeout: Duration,
     ) -> Result<Vec<TopicDescription>> {
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         self.ensure_bootstrap(deadline).await?;
         let version = self.metadata_version;
         let mut encoded = BytesMut::new();

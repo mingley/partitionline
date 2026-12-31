@@ -4,6 +4,7 @@ use super::helpers::group_by_name;
 use super::leaders::LeaderFrame;
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api_keys::{pick_version, OFFSET_COMMIT, OFFSET_DELETE, OFFSET_FETCH};
 use crate::protocol::group::{
     decode_offset_commit_response, decode_offset_delete_response,
@@ -371,7 +372,7 @@ impl Admin {
             Vec<(crate::TopicPartition, crate::OffsetAndMetadata)>,
         )>,
     > {
-        let target = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let target = deadline_after(timeout)?;
         let deadline = crate::net::Deadline::from_std(target);
         let mut jobs = Vec::new();
         let mut parts = 0usize;
@@ -527,10 +528,7 @@ impl Admin {
                             let groups = offset_fetch_groups(&jobs, &idxs);
                             self.prepare_node_until(node, deadline).await?;
                             let version = self.offset_version_on(node, OFFSET_FETCH, 8, 9)?;
-                            let timeout = deadline.saturating_duration_since(Instant::now());
-                            if timeout.is_zero() {
-                                return Err(Error::Timeout);
-                            }
+                            let timeout = time_left(deadline)?;
                             let mut encoded = BytesMut::new();
                             encode_offset_fetch_groups_request(
                                 &mut encoded,

@@ -1,5 +1,6 @@
 //! Caller-driven Streams group heartbeats. The caller runs and reconciles tasks.
 
+use crate::net::deadline_after;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -368,11 +369,7 @@ impl StreamsClient {
     #[doc(hidden)]
     pub async fn test_race_bootstrap(cfg: StreamsConfig) -> Result<()> {
         let client = Self::new(cfg)?;
-        let deadline = Deadline::from_std(
-            std::time::Instant::now()
-                .checked_add(client.cfg.connection.request_timeout)
-                .ok_or(Error::Timeout)?,
-        );
+        let deadline = Deadline::from_std(deadline_after(client.cfg.connection.request_timeout)?);
         let _opened = client.open_any(deadline).await?;
         Ok(())
     }

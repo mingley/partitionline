@@ -5,6 +5,7 @@ use super::heartbeat::finish_share_heartbeat;
 use super::ShareGroup;
 use crate::error::{Error, Result};
 use crate::group::collect_topics;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::share::ShareGroupHeartbeatRequest;
 use crate::Uuid;
 use std::sync::atomic::Ordering;
@@ -93,9 +94,7 @@ impl ShareGroup {
         &mut self,
         matches: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.topic_match = Some(Arc::new(matches));
         let topics = self.matching_topic_names_within(deadline).await?;
         self.last_match_refresh = Instant::now();
@@ -103,9 +102,7 @@ impl ShareGroup {
     }
 
     async fn apply_topics(&mut self, topics: Vec<String>) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         self.apply_topics_within(topics, deadline).await
     }
 
@@ -218,10 +215,7 @@ impl ShareGroup {
         let Some(pred) = self.topic_match.clone() else {
             return Ok(crate::group::clone_names(&self.topics));
         };
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let infos = self.consumer.list_topics_timeout(timeout).await?;
         Ok(crate::group::filter_matching_topics(
             infos.iter().map(|i| i.topic.as_str()),
@@ -237,9 +231,7 @@ impl ShareGroup {
         if !age.is_zero() && self.last_match_refresh.elapsed() < age {
             return Ok(());
         }
-        let deadline = Instant::now()
-            .checked_add(self.cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(self.cfg.request_timeout)?;
         let topics = self.matching_topic_names_within(deadline).await?;
         self.last_match_refresh = Instant::now();
         self.apply_topics_within(topics, deadline).await

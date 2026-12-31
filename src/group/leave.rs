@@ -9,6 +9,7 @@ use super::heartbeat::finish_heartbeat_task;
 use super::{truncate_group_reason, ConsumerGroup, LEAVE_GROUP_REASON_CLOSED};
 use crate::consumer::ConsumerConfig;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::net::BrokerConn;
 use crate::protocol::api::ApiVersion;
 use crate::protocol::api_keys::{CONSUMER_GROUP_HEARTBEAT, LEAVE_GROUP};
@@ -143,10 +144,7 @@ impl ConsumerGroup {
         prior: &mut HashMap<String, KnownCoord>,
         deadline: Instant,
     ) -> Result<()> {
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         if kip848 {
             let req = ConsumerGroupHeartbeatRequest {
                 group_id: group_id.to_string(),

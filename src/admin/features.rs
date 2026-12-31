@@ -2,6 +2,7 @@
 
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     decode_update_features_response, encode_update_features_request, FeatureUpdateKey,
     UPGRADE_TYPE_SAFE_DOWNGRADE, UPGRADE_TYPE_UNSAFE_DOWNGRADE, UPGRADE_TYPE_UPGRADE,
@@ -468,10 +469,7 @@ impl Admin {
                 (UPDATE_FEATURES, version),
                 deadline,
                 |buf| {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        return Err(Error::Timeout);
-                    }
+                    let remaining = time_left(deadline)?;
                     let timeout_ms =
                         timeout_ms.min(crate::consumer::duration_millis_i32(remaining).max(1));
                     encode_update_features_request(buf, version, timeout_ms, &keys, validate_only)

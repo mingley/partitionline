@@ -1,5 +1,6 @@
 //! Caller-driven offset operations with explicit topic names or UUIDs.
 
+use crate::net::deadline_after;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -290,11 +291,7 @@ impl OffsetClient {
     /// that was only aborted.
     #[doc(hidden)]
     pub async fn test_race_bootstrap(&mut self) -> Result<()> {
-        let deadline = Deadline::from_std(
-            Instant::now()
-                .checked_add(self.cfg.request_timeout)
-                .ok_or(Error::Timeout)?,
-        );
+        let deadline = Deadline::from_std(deadline_after(self.cfg.request_timeout)?);
         let _opened = self.bootstrap(OFFSET_FETCH, false, false, deadline).await?;
         Ok(())
     }

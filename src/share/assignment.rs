@@ -7,6 +7,7 @@ use super::ShareGroup;
 use crate::consumer::Consumer;
 use crate::error::{Error, Result};
 use crate::group::coord_roundtrip_with_bootstrap;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api_keys::SHARE_GROUP_HEARTBEAT;
 use crate::protocol::group::COORDINATOR_GROUP;
 use crate::protocol::share::{
@@ -224,10 +225,7 @@ impl ShareGroup {
         {
             return Ok(());
         }
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         consumer
             .refresh_metadata_timeout(Some(topics), timeout)
             .await
@@ -306,10 +304,7 @@ impl ShareGroup {
         };
         let mut refreshed_topics = false;
         while self.assigned.is_empty() {
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let _ = time_left(deadline)?;
             let hb = self.hb_err.load(Ordering::SeqCst);
             if hb != 0 {
                 return Err(Error::broker(hb, "ShareGroupHeartbeat"));
@@ -318,10 +313,7 @@ impl ShareGroup {
             if !self.assigned.is_empty() {
                 return Ok(());
             }
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             crate::group::copy_member_id(&mut req.member_id, &self.member_id);
             req.member_epoch = self.member_epoch;
             crate::group::reuse_topic_names_from(&mut req.subscribed_topic_names, &self.topics);
@@ -448,7 +440,7 @@ impl ShareGroup {
         if timeout.is_zero() {
             return Err(Error::Timeout);
         }
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         let mut nodes = self.cached_share_nodes();
         let mut seen: HashSet<i32> = nodes.iter().copied().collect();
         for node in self.share_redial_nodes.drain(..) {

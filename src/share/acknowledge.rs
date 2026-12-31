@@ -20,6 +20,7 @@ use super::versions::{share_ack_ownership_lost, share_ack_retriable, share_sessi
 use super::{reject_java_acknowledge_before_poll, ShareGroup};
 use crate::error;
 use crate::error::{Error, Result};
+use crate::net::time_left;
 use crate::protocol::api_keys::SHARE_ACKNOWLEDGE;
 use crate::protocol::share::{
     decode_share_acknowledge_topics_response_with_lock_timeout, encode_one_share_acknowledge,
@@ -199,10 +200,7 @@ impl ShareGroup {
             .copied()
             .filter(|id| *id != [0; 16])
             .ok_or_else(|| Error::protocol(format!("missing share topic id for {topic_name}")))?;
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let batches = partitions
             .first()
             .map(|part| part.2.as_slice())
@@ -438,10 +436,7 @@ impl ShareGroup {
                 ));
             }
             let topics = self.share_ack_topics(node_tps)?;
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
+            let timeout = time_left(deadline)?;
             let Some(mut peer) = self.share_conns.remove(&node) else {
                 self.reset_node_session(node).await;
                 return Err(Error::protocol("missing share connection"));
