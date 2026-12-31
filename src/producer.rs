@@ -1,3 +1,4 @@
+mod backlog;
 mod grouping;
 mod payload;
 mod queue;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bytes::{BufMut, Bytes, BytesMut};
 use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 
+use self::backlog::PendingQueue;
 use self::grouping::Grouper;
 use self::payload::PayloadArena;
 use self::queue::{Demand, Queued};
@@ -6754,7 +6756,7 @@ async fn spawn_slot_worker(
         ctrl: ctrl_rx,
         shared: shared.clone(),
         write_buf: BytesMut::with_capacity(2 * 1024 * 1024),
-        pending: PendingQueue::with_capacity(shared.cfg.batch_records.min(8192)),
+        pending: PendingQueue::default(),
         pending_estimate: 0,
         earliest_deadline: None,
         in_flight: VecDeque::new(),
@@ -7488,116 +7490,6 @@ impl Drop for InFlightGuard {
     }
 }
 
-/// Records a worker has accepted but not sent, in send order.
-///
-/// Taking a batch leaves the rest of the queue in place, and records normally
-/// arrive in deadline order, so neither a send nor an expiry check has to visit
-/// records that stay queued.
-#[derive(Default)]
-struct PendingQueue {
-    records: VecDeque<Pending>,
-    /// Some record is due before the one ahead of it, as after a retry.
-    unordered: bool,
-    /// Landing space for a receive. Empty at other times.
-    received: Vec<Pending>,
-}
-
-impl PendingQueue {
-    fn with_capacity(capacity: usize) -> Self {
-        Self {
-            records: VecDeque::with_capacity(capacity),
-            ..Self::default()
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.records.len()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.records.is_empty()
-    }
-
-    fn first(&self) -> Option<&Pending> {
-        self.records.front()
-    }
-
-    fn iter(&self) -> std::collections::vec_deque::Iter<'_, Pending> {
-        self.records.iter()
-    }
-
-    fn push(&mut self, pending: Pending) {
-        match self.records.back() {
-            Some(last) => self.unordered |= pending.deadline < last.deadline,
-            None => self.unordered = false,
-        }
-        self.records.push_back(pending);
-    }
-
-    /// Append `received` with one move per record.
-    fn accept_received(&mut self) {
-        let mut last = match self.records.back() {
-            Some(last) => Some(last.deadline),
-            None => {
-                self.unordered = false;
-                None
-            }
-        };
-        for pending in &self.received {
-            self.unordered |= last.is_some_and(|last| pending.deadline < last);
-            last = Some(pending.deadline);
-        }
-        self.records.extend(self.received.drain(..));
-    }
-
-    /// Put `records` ahead of everything queued.
-    fn prepend(&mut self, records: Vec<Pending>) {
-        let queued = self.take();
-        for pending in records.into_iter().chain(queued) {
-            self.push(pending);
-        }
-    }
-
-    /// Free buffers larger than `keep` records. Only for an empty queue.
-    fn trim(&mut self, keep: usize) {
-        self.records.shrink_to(keep);
-        self.received.shrink_to(keep);
-    }
-
-    fn pop_first(&mut self) -> Option<Pending> {
-        self.records.pop_front()
-    }
-
-    fn take(&mut self) -> Vec<Pending> {
-        std::mem::take(&mut self.records).into()
-    }
-
-    /// Soonest delivery deadline.
-    fn earliest_deadline(&self) -> Option<Instant> {
-        if self.unordered {
-            self.records.iter().map(|pending| pending.deadline).min()
-        } else {
-            self.records.front().map(|pending| pending.deadline)
-        }
-    }
-}
-
-impl From<Vec<Pending>> for PendingQueue {
-    fn from(records: Vec<Pending>) -> Self {
-        let mut queue = Self::default();
-        queue.prepend(records);
-        queue
-    }
-}
-
-impl<'a> IntoIterator for &'a PendingQueue {
-    type Item = &'a Pending;
-    type IntoIter = std::collections::vec_deque::Iter<'a, Pending>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.records.iter()
-    }
-}
-
 impl Drop for Worker {
     fn drop(&mut self) {
         self.admission.close();
@@ -7605,7 +7497,7 @@ impl Drop for Worker {
         self.pull_ready();
         if let Some(policy) = &self.shared.sticky {
             let mut policy = policy.lock();
-            for p in &self.pending {
+            for p in self.pending.iter() {
                 if let Some(tag) = p.tag() {
                     policy.seal(tag);
                 }
@@ -9644,7 +9536,7 @@ async fn seal_queued_sticky(policy: &parking_lot::Mutex<StickyState>, pendings: 
 /// How many leading records share `base`.
 fn count_leading_sequence(pending: &PendingQueue, base: i32) -> usize {
     let mut count = 0usize;
-    for record in pending {
+    for record in pending.iter() {
         if record.batch_base_seq != Some(base) {
             break;
         }
@@ -9656,7 +9548,7 @@ fn count_leading_sequence(pending: &PendingQueue, base: i32) -> usize {
 /// How many queued records carry this sticky cohort id.
 fn count_sticky_id(pending: &PendingQueue, id: u128) -> usize {
     let mut count = 0usize;
-    for record in pending {
+    for record in pending.iter() {
         if record.tag().is_some_and(|member| member.id == id) {
             count = count.saturating_add(1);
         }
@@ -14033,18 +13925,18 @@ mod tests {
         let (mut worker, _receipts) = drain_pending_fixture(1).await;
         let now = Instant::now();
         let queued = now - worker.shared.cfg.linger;
-        worker.pending.records[0].queued_at = queued;
+        worker.pending.record_mut(0).queued_at = queued;
         // A fresh record still starts its usual worker-local linger.
         let fresh = worker.new_linger_start();
         assert!(fresh.is_some_and(|start| start >= now));
 
-        worker.pending.records[0].retry = 1;
+        worker.pending.record_mut(0).retry = 1;
         assert_eq!(worker.new_linger_start(), Some(queued));
         assert!(worker.can_fire(worker.new_linger_start()));
 
         // An early retry only consumes the time already spent in the queue.
         let recent = Instant::now();
-        worker.pending.records[0].queued_at = recent;
+        worker.pending.record_mut(0).queued_at = recent;
         assert_eq!(worker.new_linger_start(), Some(recent));
     }
 
@@ -14058,7 +13950,7 @@ mod tests {
         assert_eq!(worker.pending.len(), total - count);
         assert_eq!(worker.pending_estimate, retained_estimate);
         assert_eq!(worker.earliest_deadline, retained_deadline);
-        for (index, pending) in batch.iter().chain(&worker.pending).enumerate() {
+        for (index, pending) in batch.iter().chain(worker.pending.iter()).enumerate() {
             assert_eq!(pending.rec.partition, Some(i32::try_from(index).unwrap()));
         }
 
@@ -14090,10 +13982,7 @@ mod tests {
         let first = Grouper::default().take_batch(&mut queue, 3, usize::MAX);
         assert_eq!(records_of(first).len(), 3);
         assert_eq!(queue.earliest_deadline(), Some(due(9)));
-        queue.prepend(vec![record(8), record(2)]);
-        assert_eq!(queue.earliest_deadline(), Some(due(2)));
-        let order: Vec<_> = queue.take().iter().map(|r| r.rec.partition).collect();
-        assert_eq!(order, [Some(8), Some(2), Some(9)]);
+        assert_eq!(queue.take().len(), 1);
         queue.received = vec![record(6), record(5)];
         queue.accept_received();
         assert_eq!(queue.earliest_deadline(), Some(due(5)));
@@ -14101,8 +13990,23 @@ mod tests {
         // An emptied queue starts in order again.
         queue.push(record(4));
         queue.push(record(6));
-        assert!(!queue.unordered);
         assert_eq!(queue.earliest_deadline(), Some(due(4)));
+        // Large receives keep their own buffers. Order holds across them.
+        let mut sent = Vec::new();
+        for from in [10, 200, 210, 400] {
+            queue.received.extend((from..from + from / 2).map(record));
+            queue.accept_received();
+            sent.extend(queue.pop_first().map(|r| r.deadline));
+        }
+        let left = queue.len();
+        assert_eq!(queue.iter().count(), left);
+        sent.extend(std::iter::from_fn(|| queue.pop_first()).map(|r| r.deadline));
+        let seconds = [4, 6].into_iter();
+        let expected = [10, 200, 210, 400]
+            .into_iter()
+            .flat_map(|from| from..from + from / 2);
+        assert_eq!(sent, seconds.chain(expected).map(due).collect::<Vec<_>>());
+        assert!(queue.is_empty() && queue.earliest_deadline().is_none());
     }
 
     #[tokio::test]
@@ -14137,9 +14041,8 @@ mod tests {
         let (mut worker, mut receipts) = drain_pending_fixture(4).await;
         let past = Instant::now() - Duration::from_secs(1);
         for index in [1, 3] {
-            worker.pending.records[index].deadline = past;
+            worker.pending.record_mut(index).deadline = past;
         }
-        worker.pending.unordered = true;
         worker.recompute_pending_estimate();
         worker.purge_expired_pending().await;
         let kept: Vec<_> = worker.pending.iter().map(|p| p.rec.partition).collect();

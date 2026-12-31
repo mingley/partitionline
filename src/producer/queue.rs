@@ -269,3 +269,122 @@ impl<T> Drop for Receiver<T> {
         drop(items);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::Future;
+    use std::pin::pin;
+
+    struct Item(usize, bool);
+
+    impl Queued for Item {
+        fn weight(&self) -> usize {
+            self.0
+        }
+        fn urgent(&self) -> bool {
+            self.1
+        }
+    }
+
+    fn send(sender: &Sender<Item>, item: Item) {
+        sender.try_reserve().unwrap().send(item);
+    }
+
+    /// Poll with a waker that counts its wakes.
+    fn poll<F: Future>(future: std::pin::Pin<&mut F>, wakes: &Arc<Wakes>) -> Poll<F::Output> {
+        future.poll(&mut Context::from_waker(&Waker::from(Arc::clone(wakes))))
+    }
+
+    #[derive(Default)]
+    struct Wakes(std::sync::atomic::AtomicUsize);
+
+    impl Wakes {
+        fn count(&self) -> usize {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl std::task::Wake for Wakes {
+        fn wake(self: Arc<Self>) {
+            let _ = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_receiver_sleeps_until_its_demand_is_met() {
+        let demand = Demand {
+            items: 3,
+            weight: 100,
+        };
+        let light = || Item(1, false);
+        for (last, items) in [
+            (Item(1, false), 3),
+            (Item(99, false), 2),
+            (Item(1, true), 2),
+        ] {
+            let (sender, mut receiver) = channel(8);
+            let wakes = Arc::new(Wakes::default());
+            let mut taken = Vec::new();
+            {
+                let mut take = pin!(receiver.take_many(&mut taken, demand));
+                assert!(poll(take.as_mut(), &wakes).is_pending());
+                for _ in 1..items {
+                    send(&sender, light());
+                    assert_eq!(wakes.count(), 0);
+                }
+                send(&sender, last);
+                assert_eq!(wakes.count(), 1);
+                assert_eq!(poll(take.as_mut(), &wakes), Poll::Ready(items));
+            }
+            assert_eq!(taken.len(), items);
+            assert_eq!(sender.capacity(), 8);
+        }
+    }
+
+    #[test]
+    fn a_full_queue_meets_any_demand() {
+        let (sender, mut receiver) = channel(2);
+        let wakes = Arc::new(Wakes::default());
+        let mut taken = Vec::new();
+        let demand = Demand {
+            items: 100,
+            weight: 100,
+        };
+        let mut take = pin!(receiver.take_many(&mut taken, demand));
+        assert!(poll(take.as_mut(), &wakes).is_pending());
+        send(&sender, Item(1, false));
+        send(&sender, Item(1, false));
+        assert!(matches!(sender.try_reserve(), Err(TrySendError::Full(()))));
+        assert_eq!(poll(take.as_mut(), &wakes), Poll::Ready(2));
+        assert!(sender.try_reserve().is_ok());
+    }
+
+    #[test]
+    fn a_closed_queue_delivers_what_it_holds_and_then_ends() {
+        let (sender, mut receiver) = channel(4);
+        let wakes = Arc::new(Wakes::default());
+        let demand = Demand {
+            items: 4,
+            weight: 100,
+        };
+        send(&sender, Item(1, false));
+        let mut taken = Vec::new();
+        {
+            let mut take = pin!(receiver.take_many(&mut taken, demand));
+            assert!(poll(take.as_mut(), &wakes).is_pending());
+            drop(sender);
+            assert_eq!(wakes.count(), 1);
+            assert_eq!(poll(take.as_mut(), &wakes), Poll::Ready(1));
+        }
+        let mut take = pin!(receiver.take_many(&mut taken, demand));
+        assert_eq!(poll(take.as_mut(), &wakes), Poll::Ready(0));
+
+        let (sender, mut receiver) = channel::<Item>(4);
+        receiver.close();
+        assert!(matches!(
+            sender.try_reserve(),
+            Err(TrySendError::Closed(()))
+        ));
+    }
+}

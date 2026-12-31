@@ -633,6 +633,11 @@ fn put_unsigned_groups(buf: &mut BytesMut, mut v: u64, width: usize) {
         buf.put_u8(u7_64(v));
         return;
     }
+    if width == 2 {
+        // Most record and value lengths. A fixed-size write is not a memcpy call.
+        buf.extend_from_slice(&[u7_64(v) | 0x80, u7_64(v >> 7)]);
+        return;
+    }
     let mut tmp = [0u8; 10];
     let mut n = 0usize;
     while n + 1 < width {

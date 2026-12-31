@@ -1,5 +1,6 @@
 //! Magic-v2 RecordBatch codec (gzip, snappy, LZ4; optional zstd).
 
+use lz4_flex::block::CompressTable;
 use std::fmt;
 use std::io::{Read, Write};
 
@@ -2211,68 +2212,89 @@ fn snappy_decompress(src: &[u8], max_bytes: usize) -> Result<Vec<u8>> {
     }
 }
 
-/// Kafka RecordBatch (magic ≥ 1) uses LZ4 **frame** with independent blocks.
-/// Magic 0 used a broken header checksum; we only emit/accept proper HC.
-fn lz4_compress_into(src: &[u8], out: &mut Vec<u8>) -> Result<()> {
-    use lz4_flex::frame::{BlockMode, BlockSize, FrameEncoder, FrameInfo};
-    let info = FrameInfo::new()
-        .block_mode(BlockMode::Independent)
-        .block_size(BlockSize::Max64KB)
-        .block_checksums(false)
-        .content_checksum(false)
-        .content_size(Some(src.len() as u64));
-    // KL09-33: pre-size the output with Java's size/2 estimate (see gzip).
+/// Input bytes per LZ4 block. Blocks this small use the 8 KiB match table,
+/// which stays in the L1 cache.
+const LZ4_BLOCK: usize = 65_534;
+
+/// Start an LZ4 frame of independent blocks of up to 64 KiB, with the content
+/// size and no checksums over the data.
+///
+/// Kafka record batches (magic ≥ 1) use the frame format. Magic 0 used a broken
+/// header checksum; we only emit and accept the correct one.
+fn lz4_begin_frame(content: usize, out: &mut Vec<u8>) -> Result<()> {
+    const VERSION_1_INDEPENDENT_BLOCKS_CONTENT_SIZE: u8 = 0b0110_1000;
+    const MAX_64_KIB_BLOCKS: u8 = 4 << 4;
     out.clear();
-    let est =
-        estimate_compressed_size_in_bytes(compress_estimate_input(src.len()), Compression::Lz4);
-    out.reserve(buf::usize_from_i32(est).unwrap_or(0));
-    let owned = std::mem::take(out);
-    let mut encoder = FrameEncoder::with_frame_info(info, owned);
-    encoder
-        .write_all(src)
-        .map_err(|e| Error::protocol(e.to_string()))?;
-    *out = encoder
-        .finish()
-        .map_err(|e| Error::protocol(e.to_string()))?;
+    out.extend_from_slice(&0x184D_2204_u32.to_le_bytes());
+    let descriptor = out.len();
+    out.push(VERSION_1_INDEPENDENT_BLOCKS_CONTENT_SIZE);
+    out.push(MAX_64_KIB_BLOCKS);
+    out.extend_from_slice(&u64::try_from(content).unwrap_or(u64::MAX).to_le_bytes());
+    let checksum = out
+        .get(descriptor..)
+        .and_then(lz4_header_checksum)
+        .ok_or_else(|| Error::protocol("lz4 frame header"))?;
+    out.push(checksum);
     Ok(())
 }
 
-/// [`lz4_compress_into`], feeding the encoder 8 KiB at a time.
+/// Append one block, stored as is when compression does not shrink it.
+fn lz4_append_block(block: &[u8], out: &mut Vec<u8>, table: &mut CompressTable) -> Result<()> {
+    const STORED: u32 = 1 << 31;
+    let start = out.len();
+    let data = start.saturating_add(4);
+    let worst = lz4_flex::block::get_maximum_output_size(block.len());
+    out.resize(data.saturating_add(worst), 0);
+    let target = out
+        .get_mut(data..)
+        .ok_or_else(|| Error::protocol("lz4 output short"))?;
+    let packed = lz4_flex::block::compress_into_with_table(block, target, table)
+        .map_err(|e| Error::protocol(e.to_string()))?;
+    let size = if packed < block.len() {
+        out.truncate(data.saturating_add(packed));
+        buf::u32_from_usize(packed)?
+    } else {
+        out.truncate(data);
+        out.extend_from_slice(block);
+        buf::u32_from_usize(block.len())? | STORED
+    };
+    out.get_mut(start..data)
+        .ok_or_else(|| Error::protocol("lz4 output short"))?
+        .copy_from_slice(&size.to_le_bytes());
+    Ok(())
+}
+
+fn lz4_end_frame(out: &mut Vec<u8>) {
+    out.extend_from_slice(&0_u32.to_le_bytes());
+}
+
+fn lz4_compress_into(src: &[u8], out: &mut Vec<u8>) -> Result<()> {
+    let mut table = CompressTable::small();
+    lz4_begin_frame(src.len(), out)?;
+    for block in src.chunks(LZ4_BLOCK) {
+        lz4_append_block(block, out, &mut table)?;
+    }
+    lz4_end_frame(out);
+    Ok(())
+}
+
+/// [`lz4_compress_into`], pausing between blocks.
 ///
-/// Slices are written with no flush between them, so the frame matches
-/// [`lz4_compress_into`]. The pause between slices lets a caller deadline
-/// run while a multi-megabyte section is still being packed.
-async fn lz4_compress_into_cooperative(src: &[u8], out: &mut Vec<u8>) -> Result<()> {
-    use lz4_flex::frame::{BlockMode, BlockSize, FrameEncoder, FrameInfo};
-    let info = FrameInfo::new()
-        .block_mode(BlockMode::Independent)
-        .block_size(BlockSize::Max64KB)
-        .block_checksums(false)
-        .content_checksum(false)
-        .content_size(Some(src.len() as u64));
-    out.clear();
-    let est =
-        estimate_compressed_size_in_bytes(compress_estimate_input(src.len()), Compression::Lz4);
-    out.reserve(buf::usize_from_i32(est).unwrap_or(0));
-    let owned = std::mem::take(out);
-    let mut encoder = FrameEncoder::with_frame_info(info, owned);
-    let mut offset = 0usize;
-    while offset < src.len() {
-        let end = offset.saturating_add(8 * 1024).min(src.len());
-        let piece = src
-            .get(offset..end)
-            .ok_or_else(|| Error::protocol("lz4 chunk"))?;
-        encoder
-            .write_all(piece)
-            .map_err(|e| Error::protocol(e.to_string()))?;
-        offset = end;
-        if offset < src.len() {
+/// The pause lets a caller deadline run while a multi-megabyte section is still
+/// being packed.
+async fn lz4_compress_into_cooperative(
+    src: &[u8],
+    out: &mut Vec<u8>,
+    table: &mut CompressTable,
+) -> Result<()> {
+    lz4_begin_frame(src.len(), out)?;
+    for (index, block) in src.chunks(LZ4_BLOCK).enumerate() {
+        if index > 0 {
             tokio::task::yield_now().await;
         }
+        lz4_append_block(block, out, table)?;
     }
-    *out = encoder
-        .finish()
-        .map_err(|e| Error::protocol(e.to_string()))?;
+    lz4_end_frame(out);
     Ok(())
 }
 
@@ -2935,6 +2957,8 @@ fn batch_header_from(batch: &RecordBatch) -> Result<BatchHeader> {
 pub struct CompressScratch {
     section: BytesMut,
     packed: Vec<u8>,
+    /// Match table for LZ4 blocks. Made for the first LZ4 batch.
+    lz4_table: Option<CompressTable>,
     /// Header widths for the record being encoded. Cleared per record and kept
     /// across batches.
     pub(crate) header_wires: Vec<HeaderWire>,
@@ -2960,6 +2984,7 @@ impl CompressScratch {
         Self {
             section: BytesMut::new(),
             packed: Vec::new(),
+            lz4_table: None,
             header_wires: Vec::new(),
             section_cap: section_cap.max(1024),
             packed_cap: packed_cap.max(1024),
@@ -3306,7 +3331,12 @@ async fn compress_packed_payload(
             snappy_compress_section(&mut scratch.section, &mut scratch.packed).await?
         }
         Compression::Lz4 => {
-            lz4_compress_into_cooperative(&scratch.section, &mut scratch.packed).await?
+            lz4_compress_into_cooperative(
+                &scratch.section,
+                &mut scratch.packed,
+                scratch.lz4_table.get_or_insert_with(CompressTable::small),
+            )
+            .await?
         }
         #[cfg(feature = "zstd")]
         Compression::Zstd => zstd_compress_into(
