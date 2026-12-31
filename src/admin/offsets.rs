@@ -204,7 +204,7 @@ impl Admin {
             let offsets = if spec.partitions.as_ref().is_some_and(Vec::is_empty) {
                 Vec::new()
             } else {
-                super::listed_group_offsets(
+                super::group_offsets::listed_group_offsets(
                     spec,
                     &mut returned
                         .remove(id)

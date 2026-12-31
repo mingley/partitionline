@@ -93,7 +93,7 @@ impl fmt::Display for ConsumerGroupAssignment {
 
 /// One member in a ConsumerGroupDescribe group.
 ///
-/// Java `MemberDescription` for a [`GroupType::Consumer`] group.
+/// Java `MemberDescription` for a [`GroupType::Consumer`](crate::admin::GroupType::Consumer) group.
 /// `member_type` is v1+ (`-1` unknown, `0` classic, `1` consumer).
 /// v0 decode fills `-1`.
 ///

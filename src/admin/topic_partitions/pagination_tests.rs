@@ -1,8 +1,13 @@
 use super::*;
+use crate::admin::{DescribedTopicPartition, Uuid};
+use crate::net::BrokerConn;
 use crate::protocol::admin::{
     decode_describe_topic_partitions_request, encode_describe_topic_partitions_response,
 };
-use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
+use crate::protocol::api::{
+    encode_api_versions_response, ApiVersion, ApiVersionsResponse, MetadataResponse,
+};
+use crate::protocol::api_keys::{API_VERSIONS, METADATA};
 use crate::protocol::header::{decode_request_header, encode_response_header, RequestHeader};
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
