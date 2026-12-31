@@ -16,8 +16,8 @@ no `unsafe` code of its own.
 
 - **Complete.** Producer, consumer, consumer groups, share groups,
   transactions and the Admin API.
-- **Fast.** In our latest consumer comparison it read 1.4× to 2.7× as many
-  records per second as the faster of Java and librdkafka.
+- **Fast.** In our latest comparisons it read 1.4× to 2.7× and wrote 1.1× to
+  1.2× as many records per second as the faster of Java and librdkafka.
   [See every result](docs/benchmark.md), including the ones we lose.
 - **Compatible.** Tested against Apache Kafka 4.1, 4.2 and 4.3.
 - **Secure.** TLS, mutual TLS, SASL PLAIN, SCRAM, OAUTHBEARER and OIDC.

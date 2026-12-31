@@ -1,8 +1,12 @@
 # Benchmarks
 
-Partitionline reads records **1.4 to 2.7 times as fast** as the faster of
-Apache's Java client and librdkafka, across all 16 workloads in our latest
-comparison. This page has the main results, what they do and do not show, and how to run them yourself.
+Compared with the faster of Apache's Java client and librdkafka, Partitionline:
+
+- **reads 1.4 to 2.7 times as fast**, across 16 workloads
+- **writes 1.1 to 1.2 times as fast**, across five setups
+
+This page has the main results, what they do and do not show, and how to run
+them yourself.
 
 - [Consumer](#consumer)
 - [Producer](#producer)
@@ -49,29 +53,27 @@ shared AMD EPYC virtual machine. [Full study][short-records].</sub>
 
 ## Producer
 
-Records per second against librdkafka 2.15.0, sending 8 million 100-byte
-records with `acks=1`. Higher is better.
+Millions of records per second, higher is better. Each client sent 5 million
+100-byte records over one connection to the same Apache Kafka 4.4.0 broker.
 
-| Setup | Partitionline | librdkafka | Ratio |
-|---|---:|---:|---:|
-| Plaintext | **7,280,980** | 3,879,019 | 1.9× |
-| Plaintext, repeated the next day | **6,171,566** | 4,942,033 | 1.2× |
-| LZ4 (one run) | **6,810,917** | 6,051,203 | 1.1× |
-| Idempotent | **7,161,331** | 3,134,457 | 2.3× |
-| TLS | **7,416,029** | 1,515,535 | 4.9× |
-| SCRAM-SHA-256 | **6,811,539** | 3,982,324 | 1.7× |
-| SCRAM-SHA-512 | **6,887,871** | 3,434,559 | 2.0× |
-| OAUTHBEARER | **6,822,533** | 3,635,411 | 1.9× |
+| Setup | Partitionline | Java 4.3.1 | librdkafka 2.15.0 | Lead over the faster one |
+|---|---:|---:|---:|---:|
+| Plaintext | **1.97** | 1.63 | 1.26 | 1.2× |
+| LZ4 | **1.32** | 1.18 | 0.94 | 1.1× |
+| Idempotent | **1.54** | 1.31 | 1.02 | 1.2× |
+| TLS | **1.81** | 1.58 | 0.95 | 1.1× |
+| SCRAM-SHA-256 | **1.90** | 1.61 | 1.04 | 1.2× |
 
-The two plaintext rows show how much one machine varies from day to day.
+Partitionline also used the least CPU in every setup.
 
-**Where it loses:** the time to acknowledge one record was slightly longer than
-rust-rdkafka 0.39.0, at 62 µs against 58 µs for the median and 95 µs against
-90 µs for p99.
+**Where it does not lead:** treat LZ4 as about level with Java. Another run of
+the same code that day measured 1.82 million against Java's 1.83 million. In an
+August test of an older version, one acknowledged record took slightly longer
+than with rust-rdkafka 0.39.0: a median of 62 µs against 58 µs.
 
-<sub>24 to 28 August 2026, an older Partitionline version, Apple M4 Pro, Kafka
-3.9.1. The producer has changed since and has not been compared again.
-[Full log][history].</sub>
+<sub>31 December 2026, `acks=1` (`acks=all` for idempotent), medians of nine
+rounds on one 4-core Intel Xeon virtual machine shared with the broker.
+[Full study][producer-peers] · [August log][history].</sub>
 
 ## Admin
 
@@ -106,9 +108,10 @@ consumer groups. [4,500-record study][fetch-framing] ·
   Single runs differ by 10 to 20%.
 - **Client, broker and load shared that machine.** Your network and disks will
   change the result.
-- **Our goal is 2× everywhere, and it is not met.** The consumer passes 2× in 6
-  of 16 workloads, and in 2 of them once the margin of error is counted. The
-  broker passes in none.
+- **Our goal is 2× everywhere, and it is not met.** The producer reaches it
+  in none of its five setups. The consumer reaches it in 6 of 16 workloads, and
+  in 2 of them once the margin of error is counted. The broker reaches it in
+  none.
 - **Nobody outside the project has reproduced them.** If you do, please
   [open an issue](https://github.com/mingley/partitionline/issues).
 
@@ -161,7 +164,7 @@ check them without running, pass `-- --print-config`.
 
 | Comparison | How |
 |---|---|
-| Produce, against librdkafka | `bash scripts/lab-a-produce.sh` alternates the clients and checks the broker's record count |
+| Produce, against Java and librdkafka | Follow the commands in the [producer study][producer-peers] |
 | Consume, against Java and librdkafka | Follow the commands in the [short records study][short-records] |
 
 ### Get a result worth sharing
@@ -190,6 +193,7 @@ Each folder has the method, raw summary and commands to repeat it.
 | Question | Study |
 |---|---|
 | How does the consumer compare across batch and poll sizes? | [Short records][short-records] |
+| How does the producer compare, with and without TLS, SCRAM and LZ4? | [Producer comparison][producer-peers] |
 | Does `read_committed` cost anything? | [Isolation levels][poll-window] |
 | How fast are group offset lookups? | [Admin offsets][admin-offsets] |
 | How fast is group assignment? | [Sticky assignment][sticky] |
@@ -200,6 +204,7 @@ Everything else is in the [evidence folder][evidence] and the
 [old benchmark log][history].
 
 [short-records]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/short-records-20261216/README.md
+[producer-peers]: https://github.com/mingley/partitionline/blob/a67137130a499676babb1fbcdfd64db4a6758e2d/docs/evidence/perf/producer-peers-20261231/README.md
 [poll-window]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/poll-window-20261204/README.md
 [admin-offsets]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/admin-live-coordinator-20261204/README.md
 [admin-tls]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/admin-sasl-renewal-20261204/README.md
