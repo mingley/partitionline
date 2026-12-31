@@ -74,7 +74,7 @@ PY
     pl_write_adopter_consumer_main "$cons/src/main.rs" "$name" "ci-crate-consumer"
     "${cargo_command[@]}" generate-lockfile --manifest-path "$cons/Cargo.toml"
     "${cargo_command[@]}" check --locked --manifest-path "$cons/Cargo.toml"
-    python3 -B scripts/check-doc-examples.py --root "$src" --crate "$crate" --features "$features" "${doc_args[@]}" --report "$report_dir/snippets-$toolchain-$features.json"
+    python3 -B scripts/check-doc-examples.py --root "$src" --registry "$PWD/tests/docs/registry.json" --crate "$crate" --features "$features" "${doc_args[@]}" --report "$report_dir/snippets-$toolchain-$features.json"
     cp "$cons/Cargo.lock" "$report_dir/operator-$toolchain-$features.lock"
     reports+=("$report_dir/snippets-$toolchain-$features.json")
   done

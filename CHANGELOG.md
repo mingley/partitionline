@@ -7,243 +7,105 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
-### Removed
+Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
+read their sections below too.
+
+### Breaking
 
 - The public `*_cooperative` functions in `partitionline::protocol` and
-  `partitionline::group`. Each one duplicated a synchronous function and
-  paused inside loops that only matter past thousands of topics or
-  partitions. Call the function without the suffix. The cooperative
-  record-batch encoders in `protocol::records` are unchanged.
-
-### Fixed
-
-- A broker rejection for one partition no longer fails the other produce
-  requests in flight on that connection. Those records could be reported as
-  failed although the broker had stored them.
-- With idempotence on, a batch rejected with `OUT_OF_ORDER_SEQUENCE_NUMBER`
-  because an earlier batch is still being retried is now retried too. It also
-  retries when the producer epoch was bumped after the batch was sent.
-- A producer record whose broker disconnected while its reply was due is
-  retried even when the connection's background watcher sees the disconnect
-  first. It could fail with `Error::Closed` instead.
-- `Producer::metrics_async` no longer takes the live topic map. An
-  acknowledgement that landed during a snapshot could replace a topic's
-  running totals.
-
-- A producer sends new records while an earlier request is unacknowledged.
-  A worker with an empty queue used to wait for the previous ack before
-  reading more records, so `max_in_flight` had no effect below saturation.
-  Request timeouts now run from each send.
-- A connection lost during linger retries the requests already sent on it
-  instead of failing them.
-
-### Changed
-
-- The producer no longer visits every queued record each time it sends a
-  batch. With a full 32 MiB buffer against the experimental broker, 3 million
-  100-byte records went from about 420,000 to 1,070,000 records per second.
-  When the broker replies at once and the queue stays short, worker CPU falls
-  about 20%, while a single sending thread that is already saturated is about
-  5% slower.
-- The experimental broker runs Produce requests that one connection has
-  pipelined together, so they share a disk sync. Replies keep request order.
-  With 16 one-record requests outstanding, one connection went from about
-  5,900 to 22,000 requests per second and median latency from 2.8 to 0.7 ms.
-  Eight connections with eight outstanding each went from about 10,300 to
-  18,900. Unpipelined, authenticated and quota-limited connections are
-  unchanged. Custom transport handlers opt in with
-  `Handler::PIPELINED_PRODUCE`.
-- The experimental broker reads request bodies in 256 KiB steps instead of
-  8 KiB. One connection sending 770 KB Produce requests one at a time went
-  from about 600 to 700 requests per second, with 12% less broker CPU.
-- Consumer groups check the auto-commit interval once per poll so a
-  classic commit coming due between clock reads cannot delay Fetch.
-  OffsetCommit v10 and interceptors retain their ordering.
-- Parallel Consumer offset lookups now count time spent preparing and
-  queueing leader requests against the original deadline. When a queued
-  request expires before it starts, the consumer keeps the socket open
-  and sends nothing. Parallel Fetch and ListOffsets connections share
-  settings and still negotiate API versions on each new socket.
-- Batched Consumer ListOffsets lookups can recover from a dropped
-  single-leader exchange above 1,024 keys. Retries page unresolved
-  keys within the original deadline. The consumer also reuses leader
-  epochs while building requests. [Recovery checks and latency results](https://github.com/mingley/partitionline/blob/5f757e97780b9b4f486c6924c3ddd9c7be6bda5f/docs/evidence/perf/consumer-leader-lookups-20261216/retry/README.md)
-- The consumer continues decoding eligible uncompressed batches when
-  offset deltas reach 8,192. It avoids decoding the first 8,192 records
-  again in a contiguous batch. [Live consumer comparisons and tail latency](https://github.com/mingley/partitionline/blob/811e2699407881b0ef609425ee56a0c509653746/docs/evidence/perf/consumer-deltas-20261216/README.md)
-- The consumer skips duplicate leader lookups on metadata misses and
-  applies configured retry backoff to unresolved ListOffsets batches and
-  scalar transport retries. Completed partitions keep their results.
-- RF1 `operator serve` now accepts `--max-request-partitions` from 1 to
-  4,096 for Produce, Fetch and ListOffsets. The default remains 1,024.
-  [Retry counts and large offset lookups](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/consumer-leader-lookups-20261216/README.md)
-- RF1 reserves time for a final Fetch snapshot before the handler deadline.
-  In a local check, a 31-second empty Fetch returned after 29 seconds
-  and kept the TCP connection open. [Wire replies and comparison with Kafka 4.4.0](https://github.com/mingley/partitionline/blob/f2fa8f0d5592ce66572667c0eaac3d3b0adaabe0/docs/evidence/perf/rf1-fetch-pages-20261216/README.md)
-
-- The experimental RF1 server accepts interleaved topic blocks in Kafka
-  Fetch v4–6. Distinct partitions keep request order and byte priority.
-  True duplicate keys still get error 42.
-  [Java and RF1 compatibility checks](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/rf1-split-fetch-20261216/README.md)
-- The consumer validates the two lengths together for small null-key
-  records and keeps the existing timestamp, offset and framing checks. First delivery
-  improved on some batched workloads. Full-scan and p99 results varied.
-  [Raw results, comparisons and replay](https://github.com/mingley/partitionline/blob/0429837cff4cef8408db4f1c7af3e2312666b7bf/docs/evidence/perf/short-records-20261216/README.md)
-- Admin transaction listings reuse authenticated connections while a
-  coordinator loads and reconnect when a broker moves. Each listing
-  still refreshes broker membership. Admin shutdown signals all sockets
-  before waiting for any one of them. [Routing checks and timings](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/admin-list-transactions-20261216/README.md)
-- The experimental RF1 server now rejects oversized CreateTopics v2–4
-  batches with policy error 44 before writing any topic. Both Kafka's
-  partition and metadata record limits apply to validation and creation.
-  [Batch sizing and wire checks](https://github.com/mingley/partitionline/blob/26116e72e4819679a431a8bdd1a18e41002b3a5f/docs/evidence/perf/rf1-create-topics-20261216/README.md)
-- Consumer polls now reuse small per-topic metrics tables. Metadata
-  refreshes keep a single preferred partition inline and look up leader
-  epochs once per topic in each pass. [Fetch timings and limits](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/client/README.md)
-
-- RF1 operators can opt into Apache Kafka's ListOffsets v1–3 handling
-  with `--list-offsets-mode kafka`. Fragmented topics share one response
-  and each repeated partition returns error 42 once. Embedded routers
-  offer `with_list_offsets_mode`. Both default to `legacy` to preserve
-  0.2.0 clients that request two bounds together.
-  [Migration guide](docs/broker-operations.md#listoffsets-mode)
-
-- Concurrent first sends on one producer now share fresh topic metadata.
-  The wait still counts against the original deadline. On Apache 4.4.0,
-  bursts of 32 sends finished sooner at the median. Per-record p99 still
-  exceeded Java's in both runs. [Results and replay](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md)
-- The classic group client [shares one encoded subscription](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/join-subscription-reuse-20261216/README.md)
-  across assignors and member-ID retries. The JoinGroup wire format is unchanged.
-- The experimental RF1 `operator serve` listener now handles ApiVersions
-  v5. Kafka 4.4 clients can check the cluster and broker IDs without
-  retrying v4. Embedded profiles retain their existing versions.
-  [Java compatibility checks and discovery timings](https://github.com/mingley/partitionline/blob/6bd64bfbc2c482301518436ff4c0e6590d639b75/docs/evidence/perf/rf1-discovery-20261216/README.md)
-- Multi-group Admin offset listings now reuse live connections with
-  OffsetFetch v10. Each call still resolves current topic IDs and group
-  coordinators. A split batch releases the cached remote connection so it
-  can reach the other brokers.
-  [Four-group benchmark and routing tests](https://github.com/mingley/partitionline/blob/8e8d9abf62e831562ab3a927e9e096b40eb27e81/docs/evidence/perf/admin-offset-batch-20261216/README.md)
-- The experimental RF1 broker inlines two per-entry checks when serving
-  Fetch. Warm reads improved on the tested histories. First reads were
-  inconclusive and one 1 MiB p99 increased.
-  [Fetch timings and controls](https://github.com/mingley/partitionline/blob/8e8d9abf62e831562ab3a927e9e096b40eb27e81/docs/evidence/perf/rf1-fetch-connection-20261216/README.md)
-- The source checkout now locks `getrandom` 0.4.4 consistently across the
-  client, broker, schema companion, benchmarks, fuzz and interoperability
-  projects. The public API and minimum Rust version are unchanged.
-- The broker, schema, benchmark and interoperability lockfiles that used
-  yanked Serde 1.0.229 packages now select 1.0.230.
-
-### Fixed
-
-- RF1 CreateTopics v2–4 now reserves a normalized topic name only when
-  that topic succeeds. An invalid `a.b` with zero partitions no longer
-  blocks a valid `a_b` in the same request. [Apache comparison and restart checks](https://github.com/mingley/partitionline/blob/8b843388b7fb70ef8215346cc5775ad51e4da217/docs/evidence/perf/rf1-create-topics-20261216/README.md#when-one-topic-fails-validation)
-- `Consumer::fetch` now counts paused records against `buffer_memory`
-  when decoding short, uncompressed records in `read_uncommitted`.
-  A batch that would exceed the remaining budget waits for space without
-  advancing its fetch cursor. Repeated polls can skip decoding a checked
-  batch while the same cursor is blocked. [Pause and resume checks, timings and ordinary drain tails](https://github.com/mingley/partitionline/blob/c0fe274e1b6b849236033ab1829a5a4af2fdf162/docs/evidence/perf/consumer-paused-20261216/README.md)
-- RF1 Fetch v4–6 now honors the requested wait on live partitions when
-  other keys are missing. Requests with only missing keys still return
-  immediately. Storage errors consistently map to error 6 through v5.
-  [Apache Kafka comparison](https://github.com/mingley/partitionline/blob/5a226a04b907aa3e8509705c2a50a03be586865b/docs/evidence/perf/rf1-fetch-poll-20261216/README.md)
-- Cancelling a producer close after it took ownership of the control tasks
-  could leave some of them running. Shutdown now signals every task in a
-  phase before waiting. In two 32-send runs, the median time from the last
-  acknowledgement through close fell from about 12.7 to 6.4 ms.
-  [Socket checks, transaction readback and timings](https://github.com/mingley/partitionline/blob/32d7aecdabc3e7757c4b6b4123acbf2c12fc0c81/docs/evidence/perf/cold-producer-20261216/close/README.md)
-- `Admin::list_offsets` rejects duplicate results for a requested partition
-  before retrying or sending the next selector. Admin and Consumer now
-  track a single result per key without allocating a queue for each one.
-  With 1,024 keys on RF1, both medians fell. Tail results varied.
-  [Client controls and repeat](https://github.com/mingley/partitionline/blob/f6f44cb84dd9bfe51b1553e03da4db09b9312169/docs/evidence/perf/rf1-list-offsets-20261216/client/README.md)
-- `Admin::list_offsets` can now ask for multiple offsets on one partition
-  without triggering Kafka error 42. The client splits repeated keys across
-  requests, preserves input order and shares one timeout across all rounds.
-  [Apache and RF1 results](https://github.com/mingley/partitionline/blob/159b9583e49ce7aaad6912e177581c6d853a738a/docs/evidence/perf/cold-producer-20261216/README.md#repeated-offset-queries)
-- A classic consumer can now finish joining while Kafka loads its group
-  coordinator. During initial JoinGroup, errors 14–16 trigger bounded
-  backoff within the original request timeout. The client keeps any
-  assigned member ID. Authorization and fencing errors still stop the join.
-- Consumer group `leave` and `unsubscribe` now cancel a pending background
-  coordinator lookup. This avoids spending up to 250 ms waiting for a
-  handshake during shutdown. A heartbeat already sent to Kafka still has
-  time to return a new member ID before the client leaves.
-- The experimental RF1 broker refuses startup if partition files remain
-  without their catalog, or a catalog remains without its partition directory.
-  The latter case previously let a producer receive an already acknowledged
-  offset for a different record. The operator now also registers each partition
-  journal before its first acknowledged write and refuses missing registered
-  journals on restart. Keep a stopped pre-upgrade copy for rollback.
+  `partitionline::group` are gone. Call the function without the suffix. The
+  cooperative record-batch encoders in `protocol::records` are unchanged.
 
 ### Added
 
-- The experimental RF1 server supports Kafka DescribeCluster v0–2.
-  Check the cluster ID, controller and advertised broker with the new
-  [read-only example](examples/describe_cluster.rs). The RF1 listener still
-  has no separate controller endpoint, group coordinator or transactions.
-- The experimental RF1 server accepts `--max-stores` and
-  `--max-index-entries` to size partition storage within the existing disk
-  and index limits. Defaults remain unchanged. The offline checksum command
-  now supports larger directories. [Capacity and restart guidance](docs/broker-operations.md#limits)
+- The [`describe_cluster`](examples/describe_cluster.rs) example prints the
+  cluster ID, controller and brokers.
 
-- The experimental broker's `operator snapshot-checksum` reads stopped RF1
-  serving data and verifies a restored copy against its original SHA-256
-  digest. This detects mixed generations and a journal lost along with its
-  registration.
+### Changed
 
-### Performance
+- **Producer throughput.** The producer no longer visits every queued record
+  for each batch. With a full 32 MiB buffer against the experimental broker, 3
+  million 100-byte records went from about 420,000 to 1,070,000 records per
+  second. When the broker replies at once and the queue stays short, worker CPU
+  falls about 20%, but a single sending thread that is already saturated is
+  about 5% slower.
+- **Producer latency.** The producer sends new records while an earlier request
+  is unacknowledged. Before, `max_in_flight` had no effect below saturation.
+  Request timeouts now run from each send.
+- Concurrent first sends on one producer share one topic metadata request.
+- The consumer decodes large uncompressed batches without repeating the first
+  8,192 records, skips duplicate leader lookups, and reuses its per-topic
+  metrics tables.
+- Consumer offset lookups count time spent queued against the original
+  deadline, wait the configured backoff between retries, and keep the results
+  of partitions that already finished.
+- Admin transaction listings and multi-group offset listings reuse open
+  connections. Admin shutdown signals every socket before waiting for any.
+- Classic group joins build large subscriptions without blocking other tasks,
+  and encode a subscription once instead of once per assignor.
 
-- RF1 reads check single-batch journal entries directly and retain the
-  existing payload checksum and record-count checks. Raft catch-up now
-  checks both the wire and in-memory limits before copying records.
-  [Fetch measurements and limits](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/perf/fetch-framing-20261216/README.md)
+### Fixed
 
-- Classic group joins now yield while building their subscription indexes and
-  writing large partition arrays. In a two-million-partition release build,
-  median first-poll time fell from 0.379 to 0.063 ms. For 65,536 owned
-  partitions on one topic, complete encoding reached 82.23M entries/s
-  versus 43.40M on the preceding client and 56.30M on Java. Java had the
-  lower p99 on this input. Shuffled ownership was 1.4% slower than preceding Rust.
-  [Kafka 4.4.0 rebalance checks, per-input rates and tails](https://github.com/mingley/partitionline/blob/3501f9538f9b48bf6f506fc1d3917309d44bde89/docs/evidence/perf/group-subscription-20261204/README.md)
+Producer:
 
-- RF1 Fetch reads indexed journal windows at their known length and reuses
-  initialized memory between refills. Each full Fetch of six Java-written
-  histories needed nine physical reads, down from 18, with identical response
-  bytes and offsets. The fresh-history median reached 1,125,069 verified
-  records/s versus 548,375 on Apache Kafka 4.4.0. The interval against
-  preceding RF1 included a tie.
-  [External readers, latency tails, recovery and raw observations](https://github.com/mingley/partitionline/blob/3e209646486ed542a5734caf332db1054331c948/docs/evidence/perf/rf1-window-reads-20261204/README.md)
+- A broker rejection for one partition no longer fails the other requests in
+  flight on that connection. Those records could be reported as failed although
+  the broker had stored them.
+- With idempotence on, a batch rejected with `OUT_OF_ORDER_SEQUENCE_NUMBER`
+  because an earlier batch is still being retried is now retried too. So is a
+  batch sent before the producer epoch was bumped.
+- Records are retried when the broker disconnects while a reply is due, or
+  during linger. They could fail with `Error::Closed`.
+- `Producer::metrics_async` could lose part of a topic's running totals when an
+  acknowledgement arrived during the snapshot.
+- Cancelling a producer close could leave background tasks running.
 
-- The experimental broker buffers RF1 journal recovery and reuses the record
-  payload allocation. On two partitions containing 311,296 records, median
-  launch to the first verified Fetch fell from 104.65 to 28.95 ms. End-to-end
-  restart and consumption of every record fell from 209.67 to 128.93 ms.
-  Forced process termination after acknowledgement preserved both new offsets.
-  [Measured tails, corruption checks and reproduction](https://github.com/mingley/partitionline/blob/3a6e4f9bbdcdb56e0bea1a7787c3d75c4160e0c1/docs/evidence/perf/rf1-catchup-20261204/README.md)
+Consumer and groups:
 
-- Ordinary RF1 Fetch keeps complete verified journal entries together within
-  the page and watermark. With a fixed Rust consumer on single-record 1 MiB
-  pages, the median rose from 1,708,719 to 2,001,656 records/s. Apache
-  measured 1,976,795, within the comparison's uncertainty. The original
-  fresh Java-written/Python-verified scan reached 1,121,588 records/s on
-  the current broker and 516,383 on Apache in six matched rounds.
-  [Complete throughput, latency and verification results](https://github.com/mingley/partitionline/blob/38afbc3b0181fdb18415998cf3119eae3ae06ca6/docs/evidence/perf/rf1-journal-readback-20261204/README.md)
+- `Consumer::fetch` counts paused records against `buffer_memory` for short,
+  uncompressed records.
+- Offset lookups above 1,024 partitions on one leader recover from a dropped
+  connection.
+- A classic consumer finishes joining while Kafka is still loading its group
+  coordinator (errors 14 to 16).
+- `leave` and `unsubscribe` cancel a pending coordinator lookup, which could
+  delay shutdown by up to 250 ms.
+- An auto-commit that comes due in the middle of a poll no longer delays Fetch.
 
-- The broker sends short Kafka response tails immediately on accepted TCP
-  connections. Ordinary RF1 Fetch coalesces small, adjacent flat-journal
-  entries into reads of up to 32 KiB. Each returned entry still passes its
-  on-disk header, checksum and Kafka offset checks. The plaintext TCP
-  listener writes large responses in bounded 64 KiB chunks.
-- Standalone release builds of the experimental RF1 broker use ThinLTO and
-  one codegen unit. The Linux x86-64 operator shrank from 3,664,304 to
-  2,648,184 bytes. On a fixed 4,500-record single-record-batch history, the
-  Java reader's median with 1 MiB pages rose from 1,715,674 to 1,923,345
-  verified records/s. In six balanced rounds of fresh Java-written readback,
-  the median was within 2% of the previous build.
-  [All throughputs, tail latencies and reproduction](https://github.com/mingley/partitionline/blob/4a0468a042e678f885d868b085f8774ba00df82a/docs/evidence/perf/rf1-release-profile-20261204/README.md)
+Admin:
+
+- `Admin::list_offsets` accepts several offset queries for one partition. Kafka
+  used to reject them with error 42.
+- `Admin::list_offsets` rejects duplicate results for a partition.
+
+### Experimental broker
+
+The broker is not on crates.io. These changes are in this repository only.
+
+- **Added:** DescribeCluster v0 to v2, ApiVersions v5, `--max-stores`,
+  `--max-index-entries`, `--max-request-partitions` (1 to 4,096),
+  `--list-offsets-mode kafka` ([guide](docs/broker-operations.md#listoffsets-mode))
+  and `operator snapshot-checksum`, which checks a restored copy.
+- **Pipelined Produce requests share a disk sync.** With 16 one-record requests
+  outstanding, one connection went from about 5,900 to 22,000 requests per
+  second, and median latency from 2.8 to 0.7 ms. Authenticated and
+  quota-limited connections are unchanged. Custom handlers opt in with
+  `Handler::PIPELINED_PRODUCE`.
+- **Faster Fetch, request reads and restart.** Fetch reads the journal in larger
+  windows. On two partitions with 311,296 records, launch to first verified
+  Fetch fell from 105 to 29 ms.
+- **Data safety:** the broker refuses to start when partition files or their
+  catalog are missing. A producer could previously receive an offset that was
+  already acknowledged for a different record. Keep a stopped copy from before
+  the upgrade if you may roll back.
+- **Fixed:** Fetch v4 to v6 accepts interleaved topic blocks and honors the
+  requested wait when other partitions are missing. Long empty Fetches return
+  before the handler deadline. CreateTopics v2 to v4 rejects oversized batches
+  before writing, and a failed topic no longer blocks a similar name.
 
 ## [0.2.2] - 2026-12-16
+
+Tagged but not published to crates.io.
 
 ### Added
 
@@ -333,6 +195,8 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   partitions and header-inclusive buffer charges are preserved.
 
 ## [0.2.1] - 2026-11-20
+
+Tagged but not published to crates.io.
 
 ### Fixed
 

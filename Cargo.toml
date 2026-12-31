@@ -15,9 +15,6 @@ categories = ["network-programming", "asynchronous"]
 # Anchor every path: bare filenames also match nested benchmark peer files.
 include = [
     "/src/**",
-    "/tests/**",
-    "!/tests/**/__pycache__/**",
-    "!/tests/conformance/broker/**",
     "/examples/**",
     "/docs/*.md",
     "/docs/latency-baseline.json",
