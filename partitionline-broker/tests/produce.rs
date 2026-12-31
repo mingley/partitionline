@@ -509,6 +509,49 @@ async fn acks_zero_sends_no_frame_keeps_channel_and_errors_close() -> Result<(),
     Ok(())
 }
 
+#[tokio::test]
+async fn pipelined_produces_keep_their_order_across_restart() -> Result<(), Box<dyn StdError>> {
+    const REQUESTS: i32 = 12;
+    let root = scratch("pipelined");
+    setup(root.clone()).await?;
+    let mut request = fixture("4.3.1", "produce-v3-acks1").await?;
+    for round in 0..2 {
+        let (router, _) = Router::open_with_store(
+            root.join("catalog.journal"),
+            common(),
+            settings(&root, "fixture")?,
+        )
+        .await?;
+        let router = Arc::new(router);
+        let mut transport = Transport::bind(
+            ([127, 0, 0, 1], 0).into(),
+            transport::Config::default(),
+            Arc::clone(&router),
+        )
+        .await?;
+        let mut socket = TcpStream::connect(transport.local_addr()).await?;
+        let mut pipeline = Vec::new();
+        for id in 0..REQUESTS {
+            request[4..8].copy_from_slice(&id.to_be_bytes());
+            pipeline.extend_from_slice(&(request.len() as i32).to_be_bytes());
+            pipeline.extend_from_slice(&request);
+        }
+        socket.write_all(&pipeline).await?;
+        for id in 0..REQUESTS {
+            let reply =
+                tokio::time::timeout(Duration::from_secs(5), receive(&mut socket)).await??;
+            assert_eq!(reply[..4], id.to_be_bytes());
+            assert_eq!(error(&reply), 0);
+            assert_eq!(offset(&reply), i64::from(round * REQUESTS + id));
+        }
+        drop(socket);
+        let _ = transport.shutdown().await?;
+        router.shutdown().await?;
+    }
+    cleanup(root).await?;
+    Ok(())
+}
+
 /// Independent forced-version live peer harness; ordinary runs are inert.
 #[tokio::test]
 async fn serve_live_probe() -> Result<(), Box<dyn StdError>> {

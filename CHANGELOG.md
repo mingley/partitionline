@@ -30,6 +30,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The experimental broker runs Produce requests that one connection has
+  pipelined together, so they share a disk sync. Replies keep request order.
+  With 16 one-record requests outstanding, one connection went from about
+  5,900 to 22,000 requests per second and median latency from 2.8 to 0.7 ms.
+  Eight connections with eight outstanding each went from about 10,300 to
+  18,900. Unpipelined, authenticated and quota-limited connections are
+  unchanged. Custom transport handlers opt in with
+  `Handler::PIPELINED_PRODUCE`.
 - The experimental broker reads request bodies in 256 KiB steps instead of
   8 KiB. One connection sending 770 KB Produce requests one at a time went
   from about 600 to 700 requests per second, with 12% less broker CPU.

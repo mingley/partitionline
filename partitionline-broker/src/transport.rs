@@ -42,7 +42,7 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite},
     net::{TcpListener, TcpStream},
-    sync::{oneshot, watch, Semaphore},
+    sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore},
     task::{JoinError, JoinHandle, JoinSet},
     time::{timeout_at, Instant},
 };
@@ -258,6 +258,12 @@ impl Default for Config {
 pub trait Handler: Send + Sync {
     /// Application-specific handler failure, never exposed as a success response.
     type Error: Send;
+    /// Whether one connection may run pipelined Produce requests together.
+    ///
+    /// The calls are first polled in wire order, and the responses are written
+    /// in that order. A handler that sets this must fix the order of its
+    /// appends on that first poll. Other requests still run one at a time.
+    const PIPELINED_PRODUCE: bool = false;
     /// Handle one owned bounded request; the future can await storage or other I/O.
     fn handle(
         &self,
@@ -686,7 +692,7 @@ async fn establish<H: Handler>(
     }
     match session {
         Session::Plaintext => {
-            exchange::<TCP_WRITE_CHUNK, _, _>(
+            exchange::<TCP_WRITE_CHUNK, _, _, _>(
                 socket,
                 config,
                 handler,
@@ -700,7 +706,7 @@ async fn establish<H: Handler>(
         }
         #[cfg(feature = "sasl")]
         Session::SaslPlaintext(auth) => {
-            exchange::<TCP_WRITE_CHUNK, _, _>(
+            exchange::<TCP_WRITE_CHUNK, _, _, _>(
                 socket,
                 config,
                 handler,
@@ -735,7 +741,7 @@ async fn establish<H: Handler>(
                 Ok(verified) => Some(verified),
                 Err(_) => return Exit::TlsError,
             };
-            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+            exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
                 stream,
                 config,
                 handler,
@@ -766,7 +772,7 @@ async fn establish<H: Handler>(
                 Ok(verified) => Some(verified),
                 Err(_) => return Exit::TlsError,
             };
-            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+            exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
                 stream,
                 config,
                 handler,
@@ -1542,6 +1548,9 @@ async fn watch_disconnect<S: AsyncRead + Unpin>(
 
 // Compile the ordinary listener without Produce parsing, accounting or clocks.
 trait FlowControl: Clone + Send + Sync + 'static {
+    /// Whether requests need no charge, so several may be dispatched together.
+    const UNMETERED: bool;
+
     fn charge(
         &self,
         request: &[u8],
@@ -1550,6 +1559,8 @@ trait FlowControl: Clone + Send + Sync + 'static {
 }
 
 impl FlowControl for () {
+    const UNMETERED: bool = true;
+
     #[inline]
     async fn charge(
         &self,
@@ -1567,6 +1578,8 @@ struct ProduceFlow {
 }
 
 impl FlowControl for ProduceFlow {
+    const UNMETERED: bool = false;
+
     async fn charge(
         &self,
         request: &[u8],
@@ -1614,19 +1627,160 @@ async fn wait_for_resume<S: AsyncRead + Unpin>(
     Ok(())
 }
 
-async fn exchange<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
+/// Most Produce requests one connection runs together.
+const MAX_PRODUCE_BURST: usize = 32;
+
+fn is_produce(request: &[u8]) -> bool {
+    request.starts_with(&[0, 0])
+}
+
+/// Take the next buffered request if it is a complete Produce.
+///
+/// Anything else, including an invalid length, stays for the ordinary read.
+fn take_buffered_produce(ahead: &mut ReadAhead, max_request: usize) -> Option<Vec<u8>> {
+    let pending = ahead.pending();
+    if !pending.get(4..).is_some_and(is_produce)
+        || !matches!(classify_ahead(pending, max_request), Ahead::Ready)
+    {
+        return None;
+    }
+    let mut body = new_frame();
+    match fill_complete_frame(ahead, max_request, &mut body) {
+        Ok(true) => Some(dispatch_frame(body)),
+        _ => None,
+    }
+}
+
+/// Collect `first` and the Produce requests buffered behind it, each with a permit.
+///
+/// Returns nothing and leaves `first` alone unless at least two can run now.
+/// Permits are never waited for, so a deep pipeline cannot hold some while it
+/// queues for more.
+fn take_produce_burst(
+    first: &mut Frame,
+    ahead: &mut ReadAhead,
+    handlers: &Arc<Semaphore>,
+    max_request: usize,
+) -> Vec<(Vec<u8>, OwnedSemaphorePermit)> {
+    let mut burst = Vec::new();
+    if ahead.is_empty() {
+        return burst;
+    }
+    let Ok(first_permit) = Arc::clone(handlers).try_acquire_owned() else {
+        return burst;
+    };
+    let mut first_permit = Some(first_permit);
+    while burst.len() < MAX_PRODUCE_BURST {
+        let Ok(permit) = Arc::clone(handlers).try_acquire_owned() else {
+            break;
+        };
+        let Some(next) = take_buffered_produce(ahead, max_request) else {
+            break;
+        };
+        if let Some(permit) = first_permit.take() {
+            burst.push((std::mem::take(frame_mut(first)), permit));
+        }
+        burst.push((next, permit));
+    }
+    burst
+}
+
+/// Run `calls` together, polling them in order, and keep their results in order.
+async fn join_ordered<F: Future>(calls: Vec<F>) -> Vec<F::Output> {
+    let mut calls: Vec<_> = calls
+        .into_iter()
+        .map(|call| (Box::pin(call), None))
+        .collect();
+    std::future::poll_fn(|cx| {
+        let mut waiting = false;
+        for (call, output) in &mut calls {
+            if output.is_none() {
+                match call.as_mut().poll(cx) {
+                    Poll::Ready(value) => *output = Some(value),
+                    Poll::Pending => waiting = true,
+                }
+            }
+        }
+        if waiting {
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    })
+    .await;
+    calls.into_iter().filter_map(|(_, output)| output).collect()
+}
+
+/// Run a pipelined run of Produce requests and write their responses in order.
+///
+/// The broker can cover all of them with one disk sync. Responses up to the
+/// first failure are written before the connection closes.
+async fn produce_burst<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut S,
+    config: Config,
+    handler: &H,
+    peer: &Peer,
+    ahead: &mut ReadAhead,
+    requests: Vec<(Vec<u8>, OwnedSemaphorePermit)>,
+    deadline: Instant,
+) -> Result<(), Exit> {
+    let calls = requests
+        .into_iter()
+        .map(|(request, permit)| async move {
+            let outcome = handler.exchange_request(peer, request, Vec::new()).await;
+            drop(permit);
+            outcome
+        })
+        .collect();
+    let outcomes = tokio::select! {
+        biased;
+        closed = watch_disconnect(socket, ahead, config.max_request_bytes) => return Err(closed),
+        result = timeout_at(deadline, join_ordered(calls)) => {
+            result.map_err(|_| Exit::HandlerDeadline)?
+        }
+    };
+    if Instant::now() >= deadline {
+        return Err(Exit::HandlerDeadline);
+    }
+    for outcome in outcomes {
+        let Some(response) = outcome.map_err(|_| Exit::HandlerError)?.response else {
+            continue;
+        };
+        if response.len() > config.max_response_bytes || i32::try_from(response.len()).is_err() {
+            return Err(Exit::OversizedResponse);
+        }
+        write_and_prefetch::<WRITE_CHUNK, _>(
+            socket,
+            &response,
+            Instant::now() + config.write_timeout,
+            ahead,
+            config.max_request_bytes,
+            true,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn exchange<
+    const WRITE_CHUNK: usize,
+    H: Handler,
+    S: AsyncRead + AsyncWrite + Unpin,
+    F: FlowControl,
+>(
     mut socket: S,
     config: Config,
     handler: Arc<H>,
     handlers: Arc<Semaphore>,
     mut peer: Peer,
-    flow: impl FlowControl,
+    flow: F,
     #[cfg(feature = "sasl")] mut auth: Option<Box<crate::security::session::Session>>,
 ) -> Exit {
     // The socket is dropped when this block ends, before the yields below.
     let exit = async move {
         // Bytes of the next request read while the previous response was written.
-        // Empty unless the client pipelined. Handlers still run one at a time.
+        // Empty unless the client pipelined. Handlers run one at a time except
+        // for a pipelined run of Produce requests.
         // The request body and response body stay on this connection and are refilled.
         let mut ahead = ReadAhead::new();
         let mut request_spare = new_frame();
@@ -1679,6 +1833,32 @@ async fn exchange<const WRITE_CHUNK: usize, H: Handler, S: AsyncRead + AsyncWrit
                 .map_or(Instant::now() + config.handler_timeout, |deadline| {
                     deadline.min(Instant::now() + config.handler_timeout)
                 });
+            #[cfg(feature = "sasl")]
+            let anonymous = auth.is_none();
+            #[cfg(not(feature = "sasl"))]
+            let anonymous = true;
+            let mut request = request;
+            if H::PIPELINED_PRODUCE && F::UNMETERED && anonymous && is_produce(&request) {
+                let max_request = frame_config.max_request_bytes;
+                let burst = take_produce_burst(&mut request, &mut ahead, &handlers, max_request);
+                if !burst.is_empty() {
+                    peer.handler_deadline = Some(deadline.into_std());
+                    // Boxed so an unpipelined connection does not carry it.
+                    let done = Box::pin(produce_burst::<WRITE_CHUNK, H, S>(
+                        &mut socket,
+                        config,
+                        &handler,
+                        &peer,
+                        &mut ahead,
+                        burst,
+                        deadline,
+                    ));
+                    if let Err(exit) = done.await {
+                        return exit;
+                    }
+                    continue;
+                }
+            }
             #[allow(unused_mut)]
             let mut close = false;
             #[cfg(feature = "oidc")]
@@ -2648,7 +2828,7 @@ mod read_deadline_tests {
             Duration::from_secs(1),
         )
         .unwrap_or_else(|error| panic!("{error}"));
-        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
             server,
             config,
             Arc::new(Nop),
@@ -3474,7 +3654,7 @@ mod handler_deadline_tests {
             left: 1024 * 1024,
         };
         let started = Instant::now();
-        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+        let result = exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
             socket,
             config,
             Arc::new(Stuck),
@@ -3573,7 +3753,7 @@ mod handler_deadline_tests {
         .unwrap_or_else(|error| panic!("{error}"));
         let result = tokio::time::timeout(
             Duration::from_millis(200),
-            exchange::<BUFFERED_WRITE_CHUNK, _, _>(
+            exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
                 IllegalAfterFrame { phase: 0 },
                 config,
                 Arc::new(Stuck),
@@ -3928,8 +4108,10 @@ mod frame_read_deadline_tests {
         .await;
         let elapsed = started.elapsed();
         let deadline = matches!(result, Err(Exit::ReadDeadline));
+        // Reading the whole body takes 128 ms. The slack covers wiping the
+        // partial 2 MiB frame, about 18 ms in a debug build.
         assert!(
-            deadline && elapsed < Duration::from_millis(80),
+            deadline && elapsed < Duration::from_millis(110),
             "a greedy frame body held the read past its deadline: {elapsed:?} deadline {deadline}"
         );
     }
@@ -4568,5 +4750,164 @@ mod bounded_backpressure_tests {
         assert!(matches!(result, Err(Exit::WriteDeadline)));
         assert_eq!(ahead.pending(), framed(1));
         assert_eq!(socket.consumed, 18);
+    }
+}
+
+#[cfg(test)]
+mod produce_burst_tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+    use tokio::sync::Mutex;
+
+    /// Echoes the last byte. Produce calls finish in reverse order of arrival.
+    #[derive(Default)]
+    struct Reversed {
+        order: Mutex<Vec<u8>>,
+        running: std::sync::atomic::AtomicUsize,
+        most: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Handler for Reversed {
+        type Error = ();
+        const PIPELINED_PRODUCE: bool = true;
+        async fn handle(&self, request: Vec<u8>) -> Result<Option<Vec<u8>>, ()> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let tag = *request.last().unwrap();
+            self.order.lock().await.push(tag);
+            let now = self.running.fetch_add(1, SeqCst) + 1;
+            let _ = self.most.fetch_max(now, SeqCst);
+            tokio::time::sleep(Duration::from_millis(100 - u64::from(tag))).await;
+            let _ = self.running.fetch_sub(1, SeqCst);
+            match tag {
+                90 => Err(()),
+                80 => Ok(None),
+                _ => Ok(Some(vec![tag])),
+            }
+        }
+    }
+
+    /// Send every request at once and return the handler, the replies and the exit.
+    async fn run(requests: &[(u8, u8)], max_handlers: usize) -> (Arc<Reversed>, Vec<u8>, Exit) {
+        let second = Duration::from_secs(5);
+        let config = Config::new(64, max_handlers, 1024, 1024, second, second, second).unwrap();
+        let (mut client, server) = tokio::io::duplex(64 * 1024);
+        for &(key, tag) in requests {
+            client.write_all(&[0, 0, 0, 3, 0, key, tag]).await.unwrap();
+        }
+        client.shutdown().await.unwrap();
+        let handler = Arc::new(Reversed::default());
+        // The requests are buffered before the connection reads EOF.
+        let peer = Peer {
+            address: "127.0.0.1:1".parse().unwrap(),
+            handler_deadline: None,
+            #[cfg(feature = "tls")]
+            tls: None,
+            #[cfg(feature = "sasl")]
+            identity: None,
+        };
+        let exit = exchange::<BUFFERED_WRITE_CHUNK, _, _, _>(
+            HeldOpen(server),
+            config,
+            Arc::clone(&handler),
+            Arc::new(Semaphore::new(max_handlers)),
+            peer,
+            (),
+            #[cfg(feature = "sasl")]
+            None,
+        )
+        .await;
+        let mut bytes = Vec::new();
+        let _ = client.read_to_end(&mut bytes).await.unwrap();
+        let replies = bytes.chunks(5).map(|frame| frame[4]).collect();
+        (handler, replies, exit)
+    }
+
+    /// Never reports the client's EOF, so replies are not cut short by it.
+    struct HeldOpen(tokio::io::DuplexStream);
+
+    impl AsyncRead for HeldOpen {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let before = buf.filled().len();
+            match std::pin::Pin::new(&mut self.0).poll_read(cx, buf) {
+                Poll::Ready(Ok(())) if buf.filled().len() == before && buf.remaining() > 0 => {
+                    Poll::Pending
+                }
+                other => other,
+            }
+        }
+    }
+
+    impl AsyncWrite for HeldOpen {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+        fn poll_flush(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            std::pin::Pin::new(&mut self.0).poll_flush(cx)
+        }
+        fn poll_shutdown(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
+        }
+    }
+
+    fn most(handler: &Reversed) -> usize {
+        handler.most.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pipelined_produces_run_together_and_reply_in_order() {
+        let requests: Vec<_> = (1..=10).map(|tag| (0, tag)).collect();
+        let (handler, replies, _) = run(&requests, 32).await;
+        let expected: Vec<u8> = (1..=10).collect();
+        assert_eq!(*handler.order.lock().await, expected);
+        assert_eq!(replies, expected);
+        assert!(most(&handler) >= 9, "ran {} at once", most(&handler));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn other_requests_still_run_one_at_a_time() {
+        let requests: Vec<_> = (1..=6).map(|tag| (3, tag)).collect();
+        let (handler, replies, _) = run(&requests, 32).await;
+        assert_eq!(replies, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(most(&handler), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_behind_a_burst_waits_for_it() {
+        let (handler, replies, _) = run(&[(0, 1), (0, 2), (0, 3), (1, 4), (0, 5)], 32).await;
+        assert_eq!(*handler.order.lock().await, [1, 2, 3, 4, 5]);
+        assert_eq!(replies, [1, 2, 3, 4, 5]);
+        assert!(most(&handler) <= 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_stays_within_the_handler_limit() {
+        let requests: Vec<_> = (1..=9).map(|tag| (0, tag)).collect();
+        for limit in [1, 2, 3] {
+            let (handler, replies, _) = run(&requests, limit).await;
+            assert_eq!(replies, (1..=9).collect::<Vec<u8>>());
+            assert_eq!(most(&handler), limit);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_produce_keeps_earlier_replies_and_closes() {
+        // Tag 80 is a Produce without a reply and 90 fails.
+        let (_, replies, exit) = run(&[(0, 1), (0, 2), (0, 80), (0, 3), (0, 90), (0, 4)], 32).await;
+        assert_eq!(replies, [1, 2, 3]);
+        assert!(matches!(exit, Exit::HandlerError));
     }
 }

@@ -1092,6 +1092,8 @@ impl Drop for Router {
 }
 impl Handler for Router {
     type Error = Error;
+    // A Produce call reaches the actor's queue on its first poll.
+    const PIPELINED_PRODUCE: bool = true;
     async fn handle(&self, request: Vec<u8>) -> Result<Option<Vec<u8>>, Error> {
         self.dispatch(request).await
     }
