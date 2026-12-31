@@ -651,36 +651,6 @@ pub fn encode_list_offsets_topics_request(
     )
 }
 
-fn add_list_offsets_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("list offsets request size overflow"))
-}
-
-fn list_offsets_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn list_offsets_string_len(flexible: bool, value: &str) -> Result<usize> {
-    if flexible {
-        let encoded = buf::u32_from_usize(value.len())?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact string overflow"))?;
-        Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-    } else {
-        let _len = buf::i16_from_usize(value.len())?;
-        Ok(2usize.saturating_add(value.len()))
-    }
-}
-
 /// Topic name and partitions for a ListOffsets request body.
 pub(crate) trait ListOffsetsTopicView {
     fn list_offsets_name(&self) -> &str;
@@ -715,49 +685,6 @@ impl ListOffsetsTopicView for (&str, &[ListOffsetsPartitionRequest]) {
     fn list_offsets_partitions(&self) -> &[ListOffsetsPartitionRequest] {
         self.1
     }
-}
-
-fn list_offsets_request_len<T: ListOffsetsTopicView>(
-    version: i16,
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = 4usize;
-    if version >= 2 {
-        total = add_list_offsets_len(total, 1)?;
-    }
-    total = add_list_offsets_len(total, list_offsets_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_list_offsets_len(
-            total,
-            list_offsets_string_len(flexible, topic.list_offsets_name())?,
-        )?;
-        let partitions = topic.list_offsets_partitions();
-        total = add_list_offsets_len(total, list_offsets_array_len(flexible, partitions.len())?)?;
-        let mut partition: usize = 4 + 8;
-        if version >= 4 {
-            partition += 4;
-        }
-        total = add_list_offsets_len(
-            total,
-            partition
-                .checked_mul(partitions.len())
-                .ok_or_else(|| Error::protocol("list offsets request size overflow"))?,
-        )?;
-        if flexible {
-            let tags = buf::unsigned_varint_size(0)
-                .checked_mul(partitions.len().saturating_add(1))
-                .ok_or_else(|| Error::protocol("list offsets request size overflow"))?;
-            total = add_list_offsets_len(total, tags)?;
-        }
-    }
-    if version >= 10 {
-        total = add_list_offsets_len(total, 4)?;
-    }
-    if flexible {
-        total = add_list_offsets_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode ListOffsets with ReplicaId.
@@ -812,12 +739,6 @@ fn encode_list_offsets_topic_views<T: ListOffsetsTopicView>(
     replica_id: i32,
 ) -> crate::error::Result<()> {
     let flexible = list_offsets_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_offsets_request_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(replica_id);
     if version >= 2 {
         buf.put_i8(isolation_level);
@@ -847,7 +768,6 @@ fn encode_list_offsets_topic_views<T: ListOffsetsTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -999,12 +919,6 @@ fn encode_list_offsets_response_views<T: ListOffsetsResponseView>(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = list_offsets_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_offsets_response_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 2 {
         buf.put_i32(throttle_time_ms);
     }
@@ -1032,7 +946,6 @@ fn encode_list_offsets_response_views<T: ListOffsetsResponseView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -1048,12 +961,6 @@ fn encode_list_offsets_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = list_offsets_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_offsets_error_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 2 {
         buf.put_i32(throttle_time_ms);
     }
@@ -1080,81 +987,7 @@ fn encode_list_offsets_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_offsets_error_len(
-    version: i16,
-    flexible: bool,
-    topics: &[ListOffsetsTopicRequest],
-) -> Result<usize> {
-    let mut total = if version >= 2 { 4usize } else { 0 };
-    total = add_list_offsets_len(total, list_offsets_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_list_offsets_len(total, list_offsets_string_len(flexible, &topic.name)?)?;
-        total = add_list_offsets_len(
-            total,
-            list_offsets_array_len(flexible, topic.partitions.len())?,
-        )?;
-        let mut partition = 22usize;
-        if version >= 4 {
-            partition += 4;
-        }
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_list_offsets_len(
-            total,
-            partition
-                .checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("list offsets response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_list_offsets_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_list_offsets_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn list_offsets_response_len<T: ListOffsetsResponseView>(
-    version: i16,
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = if version >= 2 { 4usize } else { 0 };
-    total = add_list_offsets_len(total, list_offsets_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_list_offsets_len(
-            total,
-            list_offsets_string_len(flexible, topic.response_name())?,
-        )?;
-        let partitions = topic.response_partitions();
-        total = add_list_offsets_len(total, list_offsets_array_len(flexible, partitions.len())?)?;
-        let mut partition = 22usize;
-        if version >= 4 {
-            partition += 4;
-        }
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_list_offsets_len(
-            total,
-            partition
-                .checked_mul(partitions.len())
-                .ok_or_else(|| Error::protocol("list offsets response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_list_offsets_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_list_offsets_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a single-topic, single-partition ListOffsets response.
@@ -1818,28 +1651,6 @@ mod tests {
     }
 
     #[test]
-    fn a_list_offsets_response_sizes_its_body_once() {
-        let topics = vec![ListOffsetsTopicResponse::new(
-            "orders",
-            (0..8)
-                .map(|partition| ListOffsetsResponsePartition::error(partition, 0))
-                .collect(),
-        )];
-        for version in [1_i16, 4, 10] {
-            let mut buf = BytesMut::new();
-            encode_list_offsets_topics_response(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_offsets_topics_response(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn list_offsets_one_partition_response_matches_the_owned_topic_encoder() {
         let topic = "orders-topic-name-is-long";
         let result = ListOffsetsPartition::ok(9, 40, 3);
@@ -1869,42 +1680,6 @@ mod tests {
             let mut got = BytesMut::new();
             encode_list_offsets_request(&mut got, version, 1, topic, 1, 7, 4, 1_500).unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            let len = got.len();
-            let capacity = got.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            got.clear();
-            encode_list_offsets_request(&mut got, version, 1, topic, 1, 7, 4, 1_500).unwrap();
-            assert_eq!(got.len(), len);
-            assert_eq!(got.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn a_list_offsets_request_sizes_its_body_once() {
-        let topics = vec![ListOffsetsTopicRequest::new(
-            "orders",
-            (0..8)
-                .map(|partition| {
-                    ListOffsetsPartitionRequest::new(
-                        partition,
-                        RecordBatch::NO_PARTITION_LEADER_EPOCH,
-                        crate::EARLIEST_TIMESTAMP,
-                    )
-                })
-                .collect(),
-        )];
-        for version in [4_i16, 10] {
-            let mut buf = BytesMut::new();
-            encode_list_offsets_topics_request(&mut buf, version, 0, &topics, 1_000).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_offsets_topics_request(&mut buf, version, 0, &topics, 1_000).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
         }
     }
 
@@ -2028,21 +1803,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                ListOffsetsRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_LEADER_OR_FOLLOWER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();

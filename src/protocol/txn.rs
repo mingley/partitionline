@@ -531,49 +531,6 @@ impl AddPartitionsToTxnResponse {
     }
 }
 
-fn add_txn_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("add partitions request size overflow"))
-}
-
-fn txn_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn txn_string_len(flexible: bool, value: &str) -> Result<usize> {
-    txn_nullable_string_len(flexible, Some(value))
-}
-
-fn txn_nullable_string_len(flexible: bool, value: Option<&str>) -> Result<usize> {
-    match value {
-        None => Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            2
-        }),
-        Some(value) => {
-            if flexible {
-                let encoded = buf::u32_from_usize(value.len())?
-                    .checked_add(1)
-                    .ok_or_else(|| Error::protocol("compact string overflow"))?;
-                Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-            } else {
-                let _len = buf::i16_from_usize(value.len())?;
-                Ok(2usize.saturating_add(value.len()))
-            }
-        }
-    }
-}
-
 /// One AddPartitionsToTxn topic whose name is borrowed from the caller.
 pub(crate) struct BorrowedTxnTopic<'a> {
     /// Topic name.
@@ -605,38 +562,6 @@ impl AddPartitionsTopicView for BorrowedTxnTopic<'_> {
     fn add_partitions(&self) -> &[i32] {
         &self.partitions
     }
-}
-
-fn add_partitions_request_len<T: AddPartitionsTopicView>(
-    flexible: bool,
-    transactional_id: &str,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = txn_string_len(flexible, transactional_id)?;
-    total = add_txn_len(total, 8 + 2)?;
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(
-            total,
-            txn_string_len(flexible, topic.add_partitions_topic())?,
-        )?;
-        let partitions = topic.add_partitions();
-        total = add_txn_len(total, txn_array_len(flexible, partitions.len())?)?;
-        total = add_txn_len(
-            total,
-            partitions
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("add partitions request size overflow"))?,
-        )?;
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode AddPartitionsToTxn v0–v2 (classic) or v3 (flexible).
@@ -686,12 +611,12 @@ fn encode_add_partitions_to_txn_views<T: AddPartitionsTopicView>(
     topics: &[T],
 ) -> crate::error::Result<()> {
     let flexible = add_partitions_to_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = add_partitions_request_len(flexible, transactional_id, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
+    // Upper bound, so a cold buffer grows once.
+    let topic_bytes = topics
+        .iter()
+        .map(|t| t.add_partitions_topic().len() + 4 * t.add_partitions().len() + 11)
+        .sum::<usize>();
+    buf.reserve(transactional_id.len() + topic_bytes + 21);
     buf::put_string(buf, flexible, Some(transactional_id))?;
     buf.put_i64(producer_id);
     buf.put_i16(producer_epoch);
@@ -710,7 +635,6 @@ fn encode_add_partitions_to_txn_views<T: AddPartitionsTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -743,35 +667,6 @@ pub fn decode_add_partitions_to_txn_request<B: Buf>(
     Ok((tid, pid, epoch, topics))
 }
 
-fn add_partitions_response_len(
-    flexible: bool,
-    topics: &[AddPartitionsToTxnTopicResult],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(total, txn_string_len(flexible, &topic.topic)?)?;
-        total = add_txn_len(total, txn_array_len(flexible, topic.partitions.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_txn_len(
-            total,
-            partition
-                .checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("add partitions response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
 /// Encode AddPartitionsToTxn: one error code applied to every partition.
 ///
 /// Topic names and partition indexes are written from the caller.
@@ -797,12 +692,6 @@ fn encode_add_partitions_to_txn_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = add_partitions_to_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = add_partitions_error_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
@@ -811,7 +700,6 @@ fn encode_add_partitions_to_txn_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -878,12 +766,6 @@ where
         let _ = slots.insert(topic, slot);
         groups.push((topic, vec![(partition, error_code)]));
     }
-    let body_start = buf.len();
-    let planned = add_partitions_grouped_error_len(flexible, &groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(groups.len()))?;
     for (topic, parts) in &groups {
@@ -903,68 +785,7 @@ where
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn add_partitions_grouped_error_len(
-    flexible: bool,
-    groups: &[(&str, Vec<(i32, i16)>)],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, groups.len())?)?;
-    for (topic, parts) in groups {
-        total = add_txn_len(total, txn_string_len(flexible, topic)?)?;
-        total = add_txn_len(total, txn_array_len(flexible, parts.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_txn_len(
-            total,
-            partition
-                .checked_mul(parts.len())
-                .ok_or_else(|| Error::protocol("add partitions response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn add_partitions_error_len(flexible: bool, topics: &[TxnPartitionsTopic]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(total, add_partitions_error_topic_len(flexible, topic)?)?;
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn add_partitions_error_topic_len(flexible: bool, topic: &TxnPartitionsTopic) -> Result<usize> {
-    let mut total = txn_string_len(flexible, &topic.topic)?;
-    total = add_txn_len(total, txn_array_len(flexible, topic.partitions.len())?)?;
-    let mut partition = 6usize;
-    if flexible {
-        partition += buf::unsigned_varint_size(0);
-    }
-    total = add_txn_len(
-        total,
-        partition
-            .checked_mul(topic.partitions.len())
-            .ok_or_else(|| Error::protocol("add partitions response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode AddPartitionsToTxn v0–3 from response Topics.
@@ -993,12 +814,6 @@ pub fn encode_add_partitions_to_txn_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = add_partitions_to_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = add_partitions_response_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for t in topics {
@@ -1018,7 +833,6 @@ pub fn encode_add_partitions_to_txn_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -1142,12 +956,6 @@ pub fn encode_add_offsets_to_txn_request(
     group_id: &str,
 ) -> crate::error::Result<()> {
     let flexible = add_offsets_to_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = add_offsets_request_len(flexible, transactional_id, group_id)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, flexible, Some(transactional_id))?;
     buf.put_i64(producer_id);
     buf.put_i16(producer_epoch);
@@ -1155,22 +963,7 @@ pub fn encode_add_offsets_to_txn_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn add_offsets_request_len(
-    flexible: bool,
-    transactional_id: &str,
-    group_id: &str,
-) -> Result<usize> {
-    let mut total = txn_string_len(flexible, transactional_id)?;
-    total = add_txn_len(total, 10)?;
-    total = add_txn_len(total, txn_string_len(flexible, group_id)?)?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode AddOffsetsToTxn: `(transactional_id, group_id, producer_id, producer_epoch)`.
@@ -1215,27 +1008,12 @@ pub fn encode_add_offsets_to_txn_response_with_throttle(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = add_offsets_to_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = add_offsets_response_len(flexible)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error);
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn add_offsets_response_len(flexible: bool) -> Result<usize> {
-    let mut total = 6usize;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode AddOffsetsToTxn: `(error_code, throttle_time_ms)`.
@@ -1279,12 +1057,8 @@ pub fn encode_end_txn_request(
     committed: bool,
 ) -> crate::error::Result<()> {
     let flexible = end_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = end_txn_request_len(flexible, transactional_id)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
+    // Upper bound, so a cold buffer grows once.
+    buf.reserve(transactional_id.len() + 17);
     buf::put_string(buf, flexible, Some(transactional_id))?;
     buf.put_i64(producer_id);
     buf.put_i16(producer_epoch);
@@ -1292,17 +1066,7 @@ pub fn encode_end_txn_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn end_txn_request_len(flexible: bool, transactional_id: &str) -> Result<usize> {
-    let mut total = txn_string_len(flexible, transactional_id)?;
-    total = add_txn_len(total, 11)?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode EndTxn: `(transactional_id, producer_id, producer_epoch, committed)`.
@@ -1353,12 +1117,6 @@ pub fn encode_end_txn_response_with_throttle(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = end_txn_flexible(version)?;
-    let body_start = buf.len();
-    let planned = end_txn_response_len(version, flexible)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error);
     if version > EndTxnRequest::LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2 {
@@ -1368,19 +1126,7 @@ pub fn encode_end_txn_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn end_txn_response_len(version: i16, flexible: bool) -> Result<usize> {
-    let mut total = 6usize;
-    if version > EndTxnRequest::LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2 {
-        total = add_txn_len(total, 10)?;
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode EndTxn: `(error, producer_id, producer_epoch, throttle_time_ms)`.
@@ -1599,12 +1345,6 @@ impl TxnOffsetCommitResponse {
             let _ = slots.insert(topic, slot);
             groups.push((topic, vec![(partition, error_code)]));
         }
-        let body_start = buf.len();
-        let planned = txn_offset_commit_grouped_error_len(flexible, &groups)?;
-        let needed = body_start.saturating_add(planned);
-        if buf.capacity() < needed {
-            buf.reserve(needed - buf.len());
-        }
         buf.put_i32(throttle_time_ms);
         buf::put_array_len(buf, flexible, Some(groups.len()))?;
         for (topic, parts) in &groups {
@@ -1624,7 +1364,6 @@ impl TxnOffsetCommitResponse {
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         Ok(())
     }
 
@@ -2131,19 +1870,6 @@ fn encode_txn_offset_commit_views<T: TxnOffsetTopicView>(
             "Broker doesn't support group metadata commit API on version {version}, minimum supported request version is 3 which requires brokers to be on version 2.5 or above."
         )));
     }
-    let body_start = buf.len();
-    let planned = txn_offset_commit_request_len::<T>(
-        version,
-        flexible,
-        transactional_id,
-        group_id,
-        member,
-        topics,
-    )?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, flexible, Some(transactional_id))?;
     buf::put_string(buf, flexible, Some(group_id))?;
     buf.put_i64(producer_id);
@@ -2182,59 +1908,7 @@ fn encode_txn_offset_commit_views<T: TxnOffsetTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn txn_offset_commit_request_len<T: TxnOffsetTopicView>(
-    version: i16,
-    flexible: bool,
-    transactional_id: &str,
-    group_id: &str,
-    member: &TxnOffsetCommitMember,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = txn_string_len(flexible, transactional_id)?;
-    total = add_txn_len(total, txn_string_len(flexible, group_id)?)?;
-    total = add_txn_len(total, 10)?;
-    if version >= 3 {
-        total = add_txn_len(total, 4)?;
-        total = add_txn_len(total, txn_string_len(flexible, &member.member_id)?)?;
-        total = add_txn_len(
-            total,
-            txn_nullable_string_len(flexible, member.group_instance_id.as_deref())?,
-        )?;
-    }
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(total, txn_string_len(flexible, topic.txn_offset_topic())?)?;
-        let partitions = topic.txn_offset_partitions();
-        total = add_txn_len(total, txn_array_len(flexible, partitions.len())?)?;
-        for partition in partitions {
-            let mut fixed = 12usize;
-            if version >= 2 {
-                fixed += 4;
-            }
-            total = add_txn_len(total, fixed)?;
-            let metadata = partition.txn_offset_metadata();
-            let metadata = if metadata.is_empty() {
-                None
-            } else {
-                Some(metadata)
-            };
-            total = add_txn_len(total, txn_nullable_string_len(flexible, metadata)?)?;
-            if flexible {
-                total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode TxnOffsetCommit: `(transactional_id, group_id, member, topics, producer_id, producer_epoch)`.
@@ -2345,12 +2019,6 @@ pub fn encode_txn_offset_commit_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = txn_offset_commit_flexible(version)?;
-    let body_start = buf.len();
-    let planned = txn_offset_commit_response_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for t in topics {
@@ -2370,7 +2038,6 @@ pub fn encode_txn_offset_commit_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2386,12 +2053,6 @@ fn encode_txn_offset_commit_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = txn_offset_commit_flexible(version)?;
-    let body_start = buf.len();
-    let planned = txn_offset_commit_error_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
@@ -2400,7 +2061,6 @@ fn encode_txn_offset_commit_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2433,95 +2093,6 @@ fn write_txn_offset_commit_error_partition(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn txn_offset_commit_error_len(flexible: bool, topics: &[TxnOffsetTopic]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(total, txn_offset_commit_error_topic_len(flexible, topic)?)?;
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn txn_offset_commit_error_topic_len(flexible: bool, topic: &TxnOffsetTopic) -> Result<usize> {
-    let mut total = txn_string_len(flexible, &topic.topic)?;
-    total = add_txn_len(total, txn_array_len(flexible, topic.partitions.len())?)?;
-    let mut partition = 6usize;
-    if flexible {
-        partition += buf::unsigned_varint_size(0);
-    }
-    total = add_txn_len(
-        total,
-        partition
-            .checked_mul(topic.partitions.len())
-            .ok_or_else(|| Error::protocol("txn offset commit response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn txn_offset_commit_grouped_error_len(
-    flexible: bool,
-    groups: &[(&str, Vec<(i32, i16)>)],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, groups.len())?)?;
-    for (topic, parts) in groups {
-        total = add_txn_len(total, txn_string_len(flexible, topic)?)?;
-        total = add_txn_len(total, txn_array_len(flexible, parts.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_txn_len(
-            total,
-            partition
-                .checked_mul(parts.len())
-                .ok_or_else(|| Error::protocol("txn offset commit response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn txn_offset_commit_response_len(
-    flexible: bool,
-    topics: &[TxnOffsetCommitResponseTopic],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_txn_len(total, txn_string_len(flexible, &topic.topic)?)?;
-        total = add_txn_len(total, txn_array_len(flexible, topic.partitions.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_txn_len(
-            total,
-            partition
-                .checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("txn offset commit response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode TxnOffsetCommit: first non-zero partition error, or `0`.
@@ -3126,12 +2697,6 @@ where
     I: IntoIterator<Item = (&'a M, i8)> + Clone,
 {
     let flexible = write_txn_markers_flexible(version)?;
-    let body_start = buf.len();
-    let planned = write_txn_markers_request_len(version, flexible, count, markers.clone())?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(count))?;
     for (marker, transaction_version) in markers {
         buf.put_i64(marker.txn_marker_producer_id());
@@ -3153,25 +2718,7 @@ where
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn txn_marker_topic_len<T: TxnMarkerTopicView>(flexible: bool, topic: &T) -> Result<usize> {
-    let mut total = txn_string_len(flexible, topic.txn_marker_topic())?;
-    let partitions = topic.txn_marker_partitions();
-    total = add_txn_len(total, txn_array_len(flexible, partitions.len())?)?;
-    total = add_txn_len(
-        total,
-        partitions
-            .len()
-            .checked_mul(4)
-            .ok_or_else(|| Error::protocol("write txn markers request size overflow"))?,
-    )?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn write_txn_marker_topic<T: TxnMarkerTopicView>(
@@ -3189,37 +2736,6 @@ fn write_txn_marker_topic<T: TxnMarkerTopicView>(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn write_txn_markers_request_len<'a, M>(
-    version: i16,
-    flexible: bool,
-    count: usize,
-    markers: impl IntoIterator<Item = (&'a M, i8)>,
-) -> Result<usize>
-where
-    M: TxnMarkerView + 'a,
-{
-    let mut total = txn_array_len(flexible, count)?;
-    for (marker, _) in markers {
-        total = add_txn_len(total, 11)?;
-        let topics = marker.txn_marker_topics();
-        total = add_txn_len(total, txn_array_len(flexible, topics.len())?)?;
-        for topic in topics {
-            total = add_txn_len(total, txn_marker_topic_len(flexible, topic)?)?;
-        }
-        total = add_txn_len(total, 4)?;
-        if version >= 2 {
-            total = add_txn_len(total, 1)?;
-        }
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode the unchanged legacy marker shape at version0/1.
@@ -3332,12 +2848,6 @@ pub fn encode_write_txn_markers_response(
     markers: &[WritableTxnMarkerResult],
 ) -> Result<()> {
     let flexible = write_txn_markers_flexible(version)?;
-    let body_start = buf.len();
-    let planned = write_txn_markers_response_len(flexible, markers)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(markers.len()))?;
     for m in markers {
         buf.put_i64(m.producer_id);
@@ -3352,7 +2862,6 @@ pub fn encode_write_txn_markers_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -3418,12 +2927,6 @@ fn encode_write_txn_markers_error_response(
             })
         })
         .collect::<Vec<_>>();
-    let body_start = buf.len();
-    let planned = write_txn_markers_error_len(flexible, &grouped)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(grouped.len()))?;
     for marker in &grouped {
         buf.put_i64(marker.producer_id);
@@ -3449,86 +2952,7 @@ fn encode_write_txn_markers_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn write_txn_markers_error_len(
-    flexible: bool,
-    markers: &[BorrowedTxnMarkerError<'_>],
-) -> Result<usize> {
-    let mut total = txn_array_len(flexible, markers.len())?;
-    for marker in markers {
-        total = add_txn_len(total, 8)?;
-        total = add_txn_len(total, txn_array_len(flexible, marker.topics.len())?)?;
-        for (name, parts) in &marker.topics {
-            total = add_txn_len(total, txn_string_len(flexible, name)?)?;
-            total = add_txn_len(total, txn_array_len(flexible, parts.len())?)?;
-            let mut partition = 6usize;
-            if flexible {
-                partition += buf::unsigned_varint_size(0);
-            }
-            total = add_txn_len(
-                total,
-                partition
-                    .checked_mul(parts.len())
-                    .ok_or_else(|| Error::protocol("write txn markers response size overflow"))?,
-            )?;
-            if flexible {
-                total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn write_txn_markers_response_len(
-    flexible: bool,
-    markers: &[WritableTxnMarkerResult],
-) -> Result<usize> {
-    let mut total = txn_array_len(flexible, markers.len())?;
-    for marker in markers {
-        total = add_txn_len(total, 8)?;
-        total = add_txn_len(total, txn_array_len(flexible, marker.topics.len())?)?;
-        for topic in &marker.topics {
-            total = add_txn_len(total, txn_marker_result_topic_len(flexible, topic)?)?;
-        }
-        if flexible {
-            total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn txn_marker_result_topic_len(
-    flexible: bool,
-    topic: &WritableTxnMarkerTopicResult,
-) -> Result<usize> {
-    let mut total = txn_string_len(flexible, &topic.name)?;
-    total = add_txn_len(total, txn_array_len(flexible, topic.partitions.len())?)?;
-    let mut partition = 6usize;
-    if flexible {
-        partition += buf::unsigned_varint_size(0);
-    }
-    total = add_txn_len(
-        total,
-        partition
-            .checked_mul(topic.partitions.len())
-            .ok_or_else(|| Error::protocol("write txn markers response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_txn_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn write_txn_marker_result_topic(
@@ -4355,15 +3779,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                TxnOffsetCommitResponse::encode_from_errors(&mut got, version, rows, throttle)
-                    .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(
@@ -5219,15 +4634,6 @@ mod tests {
             WriteTxnMarkersRequest::encode_error_response(&mut got, version, &markers, code)
                 .unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            let len = got.len();
-            let capacity = got.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            got.clear();
-            WriteTxnMarkersRequest::encode_error_response(&mut got, version, &markers, code)
-                .unwrap();
-            assert_eq!(got.len(), len);
-            assert_eq!(got.capacity(), capacity);
         }
         let mut empty = BytesMut::new();
         WriteTxnMarkersRequest::encode_error_response(&mut empty, 1, &[], code).unwrap();
@@ -5629,15 +5035,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                AddPartitionsToTxnResponse::encode_from_errors(&mut got, version, rows, throttle)
-                    .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(
@@ -6817,31 +6214,6 @@ mod tests {
     }
 
     #[test]
-    fn a_txn_offset_commit_response_sizes_its_body_once() {
-        let topics = vec![TxnOffsetCommitResponseTopic {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| TxnOffsetCommitResponsePartition {
-                    partition,
-                    error_code: 0,
-                })
-                .collect(),
-        }];
-        for version in [0_i16, 2, 3, 5] {
-            let mut buf = BytesMut::new();
-            encode_txn_offset_commit_topics_response(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_txn_offset_commit_topics_response(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn txn_offset_commit_borrowed_topics_match_owned_topics() {
         let member = TxnOffsetCommitMember::unknown();
         let owned = [TxnOffsetTopic {
@@ -6887,50 +6259,6 @@ mod tests {
             )
             .unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
-    fn a_txn_offset_commit_request_sizes_its_body_once() {
-        let known = TxnOffsetCommitMember {
-            generation_id: 7,
-            member_id: "member-1".into(),
-            group_instance_id: Some("instance".into()),
-        };
-        let topics = vec![TxnOffsetTopic {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| TxnOffsetPartition {
-                    partition,
-                    offset: 100,
-                    leader_epoch: 3,
-                    metadata: if partition == 0 {
-                        String::new()
-                    } else {
-                        "meta".into()
-                    },
-                })
-                .collect(),
-        }];
-        let unknown = TxnOffsetCommitMember::unknown();
-        for version in [0_i16, 2, 3, 5] {
-            let member = if version >= 3 { &known } else { &unknown };
-            let mut buf = BytesMut::new();
-            encode_txn_offset_commit_request(
-                &mut buf, version, "txn-1", "group", 9, 1, member, &topics,
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_txn_offset_commit_request(
-                &mut buf, version, "txn-1", "group", 9, 1, member, &topics,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
         }
     }
 
@@ -7081,20 +6409,6 @@ mod tests {
             )
             .unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            let len = got.len();
-            let capacity = got.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            got.clear();
-            encode_txn_offset_commit_response(
-                &mut got,
-                version,
-                &topics,
-                crate::error::NOT_COORDINATOR,
-            )
-            .unwrap();
-            assert_eq!(got.len(), len);
-            assert_eq!(got.capacity(), capacity);
         }
         let mut empty = BytesMut::new();
         encode_txn_offset_commit_response(&mut empty, 5, &[], 41).unwrap();
@@ -7795,59 +7109,6 @@ mod tests {
     }
 
     #[test]
-    fn an_add_partitions_request_sizes_its_body_once() {
-        let topics = vec![
-            TxnPartitionsTopic {
-                topic: "orders".into(),
-                partitions: (0..8).collect(),
-            },
-            TxnPartitionsTopic {
-                topic: "payments".into(),
-                partitions: vec![0, 1, 2],
-            },
-        ];
-        for version in [2_i16, 3] {
-            let mut buf = BytesMut::new();
-            encode_add_partitions_to_txn_request(&mut buf, version, "txn-1", 9, 1, &topics)
-                .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_add_partitions_to_txn_request(&mut buf, version, "txn-1", 9, 1, &topics)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn an_add_partitions_response_sizes_its_body_once() {
-        let topics = vec![AddPartitionsToTxnTopicResult {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| AddPartitionsToTxnPartitionResult {
-                    partition,
-                    error_code: 0,
-                })
-                .collect(),
-        }];
-        for version in [2_i16, 3] {
-            let mut buf = BytesMut::new();
-            encode_add_partitions_to_txn_topics_response(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_add_partitions_to_txn_topics_response(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn add_partitions_to_txn_request_for_client_matches_java() {
         // Java 4.0 AddPartitionsToTxnRequest.Builder.forClient: oldest
         // allowed version is ApiKeys.ADD_PARTITIONS_TO_TXN.oldestVersion
@@ -7919,21 +7180,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                AddPartitionsToTxnRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_COORDINATOR,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
             let mut convenience = BytesMut::new();
             encode_add_partitions_to_txn_response(
@@ -8395,18 +7641,10 @@ mod tests {
     }
 
     #[test]
-    fn a_add_offsets_and_end_txn_size_their_bodies_once() {
+    fn add_offsets_and_end_txn_round_trips() {
         for version in [0_i16, 2, 3, 4] {
             let mut buf = BytesMut::new();
             encode_add_offsets_to_txn_request(&mut buf, version, "txn-1", 9, 1, "group").unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_add_offsets_to_txn_request(&mut buf, version, "txn-1", 9, 1, "group").unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (tid, gid, producer_id, epoch) =
                 decode_add_offsets_to_txn_request(&mut cur, version).unwrap();
@@ -8418,12 +7656,6 @@ mod tests {
 
             let mut out = BytesMut::new();
             encode_add_offsets_to_txn_response_with_throttle(&mut out, version, 0, 5).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            out.clear();
-            encode_add_offsets_to_txn_response_with_throttle(&mut out, version, 0, 5).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let (error, throttle) = decode_add_offsets_to_txn_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -8433,14 +7665,6 @@ mod tests {
         for version in [0_i16, 2, 3, 5] {
             let mut buf = BytesMut::new();
             encode_end_txn_request(&mut buf, version, "txn-1", 9, 1, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_end_txn_request(&mut buf, version, "txn-1", 9, 1, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (tid, producer_id, epoch, committed) =
                 decode_end_txn_request(&mut cur, version).unwrap();
@@ -8452,12 +7676,6 @@ mod tests {
 
             let mut out = BytesMut::new();
             encode_end_txn_response_with_throttle(&mut out, version, 0, 9, 2, 5).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            out.clear();
-            encode_end_txn_response_with_throttle(&mut out, version, 0, 9, 2, 5).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let (error, producer_id, epoch, throttle) =
                 decode_end_txn_response(&mut cur, version).unwrap();
@@ -8472,77 +7690,6 @@ mod tests {
                 assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
             }
         }
-    }
-
-    #[test]
-    fn a_write_txn_markers_response_sizes_its_body_once() {
-        let markers = vec![WritableTxnMarkerResult {
-            producer_id: 1000,
-            topics: vec![WritableTxnMarkerTopicResult {
-                name: "orders".into(),
-                partitions: (0..8)
-                    .map(|partition_index| WritableTxnMarkerPartitionResult {
-                        partition_index,
-                        error_code: 0,
-                    })
-                    .collect(),
-            }],
-        }];
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_write_txn_markers_response(&mut buf, version, &markers).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_write_txn_markers_response(&mut buf, version, &markers).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn a_write_txn_markers_request_sizes_its_body_once() {
-        let marker = WritableTxnMarker {
-            producer_id: 1000,
-            producer_epoch: 2,
-            transaction_result: false,
-            topics: vec![WritableTxnMarkerTopic {
-                name: "orders".into(),
-                partitions: (0..8).collect(),
-            }],
-            coordinator_epoch: 4,
-        };
-        let markers = vec![marker.clone(), marker];
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_write_txn_markers_request(&mut buf, version, &markers).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_write_txn_markers_request(&mut buf, version, &markers).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let versioned = vec![WritableTxnMarkerWithVersion::new(
-            markers.first().expect("marker").clone(),
-            1,
-        )];
-        let mut buf = BytesMut::new();
-        encode_write_txn_markers_request_with_transaction_versions(&mut buf, 2, &versioned)
-            .unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_write_txn_markers_request_with_transaction_versions(&mut buf, 2, &versioned)
-            .unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
     }
 
     #[test]

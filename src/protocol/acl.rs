@@ -1844,12 +1844,6 @@ pub fn encode_create_acls_request(
     reject_create_acls_java_constructors(acls)?;
     reject_v0_non_literal_acl_patterns(version, acls.iter())?;
     reject_create_acls_unknown_elements(acls)?;
-    let body_start = buf.len();
-    let planned = create_acls_request_len(version, flexible, acls)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(acls.len()))?;
     for a in acls {
         buf.put_i8(a.resource_type);
@@ -1868,29 +1862,7 @@ pub fn encode_create_acls_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_acls_request_len(version: i16, flexible: bool, acls: &[AclBinding]) -> Result<usize> {
-    let mut total = acl_array_len(flexible, acls.len())?;
-    for acl in acls {
-        total = add_acl_len(total, 1)?;
-        total = add_acl_len(total, acl_string_len(flexible, Some(&acl.resource_name))?)?;
-        if version >= 1 {
-            total = add_acl_len(total, 1)?;
-        }
-        total = add_acl_len(total, acl_string_len(flexible, Some(&acl.principal))?)?;
-        total = add_acl_len(total, acl_string_len(flexible, Some(&acl.host))?)?;
-        total = add_acl_len(total, 2)?;
-        if flexible {
-            total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode CreateAcls (all creations).
@@ -1956,12 +1928,6 @@ pub fn encode_create_acls_response_with_throttle(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = acl_api_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_acls_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -1974,7 +1940,6 @@ pub fn encode_create_acls_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -1989,12 +1954,6 @@ fn encode_create_acls_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = acl_api_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_acls_error_len(flexible, n)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(n))?;
     for _ in 0..n {
@@ -2007,46 +1966,7 @@ fn encode_create_acls_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_acls_error_len(flexible: bool, n: usize) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_acl_len(total, acl_array_len(flexible, n)?)?;
-    let mut one = 2usize;
-    one = add_acl_len(one, acl_string_len(flexible, None)?)?;
-    if flexible {
-        one = add_acl_len(one, buf::unsigned_varint_size(0))?;
-    }
-    total = add_acl_len(
-        total,
-        one.checked_mul(n)
-            .ok_or_else(|| Error::protocol("create acls response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn create_acls_response_len(flexible: bool, results: &[AclCreationResult]) -> Result<usize> {
-    let mut total = 4;
-    total = add_acl_len(total, acl_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_acl_len(total, 2)?;
-        total = add_acl_len(
-            total,
-            acl_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        if flexible {
-            total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode CreateAcls: per-binding [`AclCreationResult`]s.
@@ -2102,17 +2022,10 @@ pub fn encode_describe_acls_request(
         ));
     }
     reject_describe_acls_unknown_elements(filter)?;
-    let body_start = buf.len();
-    let planned = describe_acls_request_len(version, flexible, filter)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     put_acl_filter_fields(buf, version, flexible, filter)?;
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2214,12 +2127,6 @@ fn encode_describe_acls_response_body(
     reject_v0_non_literal_acl_patterns(version, acls.iter())?;
     reject_describe_acls_response_unknown_elements(acls)?;
     let resources = DescribeAclsResponse::acls_resources(acls);
-    let body_start = buf.len();
-    let planned = describe_acls_response_len(version, flexible, error_message, &resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error_code);
     buf::put_string(buf, flexible, error_message)?;
@@ -2247,109 +2154,7 @@ fn encode_describe_acls_response_body(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_acls_request_len(
-    version: i16,
-    flexible: bool,
-    filter: &AclBindingFilter,
-) -> Result<usize> {
-    let mut total = 1;
-    total = add_acl_len(
-        total,
-        acl_string_len(flexible, filter.resource_name.as_deref())?,
-    )?;
-    if version >= 1 {
-        total = add_acl_len(total, 1)?;
-    }
-    total = add_acl_len(
-        total,
-        acl_string_len(flexible, filter.principal.as_deref())?,
-    )?;
-    total = add_acl_len(total, acl_string_len(flexible, filter.host.as_deref())?)?;
-    total = add_acl_len(total, 2)?;
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn describe_acls_response_len(
-    version: i16,
-    flexible: bool,
-    error_message: Option<&str>,
-    resources: &[DescribeAclsResource],
-) -> Result<usize> {
-    let mut total = 6;
-    total = add_acl_len(total, acl_string_len(flexible, error_message)?)?;
-    total = add_acl_len(total, acl_array_len(flexible, resources.len())?)?;
-    for resource in resources {
-        total = add_acl_len(total, 1)?;
-        total = add_acl_len(
-            total,
-            acl_string_len(flexible, Some(&resource.resource_name))?,
-        )?;
-        if version >= 1 {
-            total = add_acl_len(total, 1)?;
-        }
-        total = add_acl_len(total, acl_array_len(flexible, resource.acls.len())?)?;
-        for ace in &resource.acls {
-            total = add_acl_len(total, acl_string_len(flexible, Some(&ace.principal))?)?;
-            total = add_acl_len(total, acl_string_len(flexible, Some(&ace.host))?)?;
-            total = add_acl_len(total, 2)?;
-            if flexible {
-                total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn add_acl_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("acl response size overflow"))
-}
-
-fn acl_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn acl_string_len(flexible: bool, value: Option<&str>) -> Result<usize> {
-    match value {
-        None => Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            2
-        }),
-        Some(value) => {
-            if flexible {
-                let encoded = buf::u32_from_usize(value.len())?
-                    .checked_add(1)
-                    .ok_or_else(|| Error::protocol("compact string overflow"))?;
-                Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-            } else {
-                let _len = buf::i16_from_usize(value.len())?;
-                Ok(2usize.saturating_add(value.len()))
-            }
-        }
-    }
 }
 
 /// Decode DescribeAcls bindings. Top-level error returns an empty list.
@@ -2492,12 +2297,6 @@ pub fn encode_delete_acls_request(
         }
     }
     reject_delete_acls_unknown_elements(filters)?;
-    let body_start = buf.len();
-    let planned = delete_acls_request_len(version, flexible, filters)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(filters.len()))?;
     for filter in filters {
         put_acl_filter_fields(buf, version, flexible, filter)?;
@@ -2508,23 +2307,7 @@ pub fn encode_delete_acls_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_acls_request_len(
-    version: i16,
-    flexible: bool,
-    filters: &[AclBindingFilter],
-) -> Result<usize> {
-    let mut total = acl_array_len(flexible, filters.len())?;
-    for filter in filters {
-        total = add_acl_len(total, describe_acls_request_len(version, flexible, filter)?)?;
-    }
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode DeleteAcls: every filter.
@@ -2665,12 +2448,6 @@ pub fn encode_delete_acls_filter_results_with_throttle(
         .collect();
     reject_v0_non_literal_acl_patterns(version, matching_bindings.iter())?;
     reject_delete_acls_matching_unknown_elements(results)?;
-    let body_start = buf.len();
-    let planned = delete_acls_response_len(version, flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -2687,7 +2464,6 @@ pub fn encode_delete_acls_filter_results_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2703,12 +2479,6 @@ fn encode_delete_acls_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = acl_api_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_acls_error_len(flexible, n)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(n))?;
     for _ in 0..n {
@@ -2722,73 +2492,7 @@ fn encode_delete_acls_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_acls_error_len(flexible: bool, n: usize) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_acl_len(total, acl_array_len(flexible, n)?)?;
-    let mut one = 2usize;
-    one = add_acl_len(one, acl_string_len(flexible, None)?)?;
-    one = add_acl_len(one, acl_array_len(flexible, 0)?)?;
-    if flexible {
-        one = add_acl_len(one, buf::unsigned_varint_size(0))?;
-    }
-    total = add_acl_len(
-        total,
-        one.checked_mul(n)
-            .ok_or_else(|| Error::protocol("delete acls response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn delete_acls_response_len(
-    version: i16,
-    flexible: bool,
-    results: &[DeletedAclsFilterResult],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_acl_len(total, acl_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_acl_len(total, 2)?;
-        total = add_acl_len(
-            total,
-            acl_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        total = add_acl_len(total, acl_array_len(flexible, result.matching.len())?)?;
-        for matching in &result.matching {
-            total = add_acl_len(total, 2)?;
-            total = add_acl_len(
-                total,
-                acl_string_len(flexible, matching.error_message.as_deref())?,
-            )?;
-            total = add_acl_len(total, 1)?;
-            total = add_acl_len(
-                total,
-                acl_string_len(flexible, Some(&matching.resource_name))?,
-            )?;
-            if version >= 1 {
-                total = add_acl_len(total, 1)?;
-            }
-            total = add_acl_len(total, acl_string_len(flexible, Some(&matching.principal))?)?;
-            total = add_acl_len(total, acl_string_len(flexible, Some(&matching.host))?)?;
-            total = add_acl_len(total, 2)?;
-            if flexible {
-                total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_acl_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode DeleteAcls: first filter error code.
@@ -3084,21 +2788,6 @@ mod tests {
                         expected.as_ref(),
                         "n {n} version {version} throttle {throttle}"
                     );
-                    let len = got.len();
-                    let capacity = got.capacity();
-                    assert!(capacity >= len);
-                    assert!(capacity < 64 * 1024);
-                    got.clear();
-                    CreateAclsRequest::error_response(
-                        &mut got,
-                        version,
-                        n,
-                        crate::error::CLUSTER_AUTHORIZATION_FAILED,
-                        throttle,
-                    )
-                    .unwrap();
-                    assert_eq!(got.len(), len);
-                    assert_eq!(got.capacity(), capacity);
                 }
             }
         }
@@ -3241,21 +2930,6 @@ mod tests {
                         expected.as_ref(),
                         "n {n} version {version} throttle {throttle}"
                     );
-                    let len = got.len();
-                    let capacity = got.capacity();
-                    assert!(capacity >= len);
-                    assert!(capacity < 64 * 1024);
-                    got.clear();
-                    DeleteAclsRequest::error_response(
-                        &mut got,
-                        version,
-                        n,
-                        crate::error::CLUSTER_AUTHORIZATION_FAILED,
-                        throttle,
-                    )
-                    .unwrap();
-                    assert_eq!(got.len(), len);
-                    assert_eq!(got.capacity(), capacity);
                 }
             }
         }
@@ -3963,7 +3637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_acls_request_sizes_its_body_once() {
+    fn create_acls_request_round_trips() {
         let acls = vec![
             AclBinding::allow_topic("orders", "User:alice"),
             AclBinding::allow_topic("payments", "User:bob"),
@@ -3971,14 +3645,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_create_acls_request(&mut buf, version, &acls).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_acls_request(&mut buf, version, &acls).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_create_acls_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -3987,7 +3653,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_acls_response_sizes_its_body_once() {
+    fn create_acls_response_round_trips() {
         let results = vec![
             AclCreationResult {
                 error_code: 0,
@@ -4001,14 +3667,6 @@ mod tests {
         for version in [0_i16, 2] {
             let mut buf = BytesMut::new();
             encode_create_acls_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_acls_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_create_acls_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -4018,19 +3676,11 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_acls_request_sizes_its_body_once() {
+    fn describe_acls_request_round_trips() {
         let filter = AclBindingFilter::resource_type(ACL_RESOURCE_TOPIC);
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_describe_acls_request(&mut buf, version, &filter).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_acls_request(&mut buf, version, &filter).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_acls_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -4039,7 +3689,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_acls_response_sizes_its_body_once() {
+    fn describe_acls_response_round_trips() {
         let acls = vec![
             AclBinding::allow_topic("orders", "User:alice"),
             AclBinding::allow_topic("orders", "User:bob"),
@@ -4054,20 +3704,6 @@ mod tests {
                 Some("listed"),
             )
             .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_acls_response_with_error_message(
-                &mut buf,
-                version,
-                &acls,
-                Some("listed"),
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle, message, error) =
                 decode_describe_acls_response(&mut cur, version).unwrap();
@@ -4531,7 +4167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_acls_request_sizes_its_body_once() {
+    fn delete_acls_request_round_trips() {
         let filters = vec![
             AclBindingFilter::resource_type(ACL_RESOURCE_TOPIC),
             AclBindingFilter::resource_type(ACL_RESOURCE_ANY),
@@ -4539,14 +4175,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_delete_acls_request(&mut buf, version, &filters).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_acls_request(&mut buf, version, &filters).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_delete_acls_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -4555,7 +4183,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_acls_response_sizes_its_body_once() {
+    fn delete_acls_response_round_trips() {
         let matching = DeleteAclsResponse::matching_acl(
             &AclBinding::allow_topic("orders", "User:alice"),
             &ApiError::NONE,
@@ -4573,15 +4201,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_delete_acls_filter_results_with_throttle(&mut buf, version, &results, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_acls_filter_results_with_throttle(&mut buf, version, &results, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_delete_acls_filter_results(&mut cur, version).unwrap();
             assert!(cur.is_empty());

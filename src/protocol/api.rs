@@ -339,24 +339,11 @@ pub fn encode_api_versions_request(
 ) -> crate::error::Result<()> {
     let flexible = api_versions_flexible(version)?;
     if version >= 3 {
-        let body_start = buf.len();
-        let planned = api_versions_request_len(software_name, software_version)?;
-        let needed = body_start.saturating_add(planned);
-        if buf.capacity() < needed {
-            buf.reserve(needed - buf.len());
-        }
         buf::put_string(buf, flexible, Some(software_name))?;
         buf::put_string(buf, flexible, Some(software_version))?;
         buf::put_empty_tagged_fields(buf);
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     }
     Ok(())
-}
-
-fn api_versions_request_len(software_name: &str, software_version: &str) -> Result<usize> {
-    let mut total = api_versions_compact_string_len(software_name)?;
-    total = add_api_versions_len(total, api_versions_compact_string_len(software_version)?)?;
-    add_api_versions_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode ApiVersions v0–v4: `(software_name, software_version)`.
@@ -622,12 +609,8 @@ pub fn encode_api_versions_response(
     resp: &ApiVersionsResponse,
 ) -> crate::error::Result<()> {
     let flexible = api_versions_flexible(version)?;
-    let body_start = buf.len();
-    let planned = api_versions_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
+    // Enough for every API row, so a cold buffer grows once.
+    buf.reserve(resp.api_keys.len() * 7 + 32);
     buf.put_i16(resp.error_code);
     buf::put_array_len(buf, flexible, Some(resp.api_keys.len()))?;
     for api in &resp.api_keys {
@@ -644,43 +627,7 @@ pub fn encode_api_versions_response(
     if flexible {
         encode_api_versions_tagged_fields(buf, version, resp)?;
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn api_versions_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &ApiVersionsResponse,
-) -> Result<usize> {
-    let mut total = 2;
-    total = add_api_versions_len(
-        total,
-        api_versions_array_len(flexible, resp.api_keys.len())?,
-    )?;
-    let entry = if flexible { 7 } else { 6 };
-    let keys = resp
-        .api_keys
-        .len()
-        .checked_mul(entry)
-        .ok_or_else(|| Error::protocol("api versions size overflow"))?;
-    total = add_api_versions_len(total, keys)?;
-    if version >= 1 {
-        total = add_api_versions_len(total, 4)?;
-    }
-    if flexible {
-        total = add_api_versions_len(total, api_versions_tagged_len(version, resp)?)?;
-    }
-    Ok(total)
-}
-
-fn api_versions_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        api_versions_compact_array_len(len)
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
 }
 
 fn api_versions_compact_array_len(len: usize) -> Result<usize> {
@@ -701,41 +648,6 @@ fn add_api_versions_len(total: usize, next: usize) -> Result<usize> {
     total
         .checked_add(next)
         .ok_or_else(|| Error::protocol("api versions size overflow"))
-}
-
-fn api_versions_tagged_len(version: i16, resp: &ApiVersionsResponse) -> Result<usize> {
-    let mut count = 0u32;
-    let mut total = 0usize;
-    if let Some(payload) = supported_features_payload_len(version, &resp.supported_features)? {
-        count += 1;
-        total = add_api_versions_len(total, api_versions_tag_len(0, payload)?)?;
-    }
-    if resp
-        .finalized_features_epoch
-        .is_some_and(|epoch| epoch >= 0)
-    {
-        count += 1;
-        total = add_api_versions_len(total, api_versions_tag_len(1, 8)?)?;
-    }
-    if !resp.finalized_features.is_empty() {
-        count += 1;
-        let payload = finalized_features_payload_len(&resp.finalized_features)?;
-        total = add_api_versions_len(total, api_versions_tag_len(2, payload)?)?;
-    }
-    if resp.zk_migration_ready {
-        count += 1;
-        total = add_api_versions_len(total, api_versions_tag_len(3, 1)?)?;
-    }
-    add_api_versions_len(total, buf::unsigned_varint_size(count))
-}
-
-fn api_versions_tag_len(tag: u32, payload: usize) -> Result<usize> {
-    let payload_len = buf::u32_from_usize(payload)?;
-    let header = add_api_versions_len(
-        buf::unsigned_varint_size(tag),
-        buf::unsigned_varint_size(payload_len),
-    )?;
-    add_api_versions_len(header, payload)
 }
 
 fn keep_supported_feature(version: i16, feature: &SupportedFeatureKey) -> bool {
@@ -2231,12 +2143,6 @@ pub fn encode_metadata_request_with(
     )
 }
 
-fn add_metadata_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("metadata request size overflow"))
-}
-
 fn metadata_array_len(flexible: bool, len: Option<usize>) -> Result<usize> {
     match len {
         None => Ok(if flexible {
@@ -2276,57 +2182,6 @@ fn metadata_string_len(flexible: bool, value: Option<&str>) -> Result<usize> {
                 Ok(2usize.saturating_add(value.len()))
             }
         }
-    }
-}
-
-fn metadata_request_tail_len(version: i16) -> usize {
-    let mut total = 0usize;
-    if version >= 4 {
-        total += 1;
-    }
-    if (8..=10).contains(&version) {
-        total += 1;
-    }
-    if version >= 8 {
-        total += 1;
-    }
-    if version >= 9 {
-        total += buf::unsigned_varint_size(0);
-    }
-    total
-}
-
-fn metadata_topic_rows_len(
-    version: i16,
-    flexible: bool,
-    count: usize,
-    names: usize,
-) -> Result<usize> {
-    let mut total = metadata_array_len(flexible, Some(count))?;
-    if version >= 10 {
-        total = add_metadata_len(
-            total,
-            count
-                .checked_mul(16)
-                .ok_or_else(|| Error::protocol("metadata request size overflow"))?,
-        )?;
-    }
-    total = add_metadata_len(total, names)?;
-    if flexible {
-        total = add_metadata_len(
-            total,
-            count
-                .checked_mul(buf::unsigned_varint_size(0))
-                .ok_or_else(|| Error::protocol("metadata request size overflow"))?,
-        )?;
-    }
-    Ok(total)
-}
-
-fn reserve_metadata_body(buf: &mut BytesMut, planned: usize) {
-    let needed = buf.len().saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
     }
 }
 
@@ -2389,20 +2244,6 @@ fn encode_named_metadata_request<T: AsRef<str>>(
     // builder checks cannot fail. `None` still runs the version checks.
     MetadataRequest::build(version, None, allow_auto)?;
     let flexible = version >= 9;
-    let body_start = buf.len();
-    let rows = match topics {
-        None => metadata_array_len(flexible, None)?,
-        Some(topics) => {
-            let mut names = 0usize;
-            for topic in topics.iter() {
-                names =
-                    add_metadata_len(names, metadata_string_len(flexible, Some(topic.as_ref()))?)?;
-            }
-            metadata_topic_rows_len(version, flexible, topics.len(), names)?
-        }
-    };
-    let planned = add_metadata_len(rows, metadata_request_tail_len(version))?;
-    reserve_metadata_body(buf, planned);
     match topics {
         None => buf::put_array_len(buf, flexible, None)?,
         Some(topics) => {
@@ -2425,7 +2266,6 @@ fn encode_named_metadata_request<T: AsRef<str>>(
         include_topic_authorized_operations,
         false,
     )?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2506,20 +2346,6 @@ pub fn encode_metadata_request_topics_with_include_cluster_authorized_operations
     }
     MetadataRequest::build(version, topics, allow_auto)?;
     let flexible = version >= 9;
-    let body_start = buf.len();
-    let rows = match topics {
-        None => metadata_array_len(flexible, None)?,
-        Some(topics) => {
-            let mut names = 0usize;
-            for topic in topics {
-                names =
-                    add_metadata_len(names, metadata_string_len(flexible, topic.name.as_deref())?)?;
-            }
-            metadata_topic_rows_len(version, flexible, topics.len(), names)?
-        }
-    };
-    let planned = add_metadata_len(rows, metadata_request_tail_len(version))?;
-    reserve_metadata_body(buf, planned);
     match topics {
         None => buf::put_array_len(buf, flexible, None)?,
         Some(topics) => {
@@ -2542,7 +2368,6 @@ pub fn encode_metadata_request_topics_with_include_cluster_authorized_operations
         include_topic_authorized_operations,
         include_cluster_authorized_operations,
     )?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2927,9 +2752,6 @@ pub fn encode_metadata_response(
         metadata_legacy::validate_response(resp)?;
     }
     let flexible = version >= 9;
-    let body_start = buf.len();
-    let planned = metadata_response_len(version, flexible, resp)?;
-    reserve_metadata_body(buf, planned);
     if version >= 3 {
         buf.put_i32(resp.throttle_time_ms);
     }
@@ -2956,7 +2778,6 @@ pub fn encode_metadata_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2976,21 +2797,6 @@ fn write_metadata_broker(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn metadata_broker_len(version: i16, flexible: bool, broker: &Broker) -> Result<usize> {
-    let mut total = add_metadata_response_len(0, 8)?;
-    total = add_metadata_response_len(total, metadata_string_len(flexible, Some(&broker.host))?)?;
-    if version >= 1 {
-        total = add_metadata_response_len(
-            total,
-            metadata_string_len(flexible, broker.rack.as_deref())?,
-        )?;
-    }
-    if flexible {
-        total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn write_metadata_topic(
@@ -3031,115 +2837,6 @@ fn write_metadata_topic(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn metadata_topic_len(version: i16, flexible: bool, topic: &TopicMetadata) -> Result<usize> {
-    let mut total = add_metadata_response_len(0, 2)?;
-    total =
-        add_metadata_response_len(total, metadata_string_len(flexible, topic.name.as_deref())?)?;
-    if version >= 10 {
-        total = add_metadata_response_len(total, 16)?;
-    }
-    if version >= 1 {
-        total = add_metadata_response_len(total, 1)?;
-    }
-    total = add_metadata_response_len(
-        total,
-        metadata_array_len(flexible, Some(topic.partitions.len()))?,
-    )?;
-    for partition in &topic.partitions {
-        let mut fixed = 10usize;
-        if version >= 7 {
-            fixed += 4;
-        }
-        total = add_metadata_response_len(total, fixed)?;
-        total = add_metadata_response_len(
-            total,
-            metadata_i32_array_len(flexible, &partition.replica_nodes)?,
-        )?;
-        total = add_metadata_response_len(
-            total,
-            metadata_i32_array_len(flexible, &partition.isr_nodes)?,
-        )?;
-        if version >= 5 {
-            total = add_metadata_response_len(
-                total,
-                metadata_i32_array_len(flexible, &partition.offline_replicas)?,
-            )?;
-        }
-        if flexible {
-            total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 8 {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    if flexible {
-        total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn metadata_topics_len(version: i16, flexible: bool, topics: &[TopicMetadata]) -> Result<usize> {
-    let mut total = 0usize;
-    for topic in topics {
-        total = add_metadata_response_len(total, metadata_topic_len(version, flexible, topic)?)?;
-    }
-    Ok(total)
-}
-
-fn metadata_response_len(version: i16, flexible: bool, resp: &MetadataResponse) -> Result<usize> {
-    let mut total = 0usize;
-    if version >= 3 {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    total = add_metadata_response_len(
-        total,
-        metadata_array_len(flexible, Some(resp.brokers.len()))?,
-    )?;
-    for broker in &resp.brokers {
-        total = add_metadata_response_len(total, metadata_broker_len(version, flexible, broker)?)?;
-    }
-    if version >= 2 {
-        total = add_metadata_response_len(
-            total,
-            metadata_string_len(flexible, resp.cluster_id.as_deref())?,
-        )?;
-    }
-    if version >= 1 {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    total = add_metadata_response_len(
-        total,
-        metadata_array_len(flexible, Some(resp.topics.len()))?,
-    )?;
-    total =
-        add_metadata_response_len(total, metadata_topics_len(version, flexible, &resp.topics)?)?;
-    if (8..=10).contains(&version) {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    if version >= 13 {
-        total = add_metadata_response_len(total, 2)?;
-    }
-    if flexible {
-        total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn metadata_i32_array_len(flexible: bool, items: &[i32]) -> Result<usize> {
-    let header = metadata_array_len(flexible, Some(items.len()))?;
-    let payload = items
-        .len()
-        .checked_mul(4)
-        .ok_or_else(|| Error::protocol("metadata response size overflow"))?;
-    add_metadata_response_len(header, payload)
-}
-
-fn add_metadata_response_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("metadata response size overflow"))
 }
 
 /// One topic in a Produce request.
@@ -4324,12 +4021,6 @@ fn encode_produce_response_id_fields(
         }
     }
     let flexible = produce_flexible(version)?;
-    let body_start = buf.len();
-    let planned = produce_response_len(version, flexible, parts, &order, &slots, endpoints)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(order.len()))?;
     for topic in &order {
         if version <= 12 {
@@ -4358,7 +4049,6 @@ fn encode_produce_response_id_fields(
     if flexible {
         encode_top_level_node_endpoints(buf, version >= 10, endpoints)?;
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -4428,119 +4118,10 @@ fn write_produce_response_partition(
     Ok(())
 }
 
-fn produce_response_partition_len(
-    version: i16,
-    flexible: bool,
-    part: &ProducePartitionResponse,
-) -> Result<usize> {
-    let mut fixed = 14usize;
-    if version >= 2 {
-        fixed += 8;
-    }
-    if version >= 5 {
-        fixed += 8;
-    }
-    let mut total = fixed;
-    if version >= 8 {
-        total = add_produce_len(
-            total,
-            produce_record_errors_len(flexible, &part.record_errors)?,
-        )?;
-        total = add_produce_len(
-            total,
-            metadata_string_len(flexible, part.error_message.as_deref())?,
-        )?;
-    }
-    if flexible {
-        total = add_produce_len(
-            total,
-            produce_partition_tag_len(version, part.current_leader_id)?,
-        )?;
-    }
-    Ok(total)
-}
-
 fn add_produce_len(total: usize, next: usize) -> Result<usize> {
     total
         .checked_add(next)
         .ok_or_else(|| Error::protocol("produce response size overflow"))
-}
-
-fn produce_record_errors_len(flexible: bool, errors: &[ProduceRecordError]) -> Result<usize> {
-    let mut total = metadata_array_len(flexible, Some(errors.len()))?;
-    for error in errors {
-        total = add_produce_len(total, 4)?;
-        total = add_produce_len(
-            total,
-            metadata_string_len(flexible, error.message.as_deref())?,
-        )?;
-        if flexible {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
-}
-
-fn produce_partition_tag_len(version: i16, leader_id: i32) -> Result<usize> {
-    if version < 10 || leader_id < 0 {
-        return Ok(buf::unsigned_varint_size(0));
-    }
-    let payload = 8 + buf::unsigned_varint_size(0);
-    Ok(buf::unsigned_varint_size(1)
-        + buf::unsigned_varint_size(0)
-        + buf::unsigned_varint_size(buf::u32_from_usize(payload)?)
-        + payload)
-}
-
-fn produce_endpoints_len(endpoints: &[NodeEndpoint]) -> Result<usize> {
-    let inner = compact_node_endpoints_len(endpoints)?;
-    Ok(buf::unsigned_varint_size(1)
-        + buf::unsigned_varint_size(0)
-        + buf::unsigned_varint_size(buf::u32_from_usize(inner)?)
-        + inner)
-}
-
-fn produce_response_len(
-    version: i16,
-    flexible: bool,
-    parts: &[ProducePartitionResponse],
-    order: &[&str],
-    slots: &HashMap<&str, Vec<usize>>,
-    endpoints: &[NodeEndpoint],
-) -> Result<usize> {
-    let mut total = metadata_array_len(flexible, Some(order.len()))?;
-    for topic in order {
-        if version <= 12 {
-            total = add_produce_len(total, metadata_string_len(flexible, Some(topic))?)?;
-        } else {
-            total = add_produce_len(total, 16)?;
-        }
-        let grouped = slots.get(topic).map(Vec::as_slice).unwrap_or(&[]);
-        total = add_produce_len(total, metadata_array_len(flexible, Some(grouped.len()))?)?;
-        for index in grouped {
-            let Some(part) = parts.get(*index) else {
-                continue;
-            };
-            total = add_produce_len(
-                total,
-                produce_response_partition_len(version, flexible, part)?,
-            )?;
-        }
-        if flexible {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 1 {
-        total = add_produce_len(total, 4)?;
-    }
-    if flexible {
-        if version >= 10 && !endpoints.is_empty() {
-            total = add_produce_len(total, produce_endpoints_len(endpoints)?)?;
-        } else {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
 }
 
 /// Decode Produce into per-partition results, v10+ NodeEndpoints, and
@@ -7531,7 +7112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_api_versions_sizes_its_body_once() {
+    fn api_versions_round_trips() {
         for version in [0_i16, 2] {
             let mut buf = BytesMut::new();
             encode_api_versions_request(&mut buf, version, "partitionline", "0.1.0").unwrap();
@@ -7539,14 +7120,6 @@ mod tests {
         }
         let mut buf = BytesMut::new();
         encode_api_versions_request(&mut buf, 3, "partitionline", "0.1.0").unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_api_versions_request(&mut buf, 4, "partitionline", "0.1.0").unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
 
         let keys = vec![
             ApiVersion {
@@ -7569,14 +7142,6 @@ mod tests {
             };
             let mut out = BytesMut::new();
             encode_api_versions_response(&mut out, version, &resp).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            assert!(out_capacity >= out_len);
-            assert!(out_capacity < 64 * 1024);
-            out.clear();
-            encode_api_versions_response(&mut out, version, &resp).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -7611,14 +7176,6 @@ mod tests {
         for version in [3_i16, 4] {
             let mut out = BytesMut::new();
             encode_api_versions_response(&mut out, version, &resp).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            assert!(out_capacity >= out_len);
-            assert!(out_capacity < 64 * 1024);
-            out.clear();
-            encode_api_versions_response(&mut out, version, &resp).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -7639,12 +7196,6 @@ mod tests {
         let mut out = BytesMut::new();
         encode_api_versions_response(&mut out, 3, &empty).unwrap();
         assert_eq!(&out[..], &[0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]);
-        let empty_len = out.len();
-        let empty_capacity = out.capacity();
-        out.clear();
-        encode_api_versions_response(&mut out, 3, &empty).unwrap();
-        assert_eq!(out.len(), empty_len);
-        assert_eq!(out.capacity(), empty_capacity);
     }
 
     #[test]
@@ -7755,82 +7306,6 @@ mod tests {
             encode_produce_request(&mut buf, 13, None, 1, 1500, &topics).is_err(),
             "name-only helpers require explicit topic IDs at Produce v13"
         );
-    }
-
-    #[test]
-    fn a_produce_response_sizes_its_body_once() {
-        let mut orders = ProducePartitionResponse::partition_response("orders", 0, 0);
-        orders.base_offset = 10;
-        orders.record_errors = vec![ProduceRecordError::new(1, Some("bad".into()))];
-        orders.error_message = Some("failed".into());
-        let mut payments = ProducePartitionResponse::partition_response("payments", 1, 0);
-        payments.base_offset = 4;
-        payments.current_leader_id = 2;
-        payments.current_leader_epoch = 3;
-        let parts = [orders, payments];
-        let endpoints = [NodeEndpoint::new(2, "broker-2", 9092, None)];
-        for version in [3_i16, 8, 9, 10] {
-            let mut buf = BytesMut::new();
-            encode_produce_response_with_throttle(&mut buf, version, &parts, 0).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_produce_response_with_throttle(&mut buf, version, &parts, 0).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let mut buf = BytesMut::new();
-        encode_produce_response_fields(&mut buf, 10, &parts, &endpoints, 0).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        buf.clear();
-        encode_produce_response_fields(&mut buf, 10, &parts, &endpoints, 0).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-        let ids = [
-            ("orders".to_string(), [1u8; 16]),
-            ("payments".to_string(), [2u8; 16]),
-        ];
-        buf.clear();
-        encode_produce_response_with_topic_ids(&mut buf, &parts, &[], 0, &ids).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_produce_response_with_topic_ids(&mut buf, &parts, &[], 0, &ids).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-    }
-
-    #[test]
-    fn a_produce_request_sizes_its_body_once() {
-        let records = RecordBatch::from_records(vec![Record {
-            offset: 0,
-            timestamp: 1,
-            key: Some(Bytes::from_static(b"k")),
-            value: Some(Bytes::from_static(b"value")),
-            headers: vec![],
-        }]);
-        let topics = [ProduceTopicData {
-            topic: "orders".into(),
-            partitions: vec![ProducePartitionData { index: 0, records }],
-        }];
-        for version in [3_i16, 9] {
-            let mut buf = BytesMut::new();
-            encode_produce_request(&mut buf, version, Some("txn"), 1, 1_000, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_produce_request(&mut buf, version, Some("txn"), 1, 1_000, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -8010,7 +7485,7 @@ mod tests {
     }
 
     #[test]
-    fn a_metadata_response_sizes_its_body_once() {
+    fn metadata_response_round_trips() {
         let resp = MetadataResponse {
             throttle_time_ms: 5,
             brokers: vec![Broker {
@@ -8043,14 +7518,6 @@ mod tests {
         for version in [1_i16, 7, 9, 12, 13] {
             let mut buf = BytesMut::new();
             encode_metadata_response(&mut buf, version, &resp).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_metadata_response(&mut buf, version, &resp).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_metadata_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -9023,44 +8490,6 @@ mod tests {
             &v3[..],
             "v1 and v3 both omit AllowAutoTopicCreation"
         );
-    }
-
-    #[test]
-    fn a_metadata_request_sizes_its_body_once() {
-        let names = vec![
-            "orders".to_string(),
-            "payments".to_string(),
-            "trades".to_string(),
-            "quotes".to_string(),
-        ];
-        for version in [4_i16, 9, 12] {
-            let mut buf = BytesMut::new();
-            encode_metadata_request(&mut buf, version, Some(&names), false).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_metadata_request(&mut buf, version, Some(&names), false).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let topics = vec![
-            MetadataRequestTopic::by_name("orders"),
-            MetadataRequestTopic {
-                name: None,
-                topic_id: [2; 16],
-            },
-        ];
-        let mut buf = BytesMut::new();
-        encode_metadata_request_topics(&mut buf, 12, Some(&topics), true, false).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        buf.clear();
-        encode_metadata_request_topics(&mut buf, 12, Some(&topics), true, false).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
     }
 
     #[test]

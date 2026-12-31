@@ -1323,12 +1323,6 @@ fn encode_creatable_topic_views<T: CreatableTopicView>(
 ) -> crate::error::Result<()> {
     let flexible = create_topics_flexible(version)?;
     create_topics_build_check(version, topics, validate_only)?;
-    let body_start = buf.len();
-    let planned = create_topics_request_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
         buf::put_string(buf, flexible, Some(topic.creatable_name()))?;
@@ -1363,66 +1357,7 @@ fn encode_creatable_topic_views<T: CreatableTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_topics_request_len<T: CreatableTopicView>(
-    version: i16,
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(topic.creatable_name()))?,
-        )?;
-        total = add_describe_len(total, 6)?;
-        let assignments = topic.creatable_assignments();
-        total = add_describe_len(total, describe_array_len(flexible, assignments.len())?)?;
-        for assignment in assignments {
-            total = add_describe_len(total, 4)?;
-            let brokers = assignment.replica_brokers();
-            total = add_describe_len(total, describe_array_len(flexible, brokers.len())?)?;
-            total = add_describe_len(
-                total,
-                brokers
-                    .len()
-                    .checked_mul(4)
-                    .ok_or_else(|| Error::protocol("create topics request size overflow"))?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        let configs = topic.creatable_configs();
-        total = add_describe_len(total, describe_array_len(flexible, configs.len())?)?;
-        for config in configs {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(config.topic_config_name()))?,
-            )?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, config.topic_config_value())?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 4)?;
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a CreateTopics request.
@@ -1511,12 +1446,6 @@ pub fn encode_create_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = create_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_topics_response_len(version, flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 2 {
         buf.put_i32(throttle_time_ms);
     }
@@ -1548,46 +1477,7 @@ pub fn encode_create_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_topics_response_len(
-    version: i16,
-    flexible: bool,
-    results: &[TopicResult],
-) -> Result<usize> {
-    let mut total = if version >= 2 { 4 } else { 0 };
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        if version >= 7 {
-            total = add_describe_len(total, 16)?;
-        }
-        total = add_describe_len(total, 2)?;
-        if version >= 1 {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, result.error_message.as_deref())?,
-            )?;
-        }
-        if version >= 5 {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(total, describe_array_len(true, result.configs.len())?)?;
-            for config in &result.configs {
-                total = add_describe_len(total, describe_string_len(true, Some(&config.name))?)?;
-                total =
-                    add_describe_len(total, describe_string_len(true, config.value.as_deref())?)?;
-                total = add_describe_len(total, 3)?;
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// CreateTopics error body written from the request names.
@@ -1602,12 +1492,6 @@ fn encode_create_topics_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = create_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_topics_error_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 2 {
         buf.put_i32(throttle_time_ms);
     }
@@ -1631,36 +1515,7 @@ fn encode_create_topics_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_topics_error_len(
-    version: i16,
-    flexible: bool,
-    topics: &[CreatableTopic],
-) -> Result<usize> {
-    let mut total = if version >= 2 { 4 } else { 0 };
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.name))?)?;
-        if version >= 7 {
-            total = add_describe_len(total, 16)?;
-        }
-        total = add_describe_len(total, 2)?;
-        if version >= 1 {
-            total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        }
-        if version >= 5 {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(total, describe_array_len(true, 0)?)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a CreateTopics response.
@@ -1952,12 +1807,6 @@ pub fn encode_delete_topics_request(
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_topics_names_len(version, flexible, names)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 6 {
         buf::put_array_len(buf, true, Some(names.len()))?;
         for name in names {
@@ -1975,30 +1824,7 @@ pub fn encode_delete_topics_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_topics_names_len(version: i16, flexible: bool, names: &[String]) -> Result<usize> {
-    let mut total = if version >= 6 {
-        describe_array_len(true, names.len())?
-    } else {
-        describe_array_len(flexible, names.len())?
-    };
-    for name in names {
-        if version >= 6 {
-            total = add_describe_len(total, describe_string_len(true, Some(name.as_str()))?)?;
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        } else {
-            total = add_describe_len(total, describe_string_len(flexible, Some(name.as_str()))?)?;
-        }
-    }
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// One DeleteTopics entry whose name is borrowed from the caller.
@@ -2064,12 +1890,6 @@ pub(crate) fn encode_delete_topic_list<T: DeleteTopicView>(
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_topics_request_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 6 {
         buf::put_array_len(buf, true, Some(topics.len()))?;
         for topic in topics {
@@ -2087,37 +1907,7 @@ pub(crate) fn encode_delete_topic_list<T: DeleteTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_topics_request_len<T: DeleteTopicView>(
-    version: i16,
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = if version >= 6 {
-        describe_array_len(true, topics.len())?
-    } else {
-        describe_array_len(flexible, topics.len())?
-    };
-    for topic in topics {
-        if version >= 6 {
-            total = add_describe_len(total, describe_string_len(true, topic.delete_topic_name())?)?;
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        } else {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, topic.delete_topic_name())?,
-            )?;
-        }
-    }
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteTopics request: `(names, timeout_ms)`.
@@ -2193,12 +1983,6 @@ pub fn encode_delete_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_topics_response_len(version, flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -2228,44 +2012,7 @@ pub fn encode_delete_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_topics_response_len(
-    version: i16,
-    flexible: bool,
-    results: &[TopicResult],
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4 } else { 0 };
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        if version >= 6 {
-            let name = if result.name.is_empty() {
-                None
-            } else {
-                Some(result.name.as_str())
-            };
-            total = add_describe_len(total, describe_string_len(true, name)?)?;
-            total = add_describe_len(total, 16)?;
-        } else {
-            total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        }
-        total = add_describe_len(total, 2)?;
-        if version >= 5 {
-            total = add_describe_len(
-                total,
-                describe_string_len(true, result.error_message.as_deref())?,
-            )?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// DeleteTopics error body written from the request topics.
@@ -2281,12 +2028,6 @@ fn encode_delete_topics_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_topics_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_topics_error_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -2310,40 +2051,7 @@ fn encode_delete_topics_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_topics_error_len(
-    version: i16,
-    flexible: bool,
-    topics: &[DeleteTopicState],
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4 } else { 0 };
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        if version >= 6 {
-            let name = topic.name.as_deref().filter(|name| !name.is_empty());
-            total = add_describe_len(total, describe_string_len(true, name)?)?;
-            total = add_describe_len(total, 16)?;
-        } else {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(topic.name.as_deref().unwrap_or("")))?,
-            )?;
-        }
-        total = add_describe_len(total, 2)?;
-        if version >= 5 {
-            total = add_describe_len(total, describe_string_len(true, None)?)?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteTopics response.
@@ -2524,12 +2232,6 @@ fn encode_describe_configs_resource_views<T: DescribeConfigsResourceView>(
     include_documentation: bool,
 ) -> crate::error::Result<()> {
     let flexible = describe_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_configs_request_len(version, flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
         buf.put_i8(resource.describe_configs_type());
@@ -2548,40 +2250,7 @@ fn encode_describe_configs_resource_views<T: DescribeConfigsResourceView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_configs_request_len<T: DescribeConfigsResourceView>(
-    version: i16,
-    flexible: bool,
-    resources: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, resources.len())?;
-    for resource in resources {
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(resource.describe_configs_name()))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_array_len(flexible, resource.describe_configs_keys())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    if version >= 3 {
-        total = add_describe_len(total, 1)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeConfigs request: `(resources, include_synonyms, include_documentation)`.
@@ -2676,12 +2345,6 @@ pub fn encode_describe_configs_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = describe_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_configs_response_len(version, flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -2726,70 +2389,7 @@ pub fn encode_describe_configs_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_configs_response_len(
-    version: i16,
-    flexible: bool,
-    results: &[DescribeConfigsResult],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, result.entries.len())?)?;
-        for entry in &result.entries {
-            total = add_describe_len(total, describe_string_len(flexible, Some(&entry.name))?)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, entry.value.as_deref())?,
-            )?;
-            total = add_describe_len(total, 3)?;
-            if version >= 1 {
-                total =
-                    add_describe_len(total, describe_array_len(flexible, entry.synonyms.len())?)?;
-                for synonym in &entry.synonyms {
-                    total = add_describe_len(
-                        total,
-                        describe_string_len(flexible, Some(&synonym.name))?,
-                    )?;
-                    total = add_describe_len(
-                        total,
-                        describe_string_len(flexible, synonym.value.as_deref())?,
-                    )?;
-                    total = add_describe_len(total, 1)?;
-                    if flexible {
-                        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                    }
-                }
-            }
-            if version >= 3 {
-                total = add_describe_len(total, 1)?;
-                total = add_describe_len(
-                    total,
-                    describe_string_len(flexible, entry.documentation.as_deref())?,
-                )?;
-            }
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// DescribeConfigs error body written from the request resources.
@@ -2804,12 +2404,6 @@ fn encode_describe_configs_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = describe_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_configs_error_len(flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
@@ -2825,30 +2419,7 @@ fn encode_describe_configs_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_configs_error_len(
-    flexible: bool,
-    resources: &[DescribeConfigsResource],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, resources.len())?)?;
-    for resource in resources {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&resource.name))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, 0)?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeConfigs response.
@@ -3202,12 +2773,6 @@ fn encode_create_partitions_topic_views<T: CreatePartitionsTopicView>(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = create_partitions_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_partitions_request_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
         buf::put_string(buf, flexible, Some(topic.create_partitions_name()))?;
@@ -3233,62 +2798,7 @@ fn encode_create_partitions_topic_views<T: CreatePartitionsTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_partitions_request_len<T: CreatePartitionsTopicView>(
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(topic.create_partitions_name()))?,
-        )?;
-        total = add_describe_len(total, 4)?;
-        total = add_describe_len(
-            total,
-            create_partitions_assignments_len(flexible, topic.create_partitions_assignments())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 5)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn create_partitions_assignments_len(
-    flexible: bool,
-    assignments: Option<&[Vec<i32>]>,
-) -> Result<usize> {
-    let Some(assignments) = assignments else {
-        return Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            4
-        });
-    };
-    let mut total = describe_array_len(flexible, assignments.len())?;
-    for brokers in assignments {
-        total = add_describe_len(total, describe_array_len(flexible, brokers.len())?)?;
-        total = add_describe_len(
-            total,
-            brokers
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("create partitions request size overflow"))?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
 }
 
 /// Decode a CreatePartitions request: topics, TimeoutMs, and
@@ -3359,12 +2869,6 @@ pub fn encode_create_partitions_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = create_partitions_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_partitions_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -3378,28 +2882,7 @@ pub fn encode_create_partitions_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_partitions_response_len(flexible: bool, results: &[TopicResult]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// CreatePartitions error body written from the request topic names.
@@ -3414,12 +2897,6 @@ fn encode_create_partitions_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = create_partitions_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_partitions_error_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
@@ -3433,25 +2910,7 @@ fn encode_create_partitions_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_partitions_error_len(flexible: bool, topics: &[CreatePartitionsTopic]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.name))?)?;
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a CreatePartitions response.
@@ -3770,12 +3229,6 @@ impl IncrementalAlterConfigsResponse {
     {
         let flexible = incremental_alter_configs_flexible(version)?;
         let rows: Vec<(i8, &str, ApiError)> = results.into_iter().collect();
-        let body_start = buf.len();
-        let planned = incremental_alter_configs_reported_len(flexible, &rows)?;
-        let needed = body_start.saturating_add(planned);
-        if buf.capacity() < needed {
-            buf.reserve(needed - buf.len());
-        }
         buf.put_i32(throttle_time_ms);
         buf::put_array_len(buf, flexible, Some(rows.len()))?;
         for (resource_type, name, error) in &rows {
@@ -3790,7 +3243,6 @@ impl IncrementalAlterConfigsResponse {
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         Ok(())
     }
 }
@@ -3878,12 +3330,6 @@ pub fn encode_incremental_alter_configs_request(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = incremental_alter_configs_one_len(flexible, name, configs)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(1))?;
     buf.put_i8(resource_type);
     buf::put_string(buf, flexible, Some(name))?;
@@ -3903,38 +3349,7 @@ pub fn encode_incremental_alter_configs_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn incremental_alter_configs_one_len(
-    flexible: bool,
-    name: &str,
-    configs: &[AlterConfig],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, 1)?;
-    total = add_describe_len(total, 1)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(name))?)?;
-    total = add_describe_len(total, describe_array_len(flexible, configs.len())?)?;
-    for config in configs {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&config.name))?)?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, config.value.as_deref())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// One IncrementalAlterConfigs op whose name and value are borrowed.
@@ -4057,12 +3472,6 @@ fn encode_alterable_resource_views<T: AlterableResourceView>(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = incremental_alter_configs_request_len(flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
         buf.put_i8(resource.alterable_type());
@@ -4085,46 +3494,7 @@ fn encode_alterable_resource_views<T: AlterableResourceView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn incremental_alter_configs_request_len<T: AlterableResourceView>(
-    flexible: bool,
-    resources: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, resources.len())?;
-    for resource in resources {
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(resource.alterable_name()))?,
-        )?;
-        let configs = resource.alterable_configs();
-        total = add_describe_len(total, describe_array_len(flexible, configs.len())?)?;
-        for config in configs {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(config.alter_config_name()))?,
-            )?;
-            total = add_describe_len(total, 1)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, config.alter_config_value())?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an IncrementalAlterConfigs request (first resource).
@@ -4191,15 +3561,8 @@ pub fn encode_incremental_alter_configs_response(
     name: &str,
 ) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_one_response_len(flexible, name)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(0);
     encode_one_alter_configs_result(buf, flexible, error_code, RESOURCE_TOPIC, name)?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -4227,12 +3590,6 @@ pub fn encode_incremental_alter_configs_resource_results_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = incremental_alter_configs_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -4247,32 +3604,7 @@ pub fn encode_incremental_alter_configs_resource_results_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn incremental_alter_configs_response_len(
-    flexible: bool,
-    results: &[AlterConfigsResourceResult],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// IncrementalAlterConfigs error body written from the request resources.
@@ -4286,12 +3618,6 @@ fn encode_incremental_alter_configs_error_response(
     error_code: i16,
 ) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = incremental_alter_configs_error_len(flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(0);
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
@@ -4306,50 +3632,7 @@ fn encode_incremental_alter_configs_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn incremental_alter_configs_error_len(
-    flexible: bool,
-    resources: &[AlterableResource],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, resources.len())?)?;
-    for resource in resources {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&resource.name))?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn incremental_alter_configs_reported_len(
-    flexible: bool,
-    rows: &[(i8, &str, ApiError)],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, rows.len())?)?;
-    for (_, name, error) in rows {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, error.message())?)?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(name))?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an IncrementalAlterConfigs response (first resource error).
@@ -4561,12 +3844,6 @@ pub fn encode_alter_configs_request(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_one_len(flexible, name, configs)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(1))?;
     buf.put_i8(resource_type);
     buf::put_string(buf, flexible, Some(name))?;
@@ -4585,33 +3862,7 @@ pub fn encode_alter_configs_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_configs_one_len(flexible: bool, name: &str, configs: &[TopicConfig]) -> Result<usize> {
-    let mut total = describe_array_len(flexible, 1)?;
-    total = add_describe_len(total, 1)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(name))?)?;
-    total = add_describe_len(total, describe_array_len(flexible, configs.len())?)?;
-    for config in configs {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&config.name))?)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, config.value.as_deref())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// One AlterConfigs resource whose name and config entries are borrowed.
@@ -4690,12 +3941,6 @@ fn encode_alter_configs_resource_views<T: AlterConfigsResourceView>(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_request_len(flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
         buf.put_i8(resource.alter_configs_type());
@@ -4717,45 +3962,7 @@ fn encode_alter_configs_resource_views<T: AlterConfigsResourceView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_configs_request_len<T: AlterConfigsResourceView>(
-    flexible: bool,
-    resources: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, resources.len())?;
-    for resource in resources {
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(resource.alter_configs_name()))?,
-        )?;
-        let configs = resource.alter_configs_entries();
-        total = add_describe_len(total, describe_array_len(flexible, configs.len())?)?;
-        for config in configs {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(config.topic_config_name()))?,
-            )?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, config.topic_config_value())?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an AlterConfigs request (first resource).
@@ -4818,15 +4025,8 @@ pub fn encode_alter_configs_response(
     name: &str,
 ) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_one_response_len(flexible, name)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(0);
     encode_one_alter_configs_result(buf, flexible, error_code, RESOURCE_TOPIC, name)?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -4847,20 +4047,6 @@ fn encode_one_alter_configs_result(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn alter_configs_one_response_len(flexible: bool, name: &str) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, 1)?)?;
-    total = add_describe_len(total, 2)?;
-    total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-    total = add_describe_len(total, 1)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(name))?)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode AlterConfigs Responses of N.
@@ -4887,12 +4073,6 @@ pub fn encode_alter_configs_resource_results_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -4907,32 +4087,7 @@ pub fn encode_alter_configs_resource_results_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_configs_response_len(
-    flexible: bool,
-    results: &[AlterConfigsResourceResult],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.name))?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// AlterConfigs error body written from the request resources.
@@ -4947,12 +4102,6 @@ fn encode_alter_configs_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_configs_error_len(flexible, resources)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
@@ -4967,26 +4116,7 @@ fn encode_alter_configs_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_configs_error_len(flexible: bool, resources: &[AlterConfigsResource]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, resources.len())?)?;
-    for resource in resources {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&resource.name))?)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an AlterConfigs response (first resource error).
@@ -5186,12 +4316,6 @@ pub fn encode_delete_records_request(
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_records_one_len(flexible, topic)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(1))?;
     buf::put_string(buf, flexible, Some(topic))?;
     buf::put_array_len(buf, flexible, Some(1))?;
@@ -5205,24 +4329,7 @@ pub fn encode_delete_records_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_records_one_len(flexible: bool, topic: &str) -> Result<usize> {
-    let mut total = describe_array_len(flexible, 1)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(topic))?)?;
-    total = add_describe_len(total, describe_array_len(flexible, 1)?)?;
-    total = add_describe_len(total, 12)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode DeleteRecords v0–2 with a Topics array of N (Java `deleteRecords(Map)`).
@@ -5287,12 +4394,6 @@ fn encode_delete_records_topic_views<T: DeleteRecordsTopicView>(
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_records_request_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
         buf::put_string(buf, flexible, Some(topic.delete_records_name()))?;
@@ -5313,37 +4414,7 @@ fn encode_delete_records_topic_views<T: DeleteRecordsTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_records_request_len<T: DeleteRecordsTopicView>(
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(topic.delete_records_name()))?,
-        )?;
-        let partitions = topic.delete_records_partitions();
-        total = add_describe_len(total, describe_array_len(flexible, partitions.len())?)?;
-        for _partition in partitions {
-            total = add_describe_len(total, 12)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteRecords request (first topic/partition).
@@ -5410,12 +4481,6 @@ pub fn encode_delete_records_response(
     error_code: i16,
 ) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_records_one_response_len(flexible, topic)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(0);
     buf::put_array_len(buf, flexible, Some(1))?;
     buf::put_string(buf, flexible, Some(topic))?;
@@ -5428,22 +4493,7 @@ pub fn encode_delete_records_response(
         buf::put_empty_tagged_fields(buf);
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_records_one_response_len(flexible: bool, topic: &str) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, 1)?)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(topic))?)?;
-    total = add_describe_len(total, describe_array_len(flexible, 1)?)?;
-    total = add_describe_len(total, 14)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode DeleteRecords v0–2 for every topic/partition.
@@ -5470,12 +4520,6 @@ pub fn encode_delete_records_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_records_response_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for t in topics {
@@ -5496,30 +4540,7 @@ pub fn encode_delete_records_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_records_response_len(flexible: bool, topics: &[DeletedRecordsTopic]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        for _partition in &topic.partitions {
-            total = add_describe_len(total, 14)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// DeleteRecords error body written from the request topics.
@@ -5534,12 +4555,6 @@ fn encode_delete_records_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_records_error_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
@@ -5560,30 +4575,7 @@ fn encode_delete_records_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_records_error_len(flexible: bool, topics: &[DeleteRecordsTopic]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        for _partition in &topic.partitions {
-            total = add_describe_len(total, 14)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteRecords response (first partition).
@@ -6108,12 +5100,6 @@ pub fn encode_describe_cluster_request(
     include_fenced_brokers: bool,
 ) -> crate::error::Result<()> {
     let _ = describe_cluster_spoken(version)?;
-    let body_start = buf.len();
-    let planned = describe_cluster_request_len(version);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_u8(u8::from(include_authorized_operations));
     if version >= 1 {
         buf.put_i8(endpoint_type);
@@ -6122,19 +5108,7 @@ pub fn encode_describe_cluster_request(
         buf.put_u8(u8::from(include_fenced_brokers));
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_cluster_request_len(version: i16) -> usize {
-    let mut total = 1;
-    if version >= 1 {
-        total += 1;
-    }
-    if version >= 2 {
-        total += 1;
-    }
-    total + buf::unsigned_varint_size(0)
 }
 
 /// Decode a DescribeCluster request.
@@ -6172,12 +5146,6 @@ pub fn encode_describe_cluster_response(
     desc: &ClusterDescription,
 ) -> crate::error::Result<()> {
     let _ = describe_cluster_spoken(version)?;
-    let body_start = buf.len();
-    let planned = describe_cluster_response_len(version, desc)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(desc.throttle_time_ms);
     buf.put_i16(desc.error_code);
     buf::put_compact_string(buf, desc.error_message.as_deref())?;
@@ -6199,37 +5167,7 @@ pub fn encode_describe_cluster_response(
     }
     buf.put_i32(desc.cluster_authorized_operations);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_cluster_response_len(version: i16, desc: &ClusterDescription) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, desc.error_message.as_deref())?,
-    )?;
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    total = add_describe_len(
-        total,
-        describe_string_len(true, Some(desc.cluster_id.as_deref().unwrap_or("")))?,
-    )?;
-    total = add_describe_len(total, 4)?;
-    total = add_describe_len(total, describe_array_len(true, desc.brokers.len())?)?;
-    for broker in &desc.brokers {
-        total = add_describe_len(total, 4)?;
-        total = add_describe_len(total, describe_string_len(true, Some(&broker.host))?)?;
-        total = add_describe_len(total, 4)?;
-        total = add_describe_len(total, describe_string_len(true, broker.rack.as_deref())?)?;
-        if version >= 2 {
-            total = add_describe_len(total, 1)?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, 4)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// One partition in AlterPartitionReassignments v0 (flexible).
@@ -6712,12 +5650,6 @@ fn encode_reassignment_topic_views<T: ReassignmentTopicView>(
         ));
     }
     validate_reassignment_topics(topics)?;
-    let body_start = buf.len();
-    let planned = reassignment_request_len(version, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(timeout_ms);
     if version >= 1 {
         buf.put_u8(u8::from(allow));
@@ -6735,47 +5667,7 @@ fn encode_reassignment_topic_views<T: ReassignmentTopicView>(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn reassignment_request_len<T: ReassignmentTopicView>(version: i16, topics: &[T]) -> Result<usize> {
-    let mut total = 4;
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    total = add_describe_len(total, describe_array_len(true, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(topic.reassignment_name()))?,
-        )?;
-        let parts = topic.reassignment_parts();
-        total = add_describe_len(total, describe_array_len(true, parts.len())?)?;
-        for partition in parts {
-            total = add_describe_len(total, 4)?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(partition.reassignment_replicas())?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
-}
-
-fn reassignment_replica_len(replicas: Option<&[i32]>) -> Result<usize> {
-    let Some(replicas) = replicas else {
-        return Ok(buf::unsigned_varint_size(0));
-    };
-    let total = describe_array_len(true, replicas.len())?;
-    add_describe_len(
-        total,
-        replicas.len().checked_mul(4).ok_or_else(|| {
-            Error::protocol("alter partition reassignments request size overflow")
-        })?,
-    )
 }
 
 /// Encode all fields for version0 or1; reject an unrepresentable policy before output.
@@ -6941,12 +5833,6 @@ fn encode_reassignment_response_fields(
             "reassignment response body exceeds16MiB",
         ));
     }
-    let body_start = buf.len();
-    let planned = reassignment_response_len(version, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     if version >= 1 {
         buf.put_u8(u8::from(allow));
@@ -6966,37 +5852,7 @@ fn encode_reassignment_response_fields(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn reassignment_response_len(
-    version: i16,
-    resp: &AlterPartitionReassignmentsResponse,
-) -> Result<usize> {
-    let mut total = 6;
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_array_len(true, resp.results.len())?)?;
-    for topic in &resp.results {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.name))?)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(true, partition.error_message.as_deref())?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Encode a complete version0–1 response; v0 omits its ignorable policy field.
@@ -7382,12 +6238,6 @@ fn encode_list_reassignment_topic_views<T: ListReassignmentTopicView>(
     timeout_ms: i32,
     topics: Option<&[T]>,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = list_reassignments_request_len(topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(timeout_ms);
     match topics {
         None => buf::put_array_len(buf, true, None)?,
@@ -7401,32 +6251,7 @@ fn encode_list_reassignment_topic_views<T: ListReassignmentTopicView>(
         }
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_reassignments_request_len<T: ListReassignmentTopicView>(
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let mut total = 4;
-    match topics {
-        None => total = add_describe_len(total, buf::unsigned_varint_size(0))?,
-        Some(topics) => {
-            total = add_describe_len(total, describe_array_len(true, topics.len())?)?;
-            for topic in topics {
-                total = add_describe_len(
-                    total,
-                    describe_string_len(true, Some(topic.list_reassignment_name()))?,
-                )?;
-                total = add_describe_len(
-                    total,
-                    reassignment_replica_len(Some(topic.list_reassignment_partitions()))?,
-                )?;
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListPartitionReassignments request.
@@ -7459,12 +6284,6 @@ pub fn encode_list_partition_reassignments_response(
     buf: &mut BytesMut,
     resp: &ListPartitionReassignmentsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = list_reassignments_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
@@ -7482,36 +6301,7 @@ pub fn encode_list_partition_reassignments_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_reassignments_response_len(resp: &ListPartitionReassignmentsResponse) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_array_len(true, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.name))?)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(total, 4)?;
-            total = add_describe_len(total, reassignment_replica_len(Some(&partition.replicas))?)?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(Some(&partition.adding_replicas))?,
-            )?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(Some(&partition.removing_replicas))?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListPartitionReassignments response.
@@ -8025,12 +6815,6 @@ fn encode_feature_update_views<T: FeatureUpdateView>(
             return Err(Error::protocol("Cannot specify a negative version level."));
         }
     }
-    let body_start = buf.len();
-    let planned = update_features_request_len(version, updates)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(timeout_ms);
     buf::put_array_len(buf, true, Some(updates.len()))?;
     for update in updates {
@@ -8047,25 +6831,7 @@ fn encode_feature_update_views<T: FeatureUpdateView>(
         buf.put_u8(u8::from(validate_only));
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn update_features_request_len<T: FeatureUpdateView>(version: i16, updates: &[T]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, updates.len())?)?;
-    for update in updates {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(update.feature_name()))?,
-        )?;
-        total = add_describe_len(total, 3)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an UpdateFeatures request.
@@ -8119,12 +6885,6 @@ pub fn encode_update_features_response(
     resp: &UpdateFeaturesResponse,
 ) -> crate::error::Result<()> {
     let _ = update_features_spoken(version)?;
-    let body_start = buf.len();
-    let planned = update_features_response_len(version, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
@@ -8138,29 +6898,7 @@ pub fn encode_update_features_response(
         }
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn update_features_response_len(version: i16, resp: &UpdateFeaturesResponse) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    if version < 2 {
-        total = add_describe_len(total, describe_array_len(true, resp.results.len())?)?;
-        for result in &resp.results {
-            total = add_describe_len(total, describe_string_len(true, Some(&result.name))?)?;
-            total = add_describe_len(total, 2)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(true, result.error_message.as_deref())?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an UpdateFeatures response.
@@ -8482,12 +7220,6 @@ fn encode_scram_credential_views<D: ScramDeletionView, U: ScramUpsertionView>(
     deletions: &[D],
     upsertions: &[U],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = alter_user_scram_request_len(deletions, upsertions)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(deletions.len()))?;
     for deletion in deletions {
         buf::put_compact_string(buf, Some(deletion.scram_deletion_name()))?;
@@ -8504,41 +7236,7 @@ fn encode_scram_credential_views<D: ScramDeletionView, U: ScramUpsertionView>(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_user_scram_request_len<D: ScramDeletionView, U: ScramUpsertionView>(
-    deletions: &[D],
-    upsertions: &[U],
-) -> Result<usize> {
-    let mut total = describe_array_len(true, deletions.len())?;
-    for deletion in deletions {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(deletion.scram_deletion_name()))?,
-        )?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, describe_array_len(true, upsertions.len())?)?;
-    for upsertion in upsertions {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(upsertion.scram_upsertion_name()))?,
-        )?;
-        total = add_describe_len(total, 5)?;
-        total = add_describe_len(
-            total,
-            describe_bytes_len(true, upsertion.scram_upsertion_salt())?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_bytes_len(true, upsertion.scram_upsertion_password())?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AlterUserScramCredentials request.
@@ -8593,12 +7291,6 @@ pub fn encode_alter_user_scram_credentials_response_with_throttle(
     results: &[AlterUserScramCredentialsResult],
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = alter_user_scram_response_len(results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, true, Some(results.len()))?;
     for r in results {
@@ -8608,23 +7300,7 @@ pub fn encode_alter_user_scram_credentials_response_with_throttle(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_user_scram_response_len(results: &[AlterUserScramCredentialsResult]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, describe_string_len(true, Some(&result.user))?)?;
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AlterUserScramCredentials response.
@@ -8900,12 +7576,6 @@ pub(crate) fn encode_describe_user_scram_credentials_ids<T: AsRef<str>>(
     buf: &mut BytesMut,
     users: Option<&[T]>,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_user_scram_request_len(users)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, users.map(<[_]>::len))?;
     if let Some(users) = users {
         for name in users {
@@ -8914,23 +7584,7 @@ pub(crate) fn encode_describe_user_scram_credentials_ids<T: AsRef<str>>(
         }
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_user_scram_request_len<T: AsRef<str>>(users: Option<&[T]>) -> Result<usize> {
-    let total = match users {
-        None => buf::unsigned_varint_size(0),
-        Some(users) => {
-            let mut total = describe_array_len(true, users.len())?;
-            for name in users {
-                total = add_describe_len(total, describe_string_len(true, Some(name.as_ref()))?)?;
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-            total
-        }
-    };
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeUserScramCredentials request.
@@ -8959,12 +7613,6 @@ pub fn encode_describe_user_scram_credentials_response(
     buf: &mut BytesMut,
     resp: &DescribeUserScramCredentialsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_user_scram_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
@@ -8982,35 +7630,7 @@ pub fn encode_describe_user_scram_credentials_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_user_scram_response_len(resp: &DescribeUserScramCredentialsResponse) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_array_len(true, resp.results.len())?)?;
-    for result in &resp.results {
-        total = add_describe_len(total, describe_string_len(true, Some(&result.user))?)?;
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_array_len(true, result.credential_infos.len())?,
-        )?;
-        for _info in &result.credential_infos {
-            total = add_describe_len(total, 5)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeUserScramCredentials response.
@@ -9893,12 +8513,6 @@ pub fn encode_alter_client_quotas_request(
     validate_only: bool,
 ) -> crate::error::Result<()> {
     let flexible = alter_client_quotas_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_client_quotas_request_len(flexible, entries)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(entries.len()))?;
     for e in entries {
         buf::put_array_len(buf, flexible, Some(e.entity.len()))?;
@@ -9926,49 +8540,7 @@ pub fn encode_alter_client_quotas_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_client_quotas_request_len(
-    flexible: bool,
-    entries: &[ClientQuotaAlteration],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, entries.len())?;
-    for entry in entries {
-        total = add_describe_len(total, describe_array_len(flexible, entry.entity.len())?)?;
-        for entity in &entry.entity {
-            total = add_describe_len(total, client_quota_entity_len(flexible, entity)?)?;
-        }
-        total = add_describe_len(total, describe_array_len(flexible, entry.ops.len())?)?;
-        for op in &entry.ops {
-            total = add_describe_len(total, describe_string_len(flexible, Some(&op.key))?)?;
-            total = add_describe_len(total, 9)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn client_quota_entity_len(flexible: bool, entity: &ClientQuotaEntity) -> Result<usize> {
-    let mut total = describe_string_len(flexible, Some(&entity.entity_type))?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, entity.name.as_deref())?,
-    )?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an AlterClientQuotas request.
@@ -10037,12 +8609,6 @@ pub fn encode_alter_client_quotas_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = alter_client_quotas_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_client_quotas_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -10063,7 +8629,6 @@ pub fn encode_alter_client_quotas_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -10079,12 +8644,6 @@ fn encode_alter_client_quotas_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = alter_client_quotas_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_client_quotas_error_len(flexible, entries)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(entries.len()))?;
     for entry in entries {
@@ -10105,57 +8664,7 @@ fn encode_alter_client_quotas_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_client_quotas_error_len(
-    flexible: bool,
-    entries: &[ClientQuotaAlteration],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, entries.len())?)?;
-    for entry in entries {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(flexible, None)?)?;
-        total = add_describe_len(total, describe_array_len(flexible, entry.entity.len())?)?;
-        for entity in &entry.entity {
-            total = add_describe_len(total, client_quota_entity_len(flexible, entity)?)?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn alter_client_quotas_response_len(
-    flexible: bool,
-    results: &[ClientQuotaAlterationResult],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, result.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, result.entity.len())?)?;
-        for entity in &result.entity {
-            total = add_describe_len(total, client_quota_entity_len(flexible, entity)?)?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an AlterClientQuotas response.
@@ -10235,12 +8744,6 @@ pub fn encode_describe_client_quotas_request(
     strict: bool,
 ) -> crate::error::Result<()> {
     let flexible = describe_client_quotas_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_client_quotas_request_len(flexible, components)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(components.len()))?;
     for c in components {
         buf::put_string(buf, flexible, Some(&c.entity_type))?;
@@ -10254,34 +8757,7 @@ pub fn encode_describe_client_quotas_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_client_quotas_request_len(
-    flexible: bool,
-    components: &[ClientQuotaFilterComponent],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, components.len())?;
-    for component in components {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&component.entity_type))?,
-        )?;
-        total = add_describe_len(total, 1)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, component.match_value.as_deref())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeClientQuotas request.
@@ -10323,12 +8799,6 @@ pub fn encode_describe_client_quotas_response(
     resp: &DescribeClientQuotasResponse,
 ) -> crate::error::Result<()> {
     let flexible = describe_client_quotas_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_client_quotas_response_len(flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_string(buf, flexible, resp.error_message.as_deref())?;
@@ -10362,56 +8832,7 @@ pub fn encode_describe_client_quotas_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_client_quotas_response_len(
-    flexible: bool,
-    resp: &DescribeClientQuotasResponse,
-) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, resp.error_message.as_deref())?,
-    )?;
-    match &resp.entries {
-        None => {
-            total = add_describe_len(
-                total,
-                if flexible {
-                    buf::unsigned_varint_size(0)
-                } else {
-                    4
-                },
-            )?
-        }
-        Some(entries) => {
-            total = add_describe_len(total, describe_array_len(flexible, entries.len())?)?;
-            for entry in entries {
-                total = add_describe_len(total, describe_array_len(flexible, entry.entity.len())?)?;
-                for entity in &entry.entity {
-                    total = add_describe_len(total, client_quota_entity_len(flexible, entity)?)?;
-                }
-                total = add_describe_len(total, describe_array_len(flexible, entry.values.len())?)?;
-                for value in &entry.values {
-                    total =
-                        add_describe_len(total, describe_string_len(flexible, Some(&value.key))?)?;
-                    total = add_describe_len(total, 8)?;
-                    if flexible {
-                        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                    }
-                }
-                if flexible {
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeClientQuotas response.
@@ -10807,12 +9228,6 @@ pub fn encode_describe_producers_request(
     topic: &str,
     partitions: &[i32],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_producers_one_len(topic, partitions)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(1))?;
     buf::put_compact_string(buf, Some(topic))?;
     buf::put_array_len(buf, true, Some(partitions.len()))?;
@@ -10821,16 +9236,7 @@ pub fn encode_describe_producers_request(
     }
     buf::put_empty_tagged_fields(buf);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_producers_one_len(topic: &str, partitions: &[i32]) -> Result<usize> {
-    let mut total = describe_array_len(true, 1)?;
-    total = add_describe_len(total, describe_string_len(true, Some(topic))?)?;
-    total = add_describe_len(total, reassignment_replica_len(Some(partitions))?)?;
-    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// DescribeProducers Topics of N (Java `describeProducers(Collection)`).
@@ -10878,12 +9284,6 @@ fn encode_describe_producers_topic_views<T: DescribeProducersTopicView>(
     buf: &mut BytesMut,
     topics: &[T],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_producers_request_len(topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for topic in topics {
         buf::put_compact_string(buf, Some(topic.describe_producers_name()))?;
@@ -10895,24 +9295,7 @@ fn encode_describe_producers_topic_views<T: DescribeProducersTopicView>(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_producers_request_len<T: DescribeProducersTopicView>(topics: &[T]) -> Result<usize> {
-    let mut total = describe_array_len(true, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(topic.describe_producers_name()))?,
-        )?;
-        total = add_describe_len(
-            total,
-            reassignment_replica_len(Some(topic.describe_producers_partitions()))?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeProducers request (first topic).
@@ -10956,12 +9339,6 @@ pub fn encode_describe_producers_response(
     buf: &mut BytesMut,
     resp: &DescribeProducersResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_producers_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf::put_array_len(buf, true, Some(resp.topics.len()))?;
     for topic in &resp.topics {
@@ -10986,40 +9363,7 @@ pub fn encode_describe_producers_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_producers_response_len(resp: &DescribeProducersResponse) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.name))?)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(true, partition.error_message.as_deref())?,
-            )?;
-            total = add_describe_len(
-                total,
-                describe_array_len(true, partition.active_producers.len())?,
-            )?;
-            let each = 36usize.saturating_add(buf::unsigned_varint_size(0));
-            total = add_describe_len(
-                total,
-                partition
-                    .active_producers
-                    .len()
-                    .checked_mul(each)
-                    .ok_or_else(|| Error::protocol("describe producers response size overflow"))?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeProducers response.
@@ -11152,16 +9496,9 @@ pub fn encode_allocate_producer_ids_request(
     broker_id: i32,
     broker_epoch: i64,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = 12 + buf::unsigned_varint_size(0);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(broker_id);
     buf.put_i64(broker_epoch);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -11182,18 +9519,11 @@ pub fn encode_allocate_producer_ids_response(
     buf: &mut BytesMut,
     resp: &AllocateProducerIdsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = 18 + buf::unsigned_varint_size(0);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf.put_i64(resp.producer_id_start);
     buf.put_i32(resp.producer_id_len);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -11406,27 +9736,12 @@ pub(crate) fn encode_describe_transactions_ids<T: AsRef<str>>(
     buf: &mut BytesMut,
     transactional_ids: &[T],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_transactions_request_len(transactional_ids)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(transactional_ids.len()))?;
     for id in transactional_ids {
         buf::put_compact_string(buf, Some(id.as_ref()))?;
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_transactions_request_len<T: AsRef<str>>(transactional_ids: &[T]) -> Result<usize> {
-    let mut total = describe_array_len(true, transactional_ids.len())?;
-    for id in transactional_ids {
-        total = add_describe_len(total, describe_string_len(true, Some(id.as_ref()))?)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeTransactions request.
@@ -11460,12 +9775,6 @@ pub fn encode_describe_transactions_response_with_throttle(
     states: &[TransactionState],
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_transactions_response_len(states)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, true, Some(states.len()))?;
     for s in states {
@@ -11488,33 +9797,7 @@ pub fn encode_describe_transactions_response_with_throttle(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_transactions_response_len(states: &[TransactionState]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, states.len())?)?;
-    for state in states {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&state.transactional_id))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&state.transaction_state))?,
-        )?;
-        total = add_describe_len(total, 22)?;
-        total = add_describe_len(total, describe_array_len(true, state.topics.len())?)?;
-        for topic in &state.topics {
-            total = add_describe_len(total, describe_string_len(true, Some(&topic.name))?)?;
-            total = add_describe_len(total, reassignment_replica_len(Some(&topic.partitions))?)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeTransactions response.
@@ -11867,13 +10150,6 @@ pub(crate) fn encode_list_transactions_states<T: AsRef<str>>(
             "ListTransactions request exceeds local filter limits",
         ));
     }
-    let body_start = buf.len();
-    let planned =
-        list_transactions_request_len(version, state_filters, producer_id_filters, pattern)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(state_filters.len()))?;
     for state in state_filters {
         buf::put_compact_string(buf, Some(state.as_ref()))?;
@@ -11889,35 +10165,7 @@ pub(crate) fn encode_list_transactions_states<T: AsRef<str>>(
         buf::put_compact_string(buf, pattern)?;
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_transactions_request_len<T: AsRef<str>>(
-    version: i16,
-    state_filters: &[T],
-    producer_id_filters: &[i64],
-    pattern: Option<&str>,
-) -> Result<usize> {
-    let mut total = describe_array_len(true, state_filters.len())?;
-    for state in state_filters {
-        total = add_describe_len(total, describe_string_len(true, Some(state.as_ref()))?)?;
-    }
-    total = add_describe_len(total, describe_array_len(true, producer_id_filters.len())?)?;
-    total = add_describe_len(
-        total,
-        producer_id_filters
-            .len()
-            .checked_mul(8)
-            .ok_or_else(|| Error::protocol("list transactions request size overflow"))?,
-    )?;
-    if version >= 1 {
-        total = add_describe_len(total, 8)?;
-    }
-    if version >= 2 {
-        total = add_describe_len(total, describe_string_len(true, pattern)?)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListTransactions request: `(states, producer_ids, duration_ms)`.
@@ -12027,12 +10275,6 @@ pub fn encode_list_transactions_response(
     resp: &ListTransactionsResponse,
 ) -> crate::error::Result<()> {
     let _flexible = list_transactions_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_transactions_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_array_len(buf, true, Some(resp.unknown_state_filters.len()))?;
@@ -12047,36 +10289,7 @@ pub fn encode_list_transactions_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_transactions_response_len(resp: &ListTransactionsResponse) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_array_len(true, resp.unknown_state_filters.len())?,
-    )?;
-    for state in &resp.unknown_state_filters {
-        total = add_describe_len(total, describe_string_len(true, Some(state))?)?;
-    }
-    total = add_describe_len(
-        total,
-        describe_array_len(true, resp.transaction_states.len())?,
-    )?;
-    for listing in &resp.transaction_states {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&listing.transactional_id))?,
-        )?;
-        total = add_describe_len(total, 8)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&listing.transaction_state))?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListTransactions response.
@@ -12215,15 +10428,8 @@ pub fn encode_unregister_broker_request(
     buf: &mut BytesMut,
     broker_id: i32,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = 4 + buf::unsigned_varint_size(0);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(broker_id);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -12243,26 +10449,11 @@ pub fn encode_unregister_broker_response(
     buf: &mut BytesMut,
     resp: &UnregisterBrokerResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = unregister_broker_response_len(resp.error_message.as_deref())?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn unregister_broker_response_len(message: Option<&str>) -> Result<usize> {
-    let mut total = 6 + describe_string_len(true, message)?;
-    total = total
-        .checked_add(buf::unsigned_varint_size(0))
-        .ok_or_else(|| Error::protocol("unregister broker response size overflow"))?;
-    Ok(total)
 }
 
 /// Decode an UnregisterBroker response.
@@ -12792,29 +10983,13 @@ pub(crate) fn encode_consumer_group_describe_ids<T: AsRef<str>>(
     include_authorized_operations: bool,
 ) -> crate::error::Result<()> {
     consumer_group_describe_spoken(version)?;
-    let body_start = buf.len();
-    let planned = consumer_group_describe_request_len(group_ids)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(group_ids.len()))?;
     for id in group_ids {
         buf::put_compact_string(buf, Some(id.as_ref()))?;
     }
     buf.put_u8(u8::from(include_authorized_operations));
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn consumer_group_describe_request_len<T: AsRef<str>>(group_ids: &[T]) -> Result<usize> {
-    let mut total = describe_array_len(true, group_ids.len())?;
-    for id in group_ids {
-        total = add_describe_len(total, describe_string_len(true, Some(id.as_ref()))?)?;
-    }
-    total = add_describe_len(total, 1)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ConsumerGroupDescribe request.
@@ -12954,12 +11129,6 @@ pub fn encode_consumer_group_describe_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     consumer_group_describe_spoken(version)?;
-    let body_start = buf.len();
-    let planned = consumer_group_describe_response_len(version, groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, true, Some(groups.len()))?;
     for g in groups {
@@ -12978,87 +11147,7 @@ pub fn encode_consumer_group_describe_response_with_throttle(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn consumer_group_assignment_len(assignment: &ConsumerGroupAssignment) -> Result<usize> {
-    let mut total = describe_array_len(true, assignment.topic_partitions.len())?;
-    for topic in &assignment.topic_partitions {
-        total = add_describe_len(total, 16)?;
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        total =
-            add_describe_len(
-                total,
-                topic.partitions.len().checked_mul(4).ok_or_else(|| {
-                    Error::protocol("consumer group describe response size overflow")
-                })?,
-            )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
-}
-
-fn consumer_group_member_len(version: i16, member: &ConsumerGroupMember) -> Result<usize> {
-    let mut total = describe_string_len(true, Some(&member.member_id))?;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, member.instance_id.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_string_len(true, member.rack_id.as_deref())?)?;
-    total = add_describe_len(total, 4)?;
-    total = add_describe_len(total, describe_string_len(true, Some(&member.client_id))?)?;
-    total = add_describe_len(total, describe_string_len(true, Some(&member.client_host))?)?;
-    total = add_describe_len(
-        total,
-        describe_array_len(true, member.subscribed_topic_names.len())?,
-    )?;
-    for name in &member.subscribed_topic_names {
-        total = add_describe_len(total, describe_string_len(true, Some(name))?)?;
-    }
-    total = add_describe_len(
-        total,
-        describe_string_len(true, member.subscribed_topic_regex.as_deref())?,
-    )?;
-    total = add_describe_len(total, consumer_group_assignment_len(&member.assignment)?)?;
-    total = add_describe_len(
-        total,
-        consumer_group_assignment_len(&member.target_assignment)?,
-    )?;
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
-}
-
-fn consumer_group_describe_response_len(
-    version: i16,
-    groups: &[DescribedConsumerGroup],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(true, groups.len())?)?;
-    for group in groups {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, group.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, describe_string_len(true, Some(&group.group_id))?)?;
-        total = add_describe_len(total, describe_string_len(true, Some(&group.group_state))?)?;
-        total = add_describe_len(total, 8)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&group.assignor_name))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(true, group.members.len())?)?;
-        for member in &group.members {
-            total = add_describe_len(total, consumer_group_member_len(version, member)?)?;
-        }
-        total = add_describe_len(total, 4)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ConsumerGroupDescribe response.
@@ -13497,12 +11586,6 @@ pub(crate) fn encode_describe_groups_ids<T: AsRef<str>>(
     include_authorized_operations: bool,
 ) -> crate::error::Result<()> {
     let flexible = describe_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_groups_request_len(version, flexible, group_ids)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(group_ids.len()))?;
     for id in group_ids {
         buf::put_string(buf, flexible, Some(id.as_ref()))?;
@@ -13513,26 +11596,7 @@ pub(crate) fn encode_describe_groups_ids<T: AsRef<str>>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_groups_request_len<T: AsRef<str>>(
-    version: i16,
-    flexible: bool,
-    group_ids: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, group_ids.len())?;
-    for id in group_ids {
-        total = add_describe_len(total, describe_string_len(flexible, Some(id.as_ref()))?)?;
-    }
-    if version >= 3 {
-        total = add_describe_len(total, 1)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeGroups request.
@@ -13629,12 +11693,6 @@ pub fn encode_describe_groups_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = describe_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_groups_response_len(version, flexible, groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -13662,155 +11720,7 @@ pub fn encode_describe_groups_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn add_describe_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("describe groups response size overflow"))
-}
-
-fn describe_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn describe_string_len(flexible: bool, value: Option<&str>) -> Result<usize> {
-    match value {
-        None => Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            2
-        }),
-        Some(value) => {
-            if flexible {
-                let encoded = buf::u32_from_usize(value.len())?
-                    .checked_add(1)
-                    .ok_or_else(|| Error::protocol("compact string overflow"))?;
-                Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-            } else {
-                let _len = buf::i16_from_usize(value.len())?;
-                Ok(2usize.saturating_add(value.len()))
-            }
-        }
-    }
-}
-
-fn describe_string_array_len(flexible: bool, items: Option<&[String]>) -> Result<usize> {
-    match items {
-        None => Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            4
-        }),
-        Some(items) => {
-            let mut total = describe_array_len(flexible, items.len())?;
-            for item in items {
-                total = add_describe_len(total, describe_string_len(flexible, Some(item))?)?;
-            }
-            Ok(total)
-        }
-    }
-}
-
-fn describe_bytes_len(flexible: bool, value: &[u8]) -> Result<usize> {
-    if flexible {
-        let encoded = buf::u32_from_usize(value.len())?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact bytes overflow"))?;
-        Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-    } else {
-        let _len = buf::i32_from_usize(value.len())?;
-        Ok(4usize.saturating_add(value.len()))
-    }
-}
-
-fn describe_member_len(
-    version: i16,
-    flexible: bool,
-    member: &DescribedGroupMember,
-) -> Result<usize> {
-    let mut total = describe_string_len(flexible, Some(&member.member_id))?;
-    if version >= 4 {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, member.group_instance_id.as_deref())?,
-        )?;
-    }
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&member.client_id))?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&member.client_host))?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_bytes_len(flexible, &member.member_metadata)?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_bytes_len(flexible, &member.member_assignment)?,
-    )?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn describe_groups_response_len(
-    version: i16,
-    flexible: bool,
-    groups: &[DescribedGroup],
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_describe_len(total, describe_array_len(flexible, groups.len())?)?;
-    for group in groups {
-        total = add_describe_len(total, 2)?;
-        if version >= 6 {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, group.error_message.as_deref())?,
-            )?;
-        }
-        total = add_describe_len(total, describe_string_len(flexible, Some(&group.group_id))?)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.group_state))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.protocol_type))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.protocol_data))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, group.members.len())?)?;
-        for member in &group.members {
-            total = add_describe_len(total, describe_member_len(version, flexible, member)?)?;
-        }
-        if version >= 3 {
-            total = add_describe_len(total, 4)?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeGroups response.
@@ -14236,12 +12146,6 @@ pub(crate) fn encode_list_groups_filters<S: AsRef<str>, T: AsRef<str>>(
     types_filter: &[T],
 ) -> crate::error::Result<()> {
     let flexible = list_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_groups_request_len(version, flexible, states_filter, types_filter)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 4 {
         buf::put_array_len(buf, flexible, Some(states_filter.len()))?;
         for state in states_filter {
@@ -14257,35 +12161,7 @@ pub(crate) fn encode_list_groups_filters<S: AsRef<str>, T: AsRef<str>>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_groups_filter_len<T: AsRef<str>>(flexible: bool, values: &[T]) -> Result<usize> {
-    let mut total = describe_array_len(flexible, values.len())?;
-    for value in values {
-        total = add_describe_len(total, describe_string_len(flexible, Some(value.as_ref()))?)?;
-    }
-    Ok(total)
-}
-
-fn list_groups_request_len<S: AsRef<str>, T: AsRef<str>>(
-    version: i16,
-    flexible: bool,
-    states_filter: &[S],
-    types_filter: &[T],
-) -> Result<usize> {
-    let mut total = 0usize;
-    if version >= 4 {
-        total = add_describe_len(total, list_groups_filter_len(flexible, states_filter)?)?;
-    }
-    if version >= 5 {
-        total = add_describe_len(total, list_groups_filter_len(flexible, types_filter)?)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a ListGroups request.
@@ -14345,12 +12221,6 @@ pub fn encode_list_groups_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = list_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_groups_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -14372,44 +12242,7 @@ pub fn encode_list_groups_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_groups_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &ListGroupsResponse,
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_describe_len(total, 2)?;
-    total = add_describe_len(total, describe_array_len(flexible, resp.groups.len())?)?;
-    for group in &resp.groups {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&group.group_id))?)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.protocol_type))?,
-        )?;
-        if version >= 4 {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&group.group_state))?,
-            )?;
-        }
-        if version >= 5 {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&group.group_type))?,
-            )?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a ListGroups response.
@@ -14642,12 +12475,6 @@ pub(crate) fn encode_delete_groups_ids<T: AsRef<str>>(
     group_ids: &[T],
 ) -> crate::error::Result<()> {
     let flexible = delete_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_groups_request_len(flexible, group_ids)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(group_ids.len()))?;
     for id in group_ids {
         buf::put_string(buf, flexible, Some(id.as_ref()))?;
@@ -14655,19 +12482,7 @@ pub(crate) fn encode_delete_groups_ids<T: AsRef<str>>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_groups_request_len<T: AsRef<str>>(flexible: bool, group_ids: &[T]) -> Result<usize> {
-    let mut total = describe_array_len(flexible, group_ids.len())?;
-    for id in group_ids {
-        total = add_describe_len(total, describe_string_len(flexible, Some(id.as_ref()))?)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteGroups request.
@@ -14709,12 +12524,6 @@ pub fn encode_delete_groups_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_groups_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delete_groups_response_len(flexible, results)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(results.len()))?;
     for r in results {
@@ -14727,27 +12536,7 @@ pub fn encode_delete_groups_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_groups_response_len(flexible: bool, results: &[DeletableGroupResult]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, results.len())?)?;
-    for result in results {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&result.group_id))?,
-        )?;
-        total = add_describe_len(total, 2)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DeleteGroups response.
@@ -15190,12 +12979,6 @@ pub(crate) fn encode_share_group_describe_ids<T: AsRef<str>>(
     include_authorized_operations: bool,
 ) -> crate::error::Result<()> {
     let flexible = share_group_describe_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_group_describe_request_len(flexible, group_ids)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(group_ids.len()))?;
     for id in group_ids {
         buf::put_string(buf, flexible, Some(id.as_ref()))?;
@@ -15204,23 +12987,7 @@ pub(crate) fn encode_share_group_describe_ids<T: AsRef<str>>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_group_describe_request_len<T: AsRef<str>>(
-    flexible: bool,
-    group_ids: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, group_ids.len())?;
-    for id in group_ids {
-        total = add_describe_len(total, describe_string_len(flexible, Some(id.as_ref()))?)?;
-    }
-    total = add_describe_len(total, 1)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a ShareGroupDescribe request (`version` 0–1).
@@ -15364,12 +13131,6 @@ pub fn encode_share_group_describe_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = share_group_describe_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_group_describe_response_len(flexible, groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(groups.len()))?;
     for g in groups {
@@ -15392,103 +13153,7 @@ pub fn encode_share_group_describe_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_group_assignment_len(flexible: bool, assignment: &ShareGroupAssignment) -> Result<usize> {
-    let mut total = describe_array_len(flexible, assignment.topic_partitions.len())?;
-    for topic in &assignment.topic_partitions {
-        total = add_describe_len(total, 16)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&topic.topic_name))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        total =
-            add_describe_len(
-                total,
-                topic.partitions.len().checked_mul(4).ok_or_else(|| {
-                    Error::protocol("share group describe response size overflow")
-                })?,
-            )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn share_group_member_len(flexible: bool, member: &ShareGroupMember) -> Result<usize> {
-    let mut total = describe_string_len(flexible, Some(&member.member_id))?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, member.rack_id.as_deref())?,
-    )?;
-    total = add_describe_len(total, 4)?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&member.client_id))?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&member.client_host))?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_array_len(flexible, member.subscribed_topic_names.len())?,
-    )?;
-    for name in &member.subscribed_topic_names {
-        total = add_describe_len(total, describe_string_len(flexible, Some(name))?)?;
-    }
-    total = add_describe_len(
-        total,
-        share_group_assignment_len(flexible, &member.assignment)?,
-    )?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn share_group_describe_response_len(
-    flexible: bool,
-    groups: &[DescribedShareGroup],
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_describe_len(total, describe_array_len(flexible, groups.len())?)?;
-    for group in groups {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, group.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&group.group_id))?)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.group_state))?,
-        )?;
-        total = add_describe_len(total, 8)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&group.assignor_name))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, group.members.len())?)?;
-        for member in &group.members {
-            total = add_describe_len(total, share_group_member_len(flexible, member)?)?;
-        }
-        total = add_describe_len(total, 4)?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a ShareGroupDescribe response (`version` 0–1).
@@ -15950,12 +13615,6 @@ fn encode_describe_share_group_offsets_request_views<G: ShareOffsetsRequestGroup
     buf: &mut BytesMut,
     groups: &[G],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_share_offsets_request_len(groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(groups.len()))?;
     for group in groups {
         buf::put_compact_string(buf, Some(group.share_offsets_group_id()))?;
@@ -15975,37 +13634,7 @@ fn encode_describe_share_group_offsets_request_views<G: ShareOffsetsRequestGroup
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_share_offsets_request_len<G: ShareOffsetsRequestGroup>(groups: &[G]) -> Result<usize> {
-    let mut total = describe_array_len(true, groups.len())?;
-    for group in groups {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(group.share_offsets_group_id()))?,
-        )?;
-        match group.share_offsets_topics() {
-            None => total = add_describe_len(total, buf::unsigned_varint_size(0))?,
-            Some(topics) => {
-                total = add_describe_len(total, describe_array_len(true, topics.len())?)?;
-                for topic in topics {
-                    total = add_describe_len(
-                        total,
-                        describe_string_len(true, Some(topic.share_offsets_topic_name()))?,
-                    )?;
-                    total = add_describe_len(
-                        total,
-                        reassignment_replica_len(Some(topic.share_offsets_partitions()))?,
-                    )?;
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeShareGroupOffsets request.
@@ -16066,12 +13695,6 @@ pub fn encode_describe_share_group_offsets_response_with_throttle(
     groups: &[DescribedShareGroupOffsets],
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_share_offsets_response_len(groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, true, Some(groups.len()))?;
     for g in groups {
@@ -16096,45 +13719,7 @@ pub fn encode_describe_share_group_offsets_response_with_throttle(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_share_offsets_response_len(groups: &[DescribedShareGroupOffsets]) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, groups.len())?)?;
-    for group in groups {
-        total = add_describe_len(total, describe_string_len(true, Some(&group.group_id))?)?;
-        total = add_describe_len(total, describe_array_len(true, group.topics.len())?)?;
-        for topic in &group.topics {
-            total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-            for partition in &topic.partitions {
-                total = add_describe_len(
-                    total,
-                    describe_share_offsets_partition_len(0, partition.error_message.as_deref())?,
-                )?;
-            }
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, group.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
-}
-
-fn describe_share_offsets_partition_len(
-    version: i16,
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = if version >= 1 { 26 } else { 18 };
-    total = add_describe_len(total, describe_string_len(true, error_message)?)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeShareGroupOffsets response.
@@ -16285,12 +13870,6 @@ pub fn encode_describe_share_group_offsets_response_versioned(
     throttle_time_ms: i32,
 ) -> Result<()> {
     share_offsets_version(version)?;
-    let body_start = buf.len();
-    let planned = describe_share_offsets_response_with_lag_len(version, groups)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, true, Some(groups.len()))?;
     for group in groups {
@@ -16319,42 +13898,7 @@ pub fn encode_describe_share_group_offsets_response_versioned(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_share_offsets_response_with_lag_len(
-    version: i16,
-    groups: &[DescribedShareGroupOffsetsWithLag],
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, groups.len())?)?;
-    for group in groups {
-        total = add_describe_len(total, describe_string_len(true, Some(&group.group_id))?)?;
-        total = add_describe_len(total, describe_array_len(true, group.topics.len())?)?;
-        for topic in &group.topics {
-            total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-            for value in &topic.partitions {
-                total = add_describe_len(
-                    total,
-                    describe_share_offsets_partition_len(
-                        version,
-                        value.partition.error_message.as_deref(),
-                    )?,
-                )?;
-            }
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, group.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode version0/1 without losing lag or misreading it as an error code.
@@ -16690,12 +14234,6 @@ pub fn encode_alter_share_group_offsets_request(
     group_id: &str,
     topics: &[AlterShareGroupOffsetsTopic],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = alter_share_offsets_request_len(group_id, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_compact_string(buf, Some(group_id))?;
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for t in topics {
@@ -16709,26 +14247,7 @@ pub fn encode_alter_share_group_offsets_request(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_share_offsets_request_len(
-    group_id: &str,
-    topics: &[AlterShareGroupOffsetsTopic],
-) -> Result<usize> {
-    let mut total = describe_string_len(true, Some(group_id))?;
-    total = add_describe_len(total, describe_array_len(true, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for _partition in &topic.partitions {
-            total = add_describe_len(total, 12)?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AlterShareGroupOffsets request.
@@ -16769,12 +14288,6 @@ pub fn encode_alter_share_group_offsets_response(
     buf: &mut BytesMut,
     resp: &AlteredShareGroupOffsets,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = alter_share_offsets_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
@@ -16792,32 +14305,7 @@ pub fn encode_alter_share_group_offsets_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_share_offsets_response_len(resp: &AlteredShareGroupOffsets) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_array_len(true, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-        total = add_describe_len(total, 16)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(true, partition.error_message.as_deref())?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AlterShareGroupOffsets response.
@@ -17068,12 +14556,6 @@ pub fn encode_delete_share_group_offsets_request(
     group_id: &str,
     topics: &[DeleteShareGroupOffsetsTopic],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = delete_share_offsets_request_len(group_id, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_compact_string(buf, Some(group_id))?;
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for t in topics {
@@ -17081,21 +14563,7 @@ pub fn encode_delete_share_group_offsets_request(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_share_offsets_request_len(
-    group_id: &str,
-    topics: &[DeleteShareGroupOffsetsTopic],
-) -> Result<usize> {
-    let mut total = describe_string_len(true, Some(group_id))?;
-    total = add_describe_len(total, describe_array_len(true, topics.len())?)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DeleteShareGroupOffsets request.
@@ -17122,12 +14590,6 @@ pub fn encode_delete_share_group_offsets_response(
     buf: &mut BytesMut,
     resp: &DeletedShareGroupOffsets,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = delete_share_offsets_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_compact_string(buf, resp.error_message.as_deref())?;
@@ -17140,27 +14602,7 @@ pub fn encode_delete_share_group_offsets_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delete_share_offsets_response_len(resp: &DeletedShareGroupOffsets) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_string_len(true, resp.error_message.as_deref())?,
-    )?;
-    total = add_describe_len(total, describe_array_len(true, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, describe_string_len(true, Some(&topic.topic_name))?)?;
-        total = add_describe_len(total, 18)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(true, topic.error_message.as_deref())?,
-        )?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DeleteShareGroupOffsets response.
@@ -17632,12 +15074,6 @@ pub(crate) fn encode_describe_topic_partitions_names<T: AsRef<str>>(
     response_partition_limit: i32,
     cursor: Option<&TopicPartitionCursor>,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_topic_partitions_request_len(topics, cursor)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for name in topics {
         buf::put_compact_string(buf, Some(name.as_ref()))?;
@@ -17646,32 +15082,7 @@ pub(crate) fn encode_describe_topic_partitions_names<T: AsRef<str>>(
     buf.put_i32(response_partition_limit);
     put_nullable_cursor(buf, cursor)?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_topic_partitions_request_len<T: AsRef<str>>(
-    topics: &[T],
-    cursor: Option<&TopicPartitionCursor>,
-) -> Result<usize> {
-    let mut total = describe_array_len(true, topics.len())?;
-    for name in topics {
-        total = add_describe_len(total, describe_string_len(true, Some(name.as_ref()))?)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(total, 4)?;
-    total = add_describe_len(total, topic_partition_cursor_len(cursor)?)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
-}
-
-fn topic_partition_cursor_len(cursor: Option<&TopicPartitionCursor>) -> Result<usize> {
-    let Some(cursor) = cursor else {
-        return Ok(1);
-    };
-    let mut total = 1;
-    total = add_describe_len(total, describe_string_len(true, Some(&cursor.topic_name))?)?;
-    total = add_describe_len(total, 4)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeTopicPartitions request.
@@ -17699,12 +15110,6 @@ pub fn encode_describe_topic_partitions_response(
     buf: &mut BytesMut,
     resp: &DescribeTopicPartitionsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = describe_topic_partitions_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf::put_array_len(buf, true, Some(resp.topics.len()))?;
     for t in &resp.topics {
@@ -17730,47 +15135,7 @@ pub fn encode_describe_topic_partitions_response(
     }
     put_nullable_cursor(buf, resp.next_cursor.as_ref())?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_topic_partitions_response_len(resp: &DescribeTopicPartitionsResponse) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(true, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, describe_string_len(true, topic.name.as_deref())?)?;
-        total = add_describe_len(total, 17)?;
-        total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(total, 14)?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(Some(&partition.replica_nodes))?,
-            )?;
-            total = add_describe_len(total, reassignment_replica_len(Some(&partition.isr_nodes))?)?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(partition.eligible_leader_replicas.as_deref())?,
-            )?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(partition.last_known_elr.as_deref())?,
-            )?;
-            total = add_describe_len(
-                total,
-                reassignment_replica_len(Some(&partition.offline_replicas))?,
-            )?;
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, 4)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_describe_len(
-        total,
-        topic_partition_cursor_len(resp.next_cursor.as_ref())?,
-    )?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a DescribeTopicPartitions response.
@@ -18027,12 +15392,6 @@ pub fn encode_list_config_resources_request(
     resource_types: &[i8],
 ) -> crate::error::Result<()> {
     list_config_resources_spoken(version)?;
-    let body_start = buf.len();
-    let planned = list_config_resources_request_len(version, resource_types)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf::put_array_len(buf, true, Some(resource_types.len()))?;
         for ty in resource_types {
@@ -18040,17 +15399,7 @@ pub fn encode_list_config_resources_request(
         }
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_config_resources_request_len(version: i16, resource_types: &[i8]) -> Result<usize> {
-    let mut total = 0;
-    if version >= 1 {
-        total = describe_array_len(true, resource_types.len())?;
-        total = add_describe_len(total, resource_types.len())?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListConfigResources request.
@@ -18080,12 +15429,6 @@ pub fn encode_list_config_resources_response(
     resp: &ListConfigResourcesResponse,
 ) -> crate::error::Result<()> {
     list_config_resources_spoken(version)?;
-    let body_start = buf.len();
-    let planned = list_config_resources_response_len(version, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_array_len(buf, true, Some(resp.config_resources.len()))?;
@@ -18097,30 +15440,7 @@ pub fn encode_list_config_resources_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn list_config_resources_response_len(
-    version: i16,
-    resp: &ListConfigResourcesResponse,
-) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(
-        total,
-        describe_array_len(true, resp.config_resources.len())?,
-    )?;
-    for resource in &resp.config_resources {
-        total = add_describe_len(
-            total,
-            describe_string_len(true, Some(&resource.resource_name))?,
-        )?;
-        if version >= 1 {
-            total = add_describe_len(total, 1)?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ListConfigResources response.
@@ -18359,15 +15679,8 @@ pub fn encode_get_telemetry_subscriptions_request(
     buf: &mut BytesMut,
     client_instance_id: &[u8; 16],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = 16 + buf::unsigned_varint_size(0);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.extend_from_slice(client_instance_id);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -18386,12 +15699,6 @@ pub fn encode_get_telemetry_subscriptions_response(
     buf: &mut BytesMut,
     resp: &GetTelemetrySubscriptionsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = get_telemetry_subscriptions_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf.extend_from_slice(&resp.client_instance_id);
@@ -18408,28 +15715,7 @@ pub fn encode_get_telemetry_subscriptions_response(
         buf::put_compact_string(buf, Some(m))?;
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn get_telemetry_subscriptions_response_len(
-    resp: &GetTelemetrySubscriptionsResponse,
-) -> Result<usize> {
-    let mut total = 26;
-    total = add_describe_len(
-        total,
-        describe_array_len(true, resp.accepted_compression_types.len())?,
-    )?;
-    total = add_describe_len(total, resp.accepted_compression_types.len())?;
-    total = add_describe_len(total, 9)?;
-    total = add_describe_len(
-        total,
-        describe_array_len(true, resp.requested_metrics.len())?,
-    )?;
-    for metric in &resp.requested_metrics {
-        total = add_describe_len(total, describe_string_len(true, Some(metric))?)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a GetTelemetrySubscriptions response.
@@ -18701,26 +15987,13 @@ pub(crate) fn encode_push_telemetry_metrics(
     compression_type: i8,
     metrics: &[u8],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = push_telemetry_metrics_len(metrics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.extend_from_slice(client_instance_id);
     buf.put_i32(subscription_id);
     buf.put_u8(u8::from(terminating));
     buf.put_i8(compression_type);
     buf::put_compact_bytes(buf, Some(metrics))?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn push_telemetry_metrics_len(metrics: &[u8]) -> Result<usize> {
-    let mut total = 22;
-    total = add_describe_len(total, describe_bytes_len(true, metrics)?)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a PushTelemetry request.
@@ -18748,16 +16021,9 @@ pub fn encode_push_telemetry_response(
     buf: &mut BytesMut,
     resp: &PushTelemetryResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = 6 + buf::unsigned_varint_size(0);
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -19107,12 +16373,6 @@ pub fn encode_assign_replicas_to_dirs_request(
     buf: &mut BytesMut,
     req: &AssignReplicasToDirsRequest,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = assign_replicas_request_len(req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(req.broker_id);
     buf.put_i64(req.broker_epoch);
     buf::put_array_len(buf, true, Some(req.directories.len()))?;
@@ -19131,28 +16391,7 @@ pub fn encode_assign_replicas_to_dirs_request(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn assign_replicas_request_len(req: &AssignReplicasToDirsRequest) -> Result<usize> {
-    let mut total = 12;
-    total = add_describe_len(total, describe_array_len(true, req.directories.len())?)?;
-    for directory in &req.directories {
-        total = add_describe_len(total, 16)?;
-        total = add_describe_len(total, describe_array_len(true, directory.topics.len())?)?;
-        for topic in &directory.topics {
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-            for _partition in &topic.partitions {
-                total = add_describe_len(total, 4)?;
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AssignReplicasToDirs request.
@@ -19201,12 +16440,6 @@ pub fn encode_assign_replicas_to_dirs_response(
     buf: &mut BytesMut,
     resp: &AssignReplicasToDirsResponse,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = assign_replicas_response_len(resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_array_len(buf, true, Some(resp.directories.len()))?;
@@ -19226,28 +16459,7 @@ pub fn encode_assign_replicas_to_dirs_response(
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn assign_replicas_response_len(resp: &AssignReplicasToDirsResponse) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(total, describe_array_len(true, resp.directories.len())?)?;
-    for directory in &resp.directories {
-        total = add_describe_len(total, 16)?;
-        total = add_describe_len(total, describe_array_len(true, directory.topics.len())?)?;
-        for topic in &directory.topics {
-            total = add_describe_len(total, 16)?;
-            total = add_describe_len(total, describe_array_len(true, topic.partitions.len())?)?;
-            for _partition in &topic.partitions {
-                total = add_describe_len(total, 6)?;
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode an AssignReplicasToDirs response.
@@ -19727,12 +16939,6 @@ fn encode_alter_replica_log_dir_views<T: AlterReplicaLogDirView>(
     dirs: &[T],
 ) -> crate::error::Result<()> {
     let flexible = alter_replica_log_dirs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_replica_log_dirs_request_len(flexible, dirs)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(dirs.len()))?;
     for directory in dirs {
         buf::put_string(buf, flexible, Some(directory.alter_log_dir_path()))?;
@@ -19756,54 +16962,7 @@ fn encode_alter_replica_log_dir_views<T: AlterReplicaLogDirView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_replica_log_dirs_request_len<T: AlterReplicaLogDirView>(
-    flexible: bool,
-    dirs: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, dirs.len())?;
-    for directory in dirs {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(directory.alter_log_dir_path()))?,
-        )?;
-        let topics = directory.alter_log_dir_topics();
-        total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-        for topic in topics {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(topic.alter_log_dir_topic_name()))?,
-            )?;
-            total = add_describe_len(
-                total,
-                replica_log_dirs_i32s_len(flexible, topic.alter_log_dir_partitions())?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn replica_log_dirs_i32s_len(flexible: bool, items: &[i32]) -> Result<usize> {
-    let total = describe_array_len(flexible, items.len())?;
-    add_describe_len(
-        total,
-        items
-            .len()
-            .checked_mul(4)
-            .ok_or_else(|| Error::protocol("alter replica log dirs request size overflow"))?,
-    )
 }
 
 /// Decode an AlterReplicaLogDirs request.
@@ -19852,12 +17011,6 @@ pub fn encode_alter_replica_log_dirs_response(
     resp: &AlterReplicaLogDirsResponse,
 ) -> crate::error::Result<()> {
     let flexible = alter_replica_log_dirs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = alter_replica_log_dirs_response_len(flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf::put_array_len(buf, flexible, Some(resp.results.len()))?;
     for topic in &resp.results {
@@ -19877,36 +17030,7 @@ pub fn encode_alter_replica_log_dirs_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn alter_replica_log_dirs_response_len(
-    flexible: bool,
-    resp: &AlterReplicaLogDirsResponse,
-) -> Result<usize> {
-    let mut total = 4;
-    total = add_describe_len(total, describe_array_len(flexible, resp.results.len())?)?;
-    for topic in &resp.results {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&topic.topic_name))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        for _partition in &topic.partitions {
-            total = add_describe_len(total, 6)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an AlterReplicaLogDirs response.
@@ -20404,12 +17528,6 @@ fn encode_describe_log_dirs_topic_views<T: DescribableLogDirTopicView>(
     topics: Option<&[T]>,
 ) -> crate::error::Result<()> {
     let flexible = describe_log_dirs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_log_dirs_request_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     match topics {
         None => buf::put_array_len(buf, flexible, None)?,
         Some(topics) => {
@@ -20430,44 +17548,7 @@ fn encode_describe_log_dirs_topic_views<T: DescribableLogDirTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_log_dirs_request_len<T: DescribableLogDirTopicView>(
-    flexible: bool,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let mut total = match topics {
-        None => {
-            if flexible {
-                buf::unsigned_varint_size(0)
-            } else {
-                4
-            }
-        }
-        Some(topics) => {
-            let mut total = describe_array_len(flexible, topics.len())?;
-            for topic in topics {
-                total = add_describe_len(
-                    total,
-                    describe_string_len(flexible, Some(topic.log_dir_topic_name()))?,
-                )?;
-                total = add_describe_len(
-                    total,
-                    replica_log_dirs_i32s_len(flexible, topic.log_dir_topic_partitions())?,
-                )?;
-                if flexible {
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-            total
-        }
-    };
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeLogDirs request.
@@ -20513,12 +17594,6 @@ pub fn encode_describe_log_dirs_response(
     resp: &DescribeLogDirsResponse,
 ) -> crate::error::Result<()> {
     let flexible = describe_log_dirs_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_log_dirs_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     if version >= 3 {
         buf.put_i16(resp.error_code);
@@ -20558,54 +17633,7 @@ pub fn encode_describe_log_dirs_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_log_dirs_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &DescribeLogDirsResponse,
-) -> Result<usize> {
-    let mut total = 4;
-    if version >= 3 {
-        total = add_describe_len(total, 2)?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, resp.results.len())?)?;
-    for directory in &resp.results {
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&directory.log_dir))?,
-        )?;
-        total = add_describe_len(total, describe_array_len(flexible, directory.topics.len())?)?;
-        for topic in &directory.topics {
-            total = add_describe_len(total, describe_string_len(flexible, Some(&topic.name))?)?;
-            total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-            for _partition in &topic.partitions {
-                total = add_describe_len(total, 21)?;
-                if flexible {
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if version >= 4 {
-            total = add_describe_len(total, 16)?;
-        }
-        if version >= 5 {
-            total = add_describe_len(total, 1)?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeLogDirs response.
@@ -21199,12 +18227,6 @@ pub fn encode_create_delegation_token_request(
     req: &CreateDelegationTokenRequest,
 ) -> crate::error::Result<()> {
     let flexible = create_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_delegation_token_request_len(version, flexible, req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 3 {
         buf::put_string(buf, flexible, req.owner_principal_type.as_deref())?;
         buf::put_string(buf, flexible, req.owner_principal_name.as_deref())?;
@@ -21221,45 +18243,7 @@ pub fn encode_create_delegation_token_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_delegation_token_request_len(
-    version: i16,
-    flexible: bool,
-    req: &CreateDelegationTokenRequest,
-) -> Result<usize> {
-    let mut total = 0;
-    if version >= 3 {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, req.owner_principal_type.as_deref())?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, req.owner_principal_name.as_deref())?,
-        )?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, req.renewers.len())?)?;
-    for renewer in &req.renewers {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&renewer.principal_type))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&renewer.principal_name))?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 8)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a CreateDelegationToken request.
@@ -21309,12 +18293,6 @@ pub fn encode_create_delegation_token_response(
     resp: &CreateDelegationTokenResponse,
 ) -> crate::error::Result<()> {
     let flexible = create_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = create_delegation_token_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(resp.error_code);
     buf::put_string(buf, flexible, Some(&resp.principal_type))?;
     buf::put_string(buf, flexible, Some(&resp.principal_name))?;
@@ -21331,42 +18309,7 @@ pub fn encode_create_delegation_token_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn create_delegation_token_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &CreateDelegationTokenResponse,
-) -> Result<usize> {
-    let mut total = 2;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&resp.principal_type))?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_string_len(flexible, Some(&resp.principal_name))?,
-    )?;
-    if version >= 3 {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&resp.token_requester_principal_type))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&resp.token_requester_principal_name))?,
-        )?;
-    }
-    total = add_describe_len(total, 24)?;
-    total = add_describe_len(total, describe_string_len(flexible, Some(&resp.token_id))?)?;
-    total = add_describe_len(total, describe_bytes_len(flexible, &resp.hmac)?)?;
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a CreateDelegationToken response.
@@ -21625,28 +18568,12 @@ fn encode_delegation_token_hmac_request(
     hmac: &[u8],
     period_ms: i64,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = delegation_token_hmac_request_len(flexible, hmac)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_bytes(buf, flexible, Some(hmac))?;
     buf.put_i64(period_ms);
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delegation_token_hmac_request_len(flexible: bool, hmac: &[u8]) -> Result<usize> {
-    let mut total = describe_bytes_len(flexible, hmac)?;
-    total = add_describe_len(total, 8)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a RenewDelegationToken request.
@@ -21673,28 +18600,13 @@ pub fn encode_renew_delegation_token_response(
     resp: &RenewDelegationTokenResponse,
 ) -> crate::error::Result<()> {
     let flexible = renew_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delegation_token_timestamp_response_len(flexible)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(resp.error_code);
     buf.put_i64(resp.expiry_timestamp_ms);
     buf.put_i32(resp.throttle_time_ms);
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn delegation_token_timestamp_response_len(flexible: bool) -> Result<usize> {
-    let mut total = 14;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a RenewDelegationToken response.
@@ -21950,19 +18862,12 @@ pub fn encode_expire_delegation_token_response(
     resp: &ExpireDelegationTokenResponse,
 ) -> crate::error::Result<()> {
     let flexible = expire_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = delegation_token_timestamp_response_len(flexible)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(resp.error_code);
     buf.put_i64(resp.expiry_timestamp_ms);
     buf.put_i32(resp.throttle_time_ms);
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -22510,12 +19415,6 @@ pub fn encode_describe_delegation_token_request(
     req: &DescribeDelegationTokenRequest,
 ) -> crate::error::Result<()> {
     let flexible = describe_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_delegation_token_request_len(flexible, req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, req.owners.as_ref().map(Vec::len))?;
     if let Some(owners) = &req.owners {
         for owner in owners {
@@ -22529,44 +19428,7 @@ pub fn encode_describe_delegation_token_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_delegation_token_request_len(
-    flexible: bool,
-    req: &DescribeDelegationTokenRequest,
-) -> Result<usize> {
-    let mut total = match &req.owners {
-        None => {
-            if flexible {
-                buf::unsigned_varint_size(0)
-            } else {
-                4
-            }
-        }
-        Some(owners) => {
-            let mut total = describe_array_len(flexible, owners.len())?;
-            for owner in owners {
-                total = add_describe_len(
-                    total,
-                    describe_string_len(flexible, Some(&owner.principal_type))?,
-                )?;
-                total = add_describe_len(
-                    total,
-                    describe_string_len(flexible, Some(&owner.principal_name))?,
-                )?;
-                if flexible {
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-            total
-        }
-    };
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeDelegationToken request.
@@ -22607,12 +19469,6 @@ pub fn encode_describe_delegation_token_response(
     resp: &DescribeDelegationTokenResponse,
 ) -> crate::error::Result<()> {
     let flexible = describe_delegation_token_flexible(version)?;
-    let body_start = buf.len();
-    let planned = describe_delegation_token_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(resp.error_code);
     buf::put_array_len(buf, flexible, Some(resp.tokens.len()))?;
     for token in &resp.tokens {
@@ -22643,62 +19499,7 @@ pub fn encode_describe_delegation_token_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_delegation_token_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &DescribeDelegationTokenResponse,
-) -> Result<usize> {
-    let mut total = 2;
-    total = add_describe_len(total, describe_array_len(flexible, resp.tokens.len())?)?;
-    for token in &resp.tokens {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&token.principal_type))?,
-        )?;
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(&token.principal_name))?,
-        )?;
-        if version >= 3 {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&token.token_requester_principal_type))?,
-            )?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&token.token_requester_principal_name))?,
-            )?;
-        }
-        total = add_describe_len(total, 24)?;
-        total = add_describe_len(total, describe_string_len(flexible, Some(&token.token_id))?)?;
-        total = add_describe_len(total, describe_bytes_len(flexible, &token.hmac)?)?;
-        total = add_describe_len(total, describe_array_len(flexible, token.renewers.len())?)?;
-        for renewer in &token.renewers {
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&renewer.principal_type))?,
-            )?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, Some(&renewer.principal_name))?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeDelegationToken response.
@@ -23023,12 +19824,6 @@ fn encode_elect_leaders_topic_views<T: ElectLeadersTopicView>(
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = elect_leaders_flexible(version)?;
-    let body_start = buf.len();
-    let planned = elect_leaders_request_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i8(election_type);
     }
@@ -23048,50 +19843,7 @@ fn encode_elect_leaders_topic_views<T: ElectLeadersTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn elect_leaders_request_len<T: ElectLeadersTopicView>(
-    version: i16,
-    flexible: bool,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let mut total = if version >= 1 { 1 } else { 0 };
-    total = add_describe_len(total, elect_leaders_topics_len(flexible, topics)?)?;
-    total = add_describe_len(total, 4)?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn elect_leaders_topics_len<T: ElectLeadersTopicView>(
-    flexible: bool,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let Some(topics) = topics else {
-        return Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            4
-        });
-    };
-    let mut total = describe_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(topic.elect_leaders_name()))?,
-        )?;
-        total = add_describe_len(
-            total,
-            replica_log_dirs_i32s_len(flexible, topic.elect_leaders_partitions())?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
 }
 
 /// Decode an ElectLeaders request (v0–2).
@@ -23161,12 +19913,6 @@ fn encode_elect_leaders_response_with_throttle(
     resp: &ElectLeadersResponse,
 ) -> crate::error::Result<()> {
     let flexible = elect_leaders_flexible(version)?;
-    let body_start = buf.len();
-    let planned = elect_leaders_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     if version >= 1 {
         buf.put_i16(resp.error_code);
@@ -23190,7 +19936,6 @@ fn encode_elect_leaders_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -23207,12 +19952,6 @@ fn encode_elect_leaders_error_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = elect_leaders_flexible(version)?;
-    let body_start = buf.len();
-    let planned = elect_leaders_error_len(version, flexible, topics, error_message)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     if version >= 1 {
         buf.put_i16(error_code);
@@ -23236,79 +19975,7 @@ fn encode_elect_leaders_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn elect_leaders_error_len(
-    version: i16,
-    flexible: bool,
-    topics: &[ElectLeadersTopic],
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = 4usize;
-    if version >= 1 {
-        total = add_describe_len(total, 2)?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    let message = describe_string_len(flexible, error_message)?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        let mut one = 6usize;
-        one = add_describe_len(one, message)?;
-        if flexible {
-            one = add_describe_len(one, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(
-            total,
-            one.checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("elect leaders response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn elect_leaders_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &ElectLeadersResponse,
-) -> Result<usize> {
-    let mut total = 4;
-    if version >= 1 {
-        total = add_describe_len(total, 2)?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, resp.results.len())?)?;
-    for result in &resp.results {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&result.topic))?)?;
-        total = add_describe_len(
-            total,
-            describe_array_len(flexible, result.partitions.len())?,
-        )?;
-        for partition in &result.partitions {
-            total = add_describe_len(total, 6)?;
-            total = add_describe_len(
-                total,
-                describe_string_len(flexible, partition.error_message.as_deref())?,
-            )?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode an ElectLeaders response (v0–2).
@@ -23868,12 +20535,6 @@ fn encode_describe_quorum_topic_views<T: DescribeQuorumTopicView>(
 ) -> crate::error::Result<()> {
     let flexible = describe_quorum_flexible(version)?;
     quorum_topics_budget(topics)?;
-    let body_start = buf.len();
-    let planned = describe_quorum_request_len(flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
         buf::put_string(buf, flexible, Some(topic.quorum_topic_name()))?;
@@ -23892,36 +20553,7 @@ fn encode_describe_quorum_topic_views<T: DescribeQuorumTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_quorum_request_len<T: DescribeQuorumTopicView>(
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = describe_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, Some(topic.quorum_topic_name()))?,
-        )?;
-        let partitions = topic.quorum_partitions();
-        total = add_describe_len(total, describe_array_len(flexible, partitions.len())?)?;
-        for _partition in partitions {
-            total = add_describe_len(total, 4)?;
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeQuorum request (v0–2).
@@ -24046,12 +20678,6 @@ pub fn encode_describe_quorum_response(
 ) -> crate::error::Result<()> {
     let flexible = describe_quorum_flexible(version)?;
     quorum_response_budget(version, resp)?;
-    let body_start = buf.len();
-    let planned = describe_quorum_response_len(version, flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(resp.error_code);
     if version >= 2 {
         buf::put_string(buf, flexible, resp.error_message.as_deref())?;
@@ -24100,7 +20726,6 @@ pub fn encode_describe_quorum_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -24161,12 +20786,6 @@ fn encode_describe_quorum_partition_errors(
         response_budget.array_len::<DescribeQuorumNode>(0)?;
     }
     response_budget.fixed(1)?;
-    let body_start = buf.len();
-    let planned = describe_quorum_partition_error_len(version, flexible, topics, error_message)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(0);
     if version >= 2 {
         buf::put_string(buf, flexible, Some(""))?;
@@ -24200,53 +20819,7 @@ fn encode_describe_quorum_partition_errors(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_quorum_partition_error_len(
-    version: i16,
-    flexible: bool,
-    topics: &[DescribeQuorumTopic],
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = 2usize;
-    if version >= 2 {
-        total = add_describe_len(total, describe_string_len(flexible, Some(""))?)?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, topics.len())?)?;
-    let message = if version >= 2 {
-        describe_string_len(flexible, error_message)?
-    } else {
-        0
-    };
-    let voters = describe_quorum_replicas_len(version, flexible, &[])?;
-    for topic in topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        let mut one = 22usize;
-        one = add_describe_len(one, message)?;
-        one = add_describe_len(one, voters)?;
-        one = add_describe_len(one, voters)?;
-        if flexible {
-            one = add_describe_len(one, buf::unsigned_varint_size(0))?;
-        }
-        total = add_describe_len(
-            total,
-            one.checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("describe quorum response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 2 {
-        total = add_describe_len(total, describe_array_len(flexible, 0)?)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// DescribeQuorum top-level error written from the caller's message.
@@ -24272,12 +20845,6 @@ fn encode_describe_quorum_top_level_error(
         budget.array_len::<DescribeQuorumNode>(0)?;
     }
     budget.fixed(1)?;
-    let body_start = buf.len();
-    let planned = describe_quorum_top_level_error_len(version, flexible, error_message)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(error_code);
     if version >= 2 {
         buf::put_string(buf, flexible, error_message)?;
@@ -24289,135 +20856,7 @@ fn encode_describe_quorum_top_level_error(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn describe_quorum_top_level_error_len(
-    version: i16,
-    flexible: bool,
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = 2usize;
-    if version >= 2 {
-        total = add_describe_len(total, describe_string_len(flexible, error_message)?)?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, 0)?)?;
-    if version >= 2 {
-        total = add_describe_len(total, describe_array_len(flexible, 0)?)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn describe_quorum_response_len(
-    version: i16,
-    flexible: bool,
-    resp: &DescribeQuorumResponse,
-) -> Result<usize> {
-    let mut total = 2;
-    if version >= 2 {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, resp.error_message.as_deref())?,
-        )?;
-    }
-    total = add_describe_len(total, describe_array_len(flexible, resp.topics.len())?)?;
-    for topic in &resp.topics {
-        total = add_describe_len(total, describe_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_describe_len(total, describe_array_len(flexible, topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_describe_len(
-                total,
-                describe_quorum_partition_len(version, flexible, partition)?,
-            )?;
-        }
-        if flexible {
-            total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 2 {
-        total = add_describe_len(total, describe_array_len(flexible, resp.nodes.len())?)?;
-        for node in &resp.nodes {
-            total = add_describe_len(total, 4)?;
-            total = add_describe_len(total, describe_array_len(flexible, node.listeners.len())?)?;
-            for listener in &node.listeners {
-                total =
-                    add_describe_len(total, describe_string_len(flexible, Some(&listener.name))?)?;
-                total =
-                    add_describe_len(total, describe_string_len(flexible, Some(&listener.host))?)?;
-                total = add_describe_len(total, 2)?;
-                if flexible {
-                    total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-                }
-            }
-            if flexible {
-                total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn describe_quorum_partition_len(
-    version: i16,
-    flexible: bool,
-    partition: &DescribeQuorumPartition,
-) -> Result<usize> {
-    let mut total = 22;
-    if version >= 2 {
-        total = add_describe_len(
-            total,
-            describe_string_len(flexible, partition.error_message.as_deref())?,
-        )?;
-    }
-    total = add_describe_len(
-        total,
-        describe_quorum_replicas_len(version, flexible, &partition.current_voters)?,
-    )?;
-    total = add_describe_len(
-        total,
-        describe_quorum_replicas_len(version, flexible, &partition.observers)?,
-    )?;
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn describe_quorum_replicas_len(
-    version: i16,
-    flexible: bool,
-    replicas: &[DescribeQuorumReplicaState],
-) -> Result<usize> {
-    let total = describe_array_len(flexible, replicas.len())?;
-    let each = describe_quorum_replica_len(version, flexible)?;
-    add_describe_len(
-        total,
-        replicas
-            .len()
-            .checked_mul(each)
-            .ok_or_else(|| Error::protocol("describe quorum response size overflow"))?,
-    )
-}
-
-fn describe_quorum_replica_len(version: i16, flexible: bool) -> Result<usize> {
-    let mut total = 12;
-    if version >= 2 {
-        total = add_describe_len(total, 16)?;
-    }
-    if version >= 1 {
-        total = add_describe_len(total, 16)?;
-    }
-    if flexible {
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a DescribeQuorum response (v0–2).
@@ -24644,12 +21083,6 @@ pub fn encode_add_raft_voter_request(
             "AddRaftVoter local-append acknowledgement requires v1".into(),
         ));
     }
-    let body_start = buf.len();
-    let planned = add_raft_voter_request_len(version, req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, true, req.cluster_id.as_deref())?;
     buf.put_i32(req.timeout_ms);
     buf.put_i32(req.voter_id);
@@ -24665,24 +21098,7 @@ pub fn encode_add_raft_voter_request(
         buf.put_i8(i8::from(req.ack_when_committed));
     }
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn add_raft_voter_request_len(version: i16, req: &AddRaftVoterRequest) -> Result<usize> {
-    let mut total = describe_string_len(true, req.cluster_id.as_deref())?;
-    total = add_describe_len(total, 24)?;
-    total = add_describe_len(total, describe_array_len(true, req.listeners.len())?)?;
-    for endpoint in &req.listeners {
-        total = add_describe_len(total, describe_string_len(true, Some(&endpoint.listener))?)?;
-        total = add_describe_len(total, describe_string_len(true, Some(&endpoint.host))?)?;
-        total = add_describe_len(total, 2)?;
-        total = add_describe_len(total, buf::unsigned_varint_size(0))?;
-    }
-    if version >= 1 {
-        total = add_describe_len(total, 1)?;
-    }
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode AddRaftVoter v0 or v1, rejecting null required fields and skipping unknown tags.
@@ -24738,24 +21154,11 @@ pub fn encode_add_raft_voter_response(
     resp: &AddRaftVoterResponse,
 ) -> Result<()> {
     add_raft_voter_version(version)?;
-    let body_start = buf.len();
-    let planned = raft_voter_response_len(resp.error_message.as_deref())?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_string(buf, true, resp.error_message.as_deref())?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn raft_voter_response_len(error_message: Option<&str>) -> Result<usize> {
-    let mut total = 6;
-    total = add_describe_len(total, describe_string_len(true, error_message)?)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode AddRaftVoter v0 or v1 response, retaining errors and throttle time.
@@ -24818,24 +21221,11 @@ pub fn encode_remove_raft_voter_request(
     req: &RemoveRaftVoterRequest,
 ) -> Result<()> {
     remove_raft_voter_version(version)?;
-    let body_start = buf.len();
-    let planned = remove_raft_voter_request_len(req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, true, req.cluster_id.as_deref())?;
     buf.put_i32(req.voter_id);
     buf.extend_from_slice(&req.voter_directory_id);
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn remove_raft_voter_request_len(req: &RemoveRaftVoterRequest) -> Result<usize> {
-    let mut total = describe_string_len(true, req.cluster_id.as_deref())?;
-    total = add_describe_len(total, 20)?;
-    add_describe_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode RemoveRaftVoter v0, skipping unknown tagged fields.
@@ -24862,17 +21252,10 @@ pub fn encode_remove_raft_voter_response(
     resp: &RemoveRaftVoterResponse,
 ) -> Result<()> {
     remove_raft_voter_version(version)?;
-    let body_start = buf.len();
-    let planned = raft_voter_response_len(resp.error_message.as_deref())?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_string(buf, true, resp.error_message.as_deref())?;
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -24899,7 +21282,7 @@ mod tests {
     use std::collections::{BTreeSet, HashMap};
 
     #[test]
-    fn a_add_raft_voter_sizes_its_body_once() {
+    fn add_raft_voter_round_trips() {
         let request = AddRaftVoterRequest {
             cluster_id: Some("cluster".into()),
             timeout_ms: 1_000,
@@ -24915,14 +21298,6 @@ mod tests {
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_add_raft_voter_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_add_raft_voter_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_add_raft_voter_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -24936,12 +21311,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_add_raft_voter_response(&mut buf, 1, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        buf.clear();
-        encode_add_raft_voter_response(&mut buf, 1, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_add_raft_voter_response(&mut cur, 1).unwrap();
         assert!(cur.is_empty());
@@ -24949,7 +21318,7 @@ mod tests {
     }
 
     #[test]
-    fn a_remove_raft_voter_sizes_its_body_once() {
+    fn remove_raft_voter_round_trips() {
         let request = RemoveRaftVoterRequest {
             cluster_id: Some("cluster".into()),
             voter_id: 2,
@@ -24957,14 +21326,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_remove_raft_voter_request(&mut buf, 0, &request).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_remove_raft_voter_request(&mut buf, 0, &request).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_remove_raft_voter_request(&mut cur, 0).unwrap();
         assert!(cur.is_empty());
@@ -24977,12 +21338,6 @@ mod tests {
         };
         let mut out = BytesMut::new();
         encode_remove_raft_voter_response(&mut out, 0, &response).unwrap();
-        let out_len = out.len();
-        let out_capacity = out.capacity();
-        out.clear();
-        encode_remove_raft_voter_response(&mut out, 0, &response).unwrap();
-        assert_eq!(out.len(), out_len);
-        assert_eq!(out.capacity(), out_capacity);
         let mut cur = &out[..];
         let decoded = decode_remove_raft_voter_response(&mut cur, 0).unwrap();
         assert!(cur.is_empty());
@@ -25108,39 +21463,6 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_groups_response_sizes_its_body_once() {
-        let groups = [DescribedGroup {
-            error_code: 0,
-            error_message: None,
-            group_id: "consumers".into(),
-            group_state: "Stable".into(),
-            protocol_type: "consumer".into(),
-            protocol_data: "range".into(),
-            members: vec![DescribedGroupMember {
-                member_id: "member-1".into(),
-                group_instance_id: Some("instance".into()),
-                client_id: "client".into(),
-                client_host: "/127.0.0.1".into(),
-                member_metadata: vec![1, 2, 3, 4],
-                member_assignment: vec![9; 32],
-            }],
-            authorized_operations: 0,
-        }];
-        for version in [0_i16, 3, 5, 6] {
-            let mut buf = BytesMut::new();
-            encode_describe_groups_response(&mut buf, version, &groups).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_groups_response(&mut buf, version, &groups).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn describe_groups_response_error_counts_matches_java() {
         assert!(DescribeGroupsResponse::error_counts(&[]).is_empty());
         let counts = DescribeGroupsResponse::error_counts(&[
@@ -25157,33 +21479,6 @@ mod tests {
                 (crate::error::NOT_COORDINATOR, 1),
             ])
         );
-    }
-
-    #[test]
-    fn a_list_groups_response_sizes_its_body_once() {
-        let resp = ListGroupsResponse {
-            error_code: 0,
-            groups: (0..8)
-                .map(|index| ListedGroup {
-                    group_id: format!("group-{index}"),
-                    protocol_type: "consumer".into(),
-                    group_state: "Stable".into(),
-                    group_type: "classic".into(),
-                })
-                .collect(),
-        };
-        for version in [0_i16, 2, 4, 5] {
-            let mut buf = BytesMut::new();
-            encode_list_groups_response(&mut buf, version, &resp).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_groups_response(&mut buf, version, &resp).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -25466,21 +21761,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                IncrementalAlterConfigsResponse::encode_from_errors(
-                    &mut got,
-                    version,
-                    rows.iter()
-                        .map(|(resource_type, name, error)| (*resource_type, *name, error.clone())),
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(IncrementalAlterConfigsResponse::encode_from_errors(
@@ -26674,45 +22954,6 @@ mod tests {
     }
 
     #[test]
-    fn a_create_topics_request_sizes_its_body_once() {
-        let req = CreateTopicsRequest {
-            topics: vec![CreatableTopic {
-                name: "orders".into(),
-                num_partitions: 3,
-                replication_factor: 2,
-                assignments: vec![ReplicaAssignment {
-                    partition_index: 0,
-                    broker_ids: vec![1, 2],
-                }],
-                configs: vec![
-                    TopicConfig {
-                        name: "cleanup.policy".into(),
-                        value: Some("compact".into()),
-                    },
-                    TopicConfig {
-                        name: "retention.ms".into(),
-                        value: None,
-                    },
-                ],
-            }],
-            timeout_ms: 1_000,
-            validate_only: false,
-        };
-        for version in [2_i16, 5, 7] {
-            let mut buf = BytesMut::new();
-            encode_create_topics_request(&mut buf, version, &req).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_topics_request(&mut buf, version, &req).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn create_topics_named_topics_match_owned_topics() {
         let brokers = [1_i32, 2];
         let topics = vec![CreatableTopic {
@@ -27274,7 +23515,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_topics_response_sizes_its_body_once() {
+    fn create_topics_response_round_trips() {
         let mut topic_id = [0u8; 16];
         topic_id[15] = 7;
         let results = vec![TopicResult {
@@ -27304,14 +23545,6 @@ mod tests {
         for version in [0_i16, 2, 5, 7] {
             let mut buf = BytesMut::new();
             encode_create_topics_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_topics_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_create_topics_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -27413,21 +23646,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                CreateTopicsRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -27537,7 +23755,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_topics_request_sizes_its_body_once() {
+    fn delete_topics_request_round_trips() {
         let mut topic_id = [0u8; 16];
         topic_id[15] = 6;
         let topics = vec![
@@ -27550,14 +23768,6 @@ mod tests {
         for version in [0_i16, 3, 4, 6] {
             let mut buf = BytesMut::new();
             encode_delete_topics_states_request(&mut buf, version, &topics, 5_000).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_topics_states_request(&mut buf, version, &topics, 5_000).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, timeout) =
                 decode_delete_topics_states_request(&mut cur, version).unwrap();
@@ -27598,7 +23808,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_topics_response_sizes_its_body_once() {
+    fn delete_topics_response_round_trips() {
         let mut topic_id = [0u8; 16];
         topic_id[15] = 6;
         let results = vec![
@@ -27624,14 +23834,6 @@ mod tests {
         for version in [0_i16, 3, 5, 6] {
             let mut buf = BytesMut::new();
             encode_delete_topics_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_topics_response_with_throttle(&mut buf, version, &results, 12).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_delete_topics_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -28240,21 +24442,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                DeleteTopicsRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -28460,21 +24647,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                CreatePartitionsRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -28592,7 +24764,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_partitions_request_sizes_its_body_once() {
+    fn create_partitions_request_round_trips() {
         let topics = vec![
             CreatePartitionsTopic {
                 name: "orders".into(),
@@ -28604,14 +24776,6 @@ mod tests {
         for version in [0_i16, 1, 2, 3] {
             let mut buf = BytesMut::new();
             encode_create_partitions_request(&mut buf, version, &topics, 5_000, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_partitions_request(&mut buf, version, &topics, 5_000, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, timeout, validate_only) =
                 decode_create_partitions_request(&mut cur, version).unwrap();
@@ -28655,7 +24819,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_partitions_response_sizes_its_body_once() {
+    fn create_partitions_response_round_trips() {
         let results = vec![
             TopicResult::new("orders", 0, None),
             TopicResult::new("payments", 3, Some("busy".into())),
@@ -28664,15 +24828,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_create_partitions_response_with_throttle(&mut buf, version, &results, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_partitions_response_with_throttle(&mut buf, version, &results, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_create_partitions_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -29023,20 +25178,6 @@ mod tests {
             )
             .unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            let len = got.len();
-            let capacity = got.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            got.clear();
-            IncrementalAlterConfigsRequest::error_response(
-                &mut got,
-                version,
-                &resources,
-                crate::error::NOT_CONTROLLER,
-            )
-            .unwrap();
-            assert_eq!(got.len(), len);
-            assert_eq!(got.capacity(), capacity);
         }
         let mut empty = BytesMut::new();
         IncrementalAlterConfigsRequest::error_response(&mut empty, 1, &[], 41).unwrap();
@@ -29183,7 +25324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_incremental_alter_configs_request_sizes_its_body_once() {
+    fn incremental_alter_configs_request_round_trips() {
         let resources = vec![
             AlterableResource {
                 resource_type: RESOURCE_TOPIC,
@@ -29203,15 +25344,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_incremental_alter_configs_resources_request(&mut buf, version, &resources, true)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_incremental_alter_configs_resources_request(&mut buf, version, &resources, true)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, validate_only) =
                 decode_incremental_alter_configs_resources_request(&mut cur, version).unwrap();
@@ -29281,7 +25413,7 @@ mod tests {
     }
 
     #[test]
-    fn a_incremental_alter_configs_response_sizes_its_body_once() {
+    fn incremental_alter_configs_response_round_trips() {
         let results = vec![
             AlterConfigsResourceResult {
                 error_code: 0,
@@ -29302,17 +25434,6 @@ mod tests {
                 &mut buf, version, &results, 12,
             )
             .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_incremental_alter_configs_resource_results_with_throttle(
-                &mut buf, version, &results, 12,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) =
                 decode_incremental_alter_configs_resource_results(&mut cur, version).unwrap();
@@ -29593,7 +25714,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_configs_request_sizes_its_body_once() {
+    fn describe_configs_request_round_trips() {
         let resources = vec![
             DescribeConfigsResource {
                 resource_type: RESOURCE_TOPIC,
@@ -29609,14 +25730,6 @@ mod tests {
         for version in [0_i16, 1, 3, 4] {
             let mut buf = BytesMut::new();
             encode_describe_configs_request(&mut buf, version, &resources, true, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_configs_request(&mut buf, version, &resources, true, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, _, _) = decode_describe_configs_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -29661,7 +25774,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_configs_response_sizes_its_body_once() {
+    fn describe_configs_response_round_trips() {
         let results = vec![DescribeConfigsResult {
             error_code: 0,
             error_message: Some("ok".into()),
@@ -29686,15 +25799,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_describe_configs_response_with_throttle(&mut buf, version, &results, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_configs_response_with_throttle(&mut buf, version, &results, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) = decode_describe_configs_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -30051,21 +26155,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                DescribeConfigsRequest::error_response(
-                    &mut got,
-                    version,
-                    &resources,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -30168,7 +26257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_configs_request_sizes_its_body_once() {
+    fn alter_configs_request_round_trips() {
         let resources = vec![
             AlterConfigsResource {
                 resource_type: RESOURCE_TOPIC,
@@ -30196,14 +26285,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_alter_configs_resources_request(&mut buf, version, &resources, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_configs_resources_request(&mut buf, version, &resources, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, validate_only) =
                 decode_alter_configs_resources_request(&mut cur, version).unwrap();
@@ -30253,7 +26334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_configs_response_sizes_its_body_once() {
+    fn alter_configs_response_round_trips() {
         let results = vec![
             AlterConfigsResourceResult {
                 error_code: 0,
@@ -30272,15 +26353,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_alter_configs_resource_results_with_throttle(&mut buf, version, &results, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_configs_resource_results_with_throttle(&mut buf, version, &results, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) =
                 decode_alter_configs_resource_results(&mut cur, version).unwrap();
@@ -30573,21 +26645,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                AlterConfigsRequest::error_response(
-                    &mut got,
-                    version,
-                    &resources,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -30696,7 +26753,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_records_request_sizes_its_body_once() {
+    fn delete_records_request_round_trips() {
         let topics = vec![
             DeleteRecordsTopic {
                 topic: "orders".into(),
@@ -30722,14 +26779,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_delete_records_topics_request(&mut buf, version, &topics, 1_000).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_records_topics_request(&mut buf, version, &topics, 1_000).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, timeout) =
                 decode_delete_records_topics_request(&mut cur, version).unwrap();
@@ -30777,7 +26826,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_records_response_sizes_its_body_once() {
+    fn delete_records_response_round_trips() {
         let topics = vec![
             DeletedRecordsTopic {
                 topic: "orders".into(),
@@ -30803,15 +26852,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_delete_records_topics_response_with_throttle(&mut buf, version, &topics, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_records_topics_response_with_throttle(&mut buf, version, &topics, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) =
                 decode_delete_records_topics_response(&mut cur, version).unwrap();
@@ -31026,21 +27066,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                DeleteRecordsRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_CONTROLLER,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -31222,7 +27247,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_cluster_request_sizes_its_body_once() {
+    fn describe_cluster_request_round_trips() {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_describe_cluster_request(
@@ -31233,21 +27258,6 @@ mod tests {
                 true,
             )
             .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_cluster_request(
-                &mut buf,
-                version,
-                true,
-                ENDPOINT_TYPE_CONTROLLERS,
-                true,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (include, endpoint_type, fenced) =
                 decode_describe_cluster_request(&mut cur, version).unwrap();
@@ -31263,7 +27273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_cluster_response_sizes_its_body_once() {
+    fn describe_cluster_response_round_trips() {
         let desc = ClusterDescription {
             throttle_time_ms: 12,
             error_code: 0,
@@ -31280,14 +27290,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_describe_cluster_response(&mut buf, version, &desc).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_cluster_response(&mut buf, version, &desc).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_cluster_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -31733,7 +27735,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_partition_reassignments_request_sizes_its_body_once() {
+    fn alter_partition_reassignments_request_round_trips() {
         let topics = vec![ReassignableTopic::new(
             "orders",
             vec![
@@ -31749,14 +27751,6 @@ mod tests {
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_alter_partition_reassignments_request_data(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_partition_reassignments_request_data(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded =
                 decode_alter_partition_reassignments_request_data(&mut cur, version).unwrap();
@@ -31814,7 +27808,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_partition_reassignments_response_sizes_its_body_once() {
+    fn alter_partition_reassignments_response_round_trips() {
         let response = AlterPartitionReassignmentsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -31842,14 +27836,6 @@ mod tests {
             };
             let mut buf = BytesMut::new();
             encode_alter_partition_reassignments_response_data(&mut buf, version, &data).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_partition_reassignments_response_data(&mut buf, version, &data).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded =
                 decode_alter_partition_reassignments_response_data(&mut cur, version).unwrap();
@@ -32032,7 +28018,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_partition_reassignments_request_sizes_its_body_once() {
+    fn list_partition_reassignments_request_round_trips() {
         let topics = vec![
             ListReassignmentTopic::new("orders", vec![0, 1]),
             ListReassignmentTopic::new("payments", vec![]),
@@ -32040,14 +28026,6 @@ mod tests {
         for listed in [None, Some(topics.as_slice())] {
             let mut buf = BytesMut::new();
             encode_list_partition_reassignments_request(&mut buf, 5_000, listed).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_partition_reassignments_request(&mut buf, 5_000, listed).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (timeout, decoded) = decode_list_partition_reassignments_request(&mut cur).unwrap();
             assert!(cur.is_empty());
@@ -32074,7 +28052,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_partition_reassignments_response_sizes_its_body_once() {
+    fn list_partition_reassignments_response_round_trips() {
         let response = ListPartitionReassignmentsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -32091,14 +28069,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_list_partition_reassignments_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_list_partition_reassignments_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_list_partition_reassignments_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -32315,7 +28285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_update_features_request_sizes_its_body_once() {
+    fn update_features_request_round_trips() {
         let updates = vec![
             FeatureUpdateKey {
                 name: "metadata.version".into(),
@@ -32333,14 +28303,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_update_features_request(&mut buf, version, 5_000, &updates, false).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_update_features_request(&mut buf, version, 5_000, &updates, false).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (timeout, decoded, validate_only) =
                 decode_update_features_request(&mut cur, version).unwrap();
@@ -32375,7 +28337,7 @@ mod tests {
     }
 
     #[test]
-    fn a_update_features_response_sizes_its_body_once() {
+    fn update_features_response_round_trips() {
         let response = UpdateFeaturesResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -32396,14 +28358,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_update_features_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_update_features_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_update_features_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -32911,7 +28865,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_user_scram_credentials_request_sizes_its_body_once() {
+    fn alter_user_scram_credentials_request_round_trips() {
         let deletions = vec![ScramCredentialDeletion {
             name: "alice".into(),
             mechanism: 1,
@@ -32925,14 +28879,6 @@ mod tests {
         }];
         let mut buf = BytesMut::new();
         encode_alter_user_scram_credentials_request(&mut buf, &deletions, &upsertions).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_alter_user_scram_credentials_request(&mut buf, &deletions, &upsertions).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (decoded_deletions, decoded_upsertions) =
             decode_alter_user_scram_credentials_request(&mut cur).unwrap();
@@ -32981,7 +28927,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_user_scram_credentials_response_sizes_its_body_once() {
+    fn alter_user_scram_credentials_response_round_trips() {
         let results = vec![
             AlterUserScramCredentialsResult {
                 user: "alice".into(),
@@ -32996,14 +28942,6 @@ mod tests {
         ];
         let mut buf = BytesMut::new();
         encode_alter_user_scram_credentials_response_with_throttle(&mut buf, &results, 12).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_alter_user_scram_credentials_response_with_throttle(&mut buf, &results, 12).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (decoded, throttle) = decode_alter_user_scram_credentials_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -33295,21 +29233,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                AlterClientQuotasRequest::error_response(
-                    &mut got,
-                    version,
-                    &entries,
-                    crate::error::CLUSTER_AUTHORIZATION_FAILED,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -33445,7 +29368,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_client_quotas_request_sizes_its_body_once() {
+    fn alter_client_quotas_request_round_trips() {
         let entries = vec![ClientQuotaAlteration {
             entity: vec![
                 ClientQuotaEntity::new(ClientQuotaEntity::USER, Some("alice".into())),
@@ -33467,14 +29390,6 @@ mod tests {
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_alter_client_quotas_request(&mut buf, version, &entries, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_client_quotas_request(&mut buf, version, &entries, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, validate_only) =
                 decode_alter_client_quotas_request(&mut cur, version).unwrap();
@@ -33485,7 +29400,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_client_quotas_response_sizes_its_body_once() {
+    fn alter_client_quotas_response_round_trips() {
         let results = vec![ClientQuotaAlterationResult {
             error_code: 0,
             error_message: Some("updated".into()),
@@ -33498,15 +29413,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_alter_client_quotas_response_with_throttle(&mut buf, version, &results, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_client_quotas_response_with_throttle(&mut buf, version, &results, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) =
                 decode_alter_client_quotas_response(&mut cur, version).unwrap();
@@ -34768,7 +30674,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_client_quotas_request_sizes_its_body_once() {
+    fn describe_client_quotas_request_round_trips() {
         let components = vec![
             ClientQuotaFilterComponent {
                 entity_type: ClientQuotaEntity::USER.into(),
@@ -34784,14 +30690,6 @@ mod tests {
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_describe_client_quotas_request(&mut buf, version, &components, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_client_quotas_request(&mut buf, version, &components, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, strict) =
                 decode_describe_client_quotas_request(&mut cur, version).unwrap();
@@ -34802,7 +30700,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_client_quotas_response_sizes_its_body_once() {
+    fn describe_client_quotas_response_round_trips() {
         let listed = DescribeClientQuotasResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -34828,14 +30726,6 @@ mod tests {
             for response in [&listed, &empty] {
                 let mut buf = BytesMut::new();
                 encode_describe_client_quotas_response(&mut buf, version, response).unwrap();
-                let len = buf.len();
-                let capacity = buf.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                buf.clear();
-                encode_describe_client_quotas_response(&mut buf, version, response).unwrap();
-                assert_eq!(buf.len(), len);
-                assert_eq!(buf.capacity(), capacity);
                 let mut cur = &buf[..];
                 let decoded = decode_describe_client_quotas_response(&mut cur, version).unwrap();
                 assert!(cur.is_empty());
@@ -35356,17 +31246,9 @@ mod tests {
     }
 
     #[test]
-    fn a_allocate_and_unregister_broker_size_their_bodies_once() {
+    fn allocate_and_unregister_broker_round_trips() {
         let mut buf = BytesMut::new();
         encode_allocate_producer_ids_request(&mut buf, 7, 42).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_allocate_producer_ids_request(&mut buf, 7, 42).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         assert_eq!(
             decode_allocate_producer_ids_request(&mut cur).unwrap(),
@@ -35377,12 +31259,6 @@ mod tests {
         let allocated = AllocateProducerIdsResponse::new(0, 1000, 100);
         let mut out = BytesMut::new();
         encode_allocate_producer_ids_response(&mut out, &allocated).unwrap();
-        let out_len = out.len();
-        let out_capacity = out.capacity();
-        out.clear();
-        encode_allocate_producer_ids_response(&mut out, &allocated).unwrap();
-        assert_eq!(out.len(), out_len);
-        assert_eq!(out.capacity(), out_capacity);
         let mut cur = &out[..];
         assert_eq!(
             decode_allocate_producer_ids_response(&mut cur).unwrap(),
@@ -35392,12 +31268,6 @@ mod tests {
 
         buf.clear();
         encode_unregister_broker_request(&mut buf, 7).unwrap();
-        let req_len = buf.len();
-        let req_capacity = buf.capacity();
-        buf.clear();
-        encode_unregister_broker_request(&mut buf, 7).unwrap();
-        assert_eq!(buf.len(), req_len);
-        assert_eq!(buf.capacity(), req_capacity);
         let mut cur = &buf[..];
         assert_eq!(decode_unregister_broker_request(&mut cur).unwrap(), 7);
         assert!(cur.is_empty());
@@ -35406,14 +31276,6 @@ mod tests {
         unregistered.throttle_time_ms = 5;
         out.clear();
         encode_unregister_broker_response(&mut out, &unregistered).unwrap();
-        let msg_len = out.len();
-        let msg_capacity = out.capacity();
-        assert!(msg_capacity >= msg_len);
-        assert!(msg_capacity < 64 * 1024);
-        out.clear();
-        encode_unregister_broker_response(&mut out, &unregistered).unwrap();
-        assert_eq!(out.len(), msg_len);
-        assert_eq!(out.capacity(), msg_capacity);
         let mut cur = &out[..];
         assert_eq!(
             decode_unregister_broker_response(&mut cur).unwrap(),
@@ -35542,18 +31404,10 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_transactions_request_sizes_its_body_once() {
+    fn describe_transactions_request_round_trips() {
         let ids = vec!["tx-a".to_string(), "tx-b".to_string()];
         let mut buf = BytesMut::new();
         encode_describe_transactions_request(&mut buf, &ids).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_transactions_request(&mut buf, &ids).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_transactions_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -35655,7 +31509,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_transactions_response_sizes_its_body_once() {
+    fn describe_transactions_response_round_trips() {
         let states = vec![TransactionState {
             error_code: 0,
             transactional_id: "tx-a".into(),
@@ -35677,14 +31531,6 @@ mod tests {
         }];
         let mut buf = BytesMut::new();
         encode_describe_transactions_response_with_throttle(&mut buf, &states, 12).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_transactions_response_with_throttle(&mut buf, &states, 12).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (decoded, throttle) = decode_describe_transactions_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -36057,7 +31903,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_transactions_request_sizes_its_body_once() {
+    fn list_transactions_request_round_trips() {
         let states = vec!["Ongoing".to_string(), "PrepareCommit".to_string()];
         let producers = vec![7_i64, 8];
         for version in [0_i16, 1, 2] {
@@ -36068,17 +31914,6 @@ mod tests {
                 &mut buf, version, &states, &producers, duration, pattern,
             )
             .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_transactions_request_with_pattern(
-                &mut buf, version, &states, &producers, duration, pattern,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_list_transactions_request_data(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -36090,7 +31925,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_transactions_response_sizes_its_body_once() {
+    fn list_transactions_response_round_trips() {
         let response = ListTransactionsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -36104,14 +31939,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_list_transactions_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_transactions_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_list_transactions_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -36398,19 +32225,11 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_user_scram_credentials_request_sizes_its_body_once() {
+    fn describe_user_scram_credentials_request_round_trips() {
         let users = vec!["alice".to_string(), "bob".to_string()];
         for listed in [None, Some(users.as_slice())] {
             let mut buf = BytesMut::new();
             encode_describe_user_scram_credentials_request(&mut buf, listed).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_user_scram_credentials_request(&mut buf, listed).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_user_scram_credentials_request(&mut cur).unwrap();
             assert!(cur.is_empty());
@@ -36419,7 +32238,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_user_scram_credentials_response_sizes_its_body_once() {
+    fn describe_user_scram_credentials_response_round_trips() {
         let response = DescribeUserScramCredentialsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -36444,14 +32263,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_describe_user_scram_credentials_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_user_scram_credentials_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_user_scram_credentials_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -36865,7 +32676,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_producers_request_sizes_its_body_once() {
+    fn describe_producers_request_round_trips() {
         let topics = vec![
             DescribeProducersTopicRequest {
                 name: "orders".into(),
@@ -36878,14 +32689,6 @@ mod tests {
         ];
         let mut buf = BytesMut::new();
         encode_describe_producers_topics_request(&mut buf, &topics).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_producers_topics_request(&mut buf, &topics).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_producers_topics_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -36907,7 +32710,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_producers_response_sizes_its_body_once() {
+    fn describe_producers_response_round_trips() {
         let response = DescribeProducersResponse {
             throttle_time_ms: 12,
             topics: vec![DescribeProducersTopic {
@@ -36937,14 +32740,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_describe_producers_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_producers_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_producers_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -37147,19 +32942,11 @@ mod tests {
     }
 
     #[test]
-    fn a_consumer_group_describe_request_sizes_its_body_once() {
+    fn consumer_group_describe_request_round_trips() {
         let groups = vec!["orders".to_string(), "payments".to_string()];
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_consumer_group_describe_request(&mut buf, version, &groups, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_consumer_group_describe_request(&mut buf, version, &groups, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, include) =
                 decode_consumer_group_describe_request(&mut cur, version).unwrap();
@@ -37370,48 +33157,6 @@ mod tests {
     }
 
     #[test]
-    fn a_consumer_group_describe_response_sizes_its_body_once() {
-        let groups =
-            [DescribedConsumerGroup {
-                error_code: 0,
-                error_message: None,
-                group_id: "consumers".into(),
-                group_state: "Stable".into(),
-                group_epoch: 4,
-                assignment_epoch: 4,
-                assignor_name: "range".into(),
-                members: vec![ConsumerGroupMember {
-                    member_id: "member-1".into(),
-                    instance_id: Some("instance".into()),
-                    rack_id: None,
-                    member_epoch: 4,
-                    client_id: "client".into(),
-                    client_host: "/127.0.0.1".into(),
-                    subscribed_topic_names: vec!["orders".into(), "payments".into()],
-                    subscribed_topic_regex: None,
-                    assignment: ConsumerGroupAssignment::new(vec![
-                        ConsumerGroupTopicPartitions::new([1u8; 16], "orders", (0..8).collect()),
-                    ]),
-                    target_assignment: ConsumerGroupAssignment::default(),
-                    member_type: 1,
-                }],
-                authorized_operations: 0,
-            }];
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_consumer_group_describe_response(&mut buf, version, &groups).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_consumer_group_describe_response(&mut buf, version, &groups).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn consumer_group_describe_response_throttle_time_ms_matches_java() {
         // Kafka 4.0.0 ConsumerGroupDescribeResponse.json ThrottleTimeMs
         // is versions 0+ (INT32 on every spoken version). Official Java
@@ -37574,23 +33319,6 @@ mod tests {
             err.to_string().contains("not implemented"),
             "v2+ is not spoken, got {err}"
         );
-    }
-
-    #[test]
-    fn a_describe_groups_request_sizes_its_body_once() {
-        let group_ids: Vec<String> = (0..8).map(|index| format!("group-{index}")).collect();
-        for version in [0_i16, 3, 5] {
-            let mut buf = BytesMut::new();
-            encode_describe_groups_request(&mut buf, version, &group_ids, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_groups_request(&mut buf, version, &group_ids, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -38007,24 +33735,6 @@ mod tests {
     }
 
     #[test]
-    fn a_list_groups_request_sizes_its_body_once() {
-        let states = ["Stable".to_string(), "Empty".to_string()];
-        let types = ["classic".to_string(), "consumer".to_string()];
-        for version in [0_i16, 3, 4, 5] {
-            let mut buf = BytesMut::new();
-            encode_list_groups_request(&mut buf, version, &states, &types).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_groups_request(&mut buf, version, &states, &types).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn list_groups_v5_matches_kafka_protocol_0_18() {
         // Independent encode from kafka-protocol 0.18.0 (client encodes
         // the request; broker encodes the response). Apache JSON api 16
@@ -38424,28 +34134,6 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_groups_response_sizes_its_body_once() {
-        let results: Vec<DeletableGroupResult> = (0..8)
-            .map(|index| DeletableGroupResult {
-                group_id: format!("group-{index}"),
-                error_code: 0,
-            })
-            .collect();
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_delete_groups_response(&mut buf, version, &results).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_groups_response(&mut buf, version, &results).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn delete_groups_response_throttle_time_ms_matches_java() {
         // Kafka 4.0.0 DeleteGroupsResponse.json ThrottleTimeMs is
         // versions 0+ (INT32 on spoken v0–v2; first field). Official
@@ -38589,23 +34277,6 @@ mod tests {
             &zero[..],
             "error_response convenience encode still writes ThrottleTimeMs 0"
         );
-    }
-
-    #[test]
-    fn a_delete_groups_request_sizes_its_body_once() {
-        let group_ids: Vec<String> = (0..8).map(|index| format!("group-{index}")).collect();
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_delete_groups_request(&mut buf, version, &group_ids).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_delete_groups_request(&mut buf, version, &group_ids).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -38767,19 +34438,11 @@ mod tests {
     }
 
     #[test]
-    fn a_share_group_describe_request_sizes_its_body_once() {
+    fn share_group_describe_request_round_trips() {
         let groups = vec!["orders".to_string(), "payments".to_string()];
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_share_group_describe_request(&mut buf, version, &groups, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_group_describe_request(&mut buf, version, &groups, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, include) =
                 decode_share_group_describe_request(&mut cur, version).unwrap();
@@ -38975,47 +34638,6 @@ mod tests {
     }
 
     #[test]
-    fn a_share_group_describe_response_sizes_its_body_once() {
-        let groups = [DescribedShareGroup {
-            error_code: 0,
-            error_message: None,
-            group_id: "share".into(),
-            group_state: "Stable".into(),
-            group_epoch: 4,
-            assignment_epoch: 4,
-            assignor_name: "simple".into(),
-            members: vec![ShareGroupMember {
-                member_id: "member-1".into(),
-                rack_id: Some("rack-a".into()),
-                member_epoch: 4,
-                client_id: "client".into(),
-                client_host: "/127.0.0.1".into(),
-                subscribed_topic_names: vec!["orders".into(), "payments".into()],
-                assignment: ShareGroupAssignment {
-                    topic_partitions: vec![ShareGroupTopicPartitions {
-                        topic_id: [1u8; 16],
-                        topic_name: "orders".into(),
-                        partitions: (0..8).collect(),
-                    }],
-                },
-            }],
-            authorized_operations: 0,
-        }];
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_share_group_describe_response(&mut buf, version, &groups).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_group_describe_response(&mut buf, version, &groups).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn share_group_describe_response_throttle_time_ms_matches_java() {
         // Kafka 4.0.0 / 4.1 ShareGroupDescribeResponse.json ThrottleTimeMs
         // is versions 0+ (INT32 on every spoken version). Official Java
@@ -39159,7 +34781,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_share_group_offsets_request_sizes_its_body_once() {
+    fn describe_share_group_offsets_request_round_trips() {
         let groups = vec![
             DescribeShareGroupOffsetsGroup {
                 group_id: "orders".into(),
@@ -39172,14 +34794,6 @@ mod tests {
         ];
         let mut buf = BytesMut::new();
         encode_describe_share_group_offsets_request(&mut buf, &groups).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_share_group_offsets_request(&mut buf, &groups).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_share_group_offsets_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -39210,7 +34824,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_share_group_offsets_response_sizes_its_body_once() {
+    fn describe_share_group_offsets_response_round_trips() {
         let mut topic_id = [0u8; 16];
         topic_id[15] = 9;
         let groups = vec![DescribedShareGroupOffsets {
@@ -39240,14 +34854,6 @@ mod tests {
         }];
         let mut buf = BytesMut::new();
         encode_describe_share_group_offsets_response_with_throttle(&mut buf, &groups, 12).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_share_group_offsets_response_with_throttle(&mut buf, &groups, 12).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (decoded, throttle) = decode_describe_share_group_offsets_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -39256,7 +34862,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_share_group_offsets_response_with_lag_sizes_its_body_once() {
+    fn describe_share_group_offsets_response_with_lag_round_trips() {
         let groups = vec![DescribedShareGroupOffsetsWithLag {
             group_id: "orders".into(),
             topics: vec![DescribedShareGroupOffsetsTopicWithLag {
@@ -39280,15 +34886,6 @@ mod tests {
             let mut buf = BytesMut::new();
             encode_describe_share_group_offsets_response_versioned(&mut buf, version, &groups, 12)
                 .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_share_group_offsets_response_versioned(&mut buf, version, &groups, 12)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, throttle) =
                 decode_describe_share_group_offsets_response_versioned(&mut cur, version).unwrap();
@@ -39887,7 +35484,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_share_group_offsets_request_sizes_its_body_once() {
+    fn alter_share_group_offsets_request_round_trips() {
         let topics = vec![AlterShareGroupOffsetsTopic {
             topic_name: "orders".into(),
             partitions: vec![
@@ -39897,14 +35494,6 @@ mod tests {
         }];
         let mut buf = BytesMut::new();
         encode_alter_share_group_offsets_request(&mut buf, "orders", &topics).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_alter_share_group_offsets_request(&mut buf, "orders", &topics).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (group_id, decoded) = decode_alter_share_group_offsets_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -39913,7 +35502,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_share_group_offsets_response_sizes_its_body_once() {
+    fn alter_share_group_offsets_response_round_trips() {
         let response = AlteredShareGroupOffsets {
             throttle_time_ms: 12,
             error_code: 0,
@@ -39937,14 +35526,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_alter_share_group_offsets_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_alter_share_group_offsets_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_alter_share_group_offsets_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -40309,21 +35890,13 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_share_group_offsets_request_sizes_its_body_once() {
+    fn delete_share_group_offsets_request_round_trips() {
         let topics = vec![
             DeleteShareGroupOffsetsTopic::new("orders"),
             DeleteShareGroupOffsetsTopic::new("payments"),
         ];
         let mut buf = BytesMut::new();
         encode_delete_share_group_offsets_request(&mut buf, "orders", &topics).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_delete_share_group_offsets_request(&mut buf, "orders", &topics).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let (group_id, decoded) = decode_delete_share_group_offsets_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -40332,7 +35905,7 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_share_group_offsets_response_sizes_its_body_once() {
+    fn delete_share_group_offsets_response_round_trips() {
         let response = DeletedShareGroupOffsets {
             throttle_time_ms: 12,
             error_code: 0,
@@ -40354,14 +35927,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_delete_share_group_offsets_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_delete_share_group_offsets_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_delete_share_group_offsets_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -40713,20 +36278,12 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_topic_partitions_request_sizes_its_body_once() {
+    fn describe_topic_partitions_request_round_trips() {
         let topics = vec!["orders".to_string(), "payments".to_string()];
         let cursor = TopicPartitionCursor::new("orders", 1);
         for listed in [None, Some(&cursor)] {
             let mut buf = BytesMut::new();
             encode_describe_topic_partitions_request(&mut buf, &topics, 100, listed).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_topic_partitions_request(&mut buf, &topics, 100, listed).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (decoded, limit, got) = decode_describe_topic_partitions_request(&mut cur).unwrap();
             assert!(cur.is_empty());
@@ -40737,7 +36294,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_topic_partitions_response_sizes_its_body_once() {
+    fn describe_topic_partitions_response_round_trips() {
         let response = DescribeTopicPartitionsResponse {
             throttle_time_ms: 12,
             topics: vec![DescribedTopicPartitions {
@@ -40762,14 +36319,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_describe_topic_partitions_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_describe_topic_partitions_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_describe_topic_partitions_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -41297,19 +36846,11 @@ mod tests {
     }
 
     #[test]
-    fn a_list_config_resources_request_sizes_its_body_once() {
+    fn list_config_resources_request_round_trips() {
         let types = [RESOURCE_TOPIC, RESOURCE_BROKER];
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_list_config_resources_request(&mut buf, version, &types).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_config_resources_request(&mut buf, version, &types).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_list_config_resources_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -41322,7 +36863,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_config_resources_response_sizes_its_body_once() {
+    fn list_config_resources_response_round_trips() {
         let response = ListConfigResourcesResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -41334,14 +36875,6 @@ mod tests {
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
             encode_list_config_resources_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_list_config_resources_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_list_config_resources_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -41754,18 +37287,8 @@ mod tests {
     }
 
     #[test]
-    fn a_get_telemetry_subscriptions_sizes_its_body_once() {
+    fn get_telemetry_subscriptions_response_round_trips() {
         let id = [7u8; 16];
-        let mut request = BytesMut::new();
-        encode_get_telemetry_subscriptions_request(&mut request, &id).unwrap();
-        let request_len = request.len();
-        let request_capacity = request.capacity();
-        request.clear();
-        encode_get_telemetry_subscriptions_request(&mut request, &id).unwrap();
-        assert_eq!(request.len(), request_len);
-        assert_eq!(request.capacity(), request_capacity);
-        assert!(request_capacity < 64 * 1024);
-
         let response = GetTelemetrySubscriptionsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -41779,14 +37302,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_get_telemetry_subscriptions_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_get_telemetry_subscriptions_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_get_telemetry_subscriptions_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -42228,7 +37743,7 @@ mod tests {
     }
 
     #[test]
-    fn a_push_telemetry_sizes_its_body_once() {
+    fn push_telemetry_round_trips() {
         let request = PushTelemetryRequest {
             client_instance_id: [7; 16],
             subscription_id: 3,
@@ -42238,14 +37753,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_push_telemetry_request(&mut buf, &request).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_push_telemetry_request(&mut buf, &request).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_push_telemetry_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -42257,13 +37764,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_push_telemetry_response(&mut buf, &response).unwrap();
-        let response_len = buf.len();
-        let response_capacity = buf.capacity();
-        assert!(response_capacity >= response_len);
-        buf.clear();
-        encode_push_telemetry_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), response_len);
-        assert_eq!(buf.capacity(), response_capacity);
     }
 
     #[test]
@@ -42438,7 +37938,7 @@ mod tests {
     }
 
     #[test]
-    fn a_assign_replicas_to_dirs_request_sizes_its_body_once() {
+    fn assign_replicas_to_dirs_request_round_trips() {
         let request = AssignReplicasToDirsRequest {
             broker_id: 1,
             broker_epoch: 9,
@@ -42455,14 +37955,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_assign_replicas_to_dirs_request(&mut buf, &request).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_assign_replicas_to_dirs_request(&mut buf, &request).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_assign_replicas_to_dirs_request(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -42470,7 +37962,7 @@ mod tests {
     }
 
     #[test]
-    fn a_assign_replicas_to_dirs_response_sizes_its_body_once() {
+    fn assign_replicas_to_dirs_response_round_trips() {
         let response = AssignReplicasToDirsResponse {
             throttle_time_ms: 12,
             error_code: 0,
@@ -42493,14 +37985,6 @@ mod tests {
         };
         let mut buf = BytesMut::new();
         encode_assign_replicas_to_dirs_response(&mut buf, &response).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_assign_replicas_to_dirs_response(&mut buf, &response).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
         let mut cur = &buf[..];
         let decoded = decode_assign_replicas_to_dirs_response(&mut cur).unwrap();
         assert!(cur.is_empty());
@@ -42873,7 +38357,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_replica_log_dirs_request_sizes_its_body_once() {
+    fn alter_replica_log_dirs_request_round_trips() {
         let request = AlterReplicaLogDirsRequest {
             dirs: vec![AlterReplicaLogDirsDirectory {
                 path: "/data/kafka".into(),
@@ -42883,14 +38367,6 @@ mod tests {
         for version in [1_i16, 2] {
             let mut buf = BytesMut::new();
             encode_alter_replica_log_dirs_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_replica_log_dirs_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_alter_replica_log_dirs_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -42927,7 +38403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_alter_replica_log_dirs_response_sizes_its_body_once() {
+    fn alter_replica_log_dirs_response_round_trips() {
         let response = AlterReplicaLogDirsResponse {
             throttle_time_ms: 12,
             results: vec![AlterReplicaLogDirsResponseTopic {
@@ -42947,14 +38423,6 @@ mod tests {
         for version in [1_i16, 2] {
             let mut buf = BytesMut::new();
             encode_alter_replica_log_dirs_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_alter_replica_log_dirs_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_alter_replica_log_dirs_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -43588,7 +39056,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_log_dirs_request_sizes_its_body_once() {
+    fn describe_log_dirs_request_round_trips() {
         let listed = DescribeLogDirsRequest {
             topics: Some(vec![DescribableLogDirTopic::new("orders", vec![0, 1])]),
         };
@@ -43597,14 +39065,6 @@ mod tests {
             for request in [&listed, &all] {
                 let mut buf = BytesMut::new();
                 encode_describe_log_dirs_request(&mut buf, version, request).unwrap();
-                let len = buf.len();
-                let capacity = buf.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                buf.clear();
-                encode_describe_log_dirs_request(&mut buf, version, request).unwrap();
-                assert_eq!(buf.len(), len);
-                assert_eq!(buf.capacity(), capacity);
                 let mut cur = &buf[..];
                 let decoded = decode_describe_log_dirs_request(&mut cur, version).unwrap();
                 assert!(cur.is_empty());
@@ -43638,7 +39098,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_log_dirs_response_sizes_its_body_once() {
+    fn describe_log_dirs_response_round_trips() {
         let response = DescribeLogDirsResponse {
             throttle_time_ms: 12,
             error_code: 7,
@@ -43662,14 +39122,6 @@ mod tests {
         for version in [1_i16, 3, 5] {
             let mut buf = BytesMut::new();
             encode_describe_log_dirs_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_log_dirs_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_log_dirs_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -44335,7 +39787,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_delegation_token_request_sizes_its_body_once() {
+    fn create_delegation_token_request_round_trips() {
         let request = CreateDelegationTokenRequest {
             owner_principal_type: Some("User".into()),
             owner_principal_name: Some("bob".into()),
@@ -44348,14 +39800,6 @@ mod tests {
         for version in [1_i16, 2, 3] {
             let mut buf = BytesMut::new();
             encode_create_delegation_token_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_delegation_token_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_create_delegation_token_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -44368,7 +39812,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_delegation_token_response_sizes_its_body_once() {
+    fn create_delegation_token_response_round_trips() {
         let response = CreateDelegationTokenResponse {
             error_code: 0,
             principal_type: "User".into(),
@@ -44385,14 +39829,6 @@ mod tests {
         for version in [1_i16, 3] {
             let mut buf = BytesMut::new();
             encode_create_delegation_token_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_create_delegation_token_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_create_delegation_token_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -45303,7 +40739,7 @@ mod tests {
     }
 
     #[test]
-    fn a_renew_delegation_token_sizes_its_body_once() {
+    fn renew_delegation_token_round_trips() {
         let request = RenewDelegationTokenRequest {
             hmac: vec![1, 2, 3, 4, 5],
             renew_period_ms: 1_000,
@@ -45316,14 +40752,6 @@ mod tests {
         for version in [1_i16, 2] {
             let mut buf = BytesMut::new();
             encode_renew_delegation_token_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_renew_delegation_token_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_renew_delegation_token_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -45331,12 +40759,6 @@ mod tests {
 
             let mut out = BytesMut::new();
             encode_renew_delegation_token_response(&mut out, version, &response).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            out.clear();
-            encode_renew_delegation_token_response(&mut out, version, &response).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let decoded = decode_renew_delegation_token_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -45981,7 +41403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_expire_delegation_token_sizes_its_body_once() {
+    fn expire_delegation_token_round_trips() {
         let request = ExpireDelegationTokenRequest {
             hmac: vec![9, 8, 7, 6],
             expiry_time_period_ms: -1,
@@ -45994,14 +41416,6 @@ mod tests {
         for version in [1_i16, 2] {
             let mut buf = BytesMut::new();
             encode_expire_delegation_token_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_expire_delegation_token_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_expire_delegation_token_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -46009,12 +41423,6 @@ mod tests {
 
             let mut out = BytesMut::new();
             encode_expire_delegation_token_response(&mut out, version, &response).unwrap();
-            let out_len = out.len();
-            let out_capacity = out.capacity();
-            out.clear();
-            encode_expire_delegation_token_response(&mut out, version, &response).unwrap();
-            assert_eq!(out.len(), out_len);
-            assert_eq!(out.capacity(), out_capacity);
             let mut cur = &out[..];
             let decoded = decode_expire_delegation_token_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -46683,7 +42091,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_delegation_token_request_sizes_its_body_once() {
+    fn describe_delegation_token_request_round_trips() {
         let listed = DescribeDelegationTokenRequest {
             owners: Some(vec![DescribeDelegationTokenOwner {
                 principal_type: "User".into(),
@@ -46695,14 +42103,6 @@ mod tests {
             for request in [&listed, &all] {
                 let mut buf = BytesMut::new();
                 encode_describe_delegation_token_request(&mut buf, version, request).unwrap();
-                let len = buf.len();
-                let capacity = buf.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                buf.clear();
-                encode_describe_delegation_token_request(&mut buf, version, request).unwrap();
-                assert_eq!(buf.len(), len);
-                assert_eq!(buf.capacity(), capacity);
                 let mut cur = &buf[..];
                 let decoded = decode_describe_delegation_token_request(&mut cur, version).unwrap();
                 assert!(cur.is_empty());
@@ -46712,7 +42112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_delegation_token_response_sizes_its_body_once() {
+    fn describe_delegation_token_response_round_trips() {
         let response = DescribeDelegationTokenResponse {
             error_code: 0,
             tokens: vec![DescribedDelegationToken {
@@ -46735,14 +42135,6 @@ mod tests {
         for version in [1_i16, 3] {
             let mut buf = BytesMut::new();
             encode_describe_delegation_token_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_delegation_token_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_delegation_token_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -47376,7 +42768,7 @@ mod tests {
     }
 
     #[test]
-    fn a_elect_leaders_request_sizes_its_body_once() {
+    fn elect_leaders_request_round_trips() {
         let listed = ElectLeadersRequest {
             election_type: ELECTION_UNCLEAN,
             topics: Some(vec![ElectLeadersTopic {
@@ -47394,14 +42786,6 @@ mod tests {
             for request in [&listed, &all] {
                 let mut buf = BytesMut::new();
                 encode_elect_leaders_request(&mut buf, version, request).unwrap();
-                let len = buf.len();
-                let capacity = buf.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                buf.clear();
-                encode_elect_leaders_request(&mut buf, version, request).unwrap();
-                assert_eq!(buf.len(), len);
-                assert_eq!(buf.capacity(), capacity);
                 let mut cur = &buf[..];
                 let decoded = decode_elect_leaders_request(&mut cur, version).unwrap();
                 assert!(cur.is_empty());
@@ -47448,7 +42832,7 @@ mod tests {
     }
 
     #[test]
-    fn a_elect_leaders_response_sizes_its_body_once() {
+    fn elect_leaders_response_round_trips() {
         let response = ElectLeadersResponse {
             throttle_time_ms: 12,
             error_code: 7,
@@ -47471,14 +42855,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_elect_leaders_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_elect_leaders_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_elect_leaders_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -47725,22 +43101,6 @@ mod tests {
                         expected.as_ref(),
                         "version {version} throttle {throttle} message {message:?}"
                     );
-                    let len = got.len();
-                    let capacity = got.capacity();
-                    assert!(capacity >= len);
-                    assert!(capacity < 64 * 1024);
-                    got.clear();
-                    ElectLeadersRequest::error_response(
-                        &mut got,
-                        version,
-                        Some(&topics),
-                        crate::error::NOT_CONTROLLER,
-                        message,
-                        throttle,
-                    )
-                    .unwrap();
-                    assert_eq!(got.len(), len);
-                    assert_eq!(got.capacity(), capacity);
                 }
             }
         }
@@ -47973,7 +43333,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_quorum_request_sizes_its_body_once() {
+    fn describe_quorum_request_round_trips() {
         let request = DescribeQuorumRequest {
             topics: vec![DescribeQuorumTopic {
                 topic: "orders".into(),
@@ -47983,14 +43343,6 @@ mod tests {
         for version in [0_i16, 1, 2] {
             let mut buf = BytesMut::new();
             encode_describe_quorum_request(&mut buf, version, &request).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_quorum_request(&mut buf, version, &request).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_quorum_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -47999,7 +43351,7 @@ mod tests {
     }
 
     #[test]
-    fn a_describe_quorum_response_sizes_its_body_once() {
+    fn describe_quorum_response_round_trips() {
         for version in [0_i16, 1, 2] {
             let response = DescribeQuorumResponse {
                 error_code: 0,
@@ -48042,14 +43394,6 @@ mod tests {
             };
             let mut buf = BytesMut::new();
             encode_describe_quorum_response(&mut buf, version, &response).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_describe_quorum_response(&mut buf, version, &response).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let decoded = decode_describe_quorum_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -48493,21 +43837,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} message {message:?}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                DescribeQuorumRequest::partition_error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_CONTROLLER,
-                    message,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         let mut empty = BytesMut::new();
@@ -48613,20 +43942,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} message {message:?}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                DescribeQuorumRequest::error_response(
-                    &mut got,
-                    version,
-                    crate::error::NOT_CONTROLLER,
-                    message,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(DescribeQuorumRequest::error_response(&mut BytesMut::new(), 3, 41, None).is_err());

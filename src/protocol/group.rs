@@ -964,16 +964,12 @@ pub fn encode_find_coordinator_request_keys(
         ));
     }
     if find_coordinator_batched(version) {
-        let body_start = buf.len();
-        let planned = find_coordinator_batched_request_len(keys)?;
-        reserve_group_body(buf, planned);
         buf.put_i8(key_type);
         buf::put_array_len(buf, true, Some(keys.len()))?;
         for key in keys {
             buf::put_compact_string(buf, Some(key))?;
         }
         buf::put_empty_tagged_fields(buf);
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         return Ok(());
     }
     if keys.len() > 1 {
@@ -986,9 +982,6 @@ pub fn encode_find_coordinator_request_keys(
             "FindCoordinator version {version} does not support CoordinatorKeys"
         )));
     };
-    let body_start = buf.len();
-    let planned = find_coordinator_single_request_len(version, flexible, key)?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(key))?;
     if version >= 1 {
         buf.put_i8(key_type);
@@ -996,28 +989,7 @@ pub fn encode_find_coordinator_request_keys(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn find_coordinator_batched_request_len(keys: &[&str]) -> Result<usize> {
-    let mut total = 1usize;
-    total = add_group_len(total, group_array_len(true, keys.len())?)?;
-    for key in keys {
-        total = add_group_len(total, group_string_len(true, Some(key))?)?;
-    }
-    add_group_len(total, buf::unsigned_varint_size(0))
-}
-
-fn find_coordinator_single_request_len(version: i16, flexible: bool, key: &str) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(key))?;
-    if version >= 1 {
-        total = add_group_len(total, 1)?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode FindCoordinator: `(key, key_type)` (first CoordinatorKey).
@@ -1085,10 +1057,7 @@ pub fn encode_find_coordinator_response(
         ));
     }
     let flexible = find_coordinator_flexible(version)?;
-    let body_start = buf.len();
     if find_coordinator_batched(version) {
-        let planned = find_coordinator_batched_one_len(key, host)?;
-        reserve_group_body(buf, planned);
         if version >= 1 {
             buf.put_i32(0);
         }
@@ -1101,11 +1070,8 @@ pub fn encode_find_coordinator_response(
         buf::put_compact_string(buf, None)?;
         buf::put_empty_tagged_fields(buf);
         buf::put_empty_tagged_fields(buf);
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         return Ok(());
     }
-    let planned = find_coordinator_single_borrowed_len(version, flexible, host)?;
-    reserve_group_body(buf, planned);
     if version >= 1 {
         buf.put_i32(0);
     }
@@ -1119,35 +1085,7 @@ pub fn encode_find_coordinator_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn find_coordinator_batched_one_len(key: &str, host: &str) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_group_len(total, group_array_len(true, 1)?)?;
-    total = add_group_len(total, group_string_len(true, Some(key))?)?;
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(true, Some(host))?)?;
-    total = add_group_len(total, 6)?;
-    total = add_group_len(total, group_string_len(true, None)?)?;
-    total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    add_group_len(total, buf::unsigned_varint_size(0))
-}
-
-fn find_coordinator_single_borrowed_len(version: i16, flexible: bool, host: &str) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_group_len(total, 2)?;
-    if version >= 1 {
-        total = add_group_len(total, group_string_len(flexible, None)?)?;
-    }
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(flexible, Some(host))?)?;
-    total = add_group_len(total, 4)?;
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Encode FindCoordinator v4+ Coordinators of N (KIP-699).
@@ -1188,10 +1126,7 @@ pub fn encode_find_coordinator_response_coordinators_with_throttle(
         ));
     }
     let flexible = find_coordinator_flexible(version)?;
-    let body_start = buf.len();
     if find_coordinator_batched(version) {
-        let planned = find_coordinator_batched_response_len(coordinators)?;
-        reserve_group_body(buf, planned);
         if version >= 1 {
             buf.put_i32(throttle_time_ms);
         }
@@ -1206,7 +1141,6 @@ pub fn encode_find_coordinator_response_coordinators_with_throttle(
             buf::put_empty_tagged_fields(buf);
         }
         buf::put_empty_tagged_fields(buf);
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         return Ok(());
     }
     if coordinators.len() != 1 {
@@ -1220,8 +1154,6 @@ pub fn encode_find_coordinator_response_coordinators_with_throttle(
     let c = coordinators
         .first()
         .ok_or_else(|| Error::protocol("missing FindCoordinator Coordinators"))?;
-    let planned = find_coordinator_single_response_len(version, flexible, c)?;
-    reserve_group_body(buf, planned);
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -1235,47 +1167,7 @@ pub fn encode_find_coordinator_response_coordinators_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn find_coordinator_batched_response_len(coordinators: &[CoordinatorResult]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_group_len(total, group_array_len(true, coordinators.len())?)?;
-    for coordinator in coordinators {
-        total = add_group_len(total, group_string_len(true, Some(&coordinator.key))?)?;
-        total = add_group_len(total, 4)?;
-        total = add_group_len(total, group_string_len(true, Some(&coordinator.host))?)?;
-        total = add_group_len(total, 6)?;
-        total = add_group_len(
-            total,
-            group_string_len(true, coordinator.error_message.as_deref())?,
-        )?;
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_group_len(total, buf::unsigned_varint_size(0))
-}
-
-fn find_coordinator_single_response_len(
-    version: i16,
-    flexible: bool,
-    coordinator: &CoordinatorResult,
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_group_len(total, 2)?;
-    if version >= 1 {
-        total = add_group_len(
-            total,
-            group_string_len(flexible, coordinator.error_message.as_deref())?,
-        )?;
-    }
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(flexible, Some(&coordinator.host))?)?;
-    total = add_group_len(total, 4)?;
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode FindCoordinator: `(error_code, node_id, host, port)` (first
@@ -1750,122 +1642,6 @@ pub fn encode_join_group_request(
     )
 }
 
-fn add_group_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("group request size overflow"))
-}
-
-fn group_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn group_string_len(flexible: bool, value: Option<&str>) -> Result<usize> {
-    match value {
-        None => Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            2
-        }),
-        Some(value) => {
-            if flexible {
-                let encoded = buf::u32_from_usize(value.len())?
-                    .checked_add(1)
-                    .ok_or_else(|| Error::protocol("compact string overflow"))?;
-                Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-            } else {
-                let _len = buf::i16_from_usize(value.len())?;
-                Ok(2usize.saturating_add(value.len()))
-            }
-        }
-    }
-}
-
-fn group_bytes_len(flexible: bool, value: &[u8]) -> Result<usize> {
-    if flexible {
-        let encoded = buf::u32_from_usize(value.len())?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact bytes overflow"))?;
-        Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-    } else {
-        let _len = buf::i32_from_usize(value.len())?;
-        Ok(4usize.saturating_add(value.len()))
-    }
-}
-
-fn reserve_group_body(buf: &mut BytesMut, planned: usize) {
-    let needed = buf.len().saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-}
-
-fn join_group_request_len(
-    version: i16,
-    flexible: bool,
-    req: &JoinGroupProtocolsRequest<'_>,
-) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(req.group_id))?;
-    total = add_group_len(total, 8)?;
-    total = add_group_len(total, group_string_len(flexible, Some(req.member_id))?)?;
-    if version >= 5 {
-        total = add_group_len(total, group_string_len(flexible, req.group_instance_id)?)?;
-    }
-    total = add_group_len(total, group_string_len(flexible, Some(req.protocol_type))?)?;
-    total = add_group_len(total, group_array_len(flexible, req.protocols.len())?)?;
-    for protocol in req.protocols {
-        total = add_group_len(total, group_string_len(flexible, Some(protocol.name))?)?;
-        total = add_group_len(total, group_bytes_len(flexible, protocol.metadata)?)?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 8 {
-        total = add_group_len(total, group_string_len(true, req.reason)?)?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn sync_group_request_len(
-    version: i16,
-    flexible: bool,
-    req: &SyncGroupRequest<'_>,
-) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(req.group_id))?;
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(flexible, Some(req.member_id))?)?;
-    if version >= 3 {
-        total = add_group_len(total, group_string_len(flexible, req.group_instance_id)?)?;
-    }
-    if version >= 5 {
-        total = add_group_len(total, group_string_len(true, Some(req.protocol_type))?)?;
-        total = add_group_len(total, group_string_len(true, Some(req.protocol_name))?)?;
-    }
-    total = add_group_len(total, group_array_len(flexible, req.assignments.len())?)?;
-    for (id, bytes) in req.assignments {
-        total = add_group_len(total, group_string_len(flexible, Some(id))?)?;
-        total = add_group_len(total, group_bytes_len(flexible, bytes)?)?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
 /// Encode JoinGroup with Protocols of N (v2–v9).
 pub fn encode_join_group_protocols_request(
     buf: &mut BytesMut,
@@ -1873,9 +1649,6 @@ pub fn encode_join_group_protocols_request(
     req: &JoinGroupProtocolsRequest<'_>,
 ) -> crate::error::Result<()> {
     let flexible = join_group_flexible(version)?;
-    let body_start = buf.len();
-    let planned = join_group_request_len(version, flexible, req)?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(req.group_id))?;
     buf.put_i32(req.session_timeout_ms);
     buf.put_i32(req.rebalance_timeout_ms);
@@ -1898,7 +1671,6 @@ pub fn encode_join_group_protocols_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2170,17 +1942,6 @@ fn encode_join_group_response_fields(
     skip_assignment: bool,
 ) -> crate::error::Result<()> {
     let flexible = join_group_flexible(version)?;
-    let body_start = buf.len();
-    let planned = join_group_response_len(
-        version,
-        flexible,
-        protocol_name,
-        leader,
-        member_id,
-        members,
-        protocol_type,
-    )?;
-    reserve_group_body(buf, planned);
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error_code);
     buf.put_i32(generation_id);
@@ -2212,52 +1973,7 @@ fn encode_join_group_response_fields(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn join_group_response_len(
-    version: i16,
-    flexible: bool,
-    protocol_name: &str,
-    leader: &str,
-    member_id: &str,
-    members: &[JoinMember],
-    protocol_type: Option<&str>,
-) -> Result<usize> {
-    let mut total = 10usize;
-    if version >= 7 {
-        total = add_group_len(total, group_string_len(true, protocol_type)?)?;
-    }
-    let protocol_name = if version >= 7 && protocol_name.is_empty() {
-        None
-    } else {
-        Some(protocol_name)
-    };
-    total = add_group_len(total, group_string_len(flexible, protocol_name)?)?;
-    total = add_group_len(total, group_string_len(flexible, Some(leader))?)?;
-    if JoinGroupRequest::supports_skipping_assignment(version) {
-        total = add_group_len(total, 1)?;
-    }
-    total = add_group_len(total, group_string_len(flexible, Some(member_id))?)?;
-    total = add_group_len(total, group_array_len(flexible, members.len())?)?;
-    for member in members {
-        total = add_group_len(total, group_string_len(flexible, Some(&member.member_id))?)?;
-        if version >= 5 {
-            total = add_group_len(
-                total,
-                group_string_len(flexible, member.group_instance_id.as_deref())?,
-            )?;
-        }
-        total = add_group_len(total, group_bytes_len(flexible, &member.metadata)?)?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode JoinGroup: `(error, generation, protocol, leader, member_id, skip_assignment, members, protocol_type, throttle_time_ms)`.
@@ -2475,9 +2191,6 @@ pub fn encode_sync_group_request(
     req: &SyncGroupRequest<'_>,
 ) -> crate::error::Result<()> {
     let flexible = sync_group_flexible(version)?;
-    let body_start = buf.len();
-    let planned = sync_group_request_len(version, flexible, req)?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(req.group_id))?;
     buf.put_i32(req.generation_id);
     buf::put_string(buf, flexible, Some(req.member_id))?;
@@ -2499,7 +2212,6 @@ pub fn encode_sync_group_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2630,10 +2342,6 @@ fn write_sync_group_response(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = sync_group_flexible(version)?;
-    let body_start = buf.len();
-    let planned =
-        sync_group_response_len(version, flexible, assignment, protocol_type, protocol_name)?;
-    reserve_group_body(buf, planned);
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -2646,28 +2354,7 @@ fn write_sync_group_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn sync_group_response_len(
-    version: i16,
-    flexible: bool,
-    assignment: &[u8],
-    protocol_type: Option<&str>,
-    protocol_name: Option<&str>,
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_group_len(total, 2)?;
-    if version >= 5 {
-        total = add_group_len(total, group_string_len(true, protocol_type)?)?;
-        total = add_group_len(total, group_string_len(true, protocol_name)?)?;
-    }
-    total = add_group_len(total, group_bytes_len(flexible, assignment)?)?;
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode SyncGroup: `(error_code, assignment, protocol_type, protocol_name, throttle_time_ms)`.
@@ -2785,9 +2472,6 @@ pub fn encode_heartbeat_request(
     group_instance_id: Option<&str>,
 ) -> crate::error::Result<()> {
     let flexible = heartbeat_flexible(version)?;
-    let body_start = buf.len();
-    let planned = heartbeat_request_len(version, flexible, group_id, member_id, group_instance_id)?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     buf.put_i32(generation_id);
     buf::put_string(buf, flexible, Some(member_id))?;
@@ -2797,27 +2481,7 @@ pub fn encode_heartbeat_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn heartbeat_request_len(
-    version: i16,
-    flexible: bool,
-    group_id: &str,
-    member_id: &str,
-    group_instance_id: Option<&str>,
-) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(group_id))?;
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(flexible, Some(member_id))?)?;
-    if version >= 3 {
-        total = add_group_len(total, group_string_len(flexible, group_instance_id)?)?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode Heartbeat: `(group_id, generation_id, member_id, group_instance_id)`.
@@ -2862,12 +2526,6 @@ pub fn encode_heartbeat_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = heartbeat_flexible(version)?;
-    let body_start = buf.len();
-    let planned = heartbeat_response_len(version, flexible)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -2875,19 +2533,7 @@ pub fn encode_heartbeat_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn heartbeat_response_len(version: i16, flexible: bool) -> Result<usize> {
-    let mut total = 2usize;
-    if version >= 1 {
-        total = add_group_len(total, 4)?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode Heartbeat: `(error_code, throttle_time_ms)`.
@@ -2909,15 +2555,8 @@ pub fn encode_leave_group_request(
     group_id: &str,
     member_id: &str,
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = add_group_len(
-        group_string_len(false, Some(group_id))?,
-        group_string_len(false, Some(member_id))?,
-    )?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, false, Some(group_id))?;
     buf::put_string(buf, false, Some(member_id))?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2984,9 +2623,6 @@ pub fn encode_leave_group_request_members(
             members.len()
         )));
     }
-    let body_start = buf.len();
-    let planned = leave_group_request_len(version, flexible, group_id, members)?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     if version >= 3 {
         buf::put_array_len(buf, flexible, Some(members.len()))?;
@@ -3003,47 +2639,11 @@ pub fn encode_leave_group_request_members(
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         return Ok(());
     }
     let member_id = members.first().map(|m| m.member_id.as_str()).unwrap_or("");
     buf::put_string(buf, flexible, Some(member_id))?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn leave_group_request_len(
-    version: i16,
-    flexible: bool,
-    group_id: &str,
-    members: &[LeaveGroupMember],
-) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(group_id))?;
-    if version < 3 {
-        let member_id = members
-            .first()
-            .map(|member| member.member_id.as_str())
-            .unwrap_or("");
-        return add_group_len(total, group_string_len(flexible, Some(member_id))?);
-    }
-    total = add_group_len(total, group_array_len(flexible, members.len())?)?;
-    for member in members {
-        total = add_group_len(total, group_string_len(flexible, Some(&member.member_id))?)?;
-        total = add_group_len(
-            total,
-            group_string_len(flexible, member.group_instance_id.as_deref())?,
-        )?;
-        if version >= 5 {
-            total = add_group_len(total, group_string_len(flexible, member.reason.as_deref())?)?;
-        }
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode LeaveGroup: `(group_id, member_id)` (v0 body).
@@ -3135,9 +2735,6 @@ pub fn encode_leave_group_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = leave_group_flexible(version)?;
-    let body_start = buf.len();
-    let planned = leave_group_response_len(version, flexible, members)?;
-    reserve_group_body(buf, planned);
     if version >= 1 {
         buf.put_i32(throttle_time_ms);
     }
@@ -3156,35 +2753,7 @@ pub fn encode_leave_group_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn leave_group_response_len(
-    version: i16,
-    flexible: bool,
-    members: &[LeaveGroupMemberResult],
-) -> Result<usize> {
-    let mut total = if version >= 1 { 4usize } else { 0 };
-    total = add_group_len(total, 2)?;
-    if version >= 3 {
-        total = add_group_len(total, group_array_len(flexible, members.len())?)?;
-        for member in members {
-            total = add_group_len(total, group_string_len(flexible, Some(&member.member_id))?)?;
-            total = add_group_len(
-                total,
-                group_string_len(flexible, member.group_instance_id.as_deref())?,
-            )?;
-            total = add_group_len(total, 2)?;
-            if flexible {
-                total = add_group_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode LeaveGroup v0: error code.
@@ -4733,9 +4302,6 @@ impl OffsetCommitResponse {
             let _ = slots.insert(topic, slot);
             groups.push((topic, vec![(partition, error_code)]));
         }
-        let body_start = buf.len();
-        let planned = offset_commit_grouped_error_len(version, flexible, &groups)?;
-        reserve_group_body(buf, planned);
         if version >= 3 {
             buf.put_i32(throttle_time_ms);
         }
@@ -4757,7 +4323,6 @@ impl OffsetCommitResponse {
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         Ok(())
     }
 
@@ -5024,16 +4589,6 @@ fn encode_offset_commit_topic_views<T: OffsetCommitTopicView>(
     topics: &[T],
 ) -> crate::error::Result<()> {
     let flexible = offset_commit_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_commit_request_len(
-        version,
-        flexible,
-        group_id,
-        member_id,
-        group_instance_id,
-        topics,
-    )?;
-    reserve_group_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     buf.put_i32(generation_id);
     buf::put_string(buf, flexible, Some(member_id))?;
@@ -5072,60 +4627,7 @@ fn encode_offset_commit_topic_views<T: OffsetCommitTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_commit_request_len<T: OffsetCommitTopicView>(
-    version: i16,
-    flexible: bool,
-    group_id: &str,
-    member_id: &str,
-    group_instance_id: Option<&str>,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(group_id))?;
-    total = add_group_len(total, 4)?;
-    total = add_group_len(total, group_string_len(flexible, Some(member_id))?)?;
-    if version >= 7 {
-        total = add_group_len(total, group_string_len(flexible, group_instance_id)?)?;
-    }
-    if (2..=4).contains(&version) {
-        total = add_group_len(total, 8)?;
-    }
-    total = add_group_len(total, group_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_group_len(
-            total,
-            group_string_len(flexible, Some(topic.commit_topic()))?,
-        )?;
-        let partitions = topic.commit_parts();
-        total = add_group_len(total, group_array_len(flexible, partitions.len())?)?;
-        for partition in partitions {
-            let mut fixed = 12usize;
-            if version >= 6 {
-                fixed += 4;
-            }
-            total = add_group_len(total, fixed)?;
-            let metadata = partition.commit_metadata();
-            let metadata = if metadata.is_empty() {
-                None
-            } else {
-                Some(metadata)
-            };
-            total = add_group_len(total, group_string_len(flexible, metadata)?)?;
-            if flexible {
-                total = add_group_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode OffsetCommit: `(group_id, member_id, topics, retention_time_ms,
@@ -5239,9 +4741,6 @@ pub fn encode_offset_commit_topics_response_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = offset_commit_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_commit_response_len(version, flexible, topics)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -5263,7 +4762,6 @@ pub fn encode_offset_commit_topics_response_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -5279,9 +4777,6 @@ fn encode_offset_commit_error_response(
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = offset_commit_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_commit_error_len(version, flexible, topics)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -5292,7 +4787,6 @@ fn encode_offset_commit_error_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -5325,97 +4819,6 @@ fn write_offset_commit_error_partition(
         buf::put_empty_tagged_fields(buf);
     }
     Ok(())
-}
-
-fn offset_commit_error_len(version: i16, flexible: bool, topics: &[OffsetTopic]) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    total = add_group_len(total, group_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_group_len(total, offset_commit_error_topic_len(flexible, topic)?)?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn offset_commit_error_topic_len(flexible: bool, topic: &OffsetTopic) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(&topic.topic))?;
-    total = add_group_len(total, group_array_len(flexible, topic.partitions.len())?)?;
-    let mut partition = 6usize;
-    if flexible {
-        partition += buf::unsigned_varint_size(0);
-    }
-    total = add_group_len(
-        total,
-        partition
-            .checked_mul(topic.partitions.len())
-            .ok_or_else(|| Error::protocol("offset commit response size overflow"))?,
-    )?;
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn offset_commit_grouped_error_len(
-    version: i16,
-    flexible: bool,
-    groups: &[(&str, Vec<(i32, i16)>)],
-) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    total = add_group_len(total, group_array_len(flexible, groups.len())?)?;
-    for (topic, parts) in groups {
-        total = add_group_len(total, group_string_len(flexible, Some(topic))?)?;
-        total = add_group_len(total, group_array_len(flexible, parts.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_group_len(
-            total,
-            partition
-                .checked_mul(parts.len())
-                .ok_or_else(|| Error::protocol("offset commit response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn offset_commit_response_len(
-    version: i16,
-    flexible: bool,
-    topics: &[OffsetCommitResponseTopic],
-) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    total = add_group_len(total, group_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_group_len(total, group_string_len(flexible, Some(&topic.topic))?)?;
-        total = add_group_len(total, group_array_len(flexible, topic.partitions.len())?)?;
-        let mut partition = 6usize;
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_group_len(
-            total,
-            partition
-                .checked_mul(topic.partitions.len())
-                .ok_or_else(|| Error::protocol("offset commit response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode OffsetCommit: first non-zero partition error, or `0`.
@@ -5559,9 +4962,6 @@ fn encode_offset_fetch_unique_group_errors(
             ids.push(group.group_id.as_str());
         }
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_unique_group_errors_len(flexible, &ids)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -5575,24 +4975,7 @@ fn encode_offset_fetch_unique_group_errors(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_fetch_unique_group_errors_len(flexible: bool, ids: &[&str]) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_group_len(total, group_array_len(true, ids.len())?)?;
-    let empty_topics = fetched_offset_groups_len(8, true, &[])?;
-    for id in ids {
-        total = add_group_len(total, group_string_len(true, Some(id))?)?;
-        total = add_group_len(total, empty_topics)?;
-        total = add_group_len(total, 2)?;
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn encode_offset_fetch_borrowed_groups<'a, I, J>(
@@ -5638,9 +5021,6 @@ where
             "Version {version} of OffsetFetchResponse only supports one group."
         )));
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_borrowed_groups_len(version, flexible, &groups)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -5664,41 +5044,7 @@ where
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_fetch_borrowed_groups_len(
-    version: i16,
-    flexible: bool,
-    groups: &[BorrowedFetchedGroup<'_>],
-) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    if version <= 7 {
-        let topics = groups
-            .first()
-            .map(|group| group.topics.as_slice())
-            .unwrap_or(&[]);
-        total = add_group_len(total, fetched_offset_groups_len(version, flexible, topics)?)?;
-        if version >= 2 {
-            total = add_group_len(total, 2)?;
-        }
-    } else {
-        total = add_group_len(total, group_array_len(true, groups.len())?)?;
-        for group in groups {
-            total = add_group_len(total, group_string_len(true, Some(group.group_id))?)?;
-            total = add_group_len(
-                total,
-                fetched_offset_groups_len(version, true, &group.topics)?,
-            )?;
-            total = add_group_len(total, 2)?;
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn encode_offset_fetch_borrowed_partitions<'a, I>(
@@ -5725,9 +5071,6 @@ where
         let _ = slots.insert(topic, slot);
         groups.push((topic, vec![partition]));
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_borrowed_partitions_len(version, flexible, &groups)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -5746,7 +5089,6 @@ where
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -5782,62 +5124,6 @@ fn encode_fetched_offset_groups(
         }
     }
     Ok(())
-}
-
-fn offset_fetch_borrowed_partitions_len(
-    version: i16,
-    flexible: bool,
-    topics: &[(&str, Vec<FetchedOffset>)],
-) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    if version <= 7 {
-        total = add_group_len(total, fetched_offset_groups_len(version, flexible, topics)?)?;
-        if version >= 2 {
-            total = add_group_len(total, 2)?;
-        }
-    } else {
-        total = add_group_len(total, group_array_len(true, 1)?)?;
-        total = add_group_len(total, group_string_len(true, Some(""))?)?;
-        total = add_group_len(total, fetched_offset_groups_len(version, true, topics)?)?;
-        total = add_group_len(total, 2)?;
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn fetched_offset_groups_len(
-    version: i16,
-    flexible: bool,
-    topics: &[(&str, Vec<FetchedOffset>)],
-) -> Result<usize> {
-    let mut total = group_array_len(flexible, topics.len())?;
-    for (topic, parts) in topics {
-        total = add_group_len(total, group_string_len(flexible, Some(topic))?)?;
-        total = add_group_len(total, group_array_len(flexible, parts.len())?)?;
-        for partition in parts {
-            let mut fixed = 14usize;
-            if version >= 5 {
-                fixed += 4;
-            }
-            total = add_group_len(total, fixed)?;
-            let metadata = if partition.metadata.is_empty() {
-                None
-            } else {
-                Some(partition.metadata.as_str())
-            };
-            total = add_group_len(total, group_string_len(flexible, metadata)?)?;
-            if flexible {
-                total = add_group_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
 }
 
 fn encode_fetched_offset_topics(
@@ -6040,9 +5326,6 @@ fn encode_offset_fetch_topic_views<T: OffsetFetchTopicView>(
             "The broker only supports OffsetFetchRequest v{version}, but we need v2 or newer to request all topic partitions."
         )));
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_request_len(version, flexible, group_id, member_id, topics)?;
-    reserve_group_body(buf, planned);
     if version <= 7 {
         buf::put_string(buf, flexible, Some(group_id))?;
         encode_offset_fetch_topics(buf, flexible, topics)?;
@@ -6052,7 +5335,6 @@ fn encode_offset_fetch_topic_views<T: OffsetFetchTopicView>(
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
-        debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
         return Ok(());
     }
     encode_offset_fetch_group_item(
@@ -6066,7 +5348,6 @@ fn encode_offset_fetch_topic_views<T: OffsetFetchTopicView>(
     )?;
     buf.put_u8(u8::from(require_stable));
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -6195,9 +5476,6 @@ fn encode_offset_fetch_request_group_views<G: OffsetFetchRequestGroupView>(
             "OffsetFetch version {version} does not support Groups"
         )));
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_groups_request_len(version, groups)?;
-    reserve_group_body(buf, planned);
     buf::put_array_len(buf, true, Some(groups.len()))?;
     for group in groups {
         encode_offset_fetch_group_item(
@@ -6212,106 +5490,7 @@ fn encode_offset_fetch_request_group_views<G: OffsetFetchRequestGroupView>(
     }
     buf.put_u8(u8::from(require_stable));
     buf::put_empty_tagged_fields(buf);
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_fetch_topics_len<T: OffsetFetchTopicView>(
-    flexible: bool,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let Some(topics) = topics else {
-        return Ok(if flexible {
-            buf::unsigned_varint_size(0)
-        } else {
-            4
-        });
-    };
-    let mut total = group_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_group_len(
-            total,
-            group_string_len(flexible, Some(topic.offset_fetch_name()))?,
-        )?;
-        let partitions = topic.offset_fetch_partitions();
-        total = add_group_len(total, group_array_len(flexible, partitions.len())?)?;
-        total = add_group_len(
-            total,
-            partitions
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("offset fetch request size overflow"))?,
-        )?;
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
-}
-
-fn offset_fetch_group_item_len<T: OffsetFetchTopicView>(
-    version: i16,
-    write_array_len: bool,
-    group_id: &str,
-    member_id: Option<&str>,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    let mut total = if write_array_len {
-        group_array_len(true, 1)?
-    } else {
-        0
-    };
-    total = add_group_len(total, group_string_len(true, Some(group_id))?)?;
-    if version >= 9 {
-        total = add_group_len(total, group_string_len(true, member_id)?)?;
-        total = add_group_len(total, 4)?;
-    }
-    total = add_group_len(total, offset_fetch_topics_len(true, topics)?)?;
-    add_group_len(total, buf::unsigned_varint_size(0))
-}
-
-fn offset_fetch_request_len<T: OffsetFetchTopicView>(
-    version: i16,
-    flexible: bool,
-    group_id: &str,
-    member_id: Option<&str>,
-    topics: Option<&[T]>,
-) -> Result<usize> {
-    if version <= 7 {
-        let mut total = group_string_len(flexible, Some(group_id))?;
-        total = add_group_len(total, offset_fetch_topics_len(flexible, topics)?)?;
-        if version >= 7 {
-            total = add_group_len(total, 1)?;
-        }
-        if flexible {
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-        return Ok(total);
-    }
-    let mut total = offset_fetch_group_item_len(version, true, group_id, member_id, topics)?;
-    total = add_group_len(total, 1)?;
-    add_group_len(total, buf::unsigned_varint_size(0))
-}
-
-fn offset_fetch_groups_request_len<G: OffsetFetchRequestGroupView>(
-    version: i16,
-    groups: &[G],
-) -> Result<usize> {
-    let mut total = group_array_len(true, groups.len())?;
-    for group in groups {
-        total = add_group_len(
-            total,
-            offset_fetch_group_item_len(
-                version,
-                false,
-                group.offset_fetch_group_id(),
-                group.offset_fetch_member_id(),
-                group.offset_fetch_group_topics(),
-            )?,
-        )?;
-    }
-    total = add_group_len(total, 1)?;
-    add_group_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode OffsetFetch: `(group_id, topics, require_stable)`.
@@ -6482,9 +5661,6 @@ fn encode_offset_fetch_group_views<G: OffsetFetchGroupView>(
             "Version {version} of OffsetFetchResponse only supports one group."
         )));
     }
-    let body_start = buf.len();
-    let planned = offset_fetch_response_len(version, flexible, groups)?;
-    reserve_group_body(buf, planned);
     if version >= 3 {
         buf.put_i32(throttle_time_ms);
     }
@@ -6508,98 +5684,7 @@ fn encode_offset_fetch_group_views<G: OffsetFetchGroupView>(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn fetched_offset_topics_len(
-    version: i16,
-    flexible: bool,
-    topics: &[FetchedOffsetTopic],
-) -> Result<usize> {
-    let mut total = group_array_len(flexible, topics.len())?;
-    for topic in topics {
-        total = add_group_len(total, fetched_offset_topic_len(version, flexible, topic)?)?;
-    }
-    Ok(total)
-}
-
-fn fetched_offset_topic_header_len(flexible: bool, topic: &FetchedOffsetTopic) -> Result<usize> {
-    let mut total = group_string_len(flexible, Some(&topic.topic))?;
-    total = add_group_len(total, group_array_len(flexible, topic.partitions.len())?)?;
-    Ok(total)
-}
-
-fn fetched_offset_topic_len(
-    version: i16,
-    flexible: bool,
-    topic: &FetchedOffsetTopic,
-) -> Result<usize> {
-    let mut total = fetched_offset_topic_header_len(flexible, topic)?;
-    for partition in &topic.partitions {
-        total = add_group_len(
-            total,
-            fetched_offset_partition_len(version, flexible, partition)?,
-        )?;
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn fetched_offset_partition_len(
-    version: i16,
-    flexible: bool,
-    partition: &FetchedOffset,
-) -> Result<usize> {
-    let mut total = 14usize;
-    if version >= 5 {
-        total += 4;
-    }
-    let metadata = if partition.metadata.is_empty() {
-        None
-    } else {
-        Some(partition.metadata.as_str())
-    };
-    total = add_group_len(total, group_string_len(flexible, metadata)?)?;
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn offset_fetch_response_len<G: OffsetFetchGroupView>(
-    version: i16,
-    flexible: bool,
-    groups: &[G],
-) -> Result<usize> {
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    if version <= 7 {
-        let topics = groups
-            .first()
-            .map(OffsetFetchGroupView::topics)
-            .unwrap_or(&[]);
-        total = add_group_len(total, fetched_offset_topics_len(version, flexible, topics)?)?;
-        if version >= 2 {
-            total = add_group_len(total, 2)?;
-        }
-    } else {
-        total = add_group_len(total, group_array_len(true, groups.len())?)?;
-        for group in groups {
-            total = add_group_len(total, group_string_len(true, Some(group.group_id()))?)?;
-            total = add_group_len(
-                total,
-                fetched_offset_topics_len(version, true, group.topics())?,
-            )?;
-            total = add_group_len(total, 2)?;
-            total = add_group_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_group_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode OffsetFetch. Top-level / group error is [`crate::error::Error::Broker`].
@@ -6922,9 +6007,6 @@ fn encode_offset_delete_topic_views<T: OffsetDeleteTopicView>(
     group_id: &str,
     topics: &[T],
 ) -> crate::error::Result<()> {
-    let body_start = buf.len();
-    let planned = offset_delete_request_len(group_id, topics)?;
-    reserve_group_body(buf, planned);
     buf::put_classic_nullable_string(buf, Some(group_id))?;
     buf::put_array_len(buf, false, Some(topics.len()))?;
     for topic in topics {
@@ -6935,32 +6017,7 @@ fn encode_offset_delete_topic_views<T: OffsetDeleteTopicView>(
             buf.put_i32(*p);
         }
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_delete_request_len<T: OffsetDeleteTopicView>(
-    group_id: &str,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = group_string_len(false, Some(group_id))?;
-    total = add_group_len(total, group_array_len(false, topics.len())?)?;
-    for topic in topics {
-        total = add_group_len(
-            total,
-            group_string_len(false, Some(topic.offset_delete_name()))?,
-        )?;
-        let partitions = topic.offset_delete_partitions();
-        total = add_group_len(total, group_array_len(false, partitions.len())?)?;
-        total = add_group_len(
-            total,
-            partitions
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("offset delete request size overflow"))?,
-        )?;
-    }
-    Ok(total)
 }
 
 /// Decode OffsetDelete: `(group_id, topics)`.
@@ -7013,16 +6070,12 @@ pub fn encode_offset_delete_response_with_throttle(
     for result in results {
         remember_offset_delete_result(&mut groups, &mut slots, result);
     }
-    let body_start = buf.len();
-    let planned = offset_delete_response_len(&groups)?;
-    reserve_group_body(buf, planned);
     buf.put_i16(error_code);
     buf.put_i32(throttle_time_ms);
     buf::put_array_len(buf, false, Some(groups.len()))?;
     for (name, parts) in &groups {
         write_offset_delete_topic(buf, name, parts)?;
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -7055,28 +6108,6 @@ fn write_offset_delete_topic(buf: &mut BytesMut, name: &str, parts: &[(i32, i16)
 fn write_offset_delete_partition(buf: &mut BytesMut, partition: i32, error_code: i16) {
     buf.put_i32(partition);
     buf.put_i16(error_code);
-}
-
-fn offset_delete_response_len(groups: &[(&str, Vec<(i32, i16)>)]) -> Result<usize> {
-    let mut total = 6usize;
-    total = add_group_len(total, group_array_len(false, groups.len())?)?;
-    for (name, parts) in groups {
-        total = add_group_len(total, offset_delete_topic_len(name, parts)?)?;
-    }
-    Ok(total)
-}
-
-fn offset_delete_topic_len(name: &str, parts: &[(i32, i16)]) -> Result<usize> {
-    let mut total = group_string_len(false, Some(name))?;
-    total = add_group_len(total, group_array_len(false, parts.len())?)?;
-    total = add_group_len(
-        total,
-        parts
-            .len()
-            .checked_mul(6)
-            .ok_or_else(|| Error::protocol("offset delete response size overflow"))?,
-    )?;
-    Ok(total)
 }
 
 /// Decode OffsetDelete: `(error_code, results, throttle_time_ms)`.
@@ -7166,12 +6197,6 @@ fn write_subscription(
     } else {
         Vec::new()
     };
-    let body_start = buf.len();
-    let planned = subscription_len(version, topics, &topic_order, &by_topic, rack_id)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(version);
     buf::put_array_len(buf, false, Some(topic_order.len()))?;
     for index in topic_order {
@@ -7198,48 +6223,7 @@ fn write_subscription(
         let rack = rack_id.filter(|rack| !rack.is_empty());
         buf::put_classic_nullable_string(buf, rack)?;
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn subscription_len(
-    version: i16,
-    topics: &[String],
-    topic_order: &[usize],
-    owned: &[(&str, Vec<i32>)],
-    rack_id: Option<&str>,
-) -> Result<usize> {
-    let mut total = 2usize;
-    total = add_group_len(total, group_array_len(false, topic_order.len())?)?;
-    for index in topic_order {
-        let Some(topic) = topics.get(*index) else {
-            continue;
-        };
-        total = add_group_len(total, group_string_len(false, Some(topic))?)?;
-    }
-    total = add_group_len(total, 4)?;
-    if version >= 1 {
-        total = add_group_len(total, group_array_len(false, owned.len())?)?;
-        for (topic, parts) in owned {
-            total = add_group_len(total, group_string_len(false, Some(*topic))?)?;
-            total = add_group_len(total, group_array_len(false, parts.len())?)?;
-            total = add_group_len(total, partition_indexes_len(parts.len())?)?;
-        }
-    }
-    if version >= 2 {
-        total = add_group_len(total, 4)?;
-    }
-    if version >= 3 {
-        let rack = rack_id.filter(|rack| !rack.is_empty());
-        total = add_group_len(total, group_string_len(false, rack)?)?;
-    }
-    Ok(total)
-}
-
-fn partition_indexes_len(count: usize) -> Result<usize> {
-    count
-        .checked_mul(4)
-        .ok_or_else(|| Error::protocol("group request size overflow"))
 }
 
 /// Decode ConsumerProtocol subscription topics (v0–v3, owned partitions ignored).
@@ -7264,12 +6248,6 @@ pub fn decode_subscription_owned(bytes: &[u8]) -> Result<(Vec<String>, Vec<(Stri
 /// (Java `serializeAssignment`; same fields as v0).
 pub fn encode_assignment(topic: &str, partitions: &[i32]) -> Result<Vec<u8>> {
     let mut buf = BytesMut::new();
-    let body_start = buf.len();
-    let planned = assignment_one_len(topic, partitions)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(ConsumerProtocol::HIGHEST_SUPPORTED_VERSION);
     buf::put_array_len(&mut buf, false, Some(1))?;
     buf::put_classic_nullable_string(&mut buf, Some(topic))?;
@@ -7278,17 +6256,7 @@ pub fn encode_assignment(topic: &str, partitions: &[i32]) -> Result<Vec<u8>> {
         buf.put_i32(*partition);
     }
     buf::put_classic_bytes(&mut buf, None)?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(Vec::from(buf))
-}
-
-fn assignment_one_len(topic: &str, partitions: &[i32]) -> Result<usize> {
-    let mut total = 2usize;
-    total = add_group_len(total, group_array_len(false, 1)?)?;
-    total = add_group_len(total, group_string_len(false, Some(topic))?)?;
-    total = add_group_len(total, group_array_len(false, partitions.len())?)?;
-    total = add_group_len(total, partition_indexes_len(partitions.len())?)?;
-    add_group_len(total, 4)
 }
 
 /// ConsumerProtocol assignment for one member, several topics.
@@ -7307,12 +6275,6 @@ fn write_assignment_topics<T: AsRef<str>>(
     version: i16,
     by_topic: &[(T, Vec<i32>)],
 ) -> Result<()> {
-    let body_start = buf.len();
-    let planned = assignment_topics_len(by_topic)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i16(version);
     buf::put_array_len(buf, false, Some(by_topic.len()))?;
     for (topic, parts) in by_topic {
@@ -7323,19 +6285,7 @@ fn write_assignment_topics<T: AsRef<str>>(
         }
     }
     buf::put_classic_bytes(buf, None)?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn assignment_topics_len<T: AsRef<str>>(by_topic: &[(T, Vec<i32>)]) -> Result<usize> {
-    let mut total = 2usize;
-    total = add_group_len(total, group_array_len(false, by_topic.len())?)?;
-    for (topic, parts) in by_topic {
-        total = add_group_len(total, group_string_len(false, Some(topic.as_ref()))?)?;
-        total = add_group_len(total, group_array_len(false, parts.len())?)?;
-        total = add_group_len(total, partition_indexes_len(parts.len())?)?;
-    }
-    add_group_len(total, 4)
 }
 
 /// The last partition keeps `topic`. Earlier partitions copy it.
@@ -8326,15 +7276,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                OffsetCommitResponse::encode_from_errors(&mut got, version, rows, throttle)
-                    .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(
@@ -8784,54 +7725,6 @@ mod tests {
         );
         let top = OffsetDeleteResponse::error_counts(crate::error::NOT_COORDINATOR, &[]);
         assert_eq!(top, HashMap::from([(crate::error::NOT_COORDINATOR, 1)]));
-    }
-
-    #[test]
-    fn a_group_membership_request_sizes_its_body_once() {
-        let metadata = vec![7u8; 4096];
-        let protocols = [JoinGroupProtocol::new("range", &metadata)];
-        let join = JoinGroupProtocolsRequest {
-            group_id: "orders",
-            session_timeout_ms: 10_000,
-            rebalance_timeout_ms: 20_000,
-            member_id: "member-1",
-            group_instance_id: None,
-            protocol_type: "consumer",
-            protocols: &protocols,
-            reason: Some("rejoin"),
-        };
-        for version in [5_i16, 9] {
-            let mut buf = BytesMut::new();
-            encode_join_group_protocols_request(&mut buf, version, &join).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            buf.clear();
-            encode_join_group_protocols_request(&mut buf, version, &join).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let assignments = vec![("member-1".to_string(), metadata)];
-        let sync = SyncGroupRequest {
-            group_id: "orders",
-            generation_id: 3,
-            member_id: "member-1",
-            group_instance_id: None,
-            protocol_type: "consumer",
-            protocol_name: "range",
-            assignments: &assignments,
-        };
-        for version in [3_i16, 5] {
-            let mut buf = BytesMut::new();
-            encode_sync_group_request(&mut buf, version, &sync).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            buf.clear();
-            encode_sync_group_request(&mut buf, version, &sync).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -9777,21 +8670,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                OffsetFetchResponse::encode_from_partition_data(
-                    &mut got,
-                    version,
-                    16,
-                    rows.iter().cloned(),
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(OffsetFetchResponse::encode_from_partition_data(
@@ -10193,22 +9071,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                OffsetFetchResponse::encode_from_groups_partition_data(
-                    &mut got,
-                    version,
-                    &errors,
-                    rows.iter()
-                        .map(|(group, parts)| (*group, parts.iter().cloned())),
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(OffsetFetchResponse::encode_from_groups_partition_data(
@@ -10841,80 +9703,6 @@ mod tests {
     }
 
     #[test]
-    fn a_find_coordinator_response_sizes_its_body_once() {
-        let one = [CoordinatorResult {
-            key: "orders".into(),
-            node_id: 2,
-            host: "broker-2".into(),
-            port: 9092,
-            error_code: 0,
-            error_message: None,
-        }];
-        for version in [0_i16, 1, 3] {
-            let mut buf = BytesMut::new();
-            encode_find_coordinator_response_coordinators(&mut buf, version, &one).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_find_coordinator_response_coordinators(&mut buf, version, &one).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let many = [
-            one[0].clone(),
-            CoordinatorResult {
-                key: "payments".into(),
-                node_id: 3,
-                host: "broker-3".into(),
-                port: 9092,
-                error_code: 15,
-                error_message: Some("missing".into()),
-            },
-        ];
-        let mut buf = BytesMut::new();
-        encode_find_coordinator_response_coordinators(&mut buf, 4, &many).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_find_coordinator_response_coordinators(&mut buf, 4, &many).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-    }
-
-    #[test]
-    fn a_find_coordinator_request_sizes_its_body_once() {
-        let keys = ["orders", "payments", "shipments"];
-        for version in [0_i16, 1, 3] {
-            let mut buf = BytesMut::new();
-            encode_find_coordinator_request_typed(&mut buf, version, "orders", COORDINATOR_GROUP)
-                .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_find_coordinator_request_typed(&mut buf, version, "orders", COORDINATOR_GROUP)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let mut buf = BytesMut::new();
-        encode_find_coordinator_request_keys(&mut buf, 4, &keys, COORDINATOR_GROUP).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_find_coordinator_request_keys(&mut buf, 4, &keys, COORDINATOR_GROUP).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-    }
-
-    #[test]
     fn find_coordinator_v4_request_matches_compact_layout() {
         // KeyType 0, compact CoordinatorKeys of 1 ("g"), tagged.
         const REQ: &[u8] = &[0x00, 0x02, 0x02, 0x67, 0x00];
@@ -11326,7 +10114,7 @@ mod tests {
     }
 
     #[test]
-    fn a_consumer_protocol_body_sizes_its_buffer_once() {
+    fn consumer_protocol_bodies_round_trip() {
         let topics = vec!["orders".into(), "payments".into()];
         let owned = vec![
             ("payments".into(), 1),
@@ -11334,8 +10122,6 @@ mod tests {
             ("orders".into(), 2),
         ];
         let sub = encode_subscription_owned(&topics, &owned).unwrap();
-        assert!(sub.capacity() >= sub.len());
-        assert!(sub.capacity() < 64 * 1024);
         let (names, parts) = decode_subscription_owned(&sub).unwrap();
         assert_eq!(names, vec!["orders".to_string(), "payments".to_string()]);
         assert_eq!(
@@ -11349,10 +10135,6 @@ mod tests {
         let direct = encode_assignment("orders", &[2, 0]).unwrap();
         let owned_asg = encode_owned_assignment(&[("orders".into(), vec![2, 0])]).unwrap();
         assert_eq!(direct, owned_asg);
-        assert!(direct.capacity() >= direct.len());
-        assert!(direct.capacity() < 64 * 1024);
-        assert!(owned_asg.capacity() >= owned_asg.len());
-        assert!(owned_asg.capacity() < 64 * 1024);
         let flat = [
             ("orders".into(), 2),
             ("payments".into(), 1),
@@ -11363,8 +10145,6 @@ mod tests {
             ConsumerProtocol::serialize_assignment(&ConsumerProtocolAssignment::new(flat.to_vec()))
                 .unwrap();
         assert_eq!(grouped, via);
-        assert!(grouped.capacity() >= grouped.len());
-        assert!(grouped.capacity() < 64 * 1024);
     }
 
     #[test]
@@ -12443,40 +11223,6 @@ mod tests {
         let mut buf = BytesMut::new();
         encode_join_group_response(&mut buf, 6, 0, 7, "range", "l", "m1", &[]).unwrap();
         assert_eq!(&buf[..], RESP);
-    }
-
-    #[test]
-    fn a_join_group_response_sizes_its_body_once() {
-        let members = vec![
-            JoinMember {
-                member_id: "member-1".into(),
-                group_instance_id: Some("instance".into()),
-                metadata: vec![1, 2, 3, 4],
-            },
-            JoinMember {
-                member_id: "member-2".into(),
-                group_instance_id: None,
-                metadata: Vec::new(),
-            },
-        ];
-        for version in [2_i16, 5, 7, 9] {
-            let mut buf = BytesMut::new();
-            encode_join_group_response_with_throttle(
-                &mut buf, version, 0, 4, "range", "member-1", "member-1", &members, 0,
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_join_group_response_with_throttle(
-                &mut buf, version, 0, 4, "range", "member-1", "member-1", &members, 0,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -13983,57 +12729,6 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_commit_request_sizes_its_body_once() {
-        let topics = vec![OffsetTopic {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| OffsetPartition {
-                    partition,
-                    offset: 10,
-                    leader_epoch: 3,
-                    metadata: if partition == 0 {
-                        String::new()
-                    } else {
-                        "meta".into()
-                    },
-                })
-                .collect(),
-        }];
-        for version in [2_i16, 6, 7, 8] {
-            let mut buf = BytesMut::new();
-            encode_offset_commit_request(
-                &mut buf,
-                version,
-                "group",
-                4,
-                "member-1",
-                Some("instance"),
-                -1,
-                &topics,
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_commit_request(
-                &mut buf,
-                version,
-                "group",
-                4,
-                "member-1",
-                Some("instance"),
-                -1,
-                &topics,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn offset_commit_named_topics_match_owned_topics() {
         let owned = [OffsetTopic {
             topic: "orders-topic-name-is-long".into(),
@@ -14095,31 +12790,6 @@ mod tests {
             )
             .unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
-    fn an_offset_commit_response_sizes_its_body_once() {
-        let topics = vec![OffsetCommitResponseTopic {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| OffsetCommitResponsePartition {
-                    partition,
-                    error_code: 0,
-                })
-                .collect(),
-        }];
-        for version in [2_i16, 3, 8] {
-            let mut buf = BytesMut::new();
-            encode_offset_commit_topics_response(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_commit_topics_response(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
         }
     }
 
@@ -14281,21 +12951,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                OffsetCommitRequest::error_response(
-                    &mut got,
-                    version,
-                    &topics,
-                    crate::error::NOT_COORDINATOR,
-                    throttle,
-                )
-                .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
             let mut convenience = BytesMut::new();
             encode_offset_commit_response(
@@ -14745,70 +13400,6 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_fetch_request_sizes_its_body_once() {
-        let topics = vec![OffsetFetchTopic {
-            topic: "orders".into(),
-            partitions: (0..8).collect(),
-        }];
-        for version in [2_i16, 6, 7, 8, 9] {
-            let mut buf = BytesMut::new();
-            encode_offset_fetch_request(
-                &mut buf,
-                version,
-                "group",
-                Some("member"),
-                4,
-                true,
-                Some(&topics),
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_fetch_request(
-                &mut buf,
-                version,
-                "group",
-                Some("member"),
-                4,
-                true,
-                Some(&topics),
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let groups = [
-            OffsetFetchGroup {
-                group_id: "group".into(),
-                member_id: Some("member".into()),
-                member_epoch: 4,
-                topics: Some(topics),
-            },
-            OffsetFetchGroup {
-                group_id: "other".into(),
-                member_id: None,
-                member_epoch: -1,
-                topics: None,
-            },
-        ];
-        for version in [8_i16, 9] {
-            let mut buf = BytesMut::new();
-            encode_offset_fetch_groups_request(&mut buf, version, &groups, true).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_fetch_groups_request(&mut buf, version, &groups, true).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn offset_fetch_named_topics_match_owned_topics() {
         let owned = [OffsetFetchTopic {
             topic: "orders-topic-name-is-long".into(),
@@ -14883,61 +13474,6 @@ mod tests {
             encode_offset_fetch_groups_named(&mut got, version, &named, true).unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
-    }
-
-    #[test]
-    fn an_offset_fetch_response_sizes_its_body_once() {
-        let topics = vec![FetchedOffsetTopic {
-            topic: "orders".into(),
-            partitions: (0..8)
-                .map(|partition| FetchedOffset {
-                    partition,
-                    offset: 10,
-                    leader_epoch: 3,
-                    metadata: if partition == 0 {
-                        String::new()
-                    } else {
-                        "meta".into()
-                    },
-                    error_code: 0,
-                })
-                .collect(),
-        }];
-        let one = [OffsetFetchGroupResult {
-            group_id: "group".into(),
-            topics: topics.clone(),
-            error_code: 0,
-        }];
-        for version in [1_i16, 5, 6] {
-            let mut buf = BytesMut::new();
-            encode_offset_fetch_groups_response(&mut buf, version, &one).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_fetch_groups_response(&mut buf, version, &one).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let groups = [
-            one[0].clone(),
-            OffsetFetchGroupResult {
-                group_id: "other".into(),
-                topics,
-                error_code: 0,
-            },
-        ];
-        let mut buf = BytesMut::new();
-        encode_offset_fetch_groups_response(&mut buf, 8, &groups).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_offset_fetch_groups_response(&mut buf, 8, &groups).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
     }
 
     #[test]
@@ -16376,15 +14912,6 @@ mod tests {
                     expected.as_ref(),
                     "version {version} throttle {throttle}"
                 );
-                let len = got.len();
-                let capacity = got.capacity();
-                assert!(capacity >= len);
-                assert!(capacity < 64 * 1024);
-                got.clear();
-                OffsetFetchRequest::encode_error_response(&mut got, version, &groups, 16, throttle)
-                    .unwrap();
-                assert_eq!(got.len(), len);
-                assert_eq!(got.capacity(), capacity);
             }
         }
         assert!(OffsetFetchRequest::encode_error_response(
@@ -16534,18 +15061,10 @@ mod tests {
     }
 
     #[test]
-    fn a_heartbeat_response_sizes_its_body_once() {
+    fn heartbeat_response_round_trips() {
         for version in [0_i16, 1, 3, 4] {
             let mut buf = BytesMut::new();
             encode_heartbeat_response_with_throttle(&mut buf, version, 0, 5).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_heartbeat_response_with_throttle(&mut buf, version, 0, 5).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
             let mut cur = &buf[..];
             let (error, throttle) = decode_heartbeat_response(&mut cur, version).unwrap();
             assert!(cur.is_empty());
@@ -16653,23 +15172,6 @@ mod tests {
             "v4 response must consume tagged fields; leftover {} bytes",
             cur.len()
         );
-    }
-
-    #[test]
-    fn a_heartbeat_request_sizes_its_body_once() {
-        for version in [0_i16, 3, 4] {
-            let instance = (version >= 3).then_some("instance");
-            let mut buf = BytesMut::new();
-            encode_heartbeat_request(&mut buf, version, "group", 7, "member-1", instance).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_heartbeat_request(&mut buf, version, "group", 7, "member-1", instance).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -17571,49 +16073,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sync_group_response_sizes_its_body_once() {
-        let assignment = vec![1u8, 2, 3, 4, 5, 6, 7, 8];
-        for version in [0_i16, 1, 4] {
-            let mut buf = BytesMut::new();
-            encode_sync_group_response(&mut buf, version, 0, &assignment).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_sync_group_response(&mut buf, version, 0, &assignment).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-        let mut buf = BytesMut::new();
-        encode_sync_group_response_with_protocol(
-            &mut buf,
-            5,
-            0,
-            &assignment,
-            Some("consumer"),
-            Some("range"),
-        )
-        .unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_sync_group_response_with_protocol(
-            &mut buf,
-            5,
-            0,
-            &assignment,
-            Some("consumer"),
-            Some("range"),
-        )
-        .unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-    }
-
-    #[test]
     fn sync_group_v4_response_matches_compact_layout() {
         // Throttle 0, error 0, compact empty assignment, tagged.
         const RESP: &[u8] = &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00];
@@ -17836,14 +16295,6 @@ mod tests {
                 OffsetDeleteResult::new("payments", 1, 16),
             ]
         );
-        let len = got.len();
-        let capacity = got.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        got.clear();
-        encode_offset_delete_response_with_throttle(&mut got, 7, &results, 12).unwrap();
-        assert_eq!(got.len(), len);
-        assert_eq!(got.capacity(), capacity);
     }
 
     #[test]
@@ -17896,40 +16347,6 @@ mod tests {
             &3_600_000_i32.to_be_bytes(),
             "v0 ThrottleTimeMs occupies bytes 2-5"
         );
-    }
-
-    #[test]
-    fn an_offset_delete_response_sizes_its_body_once() {
-        let results = vec![
-            OffsetDeleteResult::new("orders", 0, 0),
-            OffsetDeleteResult::new("payments", 1, 0),
-            OffsetDeleteResult::new("orders", 2, 0),
-        ];
-        let mut buf = BytesMut::new();
-        encode_offset_delete_response(&mut buf, 0, &results).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_offset_delete_response(&mut buf, 0, &results).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-    }
-
-    #[test]
-    fn an_offset_delete_request_sizes_its_body_once() {
-        let topics = vec![OffsetDeleteTopic::new("orders", (0..8).collect())];
-        let mut buf = BytesMut::new();
-        encode_offset_delete_request(&mut buf, "group", &topics).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_offset_delete_request(&mut buf, "group", &topics).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
     }
 
     #[test]
@@ -18358,72 +16775,6 @@ mod tests {
             "LeaveGroup v3 response leftover {} bytes",
             cur.len()
         );
-    }
-
-    #[test]
-    fn a_leave_group_response_sizes_its_body_once() {
-        let members = vec![
-            LeaveGroupMemberResult {
-                member_id: "member-1".into(),
-                group_instance_id: Some("instance".into()),
-                error_code: 0,
-            },
-            LeaveGroupMemberResult {
-                member_id: "member-2".into(),
-                group_instance_id: None,
-                error_code: 0,
-            },
-        ];
-        for version in [0_i16, 1, 3, 4, 5] {
-            let mut buf = BytesMut::new();
-            encode_leave_group_response_version(&mut buf, version, 0, &members).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_leave_group_response_version(&mut buf, version, 0, &members).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn a_leave_group_request_sizes_its_body_once() {
-        let members = vec![
-            LeaveGroupMember {
-                member_id: "member-1".into(),
-                group_instance_id: Some("instance".into()),
-                reason: Some("rebalance".into()),
-            },
-            LeaveGroupMember {
-                member_id: "member-2".into(),
-                group_instance_id: None,
-                reason: None,
-            },
-        ];
-        let mut buf = BytesMut::new();
-        encode_leave_group_request_members(&mut buf, 0, "group", &members[..1]).unwrap();
-        let len = buf.len();
-        let capacity = buf.capacity();
-        assert!(capacity >= len);
-        assert!(capacity < 64 * 1024);
-        buf.clear();
-        encode_leave_group_request_members(&mut buf, 0, "group", &members[..1]).unwrap();
-        assert_eq!(buf.len(), len);
-        assert_eq!(buf.capacity(), capacity);
-        for version in [3_i16, 4, 5] {
-            let mut buf = BytesMut::new();
-            encode_leave_group_request_members(&mut buf, version, "group", &members).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_leave_group_request_members(&mut buf, version, "group", &members).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]

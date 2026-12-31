@@ -915,12 +915,6 @@ pub fn encode_share_group_heartbeat_request(
     req: &ShareGroupHeartbeatRequest,
 ) -> crate::error::Result<()> {
     let flexible = share_group_heartbeat_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_group_heartbeat_request_len(req)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, flexible, Some(&req.group_id))?;
     buf::put_string(buf, flexible, Some(&req.member_id))?;
     buf.put_i32(req.member_epoch);
@@ -937,25 +931,7 @@ pub fn encode_share_group_heartbeat_request(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_group_heartbeat_request_len(req: &ShareGroupHeartbeatRequest) -> Result<usize> {
-    let mut total = share_string_len(&req.group_id)?;
-    total = add_share_len(total, share_string_len(&req.member_id)?)?;
-    total = add_share_len(total, 4)?;
-    total = add_share_len(total, share_nullable_string_len(req.rack_id.as_deref())?)?;
-    match &req.subscribed_topic_names {
-        None => total = add_share_len(total, buf::unsigned_varint_size(0))?,
-        Some(names) => {
-            total = add_share_len(total, share_array_len(names.len())?)?;
-            for name in names {
-                total = add_share_len(total, share_string_len(name)?)?;
-            }
-        }
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a flexible ShareGroupHeartbeat request (v0–v1).
@@ -1003,12 +979,6 @@ pub fn encode_share_group_heartbeat_response(
     resp: &ShareGroupHeartbeatResponse,
 ) -> crate::error::Result<()> {
     let flexible = share_group_heartbeat_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_group_heartbeat_response_len(flexible, resp)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(resp.throttle_time_ms);
     buf.put_i16(resp.error_code);
     buf::put_string(buf, flexible, resp.error_message.as_deref())?;
@@ -1040,48 +1010,7 @@ pub fn encode_share_group_heartbeat_response(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_group_heartbeat_response_len(
-    flexible: bool,
-    resp: &ShareGroupHeartbeatResponse,
-) -> Result<usize> {
-    let mut total = 4usize;
-    total = add_share_len(total, 2)?;
-    total = add_share_len(
-        total,
-        share_nullable_string_len(resp.error_message.as_deref())?,
-    )?;
-    total = add_share_len(total, share_nullable_string_len(resp.member_id.as_deref())?)?;
-    total = add_share_len(total, 8)?;
-    total = add_share_len(total, 1)?;
-    if let Some(parts) = &resp.assignment {
-        total = add_share_len(total, share_array_len(parts.len())?)?;
-        for topic in parts {
-            total = add_share_len(total, 16)?;
-            total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-            total = add_share_len(
-                total,
-                topic
-                    .partitions
-                    .len()
-                    .checked_mul(4)
-                    .ok_or_else(|| Error::protocol("share fetch request size overflow"))?,
-            )?;
-            if flexible {
-                total = add_share_len(total, buf::unsigned_varint_size(0))?;
-            }
-        }
-        if flexible {
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a flexible ShareGroupHeartbeat response (v0–v1).
@@ -1390,65 +1319,6 @@ fn share_nullable_string_len(value: Option<&str>) -> Result<usize> {
     Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
 }
 
-fn one_ack_batch_len(batch: &AcknowledgementBatch) -> Result<usize> {
-    let mut total = 16usize;
-    total = add_share_len(total, share_array_len(batch.types.len())?)?;
-    total = add_share_len(total, batch.types.len())?;
-    add_share_len(total, buf::unsigned_varint_size(0))
-}
-
-fn ack_batches_len(batches: &[AcknowledgementBatch]) -> Result<usize> {
-    let mut total = share_array_len(batches.len())?;
-    for batch in batches {
-        total = add_share_len(total, one_ack_batch_len(batch)?)?;
-    }
-    Ok(total)
-}
-
-fn share_fetch_request_len(
-    version: i16,
-    group_id: &str,
-    member_id: &str,
-    topics: &[ShareFetchTopic],
-    forgotten: &[ShareForgottenTopic],
-) -> Result<usize> {
-    let mut total = share_string_len(group_id)?;
-    total = add_share_len(total, share_string_len(member_id)?)?;
-    total = add_share_len(total, 16)?;
-    if version >= 1 {
-        total = add_share_len(total, 8)?;
-    }
-    if version >= 2 {
-        total = add_share_len(total, 2)?;
-    }
-    total = add_share_len(total, share_array_len(topics.len())?)?;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_share_len(total, if version == 0 { 8 } else { 4 })?;
-            total = add_share_len(total, ack_batches_len(&partition.acknowledgements)?)?;
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_share_len(total, share_array_len(forgotten.len())?)?;
-    for topic in forgotten {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        total = add_share_len(
-            total,
-            topic
-                .partitions
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("share fetch request size overflow"))?,
-        )?;
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "ShareFetch request body fields are a single wire encode"
@@ -1478,12 +1348,6 @@ fn encode_share_fetch_request_fields(
             })
         });
     check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let planned = share_fetch_request_len(version, group_id, member_id, topics, forgotten)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf::put_string(buf, flexible, Some(group_id))?;
     buf::put_string(buf, flexible, Some(member_id))?;
     buf.put_i32(share_session_epoch);
@@ -1530,7 +1394,6 @@ fn encode_share_fetch_request_fields(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2498,12 +2361,6 @@ pub fn encode_share_acknowledge_request(
         .iter()
         .any(|(_, batches)| batches.iter().any(|batch| batch.types.contains(&ACK_RENEW)));
     check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let planned = add_share_len(
-        share_acknowledge_header_len(version, group_id, member_id)?,
-        one_share_acknowledge_topic_len(partitions)?,
-    )?;
-    reserve_share_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     buf::put_string(buf, flexible, Some(member_id))?;
     buf.put_i32(share_session_epoch);
@@ -2524,23 +2381,7 @@ pub fn encode_share_acknowledge_request(
         buf::put_empty_tagged_fields(buf);
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn one_share_acknowledge_topic_len(
-    partitions: &[(i32, Vec<AcknowledgementBatch>)],
-) -> Result<usize> {
-    let mut total = share_array_len(1)?;
-    total = add_share_len(total, 16)?;
-    total = add_share_len(total, share_array_len(partitions.len())?)?;
-    for (_, batches) in partitions {
-        total = add_share_len(total, 4)?;
-        total = add_share_len(total, ack_batches_len(batches)?)?;
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    add_share_len(total, buf::unsigned_varint_size(0))
 }
 
 /// One topic in a multi-topic ShareAcknowledge request.
@@ -2656,31 +2497,6 @@ pub fn encode_share_acknowledge_topics(
     )
 }
 
-fn share_acknowledge_header_len(version: i16, group_id: &str, member_id: &str) -> Result<usize> {
-    let mut total = share_string_len(group_id)?;
-    total = add_share_len(total, share_string_len(member_id)?)?;
-    total = add_share_len(total, 4)?;
-    if version >= 2 {
-        total = add_share_len(total, 1)?;
-    }
-    Ok(total)
-}
-
-fn share_acknowledge_topics_len(topics: &[ShareAckTopic]) -> Result<usize> {
-    let mut total = share_array_len(topics.len())?;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for (_, batches) in &topic.partitions {
-            total = add_share_len(total, 4)?;
-            total = add_share_len(total, ack_batches_len(batches)?)?;
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
-}
-
 fn reserve_share_body(buf: &mut BytesMut, planned: usize) {
     let needed = buf.len().saturating_add(planned);
     if buf.capacity() < needed {
@@ -2707,12 +2523,6 @@ pub fn encode_share_acknowledge_topics_with_renew(
                 .any(|(_, batches)| batches.iter().any(|b| b.types.contains(&ACK_RENEW)))
         });
     check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let planned = add_share_len(
-        share_acknowledge_header_len(version, group_id, member_id)?,
-        share_acknowledge_topics_len(topics)?,
-    )?;
-    reserve_share_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     buf::put_string(buf, flexible, Some(member_id))?;
     buf.put_i32(share_session_epoch);
@@ -2737,7 +2547,6 @@ pub fn encode_share_acknowledge_topics_with_renew(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2762,17 +2571,6 @@ pub(crate) fn encode_one_share_acknowledge(
     let flexible = share_acknowledge_flexible(version)?;
     let is_renew_ack = batches.iter().any(|batch| batch.types.contains(&ACK_RENEW));
     check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let mut planned = share_acknowledge_header_len(version, group_id, member_id)?;
-    planned = add_share_len(planned, share_array_len(1)?)?;
-    planned = add_share_len(planned, 16)?;
-    planned = add_share_len(planned, share_array_len(1)?)?;
-    planned = add_share_len(planned, 4)?;
-    planned = add_share_len(planned, ack_batches_len(batches)?)?;
-    if flexible {
-        planned = add_share_len(planned, buf::unsigned_varint_size(0).saturating_mul(3))?;
-    }
-    reserve_share_body(buf, planned);
     buf::put_string(buf, flexible, Some(group_id))?;
     buf::put_string(buf, flexible, Some(member_id))?;
     buf.put_i32(share_session_epoch);
@@ -2789,7 +2587,6 @@ pub(crate) fn encode_one_share_acknowledge(
         buf::put_empty_tagged_fields(buf);
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -2825,12 +2622,6 @@ pub fn encode_share_fetch_error_with_throttle(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = share_fetch_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_fetch_error_len(version)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error_code);
     buf::put_string(buf, flexible, None)?;
@@ -2842,19 +2633,7 @@ pub fn encode_share_fetch_error_with_throttle(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_fetch_error_len(version: i16) -> Result<usize> {
-    let mut total = 6usize;
-    total = add_share_len(total, share_nullable_string_len(None)?)?;
-    if version >= 1 {
-        total = add_share_len(total, 4)?;
-    }
-    total = add_share_len(total, share_array_len(0)?)?;
-    total = add_share_len(total, share_array_len(0)?)?;
-    add_share_len(total, buf::unsigned_varint_size(0))
 }
 
 #[expect(
@@ -3086,10 +2865,6 @@ pub fn encode_share_acknowledge_topics_response_with_lock_timeout(
     acquisition_lock_timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = share_acknowledge_flexible(version)?;
-    let body_start = buf.len();
-    let planned =
-        share_acknowledge_response_len(version, flexible, topics, endpoints, error_message)?;
-    reserve_share_body(buf, planned);
     buf.put_i32(throttle_time_ms);
     buf.put_i16(error_code);
     buf::put_string(buf, flexible, error_message)?;
@@ -3111,54 +2886,7 @@ pub fn encode_share_acknowledge_topics_response_with_lock_timeout(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn share_acknowledge_response_len(
-    version: i16,
-    flexible: bool,
-    topics: &[ShareAcknowledgeResponseTopic],
-    endpoints: &[NodeEndpoint],
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = 6usize;
-    total = add_share_len(total, share_nullable_string_len(error_message)?)?;
-    if version >= 2 {
-        total = add_share_len(total, 4)?;
-    }
-    total = add_share_len(total, share_array_len(topics.len())?)?;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for part in &topic.partitions {
-            total = add_share_len(total, share_ack_partition_len(flexible, part)?)?;
-        }
-        if flexible {
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_share_len(total, share_endpoints_len(endpoints)?)?;
-    if flexible {
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-fn share_ack_partition_len(
-    flexible: bool,
-    part: &ShareAcknowledgeResponsePartition,
-) -> Result<usize> {
-    let mut total = add_share_len(0, 6)?;
-    total = add_share_len(
-        total,
-        share_nullable_string_len(part.error_message.as_deref())?,
-    )?;
-    total = add_share_len(total, 9)?;
-    if flexible {
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 fn write_share_ack_partition(
@@ -3286,62 +3014,6 @@ mod tests {
     use crate::protocol::records::Record;
     use bytes::{Buf, Bytes};
     use std::collections::HashMap;
-
-    #[test]
-    fn a_share_group_heartbeat_response_sizes_its_body_once() {
-        let resp = ShareGroupHeartbeatResponse {
-            throttle_time_ms: 0,
-            error_code: 0,
-            error_message: None,
-            member_id: Some("member-1".into()),
-            member_epoch: 4,
-            heartbeat_interval_ms: 5_000,
-            assignment: Some(
-                (0..4)
-                    .map(|topic| ShareTopicPartitions {
-                        topic_id: [topic; 16],
-                        partitions: (0..8).collect(),
-                    })
-                    .collect(),
-            ),
-        };
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_share_group_heartbeat_response(&mut buf, version, &resp).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_group_heartbeat_response(&mut buf, version, &resp).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn a_share_group_heartbeat_request_sizes_its_body_once() {
-        let topics: Vec<String> = (0..8).map(|index| format!("orders-{index}")).collect();
-        let req = ShareGroupHeartbeatRequest {
-            group_id: "share-group".into(),
-            member_id: "member-1".into(),
-            member_epoch: 4,
-            rack_id: Some("rack-a".into()),
-            subscribed_topic_names: Some(topics),
-        };
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_share_group_heartbeat_request(&mut buf, version, &req).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_group_heartbeat_request(&mut buf, version, &req).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
 
     #[test]
     fn share_group_heartbeat_join_leave_roundtrip() {
@@ -4055,22 +3727,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_share_fetch_error_sizes_its_body_once() {
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_share_fetch_error_with_throttle(&mut buf, version, 0, 5).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_fetch_error_with_throttle(&mut buf, version, 0, 5).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
     fn leftover_share_fetch_error_response(version: i16, error_code: i16, throttle_time_ms: i32) {
         let mut buf = BytesMut::new();
         ShareFetchRequest::error_response(&mut buf, version, error_code, throttle_time_ms).unwrap();
@@ -4692,50 +4348,6 @@ mod tests {
             &v1_with[..],
             "v0 and v1 AcknowledgeErrorMessage share compact layout; v1 still adds AcquisitionLockTimeoutMs"
         );
-    }
-
-    #[test]
-    fn a_share_fetch_response_sizes_its_body_once() {
-        let batch = RecordBatch::from_records(vec![Record {
-            offset: 0,
-            timestamp: 1,
-            key: Some(Bytes::from_static(b"k")),
-            value: Some(Bytes::from_static(b"value")),
-            headers: vec![],
-        }]);
-        let topics = [ShareFetchedTopic {
-            topic_id: [7u8; 16],
-            partitions: vec![ShareFetchedPartition {
-                partition: 0,
-                error_code: 0,
-                error_message: None,
-                acknowledge_error_code: 0,
-                acknowledge_error_message: Some("held".into()),
-                current_leader_id: 2,
-                current_leader_epoch: 3,
-                records: vec![batch],
-                acquired: vec![AcquiredRange {
-                    first_offset: 0,
-                    last_offset: 0,
-                    delivery_count: 1,
-                }],
-            }],
-        }];
-        let endpoints = [NodeEndpoint::new(2, "broker-2", 9092, None)];
-        for version in [0_i16, 1] {
-            let mut buf = BytesMut::new();
-            encode_share_fetch_response_with_endpoints(&mut buf, version, &topics, &endpoints)
-                .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_fetch_response_with_endpoints(&mut buf, version, &topics, &endpoints)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
     }
 
     #[test]
@@ -5990,45 +5602,6 @@ mod tests {
     }
 
     #[test]
-    fn a_share_acknowledge_response_sizes_its_body_once() {
-        let topics = [ShareAcknowledgeResponseTopic {
-            topic_id: [4u8; 16],
-            partitions: (0..8)
-                .map(|partition| ShareAcknowledgeResponsePartition {
-                    partition,
-                    error_code: 0,
-                    error_message: if partition == 0 {
-                        None
-                    } else {
-                        Some("held".into())
-                    },
-                    current_leader_id: 2,
-                    current_leader_epoch: 3,
-                })
-                .collect(),
-        }];
-        let endpoints = [NodeEndpoint::new(2, "broker-2", 9092, None)];
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_share_acknowledge_topics_response_with_lock_timeout(
-                &mut buf, version, 0, &topics, &endpoints, 0, None, 15_000,
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_acknowledge_topics_response_with_lock_timeout(
-                &mut buf, version, 0, &topics, &endpoints, 0, None, 15_000,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn share_acknowledge_response_throttle_time_ms_matches_java() {
         // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json ThrottleTimeMs is
         // versions 0+ (INT32 on every spoken version; ignorable). Official
@@ -6527,50 +6100,6 @@ mod tests {
             );
             assert_eq!(sync_renew.is_ok(), coop_renew.is_ok());
             assert_eq!(sync_buf, coop_buf);
-        }
-    }
-
-    #[test]
-    fn a_share_acknowledge_request_sizes_its_body_once() {
-        let batches = vec![AcknowledgementBatch {
-            first_offset: 4,
-            last_offset: 6,
-            types: vec![ACK_ACCEPT, ACK_RELEASE],
-        }];
-        let topics = vec![ShareAckTopic {
-            topic_id: [4; 16],
-            partitions: (0..5)
-                .map(|partition| (partition, batches.clone()))
-                .collect(),
-        }];
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_share_acknowledge_topics(&mut buf, version, "group", "member", 3, &topics)
-                .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_acknowledge_topics(&mut buf, version, "group", "member", 3, &topics)
-                .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-            buf.clear();
-            encode_one_share_acknowledge(
-                &mut buf, version, "group", "member", 3, &[4; 16], 1, &batches,
-            )
-            .unwrap();
-            let one_len = buf.len();
-            let one_capacity = buf.capacity();
-            assert!(one_capacity >= one_len);
-            buf.clear();
-            encode_one_share_acknowledge(
-                &mut buf, version, "group", "member", 3, &[4; 16], 1, &batches,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), one_len);
-            assert_eq!(buf.capacity(), one_capacity);
         }
     }
 
@@ -7451,46 +6980,6 @@ mod tests {
                 "ShareFetch v{version} updateForgottenData empty leftover-empty; leftover {} bytes",
                 cur.remaining()
             );
-        }
-    }
-
-    #[test]
-    fn a_share_fetch_request_sizes_its_body_once() {
-        let topics = vec![ShareFetchTopic {
-            topic_id: [9; 16],
-            partitions: (0..6)
-                .map(|partition| ShareFetchPartition {
-                    partition,
-                    partition_max_bytes: 1024,
-                    acknowledgements: vec![AcknowledgementBatch {
-                        first_offset: 1,
-                        last_offset: 3,
-                        types: vec![ACK_ACCEPT, ACK_RELEASE, ACK_GAP],
-                    }],
-                })
-                .collect(),
-        }];
-        let forgotten = vec![ShareForgottenTopic {
-            topic_id: [8; 16],
-            partitions: vec![1, 2],
-        }];
-        for version in [0_i16, 1, 2] {
-            let mut buf = BytesMut::new();
-            encode_share_fetch_request_with_forgotten(
-                &mut buf, version, "group", "member", 1, 100, 1, 1024, 8, &topics, &forgotten,
-            )
-            .unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_share_fetch_request_with_forgotten(
-                &mut buf, version, "group", "member", 1, 100, 1, 1024, 8, &topics, &forgotten,
-            )
-            .unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
         }
     }
 

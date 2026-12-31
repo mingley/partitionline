@@ -309,73 +309,6 @@ pub(crate) fn encode_borrowed_offset_for_leader_epoch_topics(
     )
 }
 
-fn add_epoch_len(total: usize, next: usize) -> Result<usize> {
-    total
-        .checked_add(next)
-        .ok_or_else(|| Error::protocol("offset for leader epoch request size overflow"))
-}
-
-fn epoch_array_len(flexible: bool, len: usize) -> Result<usize> {
-    if flexible {
-        let value = buf::u32_from_usize(len)?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact array overflow"))?;
-        Ok(buf::unsigned_varint_size(value))
-    } else {
-        let _len = buf::i32_from_usize(len)?;
-        Ok(4)
-    }
-}
-
-fn epoch_string_len(flexible: bool, value: &str) -> Result<usize> {
-    if flexible {
-        let encoded = buf::u32_from_usize(value.len())?
-            .checked_add(1)
-            .ok_or_else(|| Error::protocol("compact string overflow"))?;
-        Ok(buf::unsigned_varint_size(encoded).saturating_add(value.len()))
-    } else {
-        let _len = buf::i16_from_usize(value.len())?;
-        Ok(2usize.saturating_add(value.len()))
-    }
-}
-
-fn offset_for_leader_request_len<'a, I>(
-    version: i16,
-    flexible: bool,
-    topic_count: usize,
-    topics: I,
-) -> Result<usize>
-where
-    I: Iterator<Item = (&'a str, &'a [OffsetForLeaderPartition])>,
-{
-    let mut total = if version >= 3 { 4usize } else { 0 };
-    total = add_epoch_len(total, epoch_array_len(flexible, topic_count)?)?;
-    for (topic, partitions) in topics {
-        total = add_epoch_len(total, epoch_string_len(flexible, topic)?)?;
-        total = add_epoch_len(total, epoch_array_len(flexible, partitions.len())?)?;
-        let mut partition = 8usize;
-        if version >= 2 {
-            partition += 4;
-        }
-        total = add_epoch_len(
-            total,
-            partition
-                .checked_mul(partitions.len())
-                .ok_or_else(|| Error::protocol("offset for leader epoch request size overflow"))?,
-        )?;
-        if flexible {
-            let tags = buf::unsigned_varint_size(0)
-                .checked_mul(partitions.len().saturating_add(1))
-                .ok_or_else(|| Error::protocol("offset for leader epoch request size overflow"))?;
-            total = add_epoch_len(total, tags)?;
-        }
-    }
-    if flexible {
-        total = add_epoch_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
 fn write_offset_for_leader_topics<'a, I>(
     buf: &mut BytesMut,
     version: i16,
@@ -387,12 +320,6 @@ where
     I: Iterator<Item = (&'a str, &'a [OffsetForLeaderPartition])> + Clone,
 {
     let flexible = offset_for_leader_epoch_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_for_leader_request_len(version, flexible, topic_count, topics.clone())?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 3 {
         buf.put_i32(replica_id);
     }
@@ -417,7 +344,6 @@ where
     if flexible {
         buf::put_empty_tagged_fields(buf); // top-level
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -580,12 +506,6 @@ fn encode_offset_for_leader_epoch_response_views<T: EpochResponseTopicView>(
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = offset_for_leader_epoch_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_for_leader_response_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
     if version >= 2 {
         buf.put_i32(throttle_time_ms);
     }
@@ -612,42 +532,7 @@ fn encode_offset_for_leader_epoch_response_views<T: EpochResponseTopicView>(
     if flexible {
         buf::put_empty_tagged_fields(buf); // top-level
     }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-fn offset_for_leader_response_len<T: EpochResponseTopicView>(
-    version: i16,
-    flexible: bool,
-    topics: &[T],
-) -> Result<usize> {
-    let mut total = if version >= 2 { 4usize } else { 0 };
-    total = add_epoch_len(total, epoch_array_len(flexible, topics.len())?)?;
-    for topic in topics {
-        total = add_epoch_len(
-            total,
-            epoch_string_len(flexible, topic.epoch_response_name())?,
-        )?;
-        let partitions = topic.epoch_response_partitions();
-        total = add_epoch_len(total, epoch_array_len(flexible, partitions.len())?)?;
-        let mut partition = if version >= 1 { 18usize } else { 14 };
-        if flexible {
-            partition += buf::unsigned_varint_size(0);
-        }
-        total = add_epoch_len(
-            total,
-            partition
-                .checked_mul(partitions.len())
-                .ok_or_else(|| Error::protocol("offset for leader epoch response size overflow"))?,
-        )?;
-        if flexible {
-            total = add_epoch_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_epoch_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
 }
 
 /// Decode a single-topic, single-partition OffsetForLeaderEpoch response.
@@ -1035,28 +920,6 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_for_leader_epoch_response_sizes_its_body_once() {
-        let topics = vec![OffsetForLeaderTopicResult::new(
-            "orders",
-            (0..8)
-                .map(|partition| EpochEndOffset::new(0, partition, 3, 40))
-                .collect(),
-        )];
-        for version in [0_i16, 1, 2, 4] {
-            let mut buf = BytesMut::new();
-            encode_offset_for_leader_epoch_topics_response(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_for_leader_epoch_topics_response(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
-        }
-    }
-
-    #[test]
     fn offset_for_leader_epoch_one_partition_response_matches_the_owned_topic_encoder() {
         let topic = "orders-topic-name-is-long";
         let owned = [OffsetForLeaderTopicResult::new(
@@ -1085,36 +948,6 @@ mod tests {
             let mut got = BytesMut::new();
             encode_offset_for_leader_epoch_request(&mut got, version, topic, 1, 7, 4).unwrap();
             assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            let len = got.len();
-            let capacity = got.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            got.clear();
-            encode_offset_for_leader_epoch_request(&mut got, version, topic, 1, 7, 4).unwrap();
-            assert_eq!(got.len(), len);
-            assert_eq!(got.capacity(), capacity);
-        }
-    }
-
-    #[test]
-    fn an_offset_for_leader_epoch_request_sizes_its_body_once() {
-        let topics = vec![OffsetForLeaderTopic::new(
-            "orders",
-            (0..8)
-                .map(|partition| OffsetForLeaderPartition::new(partition, 3, 3))
-                .collect(),
-        )];
-        for version in [2_i16, 4] {
-            let mut buf = BytesMut::new();
-            encode_offset_for_leader_epoch_topics_request(&mut buf, version, &topics).unwrap();
-            let len = buf.len();
-            let capacity = buf.capacity();
-            assert!(capacity >= len);
-            assert!(capacity < 64 * 1024);
-            buf.clear();
-            encode_offset_for_leader_epoch_topics_request(&mut buf, version, &topics).unwrap();
-            assert_eq!(buf.len(), len);
-            assert_eq!(buf.capacity(), capacity);
         }
     }
 
