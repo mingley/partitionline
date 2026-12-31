@@ -1,3 +1,7 @@
+mod grouping;
+mod payload;
+mod queue;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -9,6 +13,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bytes::{BufMut, Bytes, BytesMut};
 use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 
+use self::grouping::Grouper;
+use self::payload::PayloadArena;
+use self::queue::{Demand, Queued};
 use crate::cluster::Cluster;
 use crate::error::{self, Error, Result};
 use crate::net::{BrokerConn, TlsConfig};
@@ -33,7 +40,7 @@ use crate::protocol::idem::{decode_init_producer_id_response, encode_init_produc
 use crate::protocol::records::{
     record_size_upper_bound, write_java_optional, write_java_optional_bytes,
     write_java_record_headers, BatchHeader, CompressScratch, Compression, EncodeRecord,
-    Header as RecordHeader, RecordBatch, Records,
+    Header as RecordHeader, RecordBatch,
 };
 use crate::protocol::txn::{
     can_handle_abortable_error, classify_add_offsets_error, classify_add_partitions_error,
@@ -856,9 +863,10 @@ impl Drop for StickyRecordPermit {
 }
 
 struct Pending {
-    sticky_record: Option<StickyRecordPermit>,
-    sticky: Option<StickyTag>,
+    /// Present only with a batching partitioner.
+    sticky: Option<Box<StickyMember>>,
     rec: ProduceRecord,
+    size: RecordSize,
     tx: Option<oneshot::Sender<Result<RecordMetadata>>>,
     seq: Option<i32>,
     batch_base_seq: Option<i32>,
@@ -878,6 +886,72 @@ struct Pending {
     retry_after: Instant,
 }
 
+/// A record's place in a sticky batch, and the slot it holds until it settles.
+#[derive(Default)]
+struct StickyMember {
+    _record: Option<StickyRecordPermit>,
+    tag: Option<StickyTag>,
+}
+
+/// Sizes of a record, measured once when it is accepted.
+#[derive(Clone, Copy, Default)]
+struct RecordSize {
+    /// Key, value and header bytes, as counted against `buffer_memory`.
+    payload: u64,
+    /// Upper bound of the encoded record, as counted against `batch_bytes`.
+    wire: usize,
+}
+
+impl Pending {
+    fn new(
+        rec: ProduceRecord,
+        size: RecordSize,
+        tx: Option<oneshot::Sender<Result<RecordMetadata>>>,
+        epoch_gen: u64,
+        now: Instant,
+        delivery_timeout: Duration,
+    ) -> Self {
+        Self {
+            sticky: None,
+            rec,
+            size,
+            tx,
+            seq: None,
+            batch_base_seq: None,
+            batch_len: 1,
+            epoch_gen,
+            deadline: now + delivery_timeout,
+            queued_at: now,
+            retry: 0,
+            skip_meta_refresh: false,
+            retry_after: now,
+        }
+    }
+
+    fn tag(&self) -> Option<StickyTag> {
+        self.sticky.as_ref().and_then(|member| member.tag)
+    }
+
+    fn set_tag(&mut self, tag: Option<StickyTag>) {
+        self.sticky.get_or_insert_default().tag = tag;
+    }
+
+    fn wire_size(&self) -> usize {
+        self.size.wire
+    }
+}
+
+impl Queued for Pending {
+    fn weight(&self) -> usize {
+        self.size.wire
+    }
+
+    /// A retried record may complete a batch or be due before the ones ahead.
+    fn urgent(&self) -> bool {
+        self.retry > 0 || self.batch_base_seq.is_some()
+    }
+}
+
 enum Ctrl {
     Flush(oneshot::Sender<Result<()>>),
     Close(oneshot::Sender<Result<()>>),
@@ -889,7 +963,7 @@ enum Ctrl {
 struct WorkerHandle {
     id: Arc<()>,
     admission: Arc<WorkerAdmission>,
-    data: mpsc::Sender<Pending>,
+    data: queue::Sender<Pending>,
     ctrl: mpsc::Sender<Ctrl>,
     task: Arc<WorkerTask>,
 }
@@ -922,7 +996,8 @@ impl Drop for WorkerTask {
 /// cannot reject a permit that a sender acquired before the close.
 struct WorkerAdmission {
     accepting: AtomicBool,
-    commit: parking_lot::Mutex<()>,
+    /// Held while a send commits. Small payloads are copied in here then.
+    commit: parking_lot::Mutex<PayloadArena>,
     producer_closed: Option<Arc<AtomicBool>>,
     closed: Notify,
 }
@@ -931,7 +1006,7 @@ impl WorkerAdmission {
     fn new() -> Self {
         Self {
             accepting: AtomicBool::new(true),
-            commit: parking_lot::Mutex::new(()),
+            commit: parking_lot::Mutex::default(),
             producer_closed: None,
             closed: Notify::new(),
         }
@@ -964,7 +1039,7 @@ impl WorkerAdmission {
 
 struct WorkerPermit<'a> {
     admission: &'a WorkerAdmission,
-    permit: mpsc::Permit<'a, Pending>,
+    permit: queue::Permit<'a, Pending>,
 }
 
 impl WorkerPermit<'_> {
@@ -972,11 +1047,12 @@ impl WorkerPermit<'_> {
         clippy::result_large_err,
         reason = "Rejected sends return the owned record without allocating."
     )]
-    fn send(self, pending: Pending) -> std::result::Result<(), Pending> {
-        let _commit = self.admission.commit.lock();
+    fn send(self, mut pending: Pending) -> std::result::Result<(), Pending> {
+        let mut arena = self.admission.commit.lock();
         if !self.admission.is_accepting() {
             return Err(pending);
         }
+        arena.adopt(&mut pending.rec);
         self.permit.send(pending);
         Ok(())
     }
@@ -986,7 +1062,7 @@ impl WorkerHandle {
     fn new(
         id: Arc<()>,
         admission: Arc<WorkerAdmission>,
-        data: mpsc::Sender<Pending>,
+        data: queue::Sender<Pending>,
         ctrl: mpsc::Sender<Ctrl>,
         task: Arc<tokio::task::JoinHandle<()>>,
     ) -> Self {
@@ -1060,11 +1136,19 @@ impl WorkerHandle {
         &self,
         pending: Pending,
     ) -> std::result::Result<(), mpsc::error::TrySendError<Pending>> {
-        let _commit = self.admission.commit.lock();
-        if !self.admission.is_accepting() {
-            return Err(mpsc::error::TrySendError::Closed(pending));
+        let permit = match self.data.try_reserve() {
+            Ok(permit) => permit,
+            Err(mpsc::error::TrySendError::Full(())) if self.admission.is_accepting() => {
+                return Err(mpsc::error::TrySendError::Full(pending));
+            }
+            Err(_) => return Err(mpsc::error::TrySendError::Closed(pending)),
+        };
+        WorkerPermit {
+            admission: &self.admission,
+            permit,
         }
-        self.data.try_send(pending)
+        .send(pending)
+        .map_err(mpsc::error::TrySendError::Closed)
     }
 }
 
@@ -1079,16 +1163,36 @@ struct FastRoute {
     fetched_at: Option<Instant>,
 }
 
+/// The most recently added topics, oldest first.
 #[derive(Default)]
-struct FastRoutes {
-    order: VecDeque<Arc<str>>,
-    routes: HashMap<Arc<str>, FastRoute>,
-}
+struct FastRoutes(VecDeque<(Arc<str>, FastRoute)>);
 
 impl FastRoutes {
+    fn get(&self, topic: &Arc<str>) -> Option<&FastRoute> {
+        // Callers usually reuse one topic handle, which needs no comparison.
+        let same_handle = self.0.iter().find(|(name, _)| Arc::ptr_eq(name, topic));
+        same_handle
+            .or_else(|| self.0.iter().find(|(name, _)| name == topic))
+            .map(|(_, route)| route)
+    }
+
+    fn insert(&mut self, topic: Arc<str>, route: FastRoute) {
+        if let Some((_, current)) = self.0.iter_mut().find(|(name, _)| *name == topic) {
+            *current = route;
+            return;
+        }
+        if self.0.len() >= FAST_ROUTE_TOPICS {
+            drop(self.0.pop_front());
+        }
+        self.0.push_back((topic, route));
+    }
+
+    fn remove(&mut self, topic: &str) {
+        self.0.retain(|(name, _)| name.as_ref() != topic);
+    }
+
     fn clear(&mut self) {
-        self.order.clear();
-        self.routes.clear();
+        self.0.clear();
     }
 }
 
@@ -1423,7 +1527,7 @@ impl Shared {
         let cluster = self.cluster.lock();
         let mut state = state.lock();
         for p in pending {
-            if let Some(tag) = p.sticky {
+            if let Some(tag) = p.tag() {
                 if failed && p.seq.is_some() {
                     state.cancel(tag);
                 }
@@ -1837,57 +1941,21 @@ impl Shared {
     }
 }
 
-fn rec_bytes(rec: &ProduceRecord) -> u64 {
-    let k = rec
-        .key
-        .as_ref()
-        .map(|b| u64::try_from(b.len()).unwrap_or(u64::MAX))
-        .unwrap_or(0);
-    let v = rec
-        .value
-        .as_ref()
-        .map(|b| u64::try_from(b.len()).unwrap_or(u64::MAX))
-        .unwrap_or(0);
-    let h: u64 = rec
+fn payload_size(rec: &ProduceRecord) -> u64 {
+    let len = |bytes: Option<&Bytes>| bytes.map_or(0, Bytes::len);
+    let headers = rec
         .headers
         .iter()
-        .map(|h| {
-            let k_len = u64::try_from(h.key.len()).unwrap_or(u64::MAX);
-            let v_len = h
-                .value
-                .as_ref()
-                .map(|b| u64::try_from(b.len()).unwrap_or(u64::MAX))
-                .unwrap_or(0);
-            k_len.saturating_add(v_len)
-        })
-        .fold(0, u64::saturating_add);
-    k.saturating_add(v).saturating_add(h)
+        .map(|header| header.key.len().saturating_add(len(header.value.as_ref())))
+        .fold(0, usize::saturating_add);
+    let total = len(rec.key.as_ref())
+        .saturating_add(len(rec.value.as_ref()))
+        .saturating_add(headers);
+    u64::try_from(total).unwrap_or(u64::MAX)
 }
 
-// Admission owns buffers sized to the visible payload. Converting through Vec
-// exposes the whole allocation, including a prefix hidden by Bytes::slice.
-// Shared or custom owners copy; an exact, unique allocation can be reused.
-fn compact_payload(bytes: Bytes) -> Bytes {
-    let visible: Vec<u8> = bytes.into();
-    Bytes::from(visible.into_boxed_slice())
-}
-
-fn compact_record_backing(rec: &mut ProduceRecord) {
-    rec.key = rec.key.take().map(compact_payload);
-    rec.value = rec.value.take().map(compact_payload);
-    let headers = std::mem::take(&mut rec.headers);
-    rec.headers = headers.into_boxed_slice().into_vec();
-    for header in &mut rec.headers {
-        if header.key.capacity() != header.key.len() {
-            header.key = std::mem::take(&mut header.key)
-                .into_boxed_str()
-                .into_string();
-        }
-        header.value = header.value.take().map(compact_payload);
-    }
-}
-
-fn reject_java_producer_record(rec: &ProduceRecord) -> Result<()> {
+/// `routed` skips the name check for a topic that already has a route.
+fn reject_java_producer_record(rec: &ProduceRecord, routed: bool) -> Result<()> {
     if let Some(timestamp) = rec.timestamp {
         if timestamp < 0 {
             return Err(Error::protocol(format!(
@@ -1902,7 +1970,9 @@ fn reject_java_producer_record(rec: &ProduceRecord) -> Result<()> {
             )));
         }
     }
-    Topic::validate(&rec.topic)?;
+    if !routed {
+        Topic::validate(&rec.topic)?;
+    }
     Ok(())
 }
 
@@ -1924,47 +1994,31 @@ fn reject_java_no_transaction_manager() -> Error {
     )
 }
 
-fn reject_oversized(cfg: &ProducerConfig, rec: &ProduceRecord) -> Result<u64> {
-    reject_java_producer_record(rec)?;
-    let bytes = rec_bytes(rec);
-    let max_request = if cfg.max_request_size == 0 {
-        None
-    } else {
-        Some(u64::try_from(cfg.max_request_size).unwrap_or(u64::MAX))
-    };
-    let buffer_memory = if cfg.buffer_memory == 0 {
-        None
-    } else {
-        Some(u64::try_from(cfg.buffer_memory).unwrap_or(u64::MAX))
-    };
-    if max_request.is_none() && buffer_memory.is_none() {
-        return Ok(bytes);
-    }
-    let serialized = Records::estimate_size_in_bytes_upper_bound(
-        rec.key.as_deref(),
-        rec.value.as_deref(),
-        &rec.headers,
-    )?;
-    let size = u64::try_from(serialized).unwrap_or(u64::MAX);
-    // Java `KafkaProducer.ensureValidRecordSize`: max.request.size first.
-    if let Some(cap) = max_request {
-        if size > cap {
-            return Err(Error::record_too_large_max_request_size(size, cap));
+/// Check a record's size against the producer's limits and return it.
+fn measure_record(cfg: &ProducerConfig, rec: &ProduceRecord) -> Result<RecordSize> {
+    let measured = record_size_upper_bound(rec.key.as_deref(), rec.value.as_deref(), &rec.headers);
+    if cfg.max_request_size != 0 || cfg.buffer_memory != 0 {
+        let record = *measured.as_ref().map_err(clone_err)?;
+        let batch = record.saturating_add(RecordBatch::RECORD_BATCH_OVERHEAD);
+        let batch = u64::try_from(batch).unwrap_or(u64::MAX);
+        // Java `KafkaProducer.ensureValidRecordSize`: max.request.size first.
+        let cap = u64::try_from(cfg.max_request_size).unwrap_or(u64::MAX);
+        if cap != 0 && batch > cap {
+            return Err(Error::record_too_large_max_request_size(batch, cap));
+        }
+        let cap = u64::try_from(cfg.buffer_memory).unwrap_or(u64::MAX);
+        if cap != 0 && batch > cap {
+            return Err(Error::record_too_large_buffer_memory(batch, cap));
         }
     }
-    if let Some(cap) = buffer_memory {
-        if size > cap {
-            return Err(Error::record_too_large_buffer_memory(size, cap));
-        }
-    }
-    Ok(bytes)
-}
-
-fn pendings_bytes(pendings: &[Pending]) -> u64 {
-    pendings
-        .iter()
-        .map(|p| rec_bytes(&p.rec))
-        .fold(0, u64::saturating_add)
+    Ok(RecordSize {
+        payload: payload_size(rec),
+        // Without limits, a record too large to measure travels alone.
+        wire: measured
+            .ok()
+            .and_then(|size| usize::try_from(size).ok())
+            .unwrap_or(usize::MAX),
+    })
 }
 
 impl Producer {
@@ -2929,14 +2983,16 @@ impl Producer {
     ) -> Result<oneshot::Receiver<Result<RecordMetadata>>> {
         let (tx, rx) = oneshot::channel();
         let mut rec = self.inner.shared.interceptors.on_send(rec);
-        let bytes = reject_oversized(&self.inner.shared.cfg, &rec)?;
         let block_deadline = Instant::now() + self.inner.shared.cfg.max_block;
+        let fast = self.fresh_fast_route(&rec);
+        reject_java_producer_record(&rec, fast.is_some())?;
+        let size = measure_record(&self.inner.shared.cfg, &rec)?;
+        let bytes = size.payload;
         if self.inner.shared.sticky.is_some() {
-            self.enqueue_sticky(rec, Some(tx), bytes, block_deadline)
+            self.enqueue_sticky(rec, Some(tx), size, block_deadline)
                 .await?;
             return Ok(rx);
         }
-        let fast = self.fresh_fast_route(&rec);
         let (w, tracker) = if let Some((partition, handle, tracker)) = fast {
             rec.partition = Some(partition);
             (handle, Some(tracker))
@@ -2955,25 +3011,9 @@ impl Producer {
         if self.inner.shared.closed.load(Ordering::SeqCst) {
             return Err(Error::Closed);
         }
-        compact_record_backing(&mut rec);
-        let now = Instant::now();
-        let deadline = now + self.inner.shared.cfg.delivery_timeout;
+        payload::own_large(&mut rec);
         let topic = tracker.is_none().then(|| Arc::clone(&rec.topic));
-        let mut pending = Pending {
-            sticky_record: None,
-            sticky: None,
-            rec,
-            tx: Some(tx),
-            seq: None,
-            batch_base_seq: None,
-            batch_len: 1,
-            epoch_gen: self.inner.shared.epoch_gen.load(Ordering::SeqCst),
-            deadline,
-            queued_at: now,
-            retry: 0,
-            skip_meta_refresh: false,
-            retry_after: now,
-        };
+        let mut pending = self.new_pending(rec, size, Some(tx), Instant::now());
         let mut worker = w;
         loop {
             let rest_block = block_deadline.saturating_duration_since(Instant::now());
@@ -3010,24 +3050,19 @@ impl Producer {
     fn new_pending(
         &self,
         rec: ProduceRecord,
+        size: RecordSize,
         tx: Option<oneshot::Sender<Result<RecordMetadata>>>,
         now: Instant,
     ) -> Pending {
-        Pending {
-            sticky_record: None,
-            sticky: None,
+        let shared = &self.inner.shared;
+        Pending::new(
             rec,
+            size,
             tx,
-            seq: None,
-            batch_base_seq: None,
-            batch_len: 1,
-            epoch_gen: self.inner.shared.epoch_gen.load(Ordering::SeqCst),
-            deadline: now + self.inner.shared.cfg.delivery_timeout,
-            queued_at: now,
-            retry: 0,
-            skip_meta_refresh: false,
-            retry_after: now,
-        }
+            shared.epoch_gen.load(Ordering::SeqCst),
+            now,
+            shared.cfg.delivery_timeout,
+        )
     }
 
     /// The one accounting linearization point. Both route and plan are pure until
@@ -3087,7 +3122,7 @@ impl Producer {
             return Err(Error::QueueFull);
         };
         let topic = Arc::clone(&pending.rec.topic);
-        let mut plan = policy.plan(&topic, partition, &worker.id, estimate(pending), &cluster);
+        let mut plan = policy.plan(&topic, partition, &worker.id, pending.wire_size(), &cluster);
         plan.next_rng = route.and_then(|route| route.rng);
         let now = Instant::now();
         if block_deadline.is_some_and(|deadline| now >= deadline) {
@@ -3096,7 +3131,7 @@ impl Producer {
         pending.queued_at = now;
         pending.retry_after = now;
         pending.deadline = now + shared.cfg.delivery_timeout;
-        pending.sticky = Some(plan.tag);
+        pending.set_tag(Some(plan.tag));
         let Some(pending) = pending_slot.take() else {
             return Err(Error::Closed);
         };
@@ -3106,12 +3141,12 @@ impl Producer {
                 Ok(())
             }
             Err(mpsc::error::TrySendError::Full(mut pending)) => {
-                pending.sticky = None;
+                pending.set_tag(None);
                 *pending_slot = Some(pending);
                 Err(Error::QueueFull)
             }
             Err(mpsc::error::TrySendError::Closed(mut pending)) => {
-                pending.sticky = None;
+                pending.set_tag(None);
                 *pending_slot = Some(pending);
                 if shared.closed.load(Ordering::SeqCst) {
                     Err(Error::Closed)
@@ -3147,13 +3182,14 @@ impl Producer {
         &self,
         rec: ProduceRecord,
         tx: Option<oneshot::Sender<Result<RecordMetadata>>>,
-        bytes: u64,
+        size: RecordSize,
         deadline: Instant,
     ) -> Result<()> {
+        let bytes = size.payload;
         let shared = &self.inner.shared;
         let unkeyed = rec.partition.is_none() && rec.key.is_none();
         let topic = Arc::clone(&rec.topic);
-        let mut pending = Some(self.new_pending(rec, tx, Instant::now()));
+        let mut pending = Some(self.new_pending(rec, size, tx, Instant::now()));
         // Metadata waits consume the same absolute max_block budget as admission.
         if !shared
             .cluster
@@ -3168,14 +3204,17 @@ impl Producer {
                 .await?;
         }
         let record_permit = self.wait_sticky_record(deadline).await?;
-        pending.as_mut().ok_or(Error::Closed)?.sticky_record = Some(record_permit);
+        pending.as_mut().ok_or(Error::Closed)?.sticky = Some(Box::new(StickyMember {
+            _record: Some(record_permit),
+            tag: None,
+        }));
         self.wait_buffer(bytes, deadline).await?;
         let mut reservation = BufferReservation {
             shared,
             bytes,
             active: true,
         };
-        compact_record_backing(&mut pending.as_mut().ok_or(Error::Closed)?.rec);
+        payload::own_large(&mut pending.as_mut().ok_or(Error::Closed)?.rec);
         loop {
             if shared.closed.load(Ordering::SeqCst) {
                 return Err(Error::Closed);
@@ -3245,7 +3284,7 @@ impl Producer {
         Arc<crate::metrics::ProduceTopicTracker>,
     )> {
         let fast = self.inner.shared.fast.read();
-        let f = fast.routes.get(rec.topic.as_ref())?;
+        let f = fast.get(&rec.topic)?;
         if f.handles.is_empty() || f.np <= 0 {
             return None;
         }
@@ -3284,7 +3323,7 @@ impl Producer {
             return None;
         }
         let fast = self.inner.shared.fast.read();
-        let f = fast.routes.get(rec.topic.as_ref())?;
+        let f = fast.get(&rec.topic)?;
         let fresh = f
             .fetched_at
             .is_some_and(|at| Instant::now().saturating_duration_since(at) < max_age);
@@ -3368,21 +3407,11 @@ impl Producer {
             tracker,
             fetched_at,
         };
-        let mut fast = self.inner.shared.fast.write();
-        if fast.routes.contains_key(rec.topic.as_ref()) {
-            if let Some(slot) = fast.routes.get_mut(rec.topic.as_ref()) {
-                *slot = route;
-            }
-            return;
-        }
-        while fast.order.len() >= FAST_ROUTE_TOPICS {
-            let Some(old) = fast.order.pop_front() else {
-                break;
-            };
-            let _ = fast.routes.remove(old.as_ref());
-        }
-        fast.order.push_back(Arc::clone(&rec.topic));
-        let _ = fast.routes.insert(Arc::clone(&rec.topic), route);
+        self.inner
+            .shared
+            .fast
+            .write()
+            .insert(Arc::clone(&rec.topic), route);
     }
 
     /// Enqueue without a per-record future.
@@ -3410,8 +3439,12 @@ impl Producer {
             self.inner.shared.fail_on_txn_fatal()?;
         }
         let mut rec = self.inner.shared.interceptors.on_send(rec);
-        let bytes = reject_oversized(&self.inner.shared.cfg, &rec)?;
-        if self.inner.shared.sticky.is_some() {
+        let sticky = self.inner.shared.sticky.is_some();
+        let fast = if sticky { None } else { self.fast_route(&rec) };
+        reject_java_producer_record(&rec, fast.is_some())?;
+        let size = measure_record(&self.inner.shared.cfg, &rec)?;
+        let bytes = size.payload;
+        if sticky {
             let record_permit = self
                 .inner
                 .shared
@@ -3427,12 +3460,15 @@ impl Producer {
                 bytes,
                 active: true,
             };
-            compact_record_backing(&mut rec);
+            payload::own_large(&mut rec);
             let unkeyed = rec.partition.is_none() && rec.key.is_none();
             let now = Instant::now();
             let topic = Arc::clone(&rec.topic);
-            let mut current = self.new_pending(rec, None, now);
-            current.sticky_record = Some(record_permit);
+            let mut current = self.new_pending(rec, size, None, now);
+            current.sticky = Some(Box::new(StickyMember {
+                _record: Some(record_permit),
+                tag: None,
+            }));
             let mut pending = Some(current);
             match self.sticky_enqueue(&mut pending, unkeyed, None) {
                 Ok(()) => {
@@ -3450,7 +3486,7 @@ impl Producer {
                 }
             }
         }
-        let (w, tracker) = if let Some((p, w, tracker)) = self.fast_route(&rec) {
+        let (w, tracker) = if let Some((p, w, tracker)) = fast {
             rec.partition = Some(p);
             (w, Some(tracker))
         } else {
@@ -3462,8 +3498,6 @@ impl Producer {
             self.remember_fast(&rec);
             (Arc::new(w), None)
         };
-        let now = Instant::now();
-        let deadline = now + self.inner.shared.cfg.delivery_timeout;
         let topic = tracker.is_none().then(|| Arc::clone(&rec.topic));
         if !self.inner.shared.try_reserve_buffer(bytes) {
             return Err(Error::QueueFull);
@@ -3473,22 +3507,9 @@ impl Producer {
             bytes,
             active: true,
         };
-        compact_record_backing(&mut rec);
-        if let Err(e) = w.try_send(Pending {
-            sticky_record: None,
-            sticky: None,
-            rec,
-            tx: None,
-            seq: None,
-            batch_base_seq: None,
-            batch_len: 1,
-            epoch_gen: self.inner.shared.epoch_gen.load(Ordering::SeqCst),
-            deadline,
-            queued_at: now,
-            retry: 0,
-            skip_meta_refresh: false,
-            retry_after: now,
-        }) {
+        payload::own_large(&mut rec);
+        let pending = self.new_pending(rec, size, None, Instant::now());
+        if let Err(e) = w.try_send(pending) {
             return Err(match e {
                 mpsc::error::TrySendError::Full(_) => Error::QueueFull,
                 mpsc::error::TrySendError::Closed(_) => {
@@ -6387,11 +6408,7 @@ fn partition_count_from_image(shared: &Shared, topic: &str) -> Result<i32> {
 }
 
 fn drop_fast_topic(shared: &Shared, topic: &str) {
-    let mut fast = shared.fast.write();
-    if let Some(pos) = fast.order.iter().position(|name| name.as_ref() == topic) {
-        let _ = fast.order.remove(pos);
-    }
-    let _ = fast.routes.remove(topic);
+    shared.fast.write().remove(topic);
 }
 
 fn invalidate_cached_topic(shared: &Shared, topic: &str) {
@@ -6715,7 +6732,7 @@ async fn spawn_slot_worker(
         retire_produce_conn(&mut conn).await;
         return Err(Error::Closed);
     }
-    let (data_tx, data_rx) = mpsc::channel(cap);
+    let (data_tx, data_rx) = queue::channel(cap);
     let (ctrl_tx, ctrl_rx) = mpsc::channel(16);
     // KL09-33: compress scratch caps track the effective batch byte cap so
     // retained buffers stay proportional to the batches being encoded.
@@ -6738,12 +6755,12 @@ async fn spawn_slot_worker(
         shared: shared.clone(),
         write_buf: BytesMut::with_capacity(2 * 1024 * 1024),
         pending: PendingQueue::with_capacity(shared.cfg.batch_records.min(8192)),
-        spare_batch: Vec::new(),
         pending_estimate: 0,
         earliest_deadline: None,
         in_flight: VecDeque::new(),
         fail: None,
         compress_scratch: CompressScratch::with_caps(batch_cap, batch_cap),
+        grouper: Grouper::default(),
         group_scratch: ProduceGroupScratch::default(),
         ack_index: AckIndex::default(),
         ack_slots: Vec::new(),
@@ -6898,7 +6915,7 @@ impl Drop for RetryBatchGuard<'_> {
         let mut remaining = std::mem::take(&mut self.remaining);
         let pending = remaining.as_slice();
         self.shared.retire_sticky(pending, true);
-        self.shared.release_buffer(pendings_bytes(pending));
+        self.shared.release_buffer(sum_pending_bytes(pending));
         let one_topic = one_failure_topic(pending);
         if one_topic {
             if let Some(first) = pending.first() {
@@ -7176,7 +7193,7 @@ async fn retry_sticky_one(shared: &Arc<Shared>, guard: &mut RetryGuard<'_>) {
             if guard
                 .p
                 .as_ref()
-                .and_then(|p| p.sticky)
+                .and_then(|p| p.tag())
                 .is_some_and(|tag| policy.cancelled(tag))
             {
                 return;
@@ -7193,7 +7210,7 @@ async fn retry_sticky_one(shared: &Arc<Shared>, guard: &mut RetryGuard<'_>) {
                     .flatten();
                 if let Some(worker) = worker {
                     if let Some(pending) = guard.p.take() {
-                        let tag = pending.sticky;
+                        let tag = pending.tag();
                         match worker.try_send(pending) {
                             Ok(()) => {
                                 if let Some(tag) = tag {
@@ -7259,13 +7276,11 @@ struct Worker {
     node_id: i32,
     throttle: Arc<BrokerThrottle>,
     conn: BrokerConn,
-    data: mpsc::Receiver<Pending>,
+    data: queue::Receiver<Pending>,
     ctrl: mpsc::Receiver<Ctrl>,
     shared: Arc<Shared>,
     write_buf: BytesMut,
     pending: PendingQueue,
-    /// Empty record batch returned after an acknowledgement. The next drain refills it.
-    spare_batch: Vec<Pending>,
     /// Sum of [`estimate`] for `pending`. Steady-state batching reads this
     /// instead of scanning the queue.
     pending_estimate: usize,
@@ -7274,7 +7289,9 @@ struct Worker {
     in_flight: VecDeque<InFlight>,
     fail: Option<Error>,
     compress_scratch: CompressScratch,
-    /// Reused partition map and topic index for the next Produce body.
+    /// Splits the queue into batches and reuses their lists.
+    grouper: Grouper,
+    /// Reused topic index for the next Produce body.
     group_scratch: ProduceGroupScratch,
     /// Reused partition index for the next Produce acknowledgement.
     ack_index: AckIndex,
@@ -7293,76 +7310,17 @@ struct Worker {
     _live: WorkerLease,
 }
 
+/// Topic index for one Produce body.
 #[derive(Default)]
 struct ProduceGroupScratch {
-    /// Accepted records remain in these collections, or in `buckets`,
-    /// whenever the grouping future yields.
-    grouping_input: VecDeque<Pending>,
-    grouping_output: Vec<(Arc<str>, i32, Vec<Pending>)>,
-    grouping_topic: VecDeque<(i32, Vec<Pending>)>,
-    buckets: ProduceBuckets,
     /// First group index of each topic, in first-seen order.
     topics: Vec<usize>,
     /// Group indexes for each topic, parallel to `topics`.
     parts: Vec<Vec<usize>>,
-    /// Partition slots for a one-topic batch. Cleared on each use.
-    partition_slots: HashMap<i32, usize>,
-    /// First-seen partitions for a one-topic batch. Cleared on each use.
-    partition_order: Vec<i32>,
-    /// Emptied partition lists from a previous split batch.
-    spare_parts: Vec<Vec<Pending>>,
-    /// Group list from the previous split batch.
-    spare_groups: Vec<(Arc<str>, i32, Vec<Pending>)>,
-    /// Partition-slot maps from the previous mixed batch.
-    spare_slots: Vec<HashMap<i32, usize>>,
-    /// Per-topic partition orders from the previous mixed batch.
-    spare_orders: Vec<Vec<(i32, Vec<Pending>)>>,
-    /// Topic order from the previous mixed batch.
-    spare_topic_order: Vec<Arc<str>>,
-    /// Topic name to the group-list slot. Cleared on each mixed batch.
+    /// Topic name to its position in `topics`. Cleared on each mixed batch.
     topic_slots: HashMap<Arc<str>, usize>,
     /// First topic id for each name. Cleared when a multi-topic v13 body is encoded.
     topic_ids: HashMap<Arc<str>, [u8; 16]>,
-    /// Sequence base already packed for each topic partition. Cleared per take.
-    batch_bases: HashMap<Arc<str>, HashMap<i32, Option<i32>>>,
-}
-
-struct PendingParts {
-    order: Vec<(i32, Vec<Pending>)>,
-    slots: HashMap<i32, usize>,
-}
-
-type ProduceBuckets = HashMap<Arc<str>, PendingParts>;
-
-impl ProduceGroupScratch {
-    fn take_interrupted_batch(&mut self) -> Vec<Pending> {
-        if self.grouping_input.is_empty()
-            && self.grouping_output.is_empty()
-            && self.grouping_topic.is_empty()
-            && self.buckets.is_empty()
-        {
-            return Vec::new();
-        }
-
-        // Each partition's moved records precede its remaining input. A
-        // partition's moved list has exactly one owner: the output, the topic
-        // being assembled, or its bucket.
-        let mut pending = Vec::from(std::mem::take(&mut self.grouping_input));
-        let ungrouped = pending.len();
-        for (_, _, records) in self.grouping_output.drain(..) {
-            pending.extend(records);
-        }
-        for (_, records) in self.grouping_topic.drain(..) {
-            pending.extend(records);
-        }
-        for (_, parts) in self.buckets.drain() {
-            for (_, records) in parts.order {
-                pending.extend(records);
-            }
-        }
-        pending.rotate_left(ungrouped);
-        pending
-    }
 }
 
 #[derive(Default)]
@@ -7540,7 +7498,7 @@ struct PendingQueue {
     records: VecDeque<Pending>,
     /// Some record is due before the one ahead of it, as after a retry.
     unordered: bool,
-    /// Landing space for `recv_many`. Empty outside a receive.
+    /// Landing space for a receive. Empty at other times.
     received: Vec<Pending>,
 }
 
@@ -7600,6 +7558,12 @@ impl PendingQueue {
         }
     }
 
+    /// Free buffers larger than `keep` records. Only for an empty queue.
+    fn trim(&mut self, keep: usize) {
+        self.records.shrink_to(keep);
+        self.received.shrink_to(keep);
+    }
+
     fn pop_first(&mut self) -> Option<Pending> {
         self.records.pop_front()
     }
@@ -7638,17 +7602,11 @@ impl Drop for Worker {
     fn drop(&mut self) {
         self.admission.close();
         self.data.close();
-        let interrupted = self.group_scratch.take_interrupted_batch();
-        if !interrupted.is_empty() {
-            self.pending.prepend(interrupted);
-        }
-        while let Ok(p) = self.data.try_recv() {
-            self.pending.push(p);
-        }
+        self.pull_ready();
         if let Some(policy) = &self.shared.sticky {
             let mut policy = policy.lock();
             for p in &self.pending {
-                if let Some(tag) = p.sticky {
+                if let Some(tag) = p.tag() {
                     policy.seal(tag);
                 }
             }
@@ -7703,31 +7661,35 @@ impl Worker {
     }
 
     fn pull_ready(&mut self) {
-        while let Ok(p) = self.data.try_recv() {
-            self.push_pending(p);
+        if self.data.take_ready(&mut self.pending.received) > 0 {
+            self.accept_received();
         }
     }
 
-    fn note_deadline(&mut self, deadline: Instant) {
-        self.earliest_deadline = Some(match self.earliest_deadline {
-            Some(current) if current <= deadline => current,
-            _ => deadline,
-        });
-    }
-
-    fn push_pending(&mut self, pending: Pending) {
-        self.pending_estimate = self.pending_estimate.saturating_add(estimate(&pending));
-        self.note_deadline(pending.deadline);
-        self.pending.push(pending);
-    }
-
-    /// Queue the records a `recv_many` just delivered.
+    /// Queue the records the last receive delivered.
     fn accept_received(&mut self) {
         for pending in &self.pending.received {
-            self.pending_estimate = self.pending_estimate.saturating_add(estimate(pending));
+            self.pending_estimate = self.pending_estimate.saturating_add(pending.wire_size());
         }
         self.pending.accept_received();
         self.earliest_deadline = self.pending.earliest_deadline();
+    }
+
+    /// Records to wait for before waking, given that a partial batch is queued.
+    ///
+    /// The linger timer sends the batch if they do not arrive.
+    fn batch_demand(&self) -> Demand {
+        let cfg = &self.shared.cfg;
+        if self.pending.is_empty() || cfg.linger.is_zero() || self.shared.sticky.is_some() {
+            return Demand::ANY;
+        }
+        Demand {
+            items: cfg.batch_records.saturating_sub(self.pending.len()).max(1),
+            weight: cfg
+                .produce_batch_bytes()
+                .saturating_sub(self.pending_estimate)
+                .max(1),
+        }
     }
 
     fn take_all_pending(&mut self) -> Vec<Pending> {
@@ -7754,22 +7716,28 @@ impl Worker {
         }
     }
 
-    async fn drain_pending(&mut self, n: usize) -> Vec<Pending> {
-        let mut removed = 0usize;
-        for pending in self.pending.iter().take(n) {
-            removed = removed.saturating_add(estimate(pending));
-        }
-        let batch = fill_spare(&mut self.spare_batch, &mut self.pending, n);
-        self.pending_estimate = self.pending_estimate.saturating_sub(removed);
+    /// Take the next batch from the queue, grouped by partition.
+    fn take_batch(&mut self, max_records: usize) -> ProduceGroups {
+        let groups = self.grouper.take_batch(
+            &mut self.pending,
+            max_records,
+            self.shared.cfg.produce_batch_bytes(),
+        );
+        let taken = groups
+            .iter()
+            .flat_map(|(_, _, records)| records)
+            .fold(0usize, |total, record| {
+                total.saturating_add(record.wire_size())
+            });
+        self.pending_estimate = self.pending_estimate.saturating_sub(taken);
         self.earliest_deadline = self.pending.earliest_deadline();
-        batch
+        groups
     }
 
     fn recompute_pending_estimate(&mut self) {
-        self.pending_estimate = self
-            .pending
-            .iter()
-            .fold(0, |total, pending| total.saturating_add(estimate(pending)));
+        self.pending_estimate = self.pending.iter().fold(0, |total, pending| {
+            total.saturating_add(pending.wire_size())
+        });
         self.earliest_deadline = self.pending.earliest_deadline();
     }
 
@@ -7777,7 +7745,7 @@ impl Worker {
         let Some(policy) = &self.shared.sticky else {
             return true;
         };
-        let Some(tag) = self.pending.first().and_then(|p| p.sticky) else {
+        let Some(tag) = self.pending.first().and_then(|p| p.tag()) else {
             return true;
         };
         if tag.id == 0 {
@@ -7789,7 +7757,7 @@ impl Worker {
                 && self
                     .pending
                     .iter()
-                    .filter(|p| p.sticky.is_some_and(|member| member.id == tag.id))
+                    .filter(|p| p.tag().is_some_and(|member| member.id == tag.id))
                     .count()
                     >= policy.members(tag))
     }
@@ -7801,7 +7769,7 @@ impl Worker {
         };
         let pending = self.pending.take();
         let (retained, displaced) = partition_pending(pending, |record| {
-            record.sticky.is_some_and(|tag| {
+            record.tag().is_some_and(|tag| {
                 let policy = policy.lock();
                 !policy.cancelled(tag) && !policy.owned_by(tag, &self.id)
             })
@@ -7833,7 +7801,7 @@ impl Worker {
                 // Every committed admission is now visible. Holding the policy
                 // lock prevents extending a tail while its actual drain seals it.
                 self.pull_ready();
-                let Some(tag) = self.pending.first().and_then(|p| p.sticky) else {
+                let Some(tag) = self.pending.first().and_then(|p| p.tag()) else {
                     return Vec::new();
                 };
                 if tag.id == 0 {
@@ -7846,7 +7814,7 @@ impl Worker {
                             return Vec::new();
                         };
                         self.pending_estimate =
-                            self.pending_estimate.saturating_sub(estimate(&pending));
+                            self.pending_estimate.saturating_sub(pending.wire_size());
                         singleton = Some(pending);
                     }
                     None
@@ -7872,7 +7840,7 @@ impl Worker {
                         return Vec::new();
                     };
                     let mut policy = policy.lock();
-                    let still = self.pending.first().and_then(|p| p.sticky) == Some(tag)
+                    let still = self.pending.first().and_then(|p| p.tag()) == Some(tag)
                         && (policy.cancelled(tag)
                             || (policy.owned_by(tag, &self.id) && count >= policy.members(tag)));
                     if still {
@@ -7885,7 +7853,7 @@ impl Worker {
             }
             if let Some((cancelled, tag_id, pending)) = sealed {
                 let (retained, mut batch) = partition_pending(pending, |record| {
-                    record.sticky.is_some_and(|member| member.id == tag_id)
+                    record.tag().is_some_and(|member| member.id == tag_id)
                 });
                 self.pending = retained.into();
                 self.recompute_pending_estimate();
@@ -7893,7 +7861,7 @@ impl Worker {
                     self.fail_kept_batch(batch, Error::Timeout).await;
                     continue;
                 }
-                batch.sort_by_key(|p| p.sticky.map_or(0, |tag| tag.index));
+                batch.sort_by_key(|p| p.tag().map_or(0, |tag| tag.index));
                 return batch;
             }
             // A retry may be in transit or expire in another actor. Its terminal
@@ -7906,7 +7874,7 @@ impl Worker {
                     deadline.saturating_duration_since(Instant::now())
                 });
             tokio::select! {
-                n = self.data.recv_many(&mut self.pending.received, shared.cfg.batch_records.max(1)) => {
+                n = self.data.take_many(&mut self.pending.received, Demand::ANY) => {
                     if n == 0 { return Vec::new(); }
                     self.accept_received();
                 }
@@ -7918,7 +7886,7 @@ impl Worker {
 
     fn record_expired(&self, pending: &Pending, now: Instant) -> bool {
         now >= pending.deadline
-            || pending.sticky.is_some_and(|tag| {
+            || pending.tag().is_some_and(|tag| {
                 self.shared
                     .sticky
                     .as_ref()
@@ -8084,8 +8052,6 @@ impl Worker {
                 continue;
             }
 
-            let rec_limit = self.shared.cfg.batch_records;
-            let room = rec_limit.saturating_sub(self.pending.len()).max(1);
             let linger = self.shared.cfg.linger;
             let wait_linger =
                 linger_start.filter(|_| !linger.is_zero() && !self.pending.is_empty());
@@ -8126,6 +8092,10 @@ impl Worker {
                 (wake, ack) => wake.or(ack),
             };
 
+            let demand = self.batch_demand();
+            if self.pending.is_empty() && self.in_flight.is_empty() {
+                self.release_burst_buffers();
+            }
             let wake_shared = Arc::clone(&self.shared);
             if let Some(delay) = next_wake {
                 linger_timer
@@ -8136,7 +8106,7 @@ impl Worker {
                 biased;
                 () = retired.as_mut() => break,
                 _ = wake_shared.cache_nudge.notified(), if wake_shared.sticky.is_some() => {}
-                n = self.data.recv_many(&mut self.pending.received, room) => {
+                n = self.data.take_many(&mut self.pending.received, demand) => {
                     self.accept_received();
                     if n == 0 {
                         self.pull_ready();
@@ -8206,6 +8176,13 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// Free queue space that only a burst needed.
+    fn release_burst_buffers(&mut self) {
+        const KEEP: usize = 8 * 1024;
+        self.pending.trim(KEEP);
+        self.data.trim(KEEP);
     }
 
     async fn reconnect_if_idle(&mut self) {
@@ -8313,34 +8290,30 @@ impl Worker {
                 }
             }
         }
-        let batch: Vec<Pending> = if self.shared.sticky.is_some() {
-            self.take_sticky_batch().await
+        let mut groups = if self.shared.sticky.is_some() {
+            let batch = self.take_sticky_batch().await;
+            self.grouper.group(batch)
         } else {
-            let n = take_count_in(
-                &self.pending,
-                self.shared.cfg.batch_records,
-                self.shared.cfg.produce_batch_bytes(),
-                &mut self.group_scratch.batch_bases,
-            );
-            self.drain_pending(n).await
+            self.take_batch(self.shared.cfg.batch_records)
         };
-        if let Some(p) = batch.iter().find(|p| p.rec.partition.is_none()) {
-            let e = Error::protocol(format!("produce without partition topic={}", p.rec.topic));
-            self.fail_kept_batch(batch, clone_err(&e)).await;
+        let unrouted = groups
+            .iter()
+            .find(|(_, partition, _)| *partition == RecordMetadata::UNKNOWN_PARTITION);
+        if let Some((topic, _, _)) = unrouted {
+            let e = Error::protocol(format!("produce without partition topic={topic}"));
+            self.fail_kept_groups(groups, clone_err(&e)).await;
             self.note_fail(e.clone());
             return Err(e);
         }
-        let batch_deadline = batch
+        let Some(batch_deadline) = groups
             .iter()
+            .flat_map(|(_, _, records)| records)
             .map(|p| p.deadline)
             .min()
-            .unwrap_or_else(|| Instant::now() + self.shared.cfg.delivery_timeout);
-        let now = now_ms();
-        let (mut groups, shell) = group_pending(batch, &mut self.group_scratch);
-        self.park_batch(shell);
-        if groups.is_empty() {
+        else {
             return Ok(());
-        }
+        };
+        let now = now_ms();
         let version = self.conn.produce_version();
         let topic_ids = if version >= 13 {
             let identities = {
@@ -8352,7 +8325,7 @@ impl Worker {
                     let admitted_id = groups
                         .first()
                         .and_then(|(_, _, pendings)| pendings.first())
-                        .and_then(|pending| pending.sticky)
+                        .and_then(|pending| pending.tag())
                         .and_then(|tag| tag.identity);
                     let id = admitted_id.or_else(|| {
                         self.shared
@@ -8374,7 +8347,7 @@ impl Worker {
                     let resolved = groups.iter().map(|(topic, _, pendings)| {
                         let admitted_id = pendings
                             .first()
-                            .and_then(|pending| pending.sticky)
+                            .and_then(|pending| pending.tag())
                             .and_then(|tag| tag.identity);
                         let id = admitted_id.or_else(|| {
                             cluster
@@ -8909,30 +8882,25 @@ impl Worker {
                         let (lat_n, lat_sum, lat_min, lat_max) =
                             fold_queued_latency(&pendings, ack);
                         let mut stamped = None;
-                        let chunks = detach_pending_chunks(&mut pendings);
-                        let mut index = 0usize;
-                        for chunk in chunks {
-                            for p in chunk {
-                                // KL09-16: build ack metadata only when a
-                                // caller oneshot or an interceptor consumes it.
-                                if p.tx.is_some() || !self.shared.interceptors.is_empty() {
-                                    let batch_index = i32::try_from(index).unwrap_or(i32::MAX);
-                                    let now = *stamped.get_or_insert_with(now_ms);
-                                    let md = record_metadata(
-                                        &topic,
-                                        part,
-                                        r.base_offset,
-                                        batch_index,
-                                        &p.rec,
-                                        r.log_append_time_ms,
-                                        now,
-                                    );
-                                    self.shared.interceptors.on_ack(&md);
-                                    if let Some(tx) = p.tx {
-                                        drop(tx.send(Ok(md)));
-                                    }
+                        for (index, p) in pendings.drain(..).enumerate() {
+                            // KL09-16: build ack metadata only when a
+                            // caller oneshot or an interceptor consumes it.
+                            if p.tx.is_some() || !self.shared.interceptors.is_empty() {
+                                let batch_index = i32::try_from(index).unwrap_or(i32::MAX);
+                                let now = *stamped.get_or_insert_with(now_ms);
+                                let md = record_metadata(
+                                    &topic,
+                                    part,
+                                    r.base_offset,
+                                    batch_index,
+                                    &p.rec,
+                                    r.log_append_time_ms,
+                                    now,
+                                );
+                                self.shared.interceptors.on_ack(&md);
+                                if let Some(tx) = p.tx {
+                                    drop(tx.send(Ok(md)));
                                 }
-                                index = index.saturating_add(1);
                             }
                         }
                         self.shared.note_ack_latency_on(
@@ -9088,31 +9056,12 @@ impl Worker {
         Ok(())
     }
 
-    fn park_batch(&mut self, mut batch: Vec<Pending>) {
-        batch.clear();
-        if batch.capacity() == 0 {
-            return;
-        }
-        if batch.capacity() > self.spare_batch.capacity() {
-            let previous = std::mem::replace(&mut self.spare_batch, batch);
-            self.stash_part_list(previous);
-            return;
-        }
-        self.stash_part_list(batch);
+    fn park_batch(&mut self, batch: Vec<Pending>) {
+        self.grouper.stash_list(batch);
     }
 
-    fn stash_group_shell(&mut self, mut groups: Vec<(Arc<str>, i32, Vec<Pending>)>) {
-        groups.clear();
-        if groups.capacity() > self.group_scratch.spare_groups.capacity() {
-            self.group_scratch.spare_groups = groups;
-        }
-    }
-
-    fn stash_part_list(&mut self, batch: Vec<Pending>) {
-        if batch.capacity() == 0 || self.group_scratch.spare_parts.len() >= 64 {
-            return;
-        }
-        self.group_scratch.spare_parts.push(batch);
+    fn stash_group_shell(&mut self, groups: Vec<(Arc<str>, i32, Vec<Pending>)>) {
+        self.grouper.stash_groups(groups);
     }
 
     /// Fail every record and keep the batch allocation for the next send.
@@ -9168,7 +9117,7 @@ impl Worker {
         if let Some(policy) = &self.shared.sticky {
             let mut policy = policy.lock();
             for p in &pendings {
-                if let Some(tag) = p.sticky {
+                if let Some(tag) = p.tag() {
                     policy.seal(tag);
                 }
             }
@@ -9188,6 +9137,7 @@ impl Worker {
             }
         }
         for (i, (mut p, gi)) in pendings.drain(..).zip(group_of).enumerate() {
+            payload::detach(&mut p.rec);
             p.retry = p.retry.saturating_add(1);
             if now >= p.deadline {
                 fail_pendings(&self.shared, vec![p], Error::Timeout);
@@ -9244,6 +9194,7 @@ impl Worker {
         let mut index = 0usize;
         for chunk in chunks {
             for mut pending in chunk {
+                payload::detach(&mut pending.rec);
                 let group_index = group_of.get(index).copied().unwrap_or(index);
                 pending.retry = pending.retry.saturating_add(1);
                 if now >= pending.deadline {
@@ -9565,305 +9516,6 @@ fn group_txn_offsets<'a>(
     topics
 }
 
-fn fill_spare(spare: &mut Vec<Pending>, pending: &mut PendingQueue, n: usize) -> Vec<Pending> {
-    spare.clear();
-    // Reserve before creating the drain, whose destructor removes the prefix.
-    spare.reserve(n);
-    spare.extend(pending.records.drain(..n));
-    std::mem::take(spare)
-}
-
-#[cfg(test)]
-fn park_spare(spare: &mut Vec<Pending>, mut batch: Vec<Pending>) {
-    batch.clear();
-    if batch.capacity() > spare.capacity() {
-        *spare = batch;
-    }
-}
-
-fn take_group_shell(scratch: &mut ProduceGroupScratch) -> Vec<(Arc<str>, i32, Vec<Pending>)> {
-    let mut groups = std::mem::take(&mut scratch.spare_groups);
-    groups.clear();
-    groups
-}
-
-/// Open one list per partition, then index those lists.
-///
-/// A partition list is still reserved.
-fn shell_one_topic_groups(
-    topic: &Arc<str>,
-    scratch: &mut ProduceGroupScratch,
-    mut groups: Vec<(Arc<str>, i32, Vec<Pending>)>,
-) -> Vec<(Arc<str>, i32, Vec<Pending>)> {
-    let partitions = scratch.partition_order.len();
-    reserve_len(&mut groups, partitions);
-    for index in 0..partitions {
-        let Some(partition) = scratch.partition_order.get(index).copied() else {
-            continue;
-        };
-        let count = scratch
-            .partition_slots
-            .get(&partition)
-            .copied()
-            .unwrap_or(0);
-        let mut part = take_part_list(scratch);
-        reserve_len(&mut part, count);
-        groups.push((Arc::clone(topic), partition, part));
-    }
-    scratch.partition_order.clear();
-    scratch.partition_slots.clear();
-    for (index, (_, partition, _)) in groups.iter().enumerate() {
-        let _inserted = scratch.partition_slots.insert(*partition, index);
-    }
-    groups
-}
-
-fn take_part_list(scratch: &mut ProduceGroupScratch) -> Vec<Pending> {
-    let mut part = scratch.spare_parts.pop().unwrap_or_default();
-    part.clear();
-    part
-}
-
-/// Reserve each partition list and replace its count with its slot.
-fn reserve_grouped_topic_counts(order: &[Arc<str>], buckets: &mut ProduceBuckets) {
-    for topic in order {
-        let Some(groups) = buckets.get_mut(topic.as_ref()) else {
-            continue;
-        };
-        for (index, (partition, records)) in groups.order.iter_mut().enumerate() {
-            // The count pass adds each partition to its topic's order once.
-            let count = groups.slots.insert(*partition, index).unwrap_or_default();
-            reserve_len(records, count);
-        }
-    }
-}
-
-fn group_pending(
-    batch: Vec<Pending>,
-    scratch: &mut ProduceGroupScratch,
-) -> (ProduceGroups, Vec<Pending>) {
-    // The worker either awaits this operation to completion or drops and
-    // settles the unfinished grouping alongside its pending queue.
-    debug_assert!(scratch.grouping_input.is_empty());
-    debug_assert!(scratch.grouping_output.is_empty());
-    debug_assert!(scratch.grouping_topic.is_empty());
-    debug_assert!(scratch.buckets.is_empty());
-    let (topic0, part0) = {
-        let Some(first) = batch.first() else {
-            return (ProduceGroups::Empty, batch);
-        };
-        let topic0 = Arc::clone(&first.rec.topic);
-        let part0 = first
-            .rec
-            .partition
-            .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
-        (topic0, part0)
-    };
-    let same_topic = |pending: &Pending, one_partition: &mut bool| {
-        *one_partition &= pending.rec.partition == Some(part0);
-        let topic = &pending.rec.topic;
-        Arc::ptr_eq(topic, &topic0) || topic.as_ref() == topic0.as_ref()
-    };
-    // A homogeneous batch keeps its original allocation. A second topic
-    // stops the walk.
-    let mut one_partition = true;
-    let one_topic = batch
-        .iter()
-        .skip(1)
-        .all(|pending| same_topic(pending, &mut one_partition));
-    if one_topic && one_partition {
-        return (ProduceGroups::One((topic0, part0, batch)), Vec::new());
-    }
-
-    scratch.grouping_input = batch.into();
-    if one_topic {
-        let groups = take_group_shell(scratch);
-        scratch.partition_slots.clear();
-        scratch.partition_order.clear();
-        for pending in &scratch.grouping_input {
-            let partition = pending
-                .rec
-                .partition
-                .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
-            if let Some(count) = scratch.partition_slots.get_mut(&partition) {
-                *count = count.saturating_add(1);
-            } else {
-                scratch.partition_order.push(partition);
-                let _inserted = scratch.partition_slots.insert(partition, 1);
-            }
-        }
-        scratch.grouping_output = shell_one_topic_groups(&topic0, scratch, groups);
-        while let Some(pending) = scratch.grouping_input.pop_front() {
-            let partition = pending
-                .rec
-                .partition
-                .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
-            let slot = scratch.partition_slots.get(&partition).copied();
-            if let Some((_, _, records)) =
-                slot.and_then(|slot| scratch.grouping_output.get_mut(slot))
-            {
-                records.push(pending);
-            } else {
-                let slot = scratch.grouping_output.len();
-                let _inserted = scratch.partition_slots.insert(partition, slot);
-                let mut part = take_part_list(scratch);
-                part.push(pending);
-                scratch
-                    .grouping_output
-                    .push((Arc::clone(&topic0), partition, part));
-            }
-        }
-        let groups = std::mem::take(&mut scratch.grouping_output);
-        let batch = std::mem::take(&mut scratch.grouping_input).into();
-        return (ProduceGroups::Many(groups), batch);
-    }
-    let mut spare_parts = std::mem::take(&mut scratch.spare_parts);
-    let mut spare_slots = std::mem::take(&mut scratch.spare_slots);
-    let mut spare_orders = std::mem::take(&mut scratch.spare_orders);
-    let mut order = std::mem::take(&mut scratch.spare_topic_order);
-    order.clear();
-    {
-        let buckets = &mut scratch.buckets;
-        for pending in &scratch.grouping_input {
-            let partition = pending
-                .rec
-                .partition
-                .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
-            if let Some(groups) = buckets.get_mut(pending.rec.topic.as_ref()) {
-                if let Some(count) = groups.slots.get_mut(&partition) {
-                    *count = count.saturating_add(1);
-                    continue;
-                }
-                let _inserted = groups.slots.insert(partition, 1);
-                let mut part = spare_parts.pop().unwrap_or_default();
-                part.clear();
-                groups.order.push((partition, part));
-                continue;
-            }
-            let topic = Arc::clone(&pending.rec.topic);
-            order.push(Arc::clone(&topic));
-            let mut slots = spare_slots.pop().unwrap_or_default();
-            slots.clear();
-            let _inserted = slots.insert(partition, 1);
-            let mut part = spare_parts.pop().unwrap_or_default();
-            part.clear();
-            let mut topic_order = spare_orders.pop().unwrap_or_default();
-            topic_order.clear();
-            topic_order.push((partition, part));
-            let _inserted = buckets.insert(
-                topic,
-                PendingParts {
-                    order: topic_order,
-                    slots,
-                },
-            );
-        }
-        reserve_grouped_topic_counts(&order, buckets);
-        while !scratch.grouping_input.is_empty() {
-            let Some(pending) = scratch.grouping_input.pop_front() else {
-                break;
-            };
-            let partition = pending
-                .rec
-                .partition
-                .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
-            if let Some(groups) = buckets.get_mut(pending.rec.topic.as_ref()) {
-                if let Some(&slot) = groups.slots.get(&partition) {
-                    if let Some((_, records)) = groups.order.get_mut(slot) {
-                        records.push(pending);
-                        continue;
-                    }
-                }
-                let _inserted = groups.slots.insert(partition, groups.order.len());
-                let mut part = spare_parts.pop().unwrap_or_default();
-                part.clear();
-                part.push(pending);
-                groups.order.push((partition, part));
-                continue;
-            }
-            let topic = Arc::clone(&pending.rec.topic);
-            order.push(Arc::clone(&topic));
-            let mut slots = spare_slots.pop().unwrap_or_default();
-            slots.clear();
-            let _inserted = slots.insert(partition, 0);
-            let mut part = spare_parts.pop().unwrap_or_default();
-            part.clear();
-            part.push(pending);
-            let mut topic_order = spare_orders.pop().unwrap_or_default();
-            topic_order.clear();
-            topic_order.push((partition, part));
-            let _inserted = buckets.insert(
-                topic,
-                PendingParts {
-                    order: topic_order,
-                    slots,
-                },
-            );
-        }
-    }
-    scratch.spare_parts = spare_parts;
-    scratch.spare_slots = spare_slots;
-    scratch.spare_orders = spare_orders;
-    let out = assemble_mixed_groups(scratch, order);
-    let batch = std::mem::take(&mut scratch.grouping_input).into();
-    (ProduceGroups::from_vec(out), batch)
-}
-
-/// Build produce groups after a mixed batch has been counted.
-///
-/// Topic order and partition order stay the same. Empty partition lists are kept
-/// for the next batch, up to the spare cap.
-fn assemble_mixed_groups(
-    scratch: &mut ProduceGroupScratch,
-    mut order: Vec<Arc<str>>,
-) -> Vec<(Arc<str>, i32, Vec<Pending>)> {
-    let spare_parts = std::mem::take(&mut scratch.spare_parts);
-    let mut spare_slots = std::mem::take(&mut scratch.spare_slots);
-    let mut spare_orders = std::mem::take(&mut scratch.spare_orders);
-    let mut total = 0usize;
-    for topic in &order {
-        total = total.saturating_add(
-            scratch
-                .buckets
-                .get(topic.as_ref())
-                .map(|groups| groups.order.len())
-                .unwrap_or(0),
-        );
-    }
-    scratch.grouping_output = take_group_shell(scratch);
-    reserve_len(&mut scratch.grouping_output, total);
-    for topic in order.drain(..) {
-        let Some(PendingParts {
-            order: partitions,
-            mut slots,
-        }) = scratch.buckets.remove(topic.as_ref())
-        else {
-            continue;
-        };
-        // Keep the unassembled partitions of this topic in worker storage
-        // across yields, along with the groups already moved to the output.
-        scratch.grouping_topic = partitions.into();
-        while let Some((partition, pending)) = scratch.grouping_topic.pop_front() {
-            scratch
-                .grouping_output
-                .push((Arc::clone(&topic), partition, pending));
-        }
-        slots.clear();
-        if spare_slots.len() < 64 {
-            spare_slots.push(slots);
-        }
-        let partitions = std::mem::take(&mut scratch.grouping_topic);
-        if spare_orders.len() < 64 {
-            spare_orders.push(partitions.into());
-        }
-    }
-    scratch.spare_parts = spare_parts;
-    scratch.spare_slots = spare_slots;
-    scratch.spare_orders = spare_orders;
-    scratch.spare_topic_order = order;
-    std::mem::take(&mut scratch.grouping_output)
-}
-
 /// Partition groups for one Produce request.
 ///
 /// One partition stays inline. Several partitions own a vector.
@@ -9913,17 +9565,6 @@ impl ProduceGroups {
                 one: None,
                 shell: groups,
             },
-        }
-    }
-
-    fn from_vec(groups: Vec<(Arc<str>, i32, Vec<Pending>)>) -> Self {
-        match groups.len() {
-            0 => Self::Empty,
-            1 => match groups.into_iter().next() {
-                Some(group) => Self::One(group),
-                None => Self::Empty,
-            },
-            _ => Self::Many(groups),
         }
     }
 }
@@ -9990,7 +9631,7 @@ async fn seal_queued_sticky(policy: &parking_lot::Mutex<StickyState>, pendings: 
         if let Some(slice) = pendings.get(start..end) {
             let mut guard = policy.lock();
             for record in slice {
-                if let Some(tag) = record.sticky {
+                if let Some(tag) = record.tag() {
                     guard.seal(tag);
                 }
             }
@@ -10016,103 +9657,11 @@ fn count_leading_sequence(pending: &PendingQueue, base: i32) -> usize {
 fn count_sticky_id(pending: &PendingQueue, id: u128) -> usize {
     let mut count = 0usize;
     for record in pending {
-        if record.sticky.is_some_and(|member| member.id == id) {
+        if record.tag().is_some_and(|member| member.id == id) {
             count = count.saturating_add(1);
         }
     }
     count
-}
-
-#[cfg(test)]
-fn take_count(pending: &[Pending], rec_limit: usize, byte_limit: usize) -> usize {
-    let mut bases = HashMap::new();
-    take_count_in(pending, rec_limit, byte_limit, &mut bases)
-}
-
-fn take_count_in<'a>(
-    pending: impl IntoIterator<Item = &'a Pending> + Copy,
-    rec_limit: usize,
-    byte_limit: usize,
-    bases: &mut HashMap<Arc<str>, HashMap<i32, Option<i32>>>,
-) -> usize {
-    let group_overhead = usize::try_from(RecordBatch::RECORD_BATCH_OVERHEAD).unwrap_or(0);
-    let Some(first) = pending.into_iter().next() else {
-        return 0;
-    };
-    {
-        let topic = first.rec.topic.as_ref();
-        let part = first.rec.partition.unwrap_or(0);
-        let base = first.batch_base_seq;
-        let mut n = 0usize;
-        let mut bytes = 0usize;
-        let mut one_group = true;
-        for p in pending.into_iter().take(rec_limit) {
-            if p.rec.partition.unwrap_or(0) != part || p.rec.topic.as_ref() != topic {
-                one_group = false;
-                break;
-            }
-            if p.batch_base_seq != base {
-                break;
-            }
-            let add = estimate(p).saturating_add(if n == 0 { group_overhead } else { 0 });
-            if n > 0 && bytes.saturating_add(add) > byte_limit {
-                break;
-            }
-            bytes = bytes.saturating_add(add);
-            n += 1;
-            if bytes >= byte_limit {
-                break;
-            }
-        }
-        if one_group {
-            return n.max(1);
-        }
-    }
-    let mut n = 0;
-    let mut bytes = 0usize;
-    for parts in bases.values_mut() {
-        parts.clear();
-    }
-    for p in pending.into_iter().take(rec_limit) {
-        let partition = p.rec.partition.unwrap_or(0);
-        let new_group = if let Some(parts) = bases.get(p.rec.topic.as_ref()) {
-            match parts.get(&partition) {
-                Some(&expected_base) => {
-                    if p.batch_base_seq != expected_base {
-                        break;
-                    }
-                    false
-                }
-                None => true,
-            }
-        } else {
-            true
-        };
-        // KL09-14: strict bound — stop before the record that would cross
-        // it, counting one batch overhead per partition group. The take
-        // still advances by at least one record: an unsplittable single
-        // keeps Java parity by exceeding `batch_bytes` alone.
-        let add = estimate(p).saturating_add(if new_group { group_overhead } else { 0 });
-        if n > 0 && bytes.saturating_add(add) > byte_limit {
-            break;
-        }
-        if new_group {
-            if let Some(parts) = bases.get_mut(p.rec.topic.as_ref()) {
-                let _ = parts.insert(partition, p.batch_base_seq);
-            } else {
-                let mut parts = HashMap::new();
-                let _ = parts.insert(partition, p.batch_base_seq);
-                let _ = bases.insert(Arc::clone(&p.rec.topic), parts);
-            }
-        }
-        bytes = bytes.saturating_add(add);
-        n += 1;
-        if bytes >= byte_limit {
-            break;
-        }
-    }
-    bases.retain(|_, parts| !parts.is_empty());
-    n.max(1)
 }
 
 /// Split `pending` into `(kept, taken)`, preserving order in each side.
@@ -10160,24 +9709,6 @@ where
         }
     }
     (kept, taken)
-}
-
-/// Upper-bound wire size of one queued record for batch packing (KL09-14).
-///
-/// Uses the same [`record_size_upper_bound`] (key, value, headers,
-/// `MAX_RECORD_OVERHEAD`) as the queue-time oversize check, so packing
-/// sees what the encoder will write. `take_count` adds one
-/// [`RecordBatch::RECORD_BATCH_OVERHEAD`] per partition group. The running
-/// queue total used for readiness omits that overhead; firing early is
-/// harmless because the take enforces the bound. Overflow fails closed to `usize::MAX`
-/// (record travels alone); queue-time rejection makes it unreachable.
-fn estimate(p: &Pending) -> usize {
-    let key = p.rec.key.as_deref();
-    let value = p.rec.value.as_deref();
-    record_size_upper_bound(key, value, &p.rec.headers)
-        .ok()
-        .and_then(|n| usize::try_from(n).ok())
-        .unwrap_or(usize::MAX)
 }
 
 /// The next sequence per partition that has no unsettled batch before it.
@@ -11189,28 +10720,25 @@ fn complete_acks0(
             .unwrap_or(0);
         let (lat_n, lat_sum, lat_min, lat_max) = fold_queued_latency(&pendings, ack);
         let mut stamped = None;
-        let chunks = detach_pending_chunks(&mut pendings);
-        for chunk in chunks {
-            for p in chunk {
-                // KL09-16: build ack metadata only when a caller oneshot
-                // or an interceptor consumes it.
-                if p.tx.is_none() && shared.interceptors.is_empty() {
-                    continue;
-                }
-                let now = *stamped.get_or_insert_with(now_ms);
-                let md = record_metadata(
-                    &topic,
-                    part,
-                    RecordMetadata::INVALID_OFFSET,
-                    0,
-                    &p.rec,
-                    RecordBatch::NO_TIMESTAMP,
-                    now,
-                );
-                shared.interceptors.on_ack(&md);
-                if let Some(tx) = p.tx {
-                    drop(tx.send(Ok(md)));
-                }
+        for p in pendings.drain(..) {
+            // KL09-16: build ack metadata only when a caller oneshot or an
+            // interceptor consumes it.
+            if p.tx.is_none() && shared.interceptors.is_empty() {
+                continue;
+            }
+            let now = *stamped.get_or_insert_with(now_ms);
+            let md = record_metadata(
+                &topic,
+                part,
+                RecordMetadata::INVALID_OFFSET,
+                0,
+                &p.rec,
+                RecordBatch::NO_TIMESTAMP,
+                now,
+            );
+            shared.interceptors.on_ack(&md);
+            if let Some(tx) = p.tx {
+                drop(tx.send(Ok(md)));
             }
         }
         shared.note_ack_latency_on(
@@ -11285,7 +10813,7 @@ fn fail_kept_pendings_sync(
     err: Error,
 ) -> Vec<Pending> {
     shared.retire_sticky(&pendings, true);
-    shared.release_buffer(pendings_bytes(&pendings));
+    shared.release_buffer(sum_pending_bytes(&pendings));
     let one_topic = one_failure_topic(&pendings);
     if one_topic {
         if let Some(first) = pendings.first() {
@@ -11341,7 +10869,7 @@ fn detach_pending_chunks(pendings: &mut Vec<Pending>) -> Vec<Vec<Pending>> {
 
 fn sum_pending_bytes(pendings: &[Pending]) -> u64 {
     pendings.iter().fold(0u64, |total, pending| {
-        total.saturating_add(rec_bytes(&pending.rec))
+        total.saturating_add(pending.size.payload)
     })
 }
 
@@ -12222,7 +11750,7 @@ mod tests {
             .unwrap();
         let (mut worker_peer, _) = listener.accept().await.unwrap();
         let shared = test_shared(ProducerConfig::default(), meta);
-        let (data, data_rx) = mpsc::channel(1);
+        let (data, data_rx) = queue::channel(1);
         let (ctrl, ctrl_rx) = mpsc::channel(1);
         let id = Arc::new(());
         let admission = Arc::new(WorkerAdmission::for_producer(Arc::clone(&shared.closed)));
@@ -12237,12 +11765,12 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
-            spare_batch: Vec::new(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
             fail: None,
             compress_scratch: CompressScratch::default(),
+            grouper: Grouper::default(),
             group_scratch: ProduceGroupScratch::default(),
             ack_index: AckIndex::default(),
             ack_slots: Vec::new(),
@@ -12264,6 +11792,7 @@ mod tests {
         let (result, outcome) = oneshot::channel();
         let mut pending = queued("t", Some(0));
         pending.rec.value = Some(Bytes::from_static(b"value"));
+        pending.size = size_of(&pending.rec);
         pending.tx = Some(result);
         shared.buffered_bytes.store(5, Ordering::SeqCst);
         assert!(cached.try_send(pending).is_ok());
@@ -12351,7 +11880,7 @@ mod tests {
             .unwrap();
         let (mut worker_peer, _) = listener.accept().await.unwrap();
         let shared = test_shared(cfg, meta);
-        let (data, data_rx) = mpsc::channel(1);
+        let (data, data_rx) = queue::channel(1);
         let (ctrl, ctrl_rx) = mpsc::channel(1);
         let id = Arc::new(());
         let admission = Arc::new(WorkerAdmission::for_producer(Arc::clone(&shared.closed)));
@@ -12366,12 +11895,12 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
-            spare_batch: Vec::new(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
             fail: None,
             compress_scratch: CompressScratch::default(),
+            grouper: Grouper::default(),
             group_scratch: ProduceGroupScratch::default(),
             ack_index: AckIndex::default(),
             ack_slots: Vec::new(),
@@ -12400,6 +11929,7 @@ mod tests {
         let (result, mut outcome) = oneshot::channel();
         let mut pending = queued("t", Some(0));
         pending.rec.value = Some(Bytes::from_static(b"value"));
+        pending.size = size_of(&pending.rec);
         pending.tx = Some(result);
         pending.deadline = Instant::now() + Duration::from_secs(60);
         shared.buffered_bytes.store(5, Ordering::SeqCst);
@@ -12509,6 +12039,7 @@ mod tests {
             let (result, outcome) = oneshot::channel();
             let mut pending = queued("t", Some(partition));
             pending.rec.value = Some(Bytes::from_static(b"value"));
+            pending.size = size_of(&pending.rec);
             pending.tx = Some(result);
             pending.deadline = Instant::now() + Duration::from_secs(30);
             outcomes.push(outcome);
@@ -12593,14 +12124,24 @@ mod tests {
                     let (result, outcome) = oneshot::channel();
                     let mut pending = queued("t", Some(0));
                     pending.rec.value = Some(Bytes::from_static(b"value"));
+                    pending.size = size_of(&pending.rec);
                     pending.tx = Some(result);
                     pending.skip_meta_refresh = true;
                     pending.deadline = Instant::now() + Duration::from_secs(30);
-                    pending.sticky_record = shared.sticky_records.as_ref().map(|records| {
-                        records
-                            .acquire()
-                            .expect("the test record budget is available")
-                    });
+                    pending.sticky = shared
+                        .sticky_records
+                        .as_ref()
+                        .map(|records| {
+                            records
+                                .acquire()
+                                .expect("the test record budget is available")
+                        })
+                        .map(|record| {
+                            Box::new(StickyMember {
+                                _record: Some(record),
+                                tag: None,
+                            })
+                        });
                     outcomes.push(outcome);
                     assert!(shared.try_retry(pending).is_ok());
                 }
@@ -12674,14 +12215,24 @@ mod tests {
             let (result, mut outcome) = oneshot::channel();
             let mut pending = queued("t", Some(0));
             pending.rec.value = Some(Bytes::from_static(b"value"));
+            pending.size = size_of(&pending.rec);
             pending.tx = Some(result);
             pending.skip_meta_refresh = true;
             pending.deadline = Instant::now() + Duration::from_secs(30);
-            pending.sticky_record = shared.sticky_records.as_ref().map(|records| {
-                records
-                    .acquire()
-                    .expect("the test record budget is available")
-            });
+            pending.sticky = shared
+                .sticky_records
+                .as_ref()
+                .map(|records| {
+                    records
+                        .acquire()
+                        .expect("the test record budget is available")
+                })
+                .map(|record| {
+                    Box::new(StickyMember {
+                        _record: Some(record),
+                        tag: None,
+                    })
+                });
             assert!(shared.try_retry(pending).is_ok());
             shared.buffered_bytes.store(5, Ordering::SeqCst);
             shared.retries_out.store(1, Ordering::SeqCst);
@@ -12759,6 +12310,7 @@ mod tests {
         let (result, mut seed_outcome) = oneshot::channel();
         let mut seed = queued("t", Some(0));
         seed.rec.value = Some(Bytes::from_static(b"value"));
+        seed.size = size_of(&seed.rec);
         seed.tx = Some(result);
         seed.skip_meta_refresh = true;
         seed.deadline = Instant::now() + Duration::from_secs(30);
@@ -12781,6 +12333,7 @@ mod tests {
             let (result, outcome) = oneshot::channel();
             let mut pending = queued("t", Some(partition));
             pending.rec.value = Some(Bytes::from_static(b"value"));
+            pending.size = size_of(&pending.rec);
             pending.tx = Some(result);
             pending.deadline = Instant::now() + Duration::from_secs(30);
             outcomes.push(outcome);
@@ -12874,7 +12427,7 @@ mod tests {
         let watch = task.abort_handle();
         let _cleanup = AbortOnDrop(watch.clone());
         let admission = Arc::new(WorkerAdmission::new());
-        let (data, _data_rx) = mpsc::channel(1);
+        let (data, _data_rx) = queue::channel(1);
         let (ctrl, _ctrl_rx) = mpsc::channel(1);
         let first = WorkerHandle::new(
             Arc::new(()),
@@ -12960,13 +12513,23 @@ mod tests {
                     let (result, outcome) = oneshot::channel();
                     let mut pending = queued("t", Some(partition));
                     pending.rec.value = Some(Bytes::from_static(b"value"));
+                    pending.size = size_of(&pending.rec);
                     pending.tx = Some(result);
                     pending.deadline = Instant::now() + Duration::from_secs(30);
-                    pending.sticky_record = shared.sticky_records.as_ref().map(|records| {
-                        records
-                            .acquire()
-                            .expect("the test record budget is available")
-                    });
+                    pending.sticky = shared
+                        .sticky_records
+                        .as_ref()
+                        .map(|records| {
+                            records
+                                .acquire()
+                                .expect("the test record budget is available")
+                        })
+                        .map(|record| {
+                            Box::new(StickyMember {
+                                _record: Some(record),
+                                tag: None,
+                            })
+                        });
                     outcomes.push(outcome);
                     assert!(shared.try_retry(pending).is_ok());
                 }
@@ -13000,8 +12563,8 @@ mod tests {
         }
     }
 
-    fn admission_worker(capacity: usize) -> (WorkerHandle, mpsc::Receiver<Pending>) {
-        let (data, rx) = mpsc::channel(capacity);
+    fn admission_worker(capacity: usize) -> (WorkerHandle, queue::Receiver<Pending>) {
+        let (data, rx) = queue::channel(capacity);
         let (ctrl, _ctrl_rx) = mpsc::channel(1);
         (
             WorkerHandle::new(
@@ -13013,46 +12576,6 @@ mod tests {
             ),
             rx,
         )
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_large_partitions_completes_with_reused_record_lists() {
-        let topic = Arc::<str>::from("orders");
-        let mut scratch = ProduceGroupScratch::default();
-        for _ in 0..2 {
-            let mut records = Vec::with_capacity(8 * 1024);
-            records.push(queued("old", Some(0)));
-            records.clear();
-            scratch.spare_parts.push(records);
-        }
-        for per_partition in [2 * 8 * 1024 + 37, 4 * 8 * 1024 + 74] {
-            let mut batch = Vec::with_capacity(2 * per_partition);
-            for index in 0..per_partition {
-                for partition in [1, 0] {
-                    let mut pending = queued("orders", Some(partition));
-                    pending.rec.topic = Arc::clone(&topic);
-                    pending.rec.timestamp = Some(i64::try_from(index).unwrap());
-                    batch.push(pending);
-                }
-            }
-            let (groups, shell) = group_pending(batch, &mut scratch);
-            assert!(shell.is_empty());
-            let ProduceGroups::Many(groups) = groups else {
-                panic!("expected two partition groups");
-            };
-            assert_eq!(groups.len(), 2);
-            for (index, (name, partition, mut records)) in groups.into_iter().enumerate() {
-                assert!(Arc::ptr_eq(&name, &topic));
-                assert_eq!(partition, if index == 0 { 1 } else { 0 });
-                assert_eq!(records.len(), per_partition);
-                assert!(records.iter().enumerate().all(|(offset, pending)| {
-                    pending.rec.partition == Some(partition)
-                        && pending.rec.timestamp == Some(i64::try_from(offset).unwrap())
-                }));
-                records.clear();
-                scratch.spare_parts.push(records);
-            }
-        }
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -13139,7 +12662,7 @@ mod tests {
             .unwrap();
         let (mut worker_peer, _) = listener.accept().await.unwrap();
         let shared = test_shared(ProducerConfig::default(), meta);
-        let (data, data_rx) = mpsc::channel(1);
+        let (data, data_rx) = queue::channel(1);
         let (ctrl, ctrl_rx) = mpsc::channel(1);
         let id = Arc::new(());
         let admission = Arc::new(WorkerAdmission::for_producer(Arc::clone(&shared.closed)));
@@ -13154,12 +12677,12 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
-            spare_batch: Vec::new(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
             fail: None,
             compress_scratch: CompressScratch::default(),
+            grouper: Grouper::default(),
             group_scratch: ProduceGroupScratch::default(),
             ack_index: AckIndex::default(),
             ack_slots: Vec::new(),
@@ -13320,7 +12843,7 @@ mod tests {
                 let _previous = cluster.brokers.insert(1, addr);
                 let _previous = cluster.leaders.insert(Arc::from("t"), vec![1]);
             }
-            let (old_tx, old_rx) = mpsc::channel(1);
+            let (old_tx, old_rx) = queue::channel(1);
             drop(old_rx);
             let (old_ctrl, _old_ctrl_rx) = mpsc::channel(1);
             let old_id = Arc::new(());
@@ -13335,21 +12858,17 @@ mod tests {
             let now = Instant::now();
             let deadline = now + Duration::from_secs(2);
             let (result_tx, mut result_rx) = oneshot::channel();
+            let rec = ProduceRecord::to("t").partition(0).value("value");
+            let size = size_of(&rec);
             let pending = Pending {
-                sticky_record: None,
-                sticky: None,
-                rec: ProduceRecord::to("t").partition(0).value("value"),
-                tx: Some(result_tx),
                 seq: Some(7),
                 batch_base_seq: Some(7),
-                batch_len: 1,
-                epoch_gen: 3,
                 deadline,
-                queued_at: now,
                 retry: 2,
                 skip_meta_refresh: true,
-                retry_after: now,
+                ..Pending::new(rec, size, Some(result_tx), 3, now, Duration::ZERO)
             };
+
             shared.buffered_bytes.store(5, Ordering::SeqCst);
             let task_shared = Arc::clone(&shared);
             let retry = tokio::spawn(async move { retry_one(&task_shared, pending).await });
@@ -13375,7 +12894,7 @@ mod tests {
             ));
             assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 5);
 
-            let (new_tx, mut new_rx) = mpsc::channel(1);
+            let (new_tx, mut new_rx) = queue::channel(1);
             let (new_ctrl, _new_ctrl_rx) = mpsc::channel(1);
             let new_id = Arc::new(());
             let replacement = WorkerHandle::new(
@@ -13420,7 +12939,7 @@ mod tests {
             .unwrap();
         let (peer, _) = listener.accept().await.unwrap();
         let shared = test_shared(ProducerConfig::bootstrap([addr]).connections(2), meta);
-        let (first_tx, _first_rx) = mpsc::channel(1);
+        let (first_tx, _first_rx) = queue::channel(1);
         let (first_ctrl, _first_ctrl_rx) = mpsc::channel(1);
         let first_task = tokio::spawn(std::future::pending());
         let first_abort = first_task.abort_handle();
@@ -13432,7 +12951,7 @@ mod tests {
             first_ctrl,
             Arc::new(first_task),
         );
-        let (second_tx, _second_rx) = mpsc::channel(1);
+        let (second_tx, _second_rx) = queue::channel(1);
         let (second_ctrl, _second_ctrl_rx) = mpsc::channel(1);
         let second_task = tokio::spawn(std::future::pending());
         let second_abort = second_task.abort_handle();
@@ -13518,20 +13037,6 @@ mod tests {
         saw_sasl.store(true, Ordering::SeqCst);
         let mut buf = [0u8; 64];
         while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
-    }
-
-    fn group_pending_now(
-        batch: Vec<Pending>,
-        scratch: &mut ProduceGroupScratch,
-    ) -> (ProduceGroups, Vec<Pending>) {
-        group_pending(batch, scratch)
-    }
-
-    fn index_produce_groups_now(
-        groups: &[(Arc<str>, i32, Vec<Pending>)],
-        scratch: &mut ProduceGroupScratch,
-    ) {
-        index_produce_groups(groups, scratch);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -14399,7 +13904,7 @@ mod tests {
         let handle = WorkerHandle::new(
             Arc::new(()),
             Arc::new(WorkerAdmission::new()),
-            mpsc::channel(1).0,
+            queue::channel(1).0,
             mpsc::channel(1).0,
             task,
         );
@@ -14422,26 +13927,23 @@ mod tests {
         );
     }
 
+    fn size_of(rec: &ProduceRecord) -> RecordSize {
+        measure_record(&ProducerConfig::default(), rec).unwrap()
+    }
+
+    fn records_of(groups: ProduceGroups) -> Vec<Pending> {
+        groups.into_iter().flat_map(|group| group.2).collect()
+    }
+
     fn queued(topic: &str, partition: Option<i32>) -> Pending {
         let now = Instant::now();
         let mut rec = ProduceRecord::to(topic);
         if let Some(partition) = partition {
             rec = rec.partition(partition);
         }
-        Pending {
-            sticky_record: None,
-            sticky: None,
-            rec,
-            tx: None,
-            seq: None,
-            batch_base_seq: None,
-            batch_len: 1,
-            epoch_gen: 0,
-            deadline: now,
-            queued_at: now,
-            retry: 0,
-            skip_meta_refresh: false,
-            retry_after: now,
+        {
+            let size = size_of(&rec);
+            Pending::new(rec, size, None, 0, now, Duration::ZERO)
         }
     }
 
@@ -14469,7 +13971,7 @@ mod tests {
         if let Some(retry_tx) = retry_tx {
             Arc::get_mut(&mut shared).unwrap().retry_tx = retry_tx;
         }
-        let (_data, data_rx) = mpsc::channel(1);
+        let (_data, data_rx) = queue::channel(1);
         let (_ctrl, ctrl_rx) = mpsc::channel(1);
         let id = Arc::new(());
         let admission = Arc::new(WorkerAdmission::for_producer(Arc::clone(&shared.closed)));
@@ -14481,6 +13983,7 @@ mod tests {
             let partition = i32::try_from(index).unwrap();
             let mut record = queued("drain-fixture", Some(partition));
             record.rec.value = Some(Bytes::from_static(b"x"));
+            record.size = size_of(&record.rec);
             record.deadline = if index == 0 {
                 deadline
             } else {
@@ -14490,7 +13993,7 @@ mod tests {
             pending.push(record);
             receivers.push(rx);
         }
-        let pending_estimate = pending.iter().map(estimate).sum();
+        let pending_estimate = pending.iter().map(Pending::wire_size).sum();
         shared
             .buffered_bytes
             .store(u64::try_from(n).unwrap_or(u64::MAX), Ordering::SeqCst);
@@ -14507,12 +14010,12 @@ mod tests {
             shared,
             write_buf: BytesMut::new(),
             pending: pending.into(),
-            spare_batch: Vec::new(),
             pending_estimate,
             earliest_deadline: Some(deadline),
             in_flight: VecDeque::new(),
             fail: None,
             compress_scratch: CompressScratch::default(),
+            grouper: Grouper::default(),
             group_scratch: ProduceGroupScratch::default(),
             ack_index: AckIndex::default(),
             ack_slots: Vec::new(),
@@ -14548,9 +14051,9 @@ mod tests {
     async fn check_drain(count: usize, total: usize) {
         let (mut worker, mut receivers) = drain_pending_fixture(total).await;
         let retained: Vec<_> = worker.pending.iter().skip(count).collect();
-        let retained_estimate: usize = retained.iter().map(|pending| estimate(pending)).sum();
+        let retained_estimate: usize = retained.iter().map(|pending| pending.wire_size()).sum();
         let retained_deadline = retained.iter().map(|pending| pending.deadline).min();
-        let batch = worker.drain_pending(count).await;
+        let batch = records_of(worker.take_batch(count));
         assert_eq!(batch.len(), count);
         assert_eq!(worker.pending.len(), total - count);
         assert_eq!(worker.pending_estimate, retained_estimate);
@@ -14584,8 +14087,8 @@ mod tests {
             queue.push(record(seconds));
         }
         assert_eq!(queue.earliest_deadline(), Some(due(3)));
-        let mut spare = Vec::new();
-        assert_eq!(fill_spare(&mut spare, &mut queue, 3).len(), 3);
+        let first = Grouper::default().take_batch(&mut queue, 3, usize::MAX);
+        assert_eq!(records_of(first).len(), 3);
         assert_eq!(queue.earliest_deadline(), Some(due(9)));
         queue.prepend(vec![record(8), record(2)]);
         assert_eq!(queue.earliest_deadline(), Some(due(2)));
@@ -14607,8 +14110,7 @@ mod tests {
         let (retry_tx, mut retries) = mpsc::channel(8);
         let (mut worker, mut receipts) = pending_worker_fixture(3, Some(retry_tx)).await;
         worker.shared.closed.store(false, Ordering::SeqCst);
-        let sent = worker.drain_pending(2).await;
-        let (groups, _) = group_pending(sent, &mut worker.group_scratch);
+        let groups = worker.take_batch(2);
         worker.in_flight.push_back(InFlight {
             correlation: 1,
             version: 9,
@@ -14642,7 +14144,7 @@ mod tests {
         worker.purge_expired_pending().await;
         let kept: Vec<_> = worker.pending.iter().map(|p| p.rec.partition).collect();
         assert_eq!(kept, [Some(0), Some(2)]);
-        let estimated: usize = worker.pending.iter().map(estimate).sum();
+        let estimated: usize = worker.pending.iter().map(Pending::wire_size).sum();
         assert_eq!(worker.pending_estimate, estimated);
         for index in [1, 3] {
             assert!(matches!(
@@ -14751,6 +14253,7 @@ mod tests {
                 pending.rec.topic = Arc::clone(&topic);
                 pending.rec.key = Some(Bytes::from_static(b"key"));
                 pending.rec.value = Some(Bytes::from(vec![b'v'; 64]));
+                pending.size = size_of(&pending.rec);
                 pending
             })
             .collect();
@@ -14809,6 +14312,7 @@ mod tests {
                 let mut pending = queued("orders", Some(0));
                 pending.rec.topic = Arc::clone(&topic);
                 pending.rec.value = Some(Bytes::from(vec![b'v'; 32]));
+                pending.size = size_of(&pending.rec);
                 pending
             })
             .collect();
@@ -15044,304 +14548,136 @@ mod tests {
         );
     }
 
-    #[test]
-    fn take_count_charges_one_group_overhead_for_one_partition() {
-        let same = vec![queued("t", Some(0)), queued("t", Some(0))];
-        let mixed = vec![queued("t", Some(0)), queued("t", Some(1))];
-        let overhead = usize::try_from(RecordBatch::RECORD_BATCH_OVERHEAD).unwrap_or(0);
-        let first = estimate(&same[0]);
-        let second = estimate(&same[1]);
-        let one = first.saturating_add(overhead);
-        let two_same = one.saturating_add(second);
-        let two_groups = two_same.saturating_add(overhead);
-        assert_eq!(take_count(&same, 10, one), 1);
-        assert_eq!(take_count(&same, 10, two_same), 2);
-        assert_eq!(take_count(&mixed, 10, two_same), 1);
-        assert_eq!(take_count(&mixed, 10, two_groups), 2);
-        let mut split = same;
-        split[0].batch_base_seq = Some(1);
-        split[1].batch_base_seq = Some(2);
-        assert_eq!(take_count(&split, 10, usize::MAX), 1);
-        assert_eq!(take_count(&[], 10, usize::MAX), 0);
-        let mut bases = HashMap::new();
-        let mixed_topics = vec![
-            queued("t", Some(0)),
-            queued("t", Some(1)),
-            queued("u", Some(0)),
-        ];
-        assert_eq!(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases), 3);
-        assert_eq!(bases.len(), 2);
-        assert_eq!(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases), 3);
-        let mut same_base = vec![queued("t", Some(0)), queued("t", Some(0))];
-        same_base[0].batch_base_seq = Some(4);
-        same_base[1].batch_base_seq = Some(4);
-        assert_eq!(take_count_in(&same_base, 10, usize::MAX, &mut bases), 2);
+    fn take(records: Vec<Pending>, max_records: usize, max_bytes: usize) -> usize {
+        let mut queue = PendingQueue::from(records);
+        let groups = Grouper::default().take_batch(&mut queue, max_records, max_bytes);
+        records_of(groups).len()
     }
 
     #[test]
-    fn one_topic_produce_groups_share_its_allocation() {
-        let mut scratch = ProduceGroupScratch::default();
-        let mut batch = vec![
-            queued("orders", Some(1)),
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-        ];
-        let orders = Arc::clone(&batch[0].rec.topic);
-        batch[1].rec.topic = Arc::clone(&orders);
-        batch[2].rec.topic = Arc::<str>::from("orders");
-        let (groups, shell) = group_pending_now(batch, &mut scratch);
-        assert!(shell.is_empty());
-        assert!(shell.capacity() >= 3);
-        assert_eq!(groups.len(), 2);
-        assert_eq!((groups[0].1, groups[0].2.len()), (1, 2));
-        assert_eq!((groups[1].1, groups[1].2.len()), (0, 1));
-        assert!(groups
-            .iter()
-            .all(|(topic, _, _)| Arc::ptr_eq(topic, &orders)));
-        assert!(scratch.buckets.is_empty());
+    fn a_batch_charges_one_overhead_per_partition() {
+        let same = || vec![queued("t", Some(0)), queued("t", Some(0))];
+        let mixed = || vec![queued("t", Some(0)), queued("t", Some(1))];
+        let overhead = usize::try_from(RecordBatch::RECORD_BATCH_OVERHEAD).unwrap();
+        let record = queued("t", Some(0)).wire_size();
+        let one = record + overhead;
+        assert_eq!(take(same(), 10, one), 1);
+        assert_eq!(take(same(), 10, one + record), 2);
+        assert_eq!(take(mixed(), 10, one + record), 1);
+        assert_eq!(take(mixed(), 10, one + record + overhead), 2);
+        // A record over the limit still travels, alone.
+        assert_eq!(take(same(), 10, 1), 1);
+        assert_eq!(take(same(), 1, usize::MAX), 1);
+        assert_eq!(take(Vec::new(), 10, usize::MAX), 0);
+    }
 
-        let (one, shell) = group_pending_now(
-            vec![queued("orders", Some(0)), queued("orders", Some(0))],
-            &mut scratch,
-        );
-        assert!(shell.is_empty());
-        assert_eq!(shell.capacity(), 0);
-        let mut spare = Vec::new();
-        let mut queued_batch: PendingQueue =
-            vec![queued("orders", Some(0)), queued("orders", Some(0))].into();
-        let drained = fill_spare(&mut spare, &mut queued_batch, 2);
-        assert!(queued_batch.is_empty());
-        assert_eq!(drained.len(), 2);
-        let batch_capacity = drained.capacity();
-        assert!(batch_capacity > 0);
-        park_spare(&mut spare, drained);
-        assert!(spare.capacity() >= batch_capacity);
-        let mut next: PendingQueue =
-            vec![queued("orders", Some(0)), queued("orders", Some(0))].into();
-        let again = fill_spare(&mut spare, &mut next, 2);
-        assert!(again.capacity() >= batch_capacity);
-        assert!(spare.is_empty());
+    #[test]
+    fn a_batch_does_not_mix_sequenced_batches_of_one_partition() {
+        let sequenced = |partition: i32, base: i32| {
+            let mut record = queued("t", Some(partition));
+            record.batch_base_seq = Some(base);
+            record
+        };
+        let count = |records| take(records, 10, usize::MAX);
+        assert_eq!(count(vec![sequenced(0, 4), sequenced(0, 4)]), 2);
+        assert_eq!(count(vec![sequenced(0, 1), sequenced(0, 2)]), 1);
+        assert_eq!(count(vec![sequenced(0, 1), queued("t", Some(0))]), 1);
+        let interleaved = vec![sequenced(0, 1), sequenced(1, 2), sequenced(0, 3)];
+        assert_eq!(count(interleaved), 2);
+    }
 
-        assert!(matches!(one, ProduceGroups::One(_)));
-        assert_eq!(one.len(), 1);
-        assert_eq!(
-            one.first().map(|(_, part, pending)| (*part, pending.len())),
-            Some((0, 2))
-        );
+    #[test]
+    fn groups_keep_partition_order_and_share_the_first_topic_handle() {
+        let mut grouper = Grouper::default();
+        // Every record has its own handle for its topic name.
+        let batch = || {
+            [
+                ("orders", 1),
+                ("orders", 0),
+                ("pay", 0),
+                ("orders", 1),
+                ("pay", 0),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(at, (topic, partition))| {
+                let mut record = queued(topic, Some(partition));
+                record.rec.timestamp = i64::try_from(at).ok();
+                record
+            })
+            .collect::<Vec<_>>()
+        };
+        for _ in 0..2 {
+            let records = batch();
+            let orders = Arc::clone(&records[0].rec.topic);
+            let groups = grouper.group(records);
+            let seen: Vec<_> = groups
+                .iter()
+                .map(|(topic, partition, records)| {
+                    let times: Vec<_> = records.iter().filter_map(|r| r.rec.timestamp).collect();
+                    (topic.as_ref(), *partition, times)
+                })
+                .collect();
+            assert_eq!(
+                seen,
+                [
+                    ("orders", 1, vec![0, 3]),
+                    ("orders", 0, vec![1]),
+                    ("pay", 0, vec![2, 4]),
+                ]
+            );
+            assert!(Arc::ptr_eq(&groups[0].0, &orders) && Arc::ptr_eq(&groups[1].0, &orders));
+        }
+        let one = grouper.group(vec![queued("orders", Some(0)), queued("orders", Some(0))]);
+        assert!(matches!(one, ProduceGroups::One((_, 0, records)) if records.len() == 2));
+    }
+
+    #[test]
+    fn grouping_reuses_record_and_group_lists() {
+        let mut grouper = Grouper::default();
+        grouper.stash_list(Vec::with_capacity(8));
+        grouper.stash_groups(Vec::with_capacity(4));
+        let groups = grouper.group(vec![queued("t", Some(0)), queued("t", Some(1))]);
+        let ProduceGroups::Many(groups) = groups else {
+            panic!("expected two partitions");
+        };
+        assert!(groups[0].2.capacity() >= 8);
+        // The stashed group list holds the next batch.
+        let next = grouper.group(vec![queued("t", Some(0)), queued("t", Some(1))]);
+        assert!(matches!(next, ProduceGroups::Many(groups) if groups.capacity() >= 4));
     }
 
     #[test]
     fn a_one_partition_produce_group_has_no_shell() {
-        let pending = queued("topic-name-longer-than-twenty-three", Some(0));
-        let topic = Arc::clone(&pending.rec.topic);
-        let groups = ProduceGroups::One((topic, 0, vec![pending]));
+        let groups = ProduceGroups::One((Arc::from("t"), 0, vec![queued("t", Some(0))]));
         let OpenedProduceGroups { one, shell } = groups.into_one_many();
         assert!(one.is_some());
         assert_eq!(shell.capacity(), 0);
-        let many = ProduceGroups::Many(vec![
-            (Arc::from("orders"), 0, Vec::new()),
-            (Arc::from("orders"), 1, Vec::new()),
-        ]);
-        let OpenedProduceGroups { one, shell } = many.into_one_many();
-        assert!(one.is_none());
-        assert!(shell.capacity() >= 2);
     }
 
     #[test]
-    fn a_one_topic_produce_sizes_each_partition_list_once() {
-        let mut scratch = ProduceGroupScratch::default();
-        let batch = vec![
-            queued("orders", Some(1)),
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-            queued("orders", Some(0)),
-        ];
-        let (groups, _) = group_pending_now(batch, &mut scratch);
-        let ProduceGroups::Many(groups) = groups else {
-            panic!("expected several partitions");
+    fn produce_topics_index_their_groups_by_name() {
+        let orders = Arc::<str>::from("orders");
+        let group = |topic: &Arc<str>, partition| (Arc::clone(topic), partition, Vec::new());
+        let mut index = ProduceGroupScratch::default();
+        let mut check = |groups: &[_], topics: &[usize], parts: &[&[usize]]| {
+            index_produce_groups(groups, &mut index);
+            assert_eq!(index.topics, topics);
+            for (at, part) in parts.iter().enumerate() {
+                assert_eq!(index.parts[at], *part);
+            }
         };
-        assert_eq!(groups.len(), 2);
-        let first = groups
-            .first()
-            .map(|(_, _, records)| records.capacity())
-            .unwrap_or(0);
-        let second = groups
-            .get(1)
-            .map(|(_, _, records)| records.capacity())
-            .unwrap_or(0);
-        assert!(first >= 2);
-        assert!(second >= 2);
-        assert_eq!(
-            groups
-                .first()
-                .map(|(_, partition, records)| (*partition, records.len())),
-            Some((1, 2))
-        );
-        assert_eq!(
-            groups
-                .get(1)
-                .map(|(_, partition, records)| (*partition, records.len())),
-            Some((0, 2))
-        );
-        for (_, _, mut records) in groups {
-            records.clear();
-            scratch.spare_parts.push(records);
-        }
-        let (again, _) = group_pending_now(
-            vec![
-                queued("orders", Some(1)),
-                queued("orders", Some(0)),
-                queued("orders", Some(1)),
-                queued("orders", Some(0)),
-            ],
-            &mut scratch,
-        );
-        let ProduceGroups::Many(again) = again else {
-            panic!("expected several partitions");
-        };
-        assert_eq!(
-            again.first().map(|(_, _, records)| records.capacity()),
-            Some(first)
-        );
-        assert_eq!(
-            again.get(1).map(|(_, _, records)| records.capacity()),
-            Some(second)
-        );
-    }
-
-    #[test]
-    fn mixed_produce_groups_share_the_first_topic_name() {
-        let mut scratch = ProduceGroupScratch::default();
-        let mut batch = vec![
-            queued("orders", Some(1)),
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-            queued("payments", Some(0)),
+        let mixed = [
+            group(&orders, 1),
+            group(&orders, 0),
+            group(&Arc::from("pay"), 0),
         ];
-        let orders = Arc::clone(&batch[0].rec.topic);
-        batch[2].rec.topic = Arc::clone(&orders);
-        let payments = Arc::clone(&batch[3].rec.topic);
-        let (groups, shell) = group_pending_now(batch, &mut scratch);
-        assert!(shell.is_empty());
-        assert!(shell.capacity() >= 4);
-        assert_eq!(groups.len(), 3);
-        assert_eq!(
-            (groups[0].0.as_ref(), groups[0].1, groups[0].2.len()),
-            ("orders", 1, 2)
-        );
-        assert!(Arc::ptr_eq(&groups[0].0, &orders));
-        assert_eq!(
-            (groups[1].0.as_ref(), groups[1].1, groups[1].2.len()),
-            ("orders", 0, 1)
-        );
-        assert!(Arc::ptr_eq(&groups[1].0, &orders));
-        assert_eq!(
-            (groups[2].0.as_ref(), groups[2].1, groups[2].2.len()),
-            ("payments", 0, 1)
-        );
-        assert!(Arc::ptr_eq(&groups[2].0, &payments));
-        assert!(groups
-            .first()
-            .is_some_and(|(_, _, records)| records.capacity() >= 2));
-        assert!(groups
-            .get(1)
-            .is_some_and(|(_, _, records)| records.capacity() >= 1));
-        assert!(groups
-            .get(2)
-            .is_some_and(|(_, _, records)| records.capacity() >= 1));
-        assert!(scratch.buckets.is_empty());
-
-        let mut indexed = ProduceGroupScratch::default();
-        index_produce_groups_now(&groups, &mut indexed);
-        assert_eq!(indexed.topics, vec![0, 2]);
-        assert!(indexed.topics.capacity() >= groups.len());
-        assert_eq!(indexed.parts.first().map(Vec::as_slice), Some(&[0, 1][..]));
-        assert_eq!(indexed.parts.get(1).map(Vec::as_slice), Some(&[2][..]));
-        let topic_capacity = indexed.topics.capacity();
-        let part_capacity = indexed.parts.first().map(Vec::capacity).unwrap_or(0);
-        assert!(part_capacity >= groups.len());
-        index_produce_groups_now(&groups, &mut indexed);
-        assert_eq!(indexed.topics.capacity(), topic_capacity);
-        assert_eq!(
-            indexed.parts.first().map(Vec::capacity),
-            Some(part_capacity)
-        );
-
-        let shared = vec![
-            (Arc::clone(&orders), 1, Vec::new()),
-            (Arc::clone(&orders), 0, Vec::new()),
-            (Arc::clone(&orders), 2, Vec::new()),
-        ];
-        index_produce_groups_now(&shared, &mut indexed);
-        assert_eq!(indexed.topics, vec![0]);
-        assert_eq!(
-            indexed.parts.first().map(Vec::as_slice),
-            Some(&[0, 1, 2][..])
-        );
-        let shared_capacity = indexed.parts.first().map(Vec::capacity).unwrap_or(0);
-        assert!(shared_capacity >= shared.len());
-        index_produce_groups_now(&shared, &mut indexed);
-        assert_eq!(
-            indexed.parts.first().map(Vec::capacity),
-            Some(shared_capacity)
-        );
-
-        let alias = Arc::<str>::from("orders");
-        let aliased = vec![(Arc::clone(&orders), 0, Vec::new()), (alias, 3, Vec::new())];
-        index_produce_groups_now(&aliased, &mut indexed);
-        assert_eq!(indexed.topics, vec![0]);
-        assert_eq!(indexed.parts.first().map(Vec::as_slice), Some(&[0, 1][..]));
-
-        index_produce_groups_now(&[], &mut indexed);
-        assert!(indexed.topics.is_empty());
-        assert_eq!(indexed.parts.first().map(Vec::len), Some(0));
-
-        let (again, shell) = group_pending_now(
-            vec![queued("payments", Some(1)), queued("orders", Some(0))],
-            &mut scratch,
-        );
-        assert!(shell.is_empty());
-        assert!(shell.capacity() >= 2);
-        assert_eq!(again.len(), 2);
-        let mut reused = ProduceGroupScratch::default();
-        reused.spare_parts.push(Vec::with_capacity(8));
-        let (split, _) = group_pending_now(
-            vec![queued("orders", Some(0)), queued("orders", Some(1))],
-            &mut reused,
-        );
-        assert!(reused.spare_parts.is_empty());
-        assert!(split
-            .first()
-            .is_some_and(|(_, partition, pending)| *partition == 0 && pending.capacity() >= 8));
-        let mut grouped = ProduceGroupScratch::default();
-        let mut shell = Vec::with_capacity(4);
-        shell.push((Arc::<str>::from("old"), 0, Vec::new()));
-        shell.clear();
-        grouped.spare_groups = shell;
-        let (groups, _) = group_pending_now(
-            vec![queued("orders", Some(0)), queued("orders", Some(1))],
-            &mut grouped,
-        );
-        assert!(grouped.spare_groups.is_empty());
-        assert!(matches!(
-            &groups,
-            ProduceGroups::Many(items) if items.capacity() >= 4
-        ));
-        let mut mixed = ProduceGroupScratch::default();
-        mixed.spare_slots.push(HashMap::with_capacity(8));
-        mixed.spare_orders.push(Vec::with_capacity(4));
-        let _ = group_pending_now(
-            vec![queued("orders", Some(0)), queued("payments", Some(1))],
-            &mut mixed,
-        );
-        assert_eq!(mixed.spare_slots.len(), 2);
-        assert!(mixed.spare_slots.iter().any(|slots| slots.capacity() >= 8));
-        assert_eq!(mixed.spare_orders.len(), 2);
-        assert!(mixed.spare_orders.iter().any(|order| order.capacity() >= 4));
-        assert!(mixed.spare_topic_order.capacity() >= 2);
-        assert!(mixed.buckets.is_empty());
-        assert_eq!((again[0].0.as_ref(), again[0].1), ("payments", 1));
-        assert_eq!((again[1].0.as_ref(), again[1].1), ("orders", 0));
+        check(&mixed, &[0, 2], &[&[0, 1], &[2]]);
+        check(&mixed[..2], &[0], &[&[0, 1]]);
+        // Two handles for one name are one topic.
+        let aliased = [group(&orders, 0), group(&Arc::from("orders"), 3)];
+        check(&aliased, &[0], &[&[0, 1]]);
+        check(&[], &[], &[]);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -15513,50 +14849,6 @@ mod tests {
     }
 
     #[test]
-    fn compact_payload_preserves_bytes_and_reuses_an_exact_unique_allocation() {
-        let original = Bytes::from(vec![b'v'; 64]);
-        let pointer = original.as_ptr();
-        let compact = compact_payload(original);
-        assert_eq!(compact.as_ptr(), pointer);
-        let actual: Vec<u8> = compact.into();
-        assert_eq!(actual, vec![b'v'; 64]);
-        assert_eq!(actual.capacity(), actual.len());
-    }
-
-    #[test]
-    fn compact_payload_drops_hidden_prefix_and_excess_tail_capacity() {
-        let large = Bytes::from(vec![b'v'; 4 * 1024 * 1024]);
-        let tail = large.slice(large.len() - 64..);
-        drop(large);
-        let actual: Vec<u8> = compact_payload(tail).into();
-        assert_eq!(actual, vec![b'v'; 64]);
-        assert_eq!(actual.capacity(), 64);
-        let mut excessive = Vec::with_capacity(4 * 1024 * 1024);
-        excessive.extend_from_slice(b"small");
-        let actual: Vec<u8> = compact_payload(Bytes::from(excessive)).into();
-        assert_eq!(actual, b"small");
-        assert_eq!(actual.capacity(), 5);
-    }
-
-    #[test]
-    fn compact_record_bounds_header_string_and_vector_capacity_preserving_nulls() {
-        let mut headers = Vec::with_capacity(4096);
-        let mut key = String::with_capacity(4 * 1024 * 1024);
-        key.push_str("世界");
-        headers.push(RecordHeader { key, value: None });
-        headers.push(RecordHeader::new("empty", Bytes::new()));
-        let mut record = ProduceRecord::to("t").value(Bytes::new()).headers(headers);
-        compact_record_backing(&mut record);
-        assert!(record.key.is_none());
-        assert_eq!(record.value, Some(Bytes::new()));
-        assert_eq!(record.headers.capacity(), 2);
-        assert_eq!(record.headers[0].key, "世界");
-        assert_eq!(record.headers[0].key.capacity(), "世界".len());
-        assert!(record.headers[0].value.is_none());
-        assert_eq!(record.headers[1].value, Some(Bytes::new()));
-    }
-
-    #[test]
     fn broker_throttle_extends_without_zero_or_negative_unmute() {
         let throttle = BrokerThrottle::default();
         assert_eq!(throttle.remaining(), None);
@@ -15695,7 +14987,7 @@ mod tests {
 
     #[test]
     fn produce_record_constructor_checks_match_java() {
-        let part = reject_java_producer_record(&ProduceRecord::to("t").partition(-1))
+        let part = reject_java_producer_record(&ProduceRecord::to("t").partition(-1), false)
             .unwrap_err()
             .to_string();
         assert!(
@@ -15704,16 +14996,17 @@ mod tests {
             ),
             "{part}"
         );
-        let ts = reject_java_producer_record(&ProduceRecord::to("t").timestamp(-1))
+        let ts = reject_java_producer_record(&ProduceRecord::to("t").timestamp(-1), false)
             .unwrap_err()
             .to_string();
         assert!(
             ts.contains("Invalid timestamp: -1. Timestamp should always be non-negative or null."),
             "{ts}"
         );
-        reject_java_producer_record(&ProduceRecord::to("t").partition(0).timestamp(0)).unwrap();
-        reject_java_producer_record(&ProduceRecord::to("t")).unwrap();
-        let empty = reject_java_producer_record(&ProduceRecord::to(""))
+        reject_java_producer_record(&ProduceRecord::to("t").partition(0).timestamp(0), false)
+            .unwrap();
+        reject_java_producer_record(&ProduceRecord::to("t"), false).unwrap();
+        let empty = reject_java_producer_record(&ProduceRecord::to(""), false)
             .unwrap_err()
             .to_string();
         assert!(
@@ -16234,7 +15527,7 @@ mod rediscover_stop_tests {
         let cfg =
             ProducerConfig::bootstrap([addr.clone()]).connections_max_idle(Duration::from_nanos(1));
         let shared = test_shared(cfg, meta);
-        let (_data_tx, data_rx) = tokio::sync::mpsc::channel(1);
+        let (_data_tx, data_rx) = crate::producer::queue::channel(1);
         let (_ctrl_tx, ctrl_rx) = tokio::sync::mpsc::channel(1);
         let mut worker = Worker {
             id: Arc::new(()),
@@ -16250,12 +15543,12 @@ mod rediscover_stop_tests {
             shared: Arc::clone(&shared),
             write_buf: bytes::BytesMut::new(),
             pending: super::PendingQueue::default(),
-            spare_batch: Vec::new(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: std::collections::VecDeque::new(),
             fail: None,
             compress_scratch: crate::protocol::records::CompressScratch::default(),
+            grouper: crate::producer::grouping::Grouper::default(),
             group_scratch: ProduceGroupScratch::default(),
             ack_index: AckIndex::default(),
             ack_slots: Vec::new(),
@@ -16340,7 +15633,7 @@ mod rediscover_stop_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn stopping_a_finished_worker_lets_the_broker_leave() {
-        use super::{Ctrl, Pending, Producer, WorkerHandle};
+        use super::{Ctrl, Producer, WorkerHandle};
         use crate::net::BrokerConn;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::AsyncReadExt;
@@ -16376,7 +15669,7 @@ mod rediscover_stop_tests {
         for _ in 0..8 {
             tokio::task::yield_now().await;
         }
-        let (data, _data_rx) = tokio::sync::mpsc::channel::<Pending>(1);
+        let (data, _data_rx) = crate::producer::queue::channel(1);
         let (ctrl, _ctrl_rx) = tokio::sync::mpsc::channel::<Ctrl>(1);
         let handle = WorkerHandle::new(
             Arc::new(()),
