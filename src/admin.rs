@@ -48,34 +48,34 @@ use crate::protocol::admin::{
     decode_push_telemetry_response, decode_renew_delegation_token_response,
     decode_share_group_describe_response, decode_unregister_broker_response,
     decode_update_features_response, encode_allocate_producer_ids_request,
-    encode_alter_client_quotas_request, encode_alter_configs_named,
-    encode_alter_partition_reassignments_named, encode_alter_replica_log_dirs_named,
-    encode_alter_replica_log_dirs_request, encode_alter_share_group_offsets_request,
-    encode_alter_user_scram_credentials_named, encode_assign_replicas_to_dirs_request,
-    encode_consumer_group_describe_ids, encode_create_delegation_token_request,
-    encode_create_partitions_named, encode_create_topics_named, encode_delete_groups_ids,
-    encode_delete_records_named_topics, encode_delete_share_group_offsets_request,
-    encode_delete_topic_list, encode_describe_client_quotas_request,
-    encode_describe_cluster_request, encode_describe_configs_named,
-    encode_describe_delegation_token_request, encode_describe_groups_ids,
-    encode_describe_log_dirs_named, encode_describe_log_dirs_request,
-    encode_describe_producers_named_topics, encode_describe_share_group_offsets_request_refs,
-    encode_describe_topic_partitions_names, encode_describe_transactions_ids,
-    encode_describe_user_scram_credentials_ids, encode_expire_delegation_token_hmac,
+    encode_alter_client_quotas_request, encode_alter_configs_resources_request,
+    encode_alter_partition_reassignments_request_fields, encode_alter_replica_log_dirs_request,
+    encode_alter_share_group_offsets_request, encode_alter_user_scram_credentials_request,
+    encode_assign_replicas_to_dirs_request, encode_consumer_group_describe_ids,
+    encode_create_delegation_token_request, encode_create_partitions_request,
+    encode_create_topics_request, encode_delete_groups_ids, encode_delete_records_topics_request,
+    encode_delete_share_group_offsets_request, encode_delete_topics_states_request,
+    encode_describe_client_quotas_request, encode_describe_cluster_request,
+    encode_describe_configs_request, encode_describe_delegation_token_request,
+    encode_describe_groups_ids, encode_describe_log_dirs_request,
+    encode_describe_producers_topics_request, encode_describe_quorum_request,
+    encode_describe_share_group_offsets_request_refs, encode_describe_topic_partitions_names,
+    encode_describe_transactions_ids, encode_describe_user_scram_credentials_ids,
+    encode_elect_leaders_request, encode_expire_delegation_token_hmac,
     encode_expire_delegation_token_request, encode_get_telemetry_subscriptions_request,
-    encode_incremental_alter_configs_named, encode_list_config_resources_request,
-    encode_list_groups_filters, encode_list_partition_reassignments_named,
+    encode_incremental_alter_configs_resources_request, encode_list_config_resources_request,
+    encode_list_groups_filters, encode_list_partition_reassignments_request,
     encode_list_transactions_states, encode_push_telemetry_metrics,
     encode_renew_delegation_token_hmac, encode_renew_delegation_token_request,
     encode_share_group_describe_ids, encode_unregister_broker_request,
-    encode_update_features_named, AlterConfigsResource, BorrowedAlterConfig,
-    BorrowedAlterConfigsResource, BorrowedAlterReplicaLogDir, BorrowedAlterReplicaLogDirTopic,
-    BorrowedAlterableResource, BorrowedCreatableTopic, BorrowedCreatePartitionsTopic,
-    BorrowedDeleteTopic, BorrowedDescribeConfigsResource, BorrowedFeatureUpdate,
-    BorrowedReassignmentPartition, BorrowedReplicaAssignment, BorrowedScramDeletion,
-    BorrowedScramUpsertion, BorrowedTopicConfig, CreateTopicsRequest, DeleteRecordsPartition,
-    DeleteTopicView, DescribeConfigsResult, TopicResult, RESOURCE_BROKER, RESOURCE_BROKER_LOGGER,
-    RESOURCE_CLIENT_METRICS, RESOURCE_GROUP, RESOURCE_TOPIC,
+    encode_update_features_request, AlterConfigsResource, AlterableResource, CreatableTopic,
+    CreatePartitionsTopic, CreateTopicsRequest, DeleteRecordsPartition, DeleteRecordsTopic,
+    DeleteTopicState, DescribeConfigsResource, DescribeConfigsResult,
+    DescribeProducersTopicRequest, DescribeQuorumRequest, DescribeQuorumTopic, ElectLeadersRequest,
+    FeatureUpdateKey, ListReassignmentTopic, ReassignablePartition, ReassignableTopic,
+    ReplicaAssignment, ScramCredentialDeletion, ScramCredentialUpsertion, TopicConfig, TopicResult,
+    RESOURCE_BROKER, RESOURCE_BROKER_LOGGER, RESOURCE_CLIENT_METRICS, RESOURCE_GROUP,
+    RESOURCE_TOPIC,
 };
 use crate::protocol::api::{
     decode_api_versions_response, decode_metadata_response, decode_metadata_response_into,
@@ -3272,54 +3272,54 @@ where
     topics
 }
 
-fn delete_records_topics<'a>(
-    records: &'a [(crate::TopicPartition, i64)],
-    idxs: &[usize],
-) -> Vec<(&'a str, Vec<DeleteRecordsPartition>)> {
-    let mut groups: Vec<(&str, Vec<DeleteRecordsPartition>)> = Vec::new();
+/// Collect rows into one group per name. Groups and rows keep first-seen order.
+fn group_by_name<'a, T>(rows: impl IntoIterator<Item = (&'a str, T)>) -> Vec<(&'a str, Vec<T>)> {
+    let mut groups: Vec<(&str, Vec<T>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    for &i in idxs {
-        if let Some((tp, offset)) = records.get(i) {
-            let part = DeleteRecordsPartition {
-                partition: tp.partition,
-                offset: *offset,
-            };
-            let topic = tp.topic.as_str();
-            if let Some(&slot) = slots.get(topic) {
-                if let Some((_, parts)) = groups.get_mut(slot) {
-                    parts.push(part);
-                }
-            } else {
-                let slot = groups.len();
-                let _ = slots.insert(topic, slot);
-                groups.push((topic, vec![part]));
-            }
+    for (name, row) in rows {
+        let slot = *slots.entry(name).or_insert_with(|| {
+            groups.push((name, Vec::new()));
+            groups.len() - 1
+        });
+        if let Some((_, group)) = groups.get_mut(slot) {
+            group.push(row);
         }
     }
     groups
 }
 
-fn describe_producers_topics<'a>(
-    partitions: &'a [crate::TopicPartition],
+fn delete_records_topics(
+    records: &[(crate::TopicPartition, i64)],
     idxs: &[usize],
-) -> Vec<(&'a str, Vec<i32>)> {
-    let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    for &i in idxs {
-        if let Some(tp) = partitions.get(i) {
-            let topic = tp.topic.as_str();
-            if let Some(&slot) = slots.get(topic) {
-                if let Some((_, parts)) = groups.get_mut(slot) {
-                    parts.push(tp.partition);
-                }
-            } else {
-                let slot = groups.len();
-                let _ = slots.insert(topic, slot);
-                groups.push((topic, vec![tp.partition]));
-            }
-        }
-    }
-    groups
+) -> Vec<DeleteRecordsTopic> {
+    let rows = idxs.iter().filter_map(|&i| records.get(i));
+    group_by_name(rows.map(|(tp, offset)| {
+        let partition = DeleteRecordsPartition {
+            partition: tp.partition,
+            offset: *offset,
+        };
+        (tp.topic.as_str(), partition)
+    }))
+    .into_iter()
+    .map(|(topic, partitions)| DeleteRecordsTopic {
+        topic: topic.into(),
+        partitions,
+    })
+    .collect()
+}
+
+fn describe_producers_topics(
+    partitions: &[crate::TopicPartition],
+    idxs: &[usize],
+) -> Vec<DescribeProducersTopicRequest> {
+    let rows = idxs.iter().filter_map(|&i| partitions.get(i));
+    group_by_name(rows.map(|tp| (tp.topic.as_str(), tp.partition)))
+        .into_iter()
+        .map(|(name, partition_indexes)| DescribeProducersTopicRequest {
+            name: name.into(),
+            partition_indexes,
+        })
+        .collect()
 }
 
 type DescribeProducersNodeOutcome = (Vec<(usize, DescribeProducersPartition)>, Vec<usize>);
@@ -3342,38 +3342,34 @@ impl LeaderFrame {
 
 type LeaderExchange = HashMap<i32, (i16, Result<Bytes>)>;
 
-fn borrowed_scram_deletions(
-    deletions: &[UserScramCredentialDeletion],
-) -> Vec<BorrowedScramDeletion<'_>> {
+fn scram_deletions(deletions: &[UserScramCredentialDeletion]) -> Vec<ScramCredentialDeletion> {
     deletions
         .iter()
-        .map(|deletion| BorrowedScramDeletion {
-            name: deletion.name.as_str(),
+        .map(|deletion| ScramCredentialDeletion {
+            name: deletion.name.clone(),
             mechanism: deletion.mechanism,
         })
         .collect()
 }
 
-fn borrowed_scram_upsertions(
-    upsertions: &[UserScramCredentialUpsertion],
-) -> Vec<BorrowedScramUpsertion<'_>> {
+fn scram_upsertions(upsertions: &[UserScramCredentialUpsertion]) -> Vec<ScramCredentialUpsertion> {
     upsertions
         .iter()
-        .map(|upsertion| BorrowedScramUpsertion {
-            name: upsertion.name.as_str(),
+        .map(|upsertion| ScramCredentialUpsertion {
+            name: upsertion.name.clone(),
             mechanism: upsertion.mechanism,
             iterations: upsertion.iterations,
-            salt: upsertion.salt.as_slice(),
-            salted_password: upsertion.salted_password.as_slice(),
+            salt: upsertion.salt.clone(),
+            salted_password: upsertion.salted_password.clone(),
         })
         .collect()
 }
 
-fn borrowed_feature_updates(updates: &[FeatureUpdate]) -> Vec<BorrowedFeatureUpdate<'_>> {
+fn feature_update_keys(updates: &[FeatureUpdate]) -> Vec<FeatureUpdateKey> {
     updates
         .iter()
-        .map(|update| BorrowedFeatureUpdate {
-            name: update.name.as_str(),
+        .map(|update| FeatureUpdateKey {
+            name: update.name.clone(),
             max_version_level: update.max_version_level,
             allow_downgrade: update.allow_downgrade,
             upgrade_type: update.upgrade_type,
@@ -3381,85 +3377,65 @@ fn borrowed_feature_updates(updates: &[FeatureUpdate]) -> Vec<BorrowedFeatureUpd
         .collect()
 }
 
-fn borrowed_describe_configs_resources(
-    resources: &[ConfigResource],
-) -> Vec<BorrowedDescribeConfigsResource<'_>> {
+fn describe_configs_resources(resources: &[ConfigResource]) -> Vec<DescribeConfigsResource> {
     resources
         .iter()
-        .map(|resource| BorrowedDescribeConfigsResource {
+        .map(|resource| DescribeConfigsResource {
             resource_type: resource.resource_type,
-            name: resource.name.as_str(),
-            keys: resource.keys.as_deref(),
+            name: resource.name.clone(),
+            keys: resource.keys.clone(),
         })
         .collect()
 }
 
-fn borrowed_alter_configs_resources(
-    updates: &[ConfigReplacement],
-) -> Vec<BorrowedAlterConfigsResource<'_>> {
+fn topic_configs(configs: &[(String, Option<String>)]) -> Vec<TopicConfig> {
+    configs
+        .iter()
+        .map(|(name, value)| TopicConfig {
+            name: name.clone(),
+            value: value.clone(),
+        })
+        .collect()
+}
+
+fn alter_configs_resources(updates: &[ConfigReplacement]) -> Vec<AlterConfigsResource> {
     updates
         .iter()
-        .map(|update| BorrowedAlterConfigsResource {
+        .map(|update| AlterConfigsResource {
             resource_type: update.resource.resource_type,
-            name: update.resource.name.as_str(),
-            configs: update
-                .configs
-                .iter()
-                .map(|(name, value)| BorrowedTopicConfig {
-                    name: name.as_str(),
-                    value: value.as_deref(),
-                })
-                .collect(),
+            name: update.resource.name.clone(),
+            configs: topic_configs(&update.configs),
         })
         .collect()
 }
 
-fn borrowed_alterable_resources(
-    updates: &[ConfigResourceUpdate],
-) -> Vec<BorrowedAlterableResource<'_>> {
+fn alterable_resources(updates: &[ConfigResourceUpdate]) -> Vec<AlterableResource> {
     updates
         .iter()
-        .map(|update| BorrowedAlterableResource {
+        .map(|update| AlterableResource {
             resource_type: update.resource.resource_type,
-            name: update.resource.name.as_str(),
-            configs: update
-                .configs
-                .iter()
-                .map(|config| BorrowedAlterConfig {
-                    name: config.name.as_str(),
-                    op: config.op,
-                    value: config.value.as_deref(),
-                })
-                .collect(),
+            name: update.resource.name.clone(),
+            configs: update.configs.clone(),
         })
         .collect()
 }
 
-fn creatable_from_new<'a>(
-    topics: impl IntoIterator<Item = &'a NewTopic>,
-) -> Vec<BorrowedCreatableTopic<'a>> {
+fn creatable_from_new<'a>(topics: impl IntoIterator<Item = &'a NewTopic>) -> Vec<CreatableTopic> {
     topics
         .into_iter()
-        .map(|t| BorrowedCreatableTopic {
-            name: t.name.as_str(),
+        .map(|t| CreatableTopic {
+            name: t.name.clone(),
             num_partitions: t.num_partitions,
             replication_factor: t.replication_factor,
             assignments: t
                 .assignments
                 .iter()
-                .map(|(partition_index, broker_ids)| BorrowedReplicaAssignment {
+                .map(|(partition_index, broker_ids)| ReplicaAssignment {
                     partition_index: *partition_index,
-                    broker_ids: broker_ids.as_slice(),
+                    broker_ids: broker_ids.clone(),
                 })
                 .collect(),
-            configs: t
-                .configs
-                .iter()
-                .map(|(name, value)| BorrowedTopicConfig {
-                    name: name.as_str(),
-                    value: value.as_deref(),
-                })
-                .collect(),
+            configs: topic_configs(&t.configs),
         })
         .collect()
 }
@@ -3551,8 +3527,8 @@ struct DeletePendingIndex<'a> {
     by_id: HashMap<[u8; 16], usize>,
 }
 
-fn index_delete_selection<'a, T: DeleteTopicView>(
-    topics: &'a [T],
+fn index_delete_selection<'a>(
+    topics: &'a [DeleteTopicState],
     selected: &[usize],
 ) -> DeletePendingIndex<'a> {
     let mut by_name = HashMap::new();
@@ -3561,46 +3537,10 @@ fn index_delete_selection<'a, T: DeleteTopicView>(
         let Some(topic) = topics.get(index) else {
             continue;
         };
-        match topic.delete_topic_name() {
-            Some(name) => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = by_name.entry(name) {
-                    let _ = slot.insert(index);
-                }
-            }
-            None if topic.delete_topic_id() != [0; 16] => {
-                if let std::collections::hash_map::Entry::Vacant(slot) =
-                    by_id.entry(topic.delete_topic_id())
-                {
-                    let _ = slot.insert(index);
-                }
-            }
-            None => {}
-        }
-    }
-    DeletePendingIndex { by_name, by_id }
-}
-
-#[cfg(test)]
-use crate::protocol::admin::DeleteTopicState;
-
-#[cfg(test)]
-fn index_delete_pending(pending: &[DeleteTopicState]) -> DeletePendingIndex<'_> {
-    let mut by_name = HashMap::new();
-    let mut by_id = HashMap::new();
-    for (index, topic) in pending.iter().enumerate() {
-        match topic.name.as_deref() {
-            Some(name) => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = by_name.entry(name) {
-                    let _ = slot.insert(index);
-                }
-            }
-            None if topic.topic_id != [0; 16] => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = by_id.entry(topic.topic_id)
-                {
-                    let _ = slot.insert(index);
-                }
-            }
-            None => {}
+        if let Some(name) = topic.name.as_deref() {
+            let _ = by_name.entry(name).or_insert(index);
+        } else if topic.topic_id != [0; 16] {
+            let _ = by_id.entry(topic.topic_id).or_insert(index);
         }
     }
     DeletePendingIndex { by_name, by_id }
@@ -3619,22 +3559,22 @@ fn delete_pending_slot(index: &DeletePendingIndex<'_>, result: &TopicResult) -> 
     }
 }
 
-fn delete_state_matches(topic: &impl DeleteTopicView, result: &TopicResult) -> bool {
-    match topic.delete_topic_name() {
-        Some(name) => name == result.name,
-        None => topic.delete_topic_id() != [0; 16] && topic.delete_topic_id() == result.topic_id,
+fn delete_state_matches(topic: &DeleteTopicState, result: &TopicResult) -> bool {
+    match &topic.name {
+        Some(name) => *name == result.name,
+        None => topic.topic_id != [0; 16] && topic.topic_id == result.topic_id,
     }
 }
 
 fn partitions_from_new<'a>(
     topics: impl IntoIterator<Item = &'a NewPartitions>,
-) -> Vec<BorrowedCreatePartitionsTopic<'a>> {
+) -> Vec<CreatePartitionsTopic> {
     topics
         .into_iter()
-        .map(|t| BorrowedCreatePartitionsTopic {
-            name: t.name.as_str(),
+        .map(|t| CreatePartitionsTopic {
+            name: t.name.clone(),
             count: t.total_count,
-            assignments: t.assignments.as_deref(),
+            assignments: t.assignments.clone(),
         })
         .collect()
 }
@@ -4118,18 +4058,18 @@ impl Admin {
                 if remaining.is_zero() {
                     return Err(Error::Timeout);
                 }
-                let partitions = [0];
-                let topics = [("__cluster_metadata", partitions.as_slice())];
+                let request = DescribeQuorumRequest {
+                    topics: vec![DescribeQuorumTopic {
+                        topic: "__cluster_metadata".into(),
+                        partitions: vec![0],
+                    }],
+                };
                 let mut body = self
                     .conn
                     .roundtrip(
                         crate::protocol::api_keys::DESCRIBE_QUORUM,
                         version,
-                        |buf| {
-                            crate::protocol::admin::encode_describe_quorum_topics(
-                                buf, version, &topics,
-                            )
-                        },
+                        |buf| encode_describe_quorum_request(buf, version, &request),
                         remaining,
                     )
                     .await?;
@@ -4278,12 +4218,14 @@ impl Admin {
             let election_type = options.election_type.wire();
             let timeout_ms = crate::consumer::duration_millis_i32(remaining);
             let mut payload = BytesMut::new();
-            crate::protocol::admin::encode_elect_leaders_named(
+            encode_elect_leaders_request(
                 &mut payload,
                 version,
-                election_type,
-                topics.as_deref(),
-                timeout_ms,
+                &ElectLeadersRequest {
+                    election_type,
+                    topics,
+                    timeout_ms,
+                },
             )?;
             let body = self
                 .roundtrip_known_node(
@@ -5127,9 +5069,13 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         loop {
-            let encoded = creatable_from_new(pending.iter().filter_map(|&index| topics.get(index)));
+            let request = CreateTopicsRequest {
+                topics: creatable_from_new(pending.iter().filter_map(|&index| topics.get(index))),
+                timeout_ms,
+                validate_only,
+            };
             let mut payload = BytesMut::new();
-            encode_create_topics_named(&mut payload, version, &encoded, timeout_ms, validate_only)?;
+            encode_create_topics_request(&mut payload, version, &request)?;
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
             }
@@ -5441,14 +5387,8 @@ impl Admin {
                 "broker does not support DeleteTopics v6 topic IDs".into(),
             ));
         }
-        let topics: Vec<BorrowedDeleteTopic<'_>> = ids
-            .iter()
-            .copied()
-            .map(|topic_id| BorrowedDeleteTopic {
-                name: None,
-                topic_id,
-            })
-            .collect();
+        let topics: Vec<DeleteTopicState> =
+            ids.iter().copied().map(DeleteTopicState::by_id).collect();
         self.delete_topics_states_with(&topics, timeout_ms, timeout, retry_on_quota_violation)
             .await
     }
@@ -5460,25 +5400,21 @@ impl Admin {
         timeout: Duration,
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
-        let topics: Vec<BorrowedDeleteTopic<'_>> = names
+        let topics: Vec<DeleteTopicState> = names
             .iter()
-            .map(|name| BorrowedDeleteTopic {
-                name: Some(name.as_ref()),
-                topic_id: [0; 16],
-            })
+            .map(|name| DeleteTopicState::by_name(name.as_ref()))
             .collect();
         self.delete_topics_states_with(&topics, timeout_ms, timeout, retry_on_quota_violation)
             .await
     }
 
-    async fn delete_topics_states_with<T: DeleteTopicView + Sync>(
+    async fn delete_topics_states_with(
         &mut self,
-        topics: &[T],
+        original: &[DeleteTopicState],
         timeout_ms: i32,
         timeout: Duration,
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
-        let original = topics;
         let mut pending: Vec<usize> = (0..original.len()).collect();
         let mut finished: Vec<Option<TopicResult>> = Vec::new();
         finished.resize_with(original.len(), || None);
@@ -5490,12 +5426,12 @@ impl Admin {
                 self.refresh_broker_directory(deadline).await?;
             }
             let node = self.cluster.controller()?;
-            let requested: Vec<&T> = pending
+            let requested: Vec<DeleteTopicState> = pending
                 .iter()
-                .filter_map(|&index| original.get(index))
+                .filter_map(|&index| original.get(index).cloned())
                 .collect();
             let mut payload = BytesMut::new();
-            encode_delete_topic_list(&mut payload, version, &requested, timeout_ms)?;
+            encode_delete_topics_states_request(&mut payload, version, &requested, timeout_ms)?;
             let body = self
                 .roundtrip_known_node(
                     node,
@@ -5558,7 +5494,7 @@ impl Admin {
                         .ok_or_else(|| {
                             Error::protocol(format!(
                                 "missing delete_topics result for {}",
-                                t.delete_topic_name().unwrap_or("topic id")
+                                t.name.as_deref().unwrap_or("topic id")
                             ))
                         })?;
                     out.push(r);
@@ -6008,12 +5944,12 @@ impl Admin {
         include_documentation: bool,
         timeout: Duration,
     ) -> Result<Vec<DescribeConfigsResult>> {
-        let req = borrowed_describe_configs_resources(resources);
+        let req = describe_configs_resources(resources);
         let version = self.describe_version.ok_or_else(|| {
             Error::Unsupported("broker does not support DescribeConfigs v0-4".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_describe_configs_named(
+        encode_describe_configs_request(
             &mut payload,
             version,
             &req,
@@ -6141,7 +6077,7 @@ impl Admin {
             let encoded =
                 partitions_from_new(pending.iter().filter_map(|&index| topics.get(index)));
             let mut payload = BytesMut::new();
-            encode_create_partitions_named(
+            encode_create_partitions_request(
                 &mut payload,
                 version,
                 &encoded,
@@ -6317,11 +6253,16 @@ impl Admin {
         let version = self.alter_version.ok_or_else(|| {
             Error::Unsupported("broker does not support IncrementalAlterConfigs v0-1".into())
         })?;
-        let resources = borrowed_alterable_resources(updates);
+        let resources = alterable_resources(updates);
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_incremental_alter_configs_named(&mut encoded, version, &resources, validate_only)?;
+        encode_incremental_alter_configs_resources_request(
+            &mut encoded,
+            version,
+            &resources,
+            validate_only,
+        )?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -6576,7 +6517,7 @@ impl Admin {
 
     async fn alter_partition_reassignments_until(
         &mut self,
-        topics: &[(&str, Vec<BorrowedReassignmentPartition<'_>>)],
+        topics: &[ReassignableTopic],
         original_timeout_ms: i32,
         allow: bool,
         deadline: Instant,
@@ -6622,7 +6563,7 @@ impl Admin {
                     ALTER_PARTITION_REASSIGNMENTS,
                     version,
                     |buf| {
-                        encode_alter_partition_reassignments_named(
+                        encode_alter_partition_reassignments_request_fields(
                             buf, version, timeout_ms, allow, topics,
                         )
                     },
@@ -6736,12 +6677,12 @@ impl Admin {
         timeout_ms: i32,
         timeout: Duration,
     ) -> Result<Vec<OngoingReassignment>> {
-        let topics = partitions.map(|partitions| group_list_reassignments(partitions));
+        let topics = partitions.map(group_list_reassignments);
         let version = self.list_reassign_version.ok_or_else(|| {
             Error::Unsupported("broker does not support ListPartitionReassignments".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_list_partition_reassignments_named(&mut payload, timeout_ms, topics.as_deref())?;
+        encode_list_partition_reassignments_request(&mut payload, timeout_ms, topics.as_deref())?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         loop {
@@ -6892,7 +6833,7 @@ impl Admin {
         let deadline = Instant::now()
             .checked_add(timeout)
             .ok_or_else(|| Error::protocol("UpdateFeatures deadline overflow"))?;
-        let keys = borrowed_feature_updates(updates);
+        let keys = feature_update_keys(updates);
         let version = self.update_features_version.ok_or_else(|| {
             Error::Unsupported("broker does not support UpdateFeatures v0-2".into())
         })?;
@@ -6915,7 +6856,7 @@ impl Admin {
                     .max(1),
             );
             let mut payload = BytesMut::new();
-            encode_update_features_named(
+            encode_update_features_request(
                 &mut payload,
                 version,
                 wire_timeout_ms,
@@ -7116,15 +7057,15 @@ impl Admin {
         upsertions: &[UserScramCredentialUpsertion],
         timeout: Duration,
     ) -> Result<Vec<UserScramCredentialResult>> {
-        let deletions = borrowed_scram_deletions(deletions);
-        let upsertions = borrowed_scram_upsertions(upsertions);
+        let deletions = scram_deletions(deletions);
+        let upsertions = scram_upsertions(upsertions);
         let version = self.alter_user_scram_version.ok_or_else(|| {
             Error::Unsupported("broker does not support AlterUserScramCredentials".into())
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_user_scram_credentials_named(&mut encoded, &deletions, &upsertions)?;
+        encode_alter_user_scram_credentials_request(&mut encoded, &deletions, &upsertions)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -8882,12 +8823,12 @@ impl Admin {
         if updates.is_empty() {
             return Ok(Vec::new());
         }
-        let resources = borrowed_alter_configs_resources(updates);
+        let resources = alter_configs_resources(updates);
         let version = self.legacy_alter_version.ok_or_else(|| {
             Error::Unsupported("broker does not support AlterConfigs v0-2".into())
         })?;
         let mut encoded = BytesMut::new();
-        encode_alter_configs_named(&mut encoded, version, &resources, validate_only)?;
+        encode_alter_configs_resources_request(&mut encoded, version, &resources, validate_only)?;
         let body = self
             .roundtrip_bootstrap(
                 ALTER_CONFIGS,
@@ -9594,7 +9535,7 @@ impl Admin {
                         let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
                         let topics = delete_records_topics(&records, idxs);
                         let mut payload = BytesMut::new();
-                        encode_delete_records_named_topics(
+                        encode_delete_records_topics_request(
                             &mut payload,
                             version,
                             &topics,
@@ -9703,7 +9644,7 @@ impl Admin {
             return Err(Error::Timeout);
         }
         let mut payload = BytesMut::new();
-        encode_delete_records_named_topics(&mut payload, version, &topics, timeout_ms)?;
+        encode_delete_records_topics_request(&mut payload, version, &topics, timeout_ms)?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -10755,7 +10696,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                     let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
                     let topics = describe_producers_topics(&partitions, idxs);
                     let mut payload = BytesMut::new();
-                    encode_describe_producers_named_topics(&mut payload, &topics)?;
+                    encode_describe_producers_topics_request(&mut payload, &topics)?;
                     let _ = grouped.insert(node, payload.freeze());
                 }
                 let mut finished = self
@@ -10869,7 +10810,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
     ) -> Result<DescribeProducersNodeOutcome> {
         let topics = describe_producers_topics(partitions, idxs);
         let mut payload = BytesMut::new();
-        encode_describe_producers_named_topics(&mut payload, &topics)?;
+        encode_describe_producers_topics_request(&mut payload, &topics)?;
         let timeout = deadline.saturating_duration_since(Instant::now());
         if timeout.is_zero() {
             return Err(Error::Timeout);
@@ -14395,7 +14336,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             let mut prepared = HashMap::new();
             for (broker_id, dirs) in &grouped {
                 let mut payload = BytesMut::new();
-                encode_alter_replica_log_dirs_named(&mut payload, version, dirs)?;
+                encode_alter_replica_log_dirs_request(&mut payload, version, dirs)?;
                 let _previous = prepared.insert(*broker_id, payload.freeze());
             }
             let mut finished = self
@@ -14527,7 +14468,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                 let prepared = self.negotiated_on(broker_id, DESCRIBE_LOG_DIRS, 1, 5);
                 let mut encoded = BytesMut::new();
                 if let Some(version) = prepared {
-                    encode_describe_log_dirs_named(&mut encoded, version, Some(topics.as_slice()))?;
+                    encode_describe_log_dirs_request(&mut encoded, version, &topics)?;
                 }
                 let resp = self
                     .describe_log_dirs_with(Some(broker_id), timeout, |output, version| {
@@ -14535,7 +14476,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                             output.extend_from_slice(&encoded);
                             Ok(())
                         } else {
-                            encode_describe_log_dirs_named(output, version, Some(topics.as_slice()))
+                            encode_describe_log_dirs_request(output, version, &topics)
                         }
                     })
                     .await?;
@@ -14548,7 +14489,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
             for id in &ids {
                 self.ensure_broker(*id, deadline).await?;
             }
-            let mut topics_of: HashMap<i32, Vec<(&str, Vec<i32>)>> = HashMap::new();
+            let mut topics_of: HashMap<i32, DescribeLogDirsRequest> = HashMap::new();
             for id in &ids {
                 let _ = topics_of.insert(*id, describable_topics_for_broker(&replicas, *id));
             }
@@ -14557,9 +14498,11 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                 let Some(version) = self.negotiated_on(*id, DESCRIBE_LOG_DIRS, 1, 5) else {
                     continue;
                 };
-                let topics = topics_of.get(id).map(Vec::as_slice).unwrap_or(&[]);
+                let Some(topics) = topics_of.get(id) else {
+                    return Err(Error::protocol("missing DescribeLogDirs topics"));
+                };
                 let mut payload = BytesMut::new();
-                encode_describe_log_dirs_named(&mut payload, version, Some(topics))?;
+                encode_describe_log_dirs_request(&mut payload, version, topics)?;
                 let _previous = prepared.insert(*id, (version, payload.freeze()));
             }
             let mut finished = self
@@ -14576,9 +14519,11 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                             ));
                         }
                     }
-                    let topics = topics_of.get(&node).map(Vec::as_slice).unwrap_or(&[]);
+                    let Some(topics) = topics_of.get(&node) else {
+                        return Err(Error::protocol("missing DescribeLogDirs topics"));
+                    };
                     let mut payload = BytesMut::new();
-                    encode_describe_log_dirs_named(&mut payload, version, Some(topics))?;
+                    encode_describe_log_dirs_request(&mut payload, version, topics)?;
                     Ok(LeaderFrame::ready(
                         DESCRIBE_LOG_DIRS,
                         version,
@@ -14597,22 +14542,14 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
                         let prepared = self.negotiated_on(broker_id, DESCRIBE_LOG_DIRS, 1, 5);
                         let mut encoded = BytesMut::new();
                         if let Some(version) = prepared {
-                            encode_describe_log_dirs_named(
-                                &mut encoded,
-                                version,
-                                Some(topics.as_slice()),
-                            )?;
+                            encode_describe_log_dirs_request(&mut encoded, version, &topics)?;
                         }
                         self.describe_log_dirs_with(Some(broker_id), timeout, |output, version| {
                             if prepared == Some(version) {
                                 output.extend_from_slice(&encoded);
                                 Ok(())
                             } else {
-                                encode_describe_log_dirs_named(
-                                    output,
-                                    version,
-                                    Some(topics.as_slice()),
-                                )
+                                encode_describe_log_dirs_request(output, version, &topics)
                             }
                         })
                         .await?
@@ -14834,7 +14771,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
     async fn alter_replica_log_dirs_on(
         &mut self,
         node: i32,
-        dirs: &[BorrowedAlterReplicaLogDir<'_>],
+        dirs: &AlterReplicaLogDirsRequest,
         timeout: Duration,
     ) -> Result<AlterReplicaLogDirsResponse> {
         let version = self.alter_replica_log_dirs_version.ok_or_else(|| {
@@ -14843,7 +14780,7 @@ Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_replica_log_dirs_named(&mut encoded, version, dirs)?;
+        encode_alter_replica_log_dirs_request(&mut encoded, version, dirs)?;
         loop {
             let body = {
                 self.roundtrip_known_node(
@@ -15944,7 +15881,7 @@ fn validate_reassignments(assignments: &[PartitionReassignment]) -> Result<()> {
     let mut replicas = 0usize;
     for assignment in assignments {
         if assignment.topic.len() > 249 {
-            return Err(Error::protocol("reassignment topic name exceeds249 bytes"));
+            return Err(Error::protocol("reassignment topic name exceeds 249 bytes"));
         }
         replicas = replicas.saturating_add(assignment.replicas.as_ref().map_or(0, Vec::len));
         if replicas > crate::protocol::admin::MAX_REASSIGNMENT_REPLICAS {
@@ -15954,46 +15891,34 @@ fn validate_reassignments(assignments: &[PartitionReassignment]) -> Result<()> {
     Ok(())
 }
 
-fn group_reassignments(
-    assignments: &[PartitionReassignment],
-) -> Vec<(&str, Vec<BorrowedReassignmentPartition<'_>>)> {
-    let mut groups: Vec<(&str, Vec<BorrowedReassignmentPartition<'_>>)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    for a in assignments {
-        let part = BorrowedReassignmentPartition {
+fn group_reassignments(assignments: &[PartitionReassignment]) -> Vec<ReassignableTopic> {
+    group_by_name(assignments.iter().map(|a| {
+        let partition = ReassignablePartition {
             partition_index: a.partition,
-            replicas: a.replicas.as_deref(),
+            replicas: a.replicas.clone(),
         };
-        let topic = a.topic.as_str();
-        if let Some(&slot) = slots.get(topic) {
-            if let Some((_, parts)) = groups.get_mut(slot) {
-                parts.push(part);
-                continue;
-            }
-        }
-        let slot = groups.len();
-        let _ = slots.insert(topic, slot);
-        groups.push((topic, vec![part]));
-    }
-    groups
+        (a.topic.as_str(), partition)
+    }))
+    .into_iter()
+    .map(|(name, partitions)| ReassignableTopic {
+        name: name.into(),
+        partitions,
+    })
+    .collect()
 }
 
-fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<(&str, Vec<i32>)> {
-    let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    for tp in partitions {
-        let topic = tp.topic.as_str();
-        if let Some(&slot) = slots.get(topic) {
-            if let Some((_, parts)) = groups.get_mut(slot) {
-                parts.push(tp.partition);
-            }
-        } else {
-            let slot = groups.len();
-            let _ = slots.insert(topic, slot);
-            groups.push((topic, vec![tp.partition]));
-        }
-    }
-    groups
+fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<ListReassignmentTopic> {
+    group_by_name(
+        partitions
+            .iter()
+            .map(|tp| (tp.topic.as_str(), tp.partition)),
+    )
+    .into_iter()
+    .map(|(name, partition_indexes)| ListReassignmentTopic {
+        name: name.into(),
+        partition_indexes,
+    })
+    .collect()
 }
 
 // Each wire request has at most one selector per key. A second row is
@@ -16795,18 +16720,6 @@ fn first_seen_i32(values: &[i32]) -> Vec<i32> {
     ids
 }
 
-#[cfg(test)]
-fn first_seen_i32_now(values: impl IntoIterator<Item = i32>) -> Vec<i32> {
-    let mut ids = Vec::new();
-    let mut seen = HashSet::new();
-    for id in values {
-        if seen.insert(id) {
-            ids.push(id);
-        }
-    }
-    ids
-}
-
 fn replica_broker_ids(replicas: &[TopicPartitionReplica]) -> Vec<i32> {
     let mut ids = Vec::new();
     let mut seen = HashSet::new();
@@ -16820,7 +16733,7 @@ fn replica_broker_ids(replicas: &[TopicPartitionReplica]) -> Vec<i32> {
 
 fn group_alter_replica_log_dirs(
     assignment: &[(TopicPartitionReplica, String)],
-) -> Vec<(i32, Vec<BorrowedAlterReplicaLogDir<'_>>)> {
+) -> Vec<(i32, AlterReplicaLogDirsRequest)> {
     let broker_ids: Vec<i32> = assignment
         .iter()
         .map(|(replica, _)| replica.broker_id)
@@ -16836,99 +16749,30 @@ fn group_alter_replica_log_dirs(
     grouped
 }
 
-#[cfg(test)]
-fn group_alter_replica_log_dirs_sync(
+fn alter_replica_dirs_for_broker(
     assignment: &[(TopicPartitionReplica, String)],
-) -> Vec<(i32, Vec<BorrowedAlterReplicaLogDir<'_>>)> {
-    let ids = first_seen_i32_now(assignment.iter().map(|(replica, _)| replica.broker_id));
-    ids.into_iter()
-        .map(|broker_id| {
-            (
-                broker_id,
-                alter_replica_dirs_for_broker(assignment, broker_id),
-            )
-        })
-        .collect()
-}
-
-fn place_replica_dir<'a>(
-    directories: &mut Vec<BorrowedAlterReplicaLogDir<'a>>,
-    path_slots: &mut HashMap<&'a str, usize>,
-    topic_slots: &mut HashMap<(&'a str, &'a str), usize>,
-    seen: &mut HashMap<(&'a str, &'a str), HashSet<i32>>,
-    replica: &'a TopicPartitionReplica,
-    path_name: &'a str,
-) {
-    let topic_name = replica.topic.as_str();
-    let key = (path_name, topic_name);
-    if topic_slots.contains_key(&key) {
-        let fresh = seen
-            .get_mut(&key)
-            .is_some_and(|known| known.insert(replica.partition));
-        if !fresh {
-            return;
-        }
-        let Some(&dir_index) = path_slots.get(path_name) else {
-            return;
-        };
-        let Some(directory) = directories.get_mut(dir_index) else {
-            return;
-        };
-        let Some(&topic_index) = topic_slots.get(&key) else {
-            return;
-        };
-        let Some(topic) = directory.topics.get_mut(topic_index) else {
-            return;
-        };
-        topic.partitions.push(replica.partition);
-        return;
-    }
-    let dir_index = if let Some(&slot) = path_slots.get(path_name) {
-        slot
-    } else {
-        let slot = directories.len();
-        let _ = path_slots.insert(path_name, slot);
-        directories.push(BorrowedAlterReplicaLogDir {
-            path: path_name,
-            topics: Vec::new(),
-        });
-        slot
-    };
-    let Some(directory) = directories.get_mut(dir_index) else {
-        return;
-    };
-    let topic_index = directory.topics.len();
-    directory.topics.push(BorrowedAlterReplicaLogDirTopic {
-        name: topic_name,
-        partitions: vec![replica.partition],
-    });
-    let _ = topic_slots.insert(key, topic_index);
-    let mut known = HashSet::new();
-    let _ = known.insert(replica.partition);
-    let _ = seen.insert(key, known);
-}
-
-fn alter_replica_dirs_for_broker<'a>(
-    assignment: &'a [(TopicPartitionReplica, String)],
     broker_id: i32,
-) -> Vec<BorrowedAlterReplicaLogDir<'a>> {
-    let mut directories = Vec::new();
-    let mut path_slots = HashMap::new();
-    let mut topic_slots = HashMap::new();
-    let mut seen = HashMap::new();
-    for (replica, path) in assignment {
-        if replica.broker_id == broker_id {
-            place_replica_dir(
-                &mut directories,
-                &mut path_slots,
-                &mut topic_slots,
-                &mut seen,
-                replica,
-                path.as_str(),
-            );
-        }
-    }
-    directories
+) -> AlterReplicaLogDirsRequest {
+    let mut seen = HashSet::new();
+    let rows = assignment
+        .iter()
+        .filter(|(replica, _)| replica.broker_id == broker_id)
+        .map(|(replica, path)| (path.as_str(), (replica.topic.as_str(), replica.partition)))
+        .filter(|row| seen.insert(*row));
+    let dirs = group_by_name(rows)
+        .into_iter()
+        .map(|(path, rows)| AlterReplicaLogDirsDirectory {
+            path: path.into(),
+            topics: group_by_name(rows)
+                .into_iter()
+                .map(|(name, partitions)| AlterReplicaLogDirsTopic {
+                    name: name.into(),
+                    partitions,
+                })
+                .collect(),
+        })
+        .collect();
+    AlterReplicaLogDirsRequest { dirs }
 }
 
 fn index_alter_replica_errors(
@@ -16981,52 +16825,26 @@ fn record_alter_replica_errors(
     }
 }
 
-fn place_describable_topic<'a>(
-    groups: &mut Vec<(&'a str, Vec<i32>)>,
-    slots: &mut HashMap<&'a str, usize>,
-    seen: &mut Vec<HashSet<i32>>,
-    topic: &'a str,
-    partition: i32,
-) {
-    if let Some(&slot) = slots.get(topic) {
-        let fresh = seen
-            .get_mut(slot)
-            .is_some_and(|known| known.insert(partition));
-        if !fresh {
-            return;
-        }
-        if let Some((_, parts)) = groups.get_mut(slot) {
-            parts.push(partition);
-        }
-        return;
-    }
-    let slot = groups.len();
-    let mut known = HashSet::new();
-    let _ = known.insert(partition);
-    seen.push(known);
-    let _ = slots.insert(topic, slot);
-    groups.push((topic, vec![partition]));
-}
-
 fn describable_topics_for_broker(
     replicas: &[TopicPartitionReplica],
     broker_id: i32,
-) -> Vec<(&str, Vec<i32>)> {
-    let mut groups = Vec::new();
-    let mut slots = HashMap::new();
-    let mut seen = Vec::new();
-    for replica in replicas {
-        if replica.broker_id == broker_id {
-            place_describable_topic(
-                &mut groups,
-                &mut slots,
-                &mut seen,
-                replica.topic.as_str(),
-                replica.partition,
-            );
-        }
+) -> DescribeLogDirsRequest {
+    let mut seen = HashSet::new();
+    let rows = replicas
+        .iter()
+        .filter(|replica| replica.broker_id == broker_id)
+        .map(|replica| (replica.topic.as_str(), replica.partition))
+        .filter(|row| seen.insert(*row));
+    let topics = group_by_name(rows)
+        .into_iter()
+        .map(|(name, partitions)| DescribableLogDirTopic {
+            name: name.into(),
+            partitions,
+        })
+        .collect();
+    DescribeLogDirsRequest {
+        topics: Some(topics),
     }
-    groups
 }
 
 fn note_log_dir(
@@ -17175,32 +16993,17 @@ fn mark_returned(returned: &mut Vec<HashSet<i32>>, index: usize, partition: i32)
         .is_some_and(|parts| parts.insert(partition))
 }
 
-fn election_request_topics<'a>(
-    names: &'a [String],
-    pending: &[(usize, i32)],
-) -> Vec<(&'a str, Vec<i32>)> {
-    let mut topics: Vec<(&str, Vec<i32>)> = Vec::new();
-    let mut slots: Vec<Option<usize>> = Vec::new();
-    for &(index, partition) in pending {
-        if let Some(Some(slot)) = slots.get(index).copied() {
-            if let Some((_, parts)) = topics.get_mut(slot) {
-                parts.push(partition);
-                continue;
-            }
-        }
-        let Some(name) = names.get(index) else {
-            continue;
-        };
-        let slot = topics.len();
-        if slots.len() <= index {
-            slots.resize_with(index.saturating_add(1), || None);
-        }
-        if let Some(entry) = slots.get_mut(index) {
-            *entry = Some(slot);
-        }
-        topics.push((name.as_str(), vec![partition]));
-    }
-    topics
+fn election_request_topics(names: &[String], pending: &[(usize, i32)]) -> Vec<ElectLeadersTopic> {
+    let rows = pending
+        .iter()
+        .filter_map(|&(index, partition)| Some((names.get(index)?.as_str(), partition)));
+    group_by_name(rows)
+        .into_iter()
+        .map(|(topic, partitions)| ElectLeadersTopic {
+            topic: topic.into(),
+            partitions,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -18144,19 +17947,19 @@ mod tests {
         let topics = election_request_topics(&selection.names, &kept);
         assert_eq!(topics.len(), 2);
         assert_eq!(
-            topics.first().map(|topic| topic.0),
+            topics.first().map(|topic| topic.topic.as_str()),
             Some("orders-topic-name-is-long")
         );
         assert_eq!(
-            topics.first().map(|topic| topic.1.as_slice()),
+            topics.first().map(|topic| topic.partitions.as_slice()),
             Some([1, 0].as_slice())
         );
         assert_eq!(
-            topics.get(1).map(|topic| topic.0),
+            topics.get(1).map(|topic| topic.topic.as_str()),
             Some("payments-topic-name-is-long")
         );
         assert_eq!(
-            topics.get(1).map(|topic| topic.1.as_slice()),
+            topics.get(1).map(|topic| topic.partitions.as_slice()),
             Some([2].as_slice())
         );
         let mut returned = Vec::new();
@@ -18205,7 +18008,7 @@ mod tests {
             DeleteTopicState::by_name("orders"),
             DeleteTopicState::by_name("orders"),
         ];
-        let index = index_delete_pending(&pending);
+        let index = index_delete_selection(&pending, &[0, 1, 2]);
         let both = TopicResult::error(0, Some("orders"), [9; 16]);
         assert_eq!(delete_pending_slot(&index, &both), Some(0));
         assert!(pending
@@ -18237,25 +18040,6 @@ mod tests {
         assert!(unique_names(std::iter::empty()).is_empty());
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_replica_dirs_match_one_shot() {
-        let assignment = [
-            (TopicPartitionReplica::new("orders", 1, 2), "/a".to_owned()),
-            (TopicPartitionReplica::new("orders", 1, 2), "/a".to_owned()),
-            (TopicPartitionReplica::new("orders", 0, 2), "/a".to_owned()),
-            (
-                TopicPartitionReplica::new("payments", 4, 2),
-                "/b".to_owned(),
-            ),
-        ];
-        let one = alter_replica_dirs_for_broker(&assignment, 2);
-        let two = alter_replica_dirs_for_broker(&assignment, 2);
-        assert_eq!(one.len(), two.len());
-        assert_eq!(one[0].path, two[0].path);
-        assert_eq!(one[0].topics[0].partitions, two[0].topics[0].partitions);
-        assert_eq!(one[1].topics[0].name, two[1].topics[0].name);
-    }
-
     #[test]
     fn alter_replica_dirs_keep_first_seen_topics() {
         let assignment = [
@@ -18268,20 +18052,20 @@ mod tests {
             (TopicPartitionReplica::new("orders", 1, 2), "/a".to_owned()),
             (TopicPartitionReplica::new("orders", 0, 1), "/b".to_owned()),
         ];
-        let grouped = alter_replica_dirs_for_broker(&assignment, 2);
-        assert_eq!(grouped.first().map(|dir| dir.path), Some("/a"));
+        let grouped = alter_replica_dirs_for_broker(&assignment, 2).dirs;
+        assert_eq!(grouped.first().map(|dir| dir.path.as_str()), Some("/a"));
         assert_eq!(grouped.len(), 1);
         let topics = grouped.first().map(|dir| dir.topics.as_slice());
         assert_eq!(
             topics
                 .and_then(|topics| topics.first())
-                .map(|topic| { (topic.name, topic.partitions.as_slice()) }),
+                .map(|topic| { (topic.name.as_str(), topic.partitions.as_slice()) }),
             Some(("orders", &[1, 0][..]))
         );
         assert_eq!(
             topics
                 .and_then(|topics| topics.get(1))
-                .map(|topic| { (topic.name, topic.partitions.as_slice()) }),
+                .map(|topic| { (topic.name.as_str(), topic.partitions.as_slice()) }),
             Some(("payments", &[0][..]))
         );
     }
@@ -18499,15 +18283,15 @@ mod tests {
             (TopicPartitionReplica::new("u", 1, 2), "/d1".to_owned()),
             (TopicPartitionReplica::new("t", 0, 1), "/d2".to_owned()),
         ];
-        let grouped = group_alter_replica_log_dirs_sync(&assignment);
+        let grouped = group_alter_replica_log_dirs(&assignment);
         assert_eq!(grouped.len(), 2);
         assert_eq!(grouped[0].0, 2);
-        assert_eq!(grouped[0].1[0].path, "/d1");
-        assert_eq!(grouped[0].1[0].topics[0].name, "t");
-        assert_eq!(grouped[0].1[0].topics[0].partitions, &[0]);
-        assert_eq!(grouped[0].1[0].topics[1].name, "u");
+        assert_eq!(grouped[0].1.dirs[0].path, "/d1");
+        assert_eq!(grouped[0].1.dirs[0].topics[0].name, "t");
+        assert_eq!(grouped[0].1.dirs[0].topics[0].partitions, &[0]);
+        assert_eq!(grouped[0].1.dirs[0].topics[1].name, "u");
         assert_eq!(grouped[1].0, 1);
-        assert_eq!(grouped[1].1[0].path, "/d2");
+        assert_eq!(grouped[1].1.dirs[0].path, "/d2");
         let dir = AssignReplicasToDirsDirectory::new(
             Uuid::from_bytes([0x11; 16]),
             vec![AssignReplicasToDirsTopic::new(
@@ -19908,21 +19692,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_describable_topics_match_one_shot() {
-        let replicas = [
-            TopicPartitionReplica::new("orders", 1, 2),
-            TopicPartitionReplica::new("orders", 1, 2),
-            TopicPartitionReplica::new("orders", 0, 2),
-            TopicPartitionReplica::new("payments", 4, 1),
-        ];
-        let one = describable_topics_for_broker(&replicas, 2);
-        let two = describable_topics_for_broker(&replicas, 2);
-        assert_eq!(one.len(), 1);
-        assert_eq!(one[0].0, two[0].0);
-        assert_eq!(one[0].1, two[0].1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn replica_log_dirs_group_and_map_current_future() {
         let replicas = [
             TopicPartitionReplica::new("t", 0, 2),
@@ -19931,14 +19700,14 @@ mod tests {
             TopicPartitionReplica::new("t", 0, 2),
         ];
         assert_eq!(replica_broker_ids(&replicas), vec![2, 1]);
-        let on_two = describable_topics_for_broker(&replicas, 2);
+        let on_two = describable_topics_for_broker(&replicas, 2).topics.unwrap();
         assert_eq!(on_two.len(), 1);
-        assert_eq!(on_two[0].0, "t");
-        assert_eq!(on_two[0].1, vec![0, 1]);
-        let on_one = describable_topics_for_broker(&replicas, 1);
+        assert_eq!(on_two[0].name, "t");
+        assert_eq!(on_two[0].partitions, vec![0, 1]);
+        let on_one = describable_topics_for_broker(&replicas, 1).topics.unwrap();
         assert_eq!(on_one.len(), 1);
-        assert_eq!(on_one[0].0, "u");
-        assert_eq!(on_one[0].1, vec![0]);
+        assert_eq!(on_one[0].name, "u");
+        assert_eq!(on_one[0].partitions, vec![0]);
 
         let dirs = vec![
             DescribeLogDirsResult::new(
@@ -19982,14 +19751,17 @@ mod tests {
         ];
         let topics = group_reassignments(&assignments);
         assert_eq!(topics.len(), 1);
-        assert_eq!(topics[0].0, "t");
-        assert_eq!(topics[0].1.len(), 3);
-        assert_eq!(topics[0].1[0].partition_index, 0);
-        assert_eq!(topics[0].1[0].replicas, Some(&[1, 2][..]));
-        assert_eq!(topics[0].1[1].partition_index, 0);
-        assert_eq!(topics[0].1[1].replicas, None);
-        assert_eq!(topics[0].1[2].partition_index, 1);
-        assert_eq!(topics[0].1[2].replicas, Some(&[3][..]));
+        assert_eq!(topics[0].name, "t");
+        assert_eq!(topics[0].partitions.len(), 3);
+        assert_eq!(topics[0].partitions[0].partition_index, 0);
+        assert_eq!(
+            topics[0].partitions[0].replicas.as_deref(),
+            Some(&[1, 2][..])
+        );
+        assert_eq!(topics[0].partitions[1].partition_index, 0);
+        assert_eq!(topics[0].partitions[1].replicas, None);
+        assert_eq!(topics[0].partitions[2].partition_index, 1);
+        assert_eq!(topics[0].partitions[2].replicas.as_deref(), Some(&[3][..]));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -20001,8 +19773,8 @@ mod tests {
         ];
         let topics = group_list_reassignments(&partitions);
         assert_eq!(topics.len(), 1);
-        assert_eq!(topics[0].0, "t");
-        assert_eq!(topics[0].1, vec![0, 0, 1]);
+        assert_eq!(topics[0].name, "t");
+        assert_eq!(topics[0].partition_indexes, vec![0, 0, 1]);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -20027,8 +19799,8 @@ mod tests {
         ];
         let topics = describe_producers_topics(&partitions, &[0, 1, 2]);
         assert_eq!(topics.len(), 1);
-        assert_eq!(topics[0].0, "t");
-        assert_eq!(topics[0].1, vec![0, 0, 1]);
+        assert_eq!(topics[0].name, "t");
+        assert_eq!(topics[0].partition_indexes, vec![0, 0, 1]);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -20040,11 +19812,11 @@ mod tests {
         ];
         let topics = delete_records_topics(&records, &[0, 1, 2]);
         assert_eq!(topics.len(), 1);
-        assert_eq!(topics[0].0, "t");
-        assert_eq!(topics[0].1.len(), 3);
-        assert_eq!(topics[0].1[0].offset, 10);
-        assert_eq!(topics[0].1[1].offset, 20);
-        assert_eq!(topics[0].1[2].partition, 1);
+        assert_eq!(topics[0].topic, "t");
+        assert_eq!(topics[0].partitions.len(), 3);
+        assert_eq!(topics[0].partitions[0].offset, 10);
+        assert_eq!(topics[0].partitions[1].offset, 20);
+        assert_eq!(topics[0].partitions[2].partition, 1);
     }
 
     #[tokio::test(flavor = "current_thread")]

@@ -1118,149 +1118,9 @@ impl CreateTopicsResponse {
     }
 }
 
-/// One CreateTopics replica assignment whose broker ids are borrowed.
-pub(crate) struct BorrowedReplicaAssignment<'a> {
-    /// Partition index.
-    pub partition_index: i32,
-    /// Replica broker ids.
-    pub broker_ids: &'a [i32],
-}
-
-/// One CreateTopics config whose name and value are borrowed.
-pub(crate) struct BorrowedTopicConfig<'a> {
-    /// Config name.
-    pub name: &'a str,
-    /// Config value, or `None` when unset.
-    pub value: Option<&'a str>,
-}
-
-/// One CreateTopics topic whose name, assignments, and configs are borrowed.
-pub(crate) struct BorrowedCreatableTopic<'a> {
-    /// Topic name.
-    pub name: &'a str,
-    /// Partition count, or `-1` to use the cluster default.
-    pub num_partitions: i32,
-    /// Replication factor, or `-1` to use the cluster default.
-    pub replication_factor: i16,
-    /// Manual replica assignments. Empty means the broker assigns replicas.
-    pub assignments: Vec<BorrowedReplicaAssignment<'a>>,
-    /// Topic configs to set at create time.
-    pub configs: Vec<BorrowedTopicConfig<'a>>,
-}
-
-trait ReplicaAssignmentView {
-    fn replica_partition(&self) -> i32;
-    fn replica_brokers(&self) -> &[i32];
-}
-
-impl ReplicaAssignmentView for ReplicaAssignment {
-    fn replica_partition(&self) -> i32 {
-        self.partition_index
-    }
-
-    fn replica_brokers(&self) -> &[i32] {
-        &self.broker_ids
-    }
-}
-
-impl ReplicaAssignmentView for BorrowedReplicaAssignment<'_> {
-    fn replica_partition(&self) -> i32 {
-        self.partition_index
-    }
-
-    fn replica_brokers(&self) -> &[i32] {
-        self.broker_ids
-    }
-}
-
-trait TopicConfigView {
-    fn topic_config_name(&self) -> &str;
-    fn topic_config_value(&self) -> Option<&str>;
-}
-
-impl TopicConfigView for TopicConfig {
-    fn topic_config_name(&self) -> &str {
-        &self.name
-    }
-
-    fn topic_config_value(&self) -> Option<&str> {
-        self.value.as_deref()
-    }
-}
-
-impl TopicConfigView for BorrowedTopicConfig<'_> {
-    fn topic_config_name(&self) -> &str {
-        self.name
-    }
-
-    fn topic_config_value(&self) -> Option<&str> {
-        self.value
-    }
-}
-
-trait CreatableTopicView {
-    type Assignment: ReplicaAssignmentView;
-    type Config: TopicConfigView;
-    fn creatable_name(&self) -> &str;
-    fn creatable_num_partitions(&self) -> i32;
-    fn creatable_replication_factor(&self) -> i16;
-    fn creatable_assignments(&self) -> &[Self::Assignment];
-    fn creatable_configs(&self) -> &[Self::Config];
-}
-
-impl CreatableTopicView for CreatableTopic {
-    type Assignment = ReplicaAssignment;
-    type Config = TopicConfig;
-
-    fn creatable_name(&self) -> &str {
-        &self.name
-    }
-
-    fn creatable_num_partitions(&self) -> i32 {
-        self.num_partitions
-    }
-
-    fn creatable_replication_factor(&self) -> i16 {
-        self.replication_factor
-    }
-
-    fn creatable_assignments(&self) -> &[Self::Assignment] {
-        &self.assignments
-    }
-
-    fn creatable_configs(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
-impl<'a> CreatableTopicView for BorrowedCreatableTopic<'a> {
-    type Assignment = BorrowedReplicaAssignment<'a>;
-    type Config = BorrowedTopicConfig<'a>;
-
-    fn creatable_name(&self) -> &str {
-        self.name
-    }
-
-    fn creatable_num_partitions(&self) -> i32 {
-        self.num_partitions
-    }
-
-    fn creatable_replication_factor(&self) -> i16 {
-        self.replication_factor
-    }
-
-    fn creatable_assignments(&self) -> &[Self::Assignment] {
-        &self.assignments
-    }
-
-    fn creatable_configs(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
-fn create_topics_build_check<T: CreatableTopicView>(
+fn create_topics_build_check(
     version: i16,
-    topics: &[T],
+    topics: &[CreatableTopic],
     validate_only: bool,
 ) -> Result<()> {
     if validate_only && version == 0 {
@@ -1271,13 +1131,12 @@ fn create_topics_build_check<T: CreatableTopicView>(
     if version < 4 {
         let topics_with_defaults: Vec<&str> = topics
             .iter()
-            .filter(|topic| topic.creatable_assignments().is_empty())
+            .filter(|topic| topic.assignments.is_empty())
             .filter(|topic| {
-                topic.creatable_num_partitions() == CreateTopicsRequest::NO_NUM_PARTITIONS
-                    || topic.creatable_replication_factor()
-                        == CreateTopicsRequest::NO_REPLICATION_FACTOR
+                topic.num_partitions == CreateTopicsRequest::NO_NUM_PARTITIONS
+                    || topic.replication_factor == CreateTopicsRequest::NO_REPLICATION_FACTOR
             })
-            .map(|topic| topic.creatable_name())
+            .map(|topic| topic.name.as_str())
             .collect();
         if !topics_with_defaults.is_empty() {
             return Err(Error::Unsupported(format!(
@@ -1300,48 +1159,30 @@ pub fn encode_create_topics_request(
     version: i16,
     req: &CreateTopicsRequest,
 ) -> crate::error::Result<()> {
-    encode_creatable_topic_views(buf, version, &req.topics, req.timeout_ms, req.validate_only)
-}
-
-/// Encode CreateTopics topics whose names, assignments, and configs are borrowed.
-pub(crate) fn encode_create_topics_named(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[BorrowedCreatableTopic<'_>],
-    timeout_ms: i32,
-    validate_only: bool,
-) -> crate::error::Result<()> {
-    encode_creatable_topic_views(buf, version, topics, timeout_ms, validate_only)
-}
-
-fn encode_creatable_topic_views<T: CreatableTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[T],
-    timeout_ms: i32,
-    validate_only: bool,
-) -> crate::error::Result<()> {
+    let validate_only = req.validate_only;
+    let timeout_ms = req.timeout_ms;
+    let topics = &req.topics;
     let flexible = create_topics_flexible(version)?;
     create_topics_build_check(version, topics, validate_only)?;
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.creatable_name()))?;
-        buf.put_i32(topic.creatable_num_partitions());
-        buf.put_i16(topic.creatable_replication_factor());
-        let assignments = topic.creatable_assignments();
+        buf::put_string(buf, flexible, Some(&topic.name))?;
+        buf.put_i32(topic.num_partitions);
+        buf.put_i16(topic.replication_factor);
+        let assignments = &topic.assignments;
         buf::put_array_len(buf, flexible, Some(assignments.len()))?;
         for assignment in assignments {
-            buf.put_i32(assignment.replica_partition());
-            put_i32_array(buf, flexible, assignment.replica_brokers())?;
+            buf.put_i32(assignment.partition_index);
+            put_i32_array(buf, flexible, &assignment.broker_ids)?;
             if flexible {
                 buf::put_empty_tagged_fields(buf);
             }
         }
-        let configs = topic.creatable_configs();
+        let configs = &topic.configs;
         buf::put_array_len(buf, flexible, Some(configs.len()))?;
         for config in configs {
-            buf::put_string(buf, flexible, Some(config.topic_config_name()))?;
-            buf::put_string(buf, flexible, config.topic_config_value())?;
+            buf::put_string(buf, flexible, Some(&config.name))?;
+            buf::put_string(buf, flexible, config.value.as_deref())?;
             if flexible {
                 buf::put_empty_tagged_fields(buf);
             }
@@ -1827,49 +1668,6 @@ pub fn encode_delete_topics_request(
     Ok(())
 }
 
-/// One DeleteTopics entry whose name is borrowed from the caller.
-pub(crate) struct BorrowedDeleteTopic<'a> {
-    /// Topic name. `None` is a TopicId delete.
-    pub name: Option<&'a str>,
-    /// Topic id. Zeros when deleting by name.
-    pub topic_id: [u8; 16],
-}
-
-pub(crate) trait DeleteTopicView {
-    fn delete_topic_name(&self) -> Option<&str>;
-    fn delete_topic_id(&self) -> [u8; 16];
-}
-
-impl DeleteTopicView for DeleteTopicState {
-    fn delete_topic_name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    fn delete_topic_id(&self) -> [u8; 16] {
-        self.topic_id
-    }
-}
-
-impl DeleteTopicView for BorrowedDeleteTopic<'_> {
-    fn delete_topic_name(&self) -> Option<&str> {
-        self.name
-    }
-
-    fn delete_topic_id(&self) -> [u8; 16] {
-        self.topic_id
-    }
-}
-
-impl<T: DeleteTopicView + ?Sized> DeleteTopicView for &T {
-    fn delete_topic_name(&self) -> Option<&str> {
-        (*self).delete_topic_name()
-    }
-
-    fn delete_topic_id(&self) -> [u8; 16] {
-        (*self).delete_topic_id()
-    }
-}
-
 /// DeleteTopics Topics of N (v6 Name + TopicId; v0–5 TopicNames).
 ///
 /// Java `deleteTopics(TopicCollection.ofTopicIds)` sends Name null and
@@ -1883,24 +1681,24 @@ pub fn encode_delete_topics_states_request(
     encode_delete_topic_list(buf, version, topics, timeout_ms)
 }
 
-pub(crate) fn encode_delete_topic_list<T: DeleteTopicView>(
+pub(crate) fn encode_delete_topic_list(
     buf: &mut BytesMut,
     version: i16,
-    topics: &[T],
+    topics: &[DeleteTopicState],
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
     let flexible = delete_topics_flexible(version)?;
     if version >= 6 {
         buf::put_array_len(buf, true, Some(topics.len()))?;
         for topic in topics {
-            buf::put_compact_string(buf, topic.delete_topic_name())?;
-            buf.extend_from_slice(&topic.delete_topic_id());
+            buf::put_compact_string(buf, topic.name.as_deref())?;
+            buf.extend_from_slice(&topic.topic_id);
             buf::put_empty_tagged_fields(buf);
         }
     } else {
         buf::put_array_len(buf, flexible, Some(topics.len()))?;
         for topic in topics {
-            buf::put_string(buf, flexible, topic.delete_topic_name())?;
+            buf::put_string(buf, flexible, topic.name.as_deref())?;
         }
     }
     buf.put_i32(timeout_ms);
@@ -2146,50 +1944,6 @@ impl DescribeConfigsResponse {
     }
 }
 
-/// One DescribeConfigs resource whose name and configuration keys are borrowed.
-pub(crate) struct BorrowedDescribeConfigsResource<'a> {
-    /// Kafka resource type (`CONFIG_RESOURCE_TOPIC`, …).
-    pub resource_type: i8,
-    /// Resource name (topic, broker id, …).
-    pub name: &'a str,
-    /// Keys to return, or `None` for every key on the resource.
-    pub keys: Option<&'a [String]>,
-}
-
-trait DescribeConfigsResourceView {
-    fn describe_configs_type(&self) -> i8;
-    fn describe_configs_name(&self) -> &str;
-    fn describe_configs_keys(&self) -> Option<&[String]>;
-}
-
-impl DescribeConfigsResourceView for DescribeConfigsResource {
-    fn describe_configs_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn describe_configs_name(&self) -> &str {
-        &self.name
-    }
-
-    fn describe_configs_keys(&self) -> Option<&[String]> {
-        self.keys.as_deref()
-    }
-}
-
-impl DescribeConfigsResourceView for BorrowedDescribeConfigsResource<'_> {
-    fn describe_configs_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn describe_configs_name(&self) -> &str {
-        self.name
-    }
-
-    fn describe_configs_keys(&self) -> Option<&[String]> {
-        self.keys
-    }
-}
-
 /// DescribeConfigs v0–4 (classic through v3; flexible from v4).
 pub fn encode_describe_configs_request(
     buf: &mut BytesMut,
@@ -2198,45 +1952,12 @@ pub fn encode_describe_configs_request(
     include_synonyms: bool,
     include_documentation: bool,
 ) -> crate::error::Result<()> {
-    encode_describe_configs_resource_views(
-        buf,
-        version,
-        resources,
-        include_synonyms,
-        include_documentation,
-    )
-}
-
-/// Encode DescribeConfigs resources whose names and keys are borrowed.
-pub(crate) fn encode_describe_configs_named(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[BorrowedDescribeConfigsResource<'_>],
-    include_synonyms: bool,
-    include_documentation: bool,
-) -> crate::error::Result<()> {
-    encode_describe_configs_resource_views(
-        buf,
-        version,
-        resources,
-        include_synonyms,
-        include_documentation,
-    )
-}
-
-fn encode_describe_configs_resource_views<T: DescribeConfigsResourceView>(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[T],
-    include_synonyms: bool,
-    include_documentation: bool,
-) -> crate::error::Result<()> {
     let flexible = describe_configs_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
-        buf.put_i8(resource.describe_configs_type());
-        buf::put_string(buf, flexible, Some(resource.describe_configs_name()))?;
-        put_string_array(buf, flexible, resource.describe_configs_keys())?;
+        buf.put_i8(resource.resource_type);
+        buf::put_string(buf, flexible, Some(&resource.name))?;
+        put_string_array(buf, flexible, resource.keys.as_deref())?;
         if flexible {
             buf::put_empty_tagged_fields(buf);
         }
@@ -2699,16 +2420,6 @@ impl CreatePartitionsRequest {
 /// Topics, TimeoutMs, and ValidateOnly from a CreatePartitions request.
 type CreatePartitionsDecoded = (Vec<CreatePartitionsTopic>, i32, bool);
 
-/// One CreatePartitions topic whose name and replica lists are borrowed.
-pub(crate) struct BorrowedCreatePartitionsTopic<'a> {
-    /// Topic name.
-    pub name: &'a str,
-    /// New total partition count (not a delta).
-    pub count: i32,
-    /// Replica assignments for the new partitions, or `None` (null).
-    pub assignments: Option<&'a [Vec<i32>]>,
-}
-
 /// CreatePartitions v0–3 (classic through v1; flexible from v2).
 pub fn encode_create_partitions_request(
     buf: &mut BytesMut,
@@ -2717,67 +2428,12 @@ pub fn encode_create_partitions_request(
     timeout_ms: i32,
     validate_only: bool,
 ) -> crate::error::Result<()> {
-    encode_create_partitions_topic_views(buf, version, topics, timeout_ms, validate_only)
-}
-
-/// Encode CreatePartitions topics whose names and assignments are borrowed.
-pub(crate) fn encode_create_partitions_named(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[BorrowedCreatePartitionsTopic<'_>],
-    timeout_ms: i32,
-    validate_only: bool,
-) -> crate::error::Result<()> {
-    encode_create_partitions_topic_views(buf, version, topics, timeout_ms, validate_only)
-}
-
-trait CreatePartitionsTopicView {
-    fn create_partitions_name(&self) -> &str;
-    fn create_partitions_count(&self) -> i32;
-    fn create_partitions_assignments(&self) -> Option<&[Vec<i32>]>;
-}
-
-impl CreatePartitionsTopicView for CreatePartitionsTopic {
-    fn create_partitions_name(&self) -> &str {
-        &self.name
-    }
-
-    fn create_partitions_count(&self) -> i32 {
-        self.count
-    }
-
-    fn create_partitions_assignments(&self) -> Option<&[Vec<i32>]> {
-        self.assignments.as_deref()
-    }
-}
-
-impl CreatePartitionsTopicView for BorrowedCreatePartitionsTopic<'_> {
-    fn create_partitions_name(&self) -> &str {
-        self.name
-    }
-
-    fn create_partitions_count(&self) -> i32 {
-        self.count
-    }
-
-    fn create_partitions_assignments(&self) -> Option<&[Vec<i32>]> {
-        self.assignments
-    }
-}
-
-fn encode_create_partitions_topic_views<T: CreatePartitionsTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[T],
-    timeout_ms: i32,
-    validate_only: bool,
-) -> crate::error::Result<()> {
     let flexible = create_partitions_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.create_partitions_name()))?;
-        buf.put_i32(topic.create_partitions_count());
-        match topic.create_partitions_assignments() {
+        buf::put_string(buf, flexible, Some(&topic.name))?;
+        buf.put_i32(topic.count);
+        match topic.assignments.as_deref() {
             None => buf::put_array_len(buf, flexible, None)?,
             Some(assignments) => {
                 buf::put_array_len(buf, flexible, Some(assignments.len()))?;
@@ -3352,99 +3008,6 @@ pub fn encode_incremental_alter_configs_request(
     Ok(())
 }
 
-/// One IncrementalAlterConfigs op whose name and value are borrowed.
-pub(crate) struct BorrowedAlterConfig<'a> {
-    /// Config key.
-    pub name: &'a str,
-    /// `ALTER_CONFIG_SET`, `ALTER_CONFIG_DELETE`, `ALTER_CONFIG_APPEND`, or `ALTER_CONFIG_SUBTRACT`.
-    pub op: i8,
-    /// New value. `None` for delete.
-    pub value: Option<&'a str>,
-}
-
-/// One IncrementalAlterConfigs resource whose name and configs are borrowed.
-pub(crate) struct BorrowedAlterableResource<'a> {
-    /// Resource type (`RESOURCE_TOPIC`, …).
-    pub resource_type: i8,
-    /// Resource name.
-    pub name: &'a str,
-    /// Incremental ops for this resource.
-    pub configs: Vec<BorrowedAlterConfig<'a>>,
-}
-
-trait AlterConfigView {
-    fn alter_config_name(&self) -> &str;
-    fn alter_config_op(&self) -> i8;
-    fn alter_config_value(&self) -> Option<&str>;
-}
-
-impl AlterConfigView for AlterConfig {
-    fn alter_config_name(&self) -> &str {
-        &self.name
-    }
-
-    fn alter_config_op(&self) -> i8 {
-        self.op
-    }
-
-    fn alter_config_value(&self) -> Option<&str> {
-        self.value.as_deref()
-    }
-}
-
-impl AlterConfigView for BorrowedAlterConfig<'_> {
-    fn alter_config_name(&self) -> &str {
-        self.name
-    }
-
-    fn alter_config_op(&self) -> i8 {
-        self.op
-    }
-
-    fn alter_config_value(&self) -> Option<&str> {
-        self.value
-    }
-}
-
-trait AlterableResourceView {
-    type Config: AlterConfigView;
-    fn alterable_type(&self) -> i8;
-    fn alterable_name(&self) -> &str;
-    fn alterable_configs(&self) -> &[Self::Config];
-}
-
-impl AlterableResourceView for AlterableResource {
-    type Config = AlterConfig;
-
-    fn alterable_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn alterable_name(&self) -> &str {
-        &self.name
-    }
-
-    fn alterable_configs(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
-impl<'a> AlterableResourceView for BorrowedAlterableResource<'a> {
-    type Config = BorrowedAlterConfig<'a>;
-
-    fn alterable_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn alterable_name(&self) -> &str {
-        self.name
-    }
-
-    fn alterable_configs(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
 /// IncrementalAlterConfigs Resources of N (Java `incrementalAlterConfigs(Map)`).
 pub fn encode_incremental_alter_configs_resources_request(
     buf: &mut BytesMut,
@@ -3452,36 +3015,17 @@ pub fn encode_incremental_alter_configs_resources_request(
     resources: &[AlterableResource],
     validate_only: bool,
 ) -> crate::error::Result<()> {
-    encode_alterable_resource_views(buf, version, resources, validate_only)
-}
-
-/// Encode IncrementalAlterConfigs resources whose names and config values are borrowed.
-pub(crate) fn encode_incremental_alter_configs_named(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[BorrowedAlterableResource<'_>],
-    validate_only: bool,
-) -> crate::error::Result<()> {
-    encode_alterable_resource_views(buf, version, resources, validate_only)
-}
-
-fn encode_alterable_resource_views<T: AlterableResourceView>(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[T],
-    validate_only: bool,
-) -> crate::error::Result<()> {
     let flexible = incremental_alter_configs_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
-        buf.put_i8(resource.alterable_type());
-        buf::put_string(buf, flexible, Some(resource.alterable_name()))?;
-        let configs = resource.alterable_configs();
+        buf.put_i8(resource.resource_type);
+        buf::put_string(buf, flexible, Some(&resource.name))?;
+        let configs = &resource.configs;
         buf::put_array_len(buf, flexible, Some(configs.len()))?;
         for config in configs {
-            buf::put_string(buf, flexible, Some(config.alter_config_name()))?;
-            buf.put_i8(config.alter_config_op());
-            buf::put_string(buf, flexible, config.alter_config_value())?;
+            buf::put_string(buf, flexible, Some(&config.name))?;
+            buf.put_i8(config.op);
+            buf::put_string(buf, flexible, config.value.as_deref())?;
             if flexible {
                 buf::put_empty_tagged_fields(buf);
             }
@@ -3865,55 +3409,6 @@ pub fn encode_alter_configs_request(
     Ok(())
 }
 
-/// One AlterConfigs resource whose name and config entries are borrowed.
-pub(crate) struct BorrowedAlterConfigsResource<'a> {
-    /// Resource type (`RESOURCE_TOPIC`, …).
-    pub resource_type: i8,
-    /// Resource name.
-    pub name: &'a str,
-    /// Replacement configs for this resource.
-    pub configs: Vec<BorrowedTopicConfig<'a>>,
-}
-
-trait AlterConfigsResourceView {
-    type Config: TopicConfigView;
-    fn alter_configs_type(&self) -> i8;
-    fn alter_configs_name(&self) -> &str;
-    fn alter_configs_entries(&self) -> &[Self::Config];
-}
-
-impl AlterConfigsResourceView for AlterConfigsResource {
-    type Config = TopicConfig;
-
-    fn alter_configs_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn alter_configs_name(&self) -> &str {
-        &self.name
-    }
-
-    fn alter_configs_entries(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
-impl<'a> AlterConfigsResourceView for BorrowedAlterConfigsResource<'a> {
-    type Config = BorrowedTopicConfig<'a>;
-
-    fn alter_configs_type(&self) -> i8 {
-        self.resource_type
-    }
-
-    fn alter_configs_name(&self) -> &str {
-        self.name
-    }
-
-    fn alter_configs_entries(&self) -> &[Self::Config] {
-        &self.configs
-    }
-}
-
 /// AlterConfigs Resources of N (Java `alterConfigs(Map)`).
 pub fn encode_alter_configs_resources_request(
     buf: &mut BytesMut,
@@ -3921,35 +3416,16 @@ pub fn encode_alter_configs_resources_request(
     resources: &[AlterConfigsResource],
     validate_only: bool,
 ) -> crate::error::Result<()> {
-    encode_alter_configs_resource_views(buf, version, resources, validate_only)
-}
-
-/// Encode AlterConfigs resources whose names and config entries are borrowed.
-pub(crate) fn encode_alter_configs_named(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[BorrowedAlterConfigsResource<'_>],
-    validate_only: bool,
-) -> crate::error::Result<()> {
-    encode_alter_configs_resource_views(buf, version, resources, validate_only)
-}
-
-fn encode_alter_configs_resource_views<T: AlterConfigsResourceView>(
-    buf: &mut BytesMut,
-    version: i16,
-    resources: &[T],
-    validate_only: bool,
-) -> crate::error::Result<()> {
     let flexible = alter_configs_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(resources.len()))?;
     for resource in resources {
-        buf.put_i8(resource.alter_configs_type());
-        buf::put_string(buf, flexible, Some(resource.alter_configs_name()))?;
-        let configs = resource.alter_configs_entries();
+        buf.put_i8(resource.resource_type);
+        buf::put_string(buf, flexible, Some(&resource.name))?;
+        let configs = &resource.configs;
         buf::put_array_len(buf, flexible, Some(configs.len()))?;
         for config in configs {
-            buf::put_string(buf, flexible, Some(config.topic_config_name()))?;
-            buf::put_string(buf, flexible, config.topic_config_value())?;
+            buf::put_string(buf, flexible, Some(&config.name))?;
+            buf::put_string(buf, flexible, config.value.as_deref())?;
             if flexible {
                 buf::put_empty_tagged_fields(buf);
             }
@@ -4339,65 +3815,11 @@ pub fn encode_delete_records_topics_request(
     topics: &[DeleteRecordsTopic],
     timeout_ms: i32,
 ) -> crate::error::Result<()> {
-    encode_delete_records_topic_views(buf, version, topics, timeout_ms)
-}
-
-/// Encode DeleteRecords topics whose names are borrowed from the caller.
-pub(crate) fn encode_delete_records_named_topics(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[(&str, Vec<DeleteRecordsPartition>)],
-    timeout_ms: i32,
-) -> crate::error::Result<()> {
-    encode_delete_records_topic_views(buf, version, topics, timeout_ms)
-}
-
-trait DeleteRecordsTopicView {
-    fn delete_records_name(&self) -> &str;
-    fn delete_records_partitions(&self) -> &[DeleteRecordsPartition];
-}
-
-impl DeleteRecordsTopicView for DeleteRecordsTopic {
-    fn delete_records_name(&self) -> &str {
-        &self.topic
-    }
-
-    fn delete_records_partitions(&self) -> &[DeleteRecordsPartition] {
-        &self.partitions
-    }
-}
-
-impl DeleteRecordsTopicView for (&str, Vec<DeleteRecordsPartition>) {
-    fn delete_records_name(&self) -> &str {
-        self.0
-    }
-
-    fn delete_records_partitions(&self) -> &[DeleteRecordsPartition] {
-        &self.1
-    }
-}
-
-impl DeleteRecordsTopicView for (String, Vec<DeleteRecordsPartition>) {
-    fn delete_records_name(&self) -> &str {
-        &self.0
-    }
-
-    fn delete_records_partitions(&self) -> &[DeleteRecordsPartition] {
-        &self.1
-    }
-}
-
-fn encode_delete_records_topic_views<T: DeleteRecordsTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[T],
-    timeout_ms: i32,
-) -> crate::error::Result<()> {
     let flexible = delete_records_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.delete_records_name()))?;
-        let partitions = topic.delete_records_partitions();
+        buf::put_string(buf, flexible, Some(&topic.topic))?;
+        let partitions = &topic.partitions;
         buf::put_array_len(buf, flexible, Some(partitions.len()))?;
         for p in partitions {
             buf.put_i32(p.partition);
@@ -5523,89 +4945,26 @@ fn reassignment_version(version: i16) -> Result<()> {
     Ok(())
 }
 
-trait ReassignmentPartitionView {
-    fn reassignment_index(&self) -> i32;
-    fn reassignment_replicas(&self) -> Option<&[i32]>;
-}
-
-impl ReassignmentPartitionView for ReassignablePartition {
-    fn reassignment_index(&self) -> i32 {
-        self.partition_index
-    }
-
-    fn reassignment_replicas(&self) -> Option<&[i32]> {
-        self.replicas.as_deref()
-    }
-}
-
-/// One AlterPartitionReassignments partition whose replica list is borrowed.
-pub(crate) struct BorrowedReassignmentPartition<'a> {
-    /// Partition index.
-    pub partition_index: i32,
-    /// Target replica broker ids, or `None` to cancel.
-    pub replicas: Option<&'a [i32]>,
-}
-
-impl ReassignmentPartitionView for BorrowedReassignmentPartition<'_> {
-    fn reassignment_index(&self) -> i32 {
-        self.partition_index
-    }
-
-    fn reassignment_replicas(&self) -> Option<&[i32]> {
-        self.replicas
-    }
-}
-
-trait ReassignmentTopicView {
-    type Part: ReassignmentPartitionView;
-    fn reassignment_name(&self) -> &str;
-    fn reassignment_parts(&self) -> &[Self::Part];
-}
-
-impl ReassignmentTopicView for ReassignableTopic {
-    type Part = ReassignablePartition;
-
-    fn reassignment_name(&self) -> &str {
-        &self.name
-    }
-
-    fn reassignment_parts(&self) -> &[Self::Part] {
-        &self.partitions
-    }
-}
-
-impl<'a> ReassignmentTopicView for (&'a str, Vec<BorrowedReassignmentPartition<'a>>) {
-    type Part = BorrowedReassignmentPartition<'a>;
-
-    fn reassignment_name(&self) -> &str {
-        self.0
-    }
-
-    fn reassignment_parts(&self) -> &[Self::Part] {
-        &self.1
-    }
-}
-
-fn validate_reassignment_topics<T: ReassignmentTopicView>(topics: &[T]) -> Result<()> {
+fn validate_reassignment_topics(topics: &[ReassignableTopic]) -> Result<()> {
     if topics.len() > MAX_REASSIGNMENT_PARTITIONS {
         return Err(crate::Error::protocol("too many reassignment topics"));
     }
     let mut partitions = 0usize;
     let mut replicas = 0usize;
     for topic in topics {
-        if topic.reassignment_name().len() > 249 {
+        if topic.name.len() > 249 {
             return Err(crate::Error::protocol(
-                "reassignment topic name exceeds249 bytes",
+                "reassignment topic name exceeds 249 bytes",
             ));
         }
-        let parts = topic.reassignment_parts();
+        let parts = &topic.partitions;
         partitions = partitions.saturating_add(parts.len());
         if partitions > MAX_REASSIGNMENT_PARTITIONS {
             return Err(crate::Error::protocol("too many reassignment partitions"));
         }
         for partition in parts {
             replicas =
-                replicas.saturating_add(partition.reassignment_replicas().map_or(0, <[i32]>::len));
+                replicas.saturating_add(partition.replicas.as_deref().map_or(0, <[i32]>::len));
             if replicas > MAX_REASSIGNMENT_REPLICAS {
                 return Err(crate::Error::protocol("too many reassignment replica IDs"));
             }
@@ -5614,34 +4973,12 @@ fn validate_reassignment_topics<T: ReassignmentTopicView>(topics: &[T]) -> Resul
     Ok(())
 }
 
-fn encode_reassignment_request_fields(
+pub(crate) fn encode_alter_partition_reassignments_request_fields(
     buf: &mut BytesMut,
     version: i16,
     timeout_ms: i32,
     allow: bool,
     topics: &[ReassignableTopic],
-) -> Result<()> {
-    encode_reassignment_topic_views(buf, version, timeout_ms, allow, topics)
-}
-
-/// Encode AlterPartitionReassignments topics whose names and replica lists
-/// are borrowed from the caller.
-pub(crate) fn encode_alter_partition_reassignments_named(
-    buf: &mut BytesMut,
-    version: i16,
-    timeout_ms: i32,
-    allow: bool,
-    topics: &[(&str, Vec<BorrowedReassignmentPartition<'_>>)],
-) -> Result<()> {
-    encode_reassignment_topic_views(buf, version, timeout_ms, allow, topics)
-}
-
-fn encode_reassignment_topic_views<T: ReassignmentTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    timeout_ms: i32,
-    allow: bool,
-    topics: &[T],
 ) -> Result<()> {
     reassignment_version(version)?;
     if version == 0 && !allow {
@@ -5656,12 +4993,12 @@ fn encode_reassignment_topic_views<T: ReassignmentTopicView>(
     }
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for topic in topics {
-        buf::put_compact_string(buf, Some(topic.reassignment_name()))?;
-        let parts = topic.reassignment_parts();
+        buf::put_compact_string(buf, Some(&topic.name))?;
+        let parts = &topic.partitions;
         buf::put_array_len(buf, true, Some(parts.len()))?;
         for partition in parts {
-            buf.put_i32(partition.reassignment_index());
-            put_compact_nullable_i32_array(buf, partition.reassignment_replicas())?;
+            buf.put_i32(partition.partition_index);
+            put_compact_nullable_i32_array(buf, partition.replicas.as_deref())?;
             buf::put_empty_tagged_fields(buf);
         }
         buf::put_empty_tagged_fields(buf);
@@ -5670,13 +5007,13 @@ fn encode_reassignment_topic_views<T: ReassignmentTopicView>(
     Ok(())
 }
 
-/// Encode all fields for version0 or1; reject an unrepresentable policy before output.
+/// Encode all fields for v0 or v1; reject an unrepresentable policy before output.
 pub fn encode_alter_partition_reassignments_request_data(
     buf: &mut BytesMut,
     version: i16,
     request: &AlterPartitionReassignmentsRequestData,
 ) -> Result<()> {
-    encode_reassignment_request_fields(
+    encode_alter_partition_reassignments_request_fields(
         buf,
         version,
         request.timeout_ms,
@@ -5691,7 +5028,7 @@ pub fn encode_alter_partition_reassignments_request(
     timeout_ms: i32,
     topics: &[ReassignableTopic],
 ) -> crate::error::Result<()> {
-    encode_reassignment_request_fields(buf, 0, timeout_ms, true, topics)
+    encode_alter_partition_reassignments_request_fields(buf, 0, timeout_ms, true, topics)
 }
 
 fn reassignment_count<B: Buf>(input: &mut B, remaining: &mut usize) -> Result<usize> {
@@ -5721,7 +5058,7 @@ fn reassignment_name<B: Buf>(input: &mut B) -> Result<String> {
         .ok_or_else(|| crate::Error::protocol("null reassignment topic name"))?;
     if name.len() > 249 {
         return Err(crate::Error::protocol(
-            "reassignment topic name exceeds249 bytes",
+            "reassignment topic name exceeds 249 bytes",
         ));
     }
     Ok(name)
@@ -5812,7 +5149,7 @@ fn encode_reassignment_response_fields(
     for topic in &resp.results {
         if topic.name.len() > 249 {
             return Err(crate::Error::protocol(
-                "reassignment topic name exceeds249 bytes",
+                "reassignment topic name exceeds 249 bytes",
             ));
         }
         partitions = partitions.saturating_add(topic.partitions.len());
@@ -6194,58 +5531,14 @@ pub fn encode_list_partition_reassignments_request(
     timeout_ms: i32,
     topics: Option<&[ListReassignmentTopic]>,
 ) -> crate::error::Result<()> {
-    encode_list_reassignment_topic_views(buf, timeout_ms, topics)
-}
-
-/// Encode ListPartitionReassignments topics whose names are borrowed.
-///
-/// `topics = None` lists every ongoing reassignment.
-pub(crate) fn encode_list_partition_reassignments_named(
-    buf: &mut BytesMut,
-    timeout_ms: i32,
-    topics: Option<&[(&str, Vec<i32>)]>,
-) -> crate::error::Result<()> {
-    encode_list_reassignment_topic_views(buf, timeout_ms, topics)
-}
-
-trait ListReassignmentTopicView {
-    fn list_reassignment_name(&self) -> &str;
-    fn list_reassignment_partitions(&self) -> &[i32];
-}
-
-impl ListReassignmentTopicView for ListReassignmentTopic {
-    fn list_reassignment_name(&self) -> &str {
-        &self.name
-    }
-
-    fn list_reassignment_partitions(&self) -> &[i32] {
-        &self.partition_indexes
-    }
-}
-
-impl ListReassignmentTopicView for (&str, Vec<i32>) {
-    fn list_reassignment_name(&self) -> &str {
-        self.0
-    }
-
-    fn list_reassignment_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_list_reassignment_topic_views<T: ListReassignmentTopicView>(
-    buf: &mut BytesMut,
-    timeout_ms: i32,
-    topics: Option<&[T]>,
-) -> crate::error::Result<()> {
     buf.put_i32(timeout_ms);
     match topics {
         None => buf::put_array_len(buf, true, None)?,
         Some(topics) => {
             buf::put_array_len(buf, true, Some(topics.len()))?;
             for topic in topics {
-                buf::put_compact_string(buf, Some(topic.list_reassignment_name()))?;
-                put_compact_i32_array(buf, topic.list_reassignment_partitions())?;
+                buf::put_compact_string(buf, Some(&topic.name))?;
+                put_compact_i32_array(buf, &topic.partition_indexes)?;
                 buf::put_empty_tagged_fields(buf);
             }
         }
@@ -6709,61 +6002,6 @@ fn update_features_spoken(version: i16) -> Result<i16> {
     }
 }
 
-/// One UpdateFeatures entry whose feature name is borrowed.
-pub(crate) struct BorrowedFeatureUpdate<'a> {
-    /// Feature name.
-    pub name: &'a str,
-    /// Maximum feature version to set.
-    pub max_version_level: i16,
-    /// When true, the broker may lower the feature level (v0 `AllowDowngrade`).
-    pub allow_downgrade: bool,
-    /// Upgrade type (v1+ `UpgradeType`).
-    pub upgrade_type: i8,
-}
-
-trait FeatureUpdateView {
-    fn feature_name(&self) -> &str;
-    fn feature_max_version_level(&self) -> i16;
-    fn feature_allow_downgrade(&self) -> bool;
-    fn feature_upgrade_type(&self) -> i8;
-}
-
-impl FeatureUpdateView for FeatureUpdateKey {
-    fn feature_name(&self) -> &str {
-        &self.name
-    }
-
-    fn feature_max_version_level(&self) -> i16 {
-        self.max_version_level
-    }
-
-    fn feature_allow_downgrade(&self) -> bool {
-        self.allow_downgrade
-    }
-
-    fn feature_upgrade_type(&self) -> i8 {
-        self.upgrade_type
-    }
-}
-
-impl FeatureUpdateView for BorrowedFeatureUpdate<'_> {
-    fn feature_name(&self) -> &str {
-        self.name
-    }
-
-    fn feature_max_version_level(&self) -> i16 {
-        self.max_version_level
-    }
-
-    fn feature_allow_downgrade(&self) -> bool {
-        self.allow_downgrade
-    }
-
-    fn feature_upgrade_type(&self) -> i8 {
-        self.upgrade_type
-    }
-}
-
 /// Encode an UpdateFeatures request (v0–2; flexible from v0).
 ///
 /// Java `FeatureUpdate` constructor rejects maxVersionLevel 0 with
@@ -6775,27 +6013,6 @@ pub fn encode_update_features_request(
     updates: &[FeatureUpdateKey],
     validate_only: bool,
 ) -> crate::error::Result<()> {
-    encode_feature_update_views(buf, version, timeout_ms, updates, validate_only)
-}
-
-/// Encode UpdateFeatures entries whose feature names are borrowed.
-pub(crate) fn encode_update_features_named(
-    buf: &mut BytesMut,
-    version: i16,
-    timeout_ms: i32,
-    updates: &[BorrowedFeatureUpdate<'_>],
-    validate_only: bool,
-) -> crate::error::Result<()> {
-    encode_feature_update_views(buf, version, timeout_ms, updates, validate_only)
-}
-
-fn encode_feature_update_views<T: FeatureUpdateView>(
-    buf: &mut BytesMut,
-    version: i16,
-    timeout_ms: i32,
-    updates: &[T],
-    validate_only: bool,
-) -> crate::error::Result<()> {
     let _ = update_features_spoken(version)?;
     if version == 0 && validate_only {
         return Err(Error::Unsupported(
@@ -6803,27 +6020,25 @@ fn encode_feature_update_views<T: FeatureUpdateView>(
         ));
     }
     for update in updates {
-        if update.feature_max_version_level() == 0
-            && update.feature_upgrade_type() == UPGRADE_TYPE_UPGRADE
-        {
+        if update.max_version_level == 0 && update.upgrade_type == UPGRADE_TYPE_UPGRADE {
             return Err(Error::protocol(format!(
                 "The upgradeType flag should be set to SAFE_DOWNGRADE or UNSAFE_DOWNGRADE when the provided maxVersionLevel:{} is < 1.",
-                update.feature_max_version_level()
+                update.max_version_level
             )));
         }
-        if update.feature_max_version_level() < 0 {
+        if update.max_version_level < 0 {
             return Err(Error::protocol("Cannot specify a negative version level."));
         }
     }
     buf.put_i32(timeout_ms);
     buf::put_array_len(buf, true, Some(updates.len()))?;
     for update in updates {
-        buf::put_compact_string(buf, Some(update.feature_name()))?;
-        buf.put_i16(update.feature_max_version_level());
+        buf::put_compact_string(buf, Some(&update.name))?;
+        buf.put_i16(update.max_version_level);
         if version == 0 {
-            buf.put_u8(u8::from(update.feature_allow_downgrade()));
+            buf.put_u8(u8::from(update.allow_downgrade));
         } else {
-            buf.put_i8(update.feature_upgrade_type());
+            buf.put_i8(update.upgrade_type);
         }
         buf::put_empty_tagged_fields(buf);
     }
@@ -7075,119 +6290,6 @@ impl AlterUserScramCredentialsResponse {
     }
 }
 
-/// One SCRAM deletion whose user name is borrowed.
-pub(crate) struct BorrowedScramDeletion<'a> {
-    /// User name.
-    pub name: &'a str,
-    /// SCRAM mechanism id (`SCRAM_SHA_256` / `SCRAM_SHA_512`).
-    pub mechanism: i8,
-}
-
-/// One SCRAM upsertion whose user name, salt, and salted password are borrowed.
-///
-/// `Debug` redacts `salt` and `salted_password`.
-pub(crate) struct BorrowedScramUpsertion<'a> {
-    /// User name.
-    pub name: &'a str,
-    /// SCRAM mechanism id (`SCRAM_SHA_256` / `SCRAM_SHA_512`).
-    pub mechanism: i8,
-    /// SCRAM iteration count.
-    pub iterations: i32,
-    /// SCRAM salt.
-    pub salt: &'a [u8],
-    /// SCRAM salted password.
-    pub salted_password: &'a [u8],
-}
-
-impl fmt::Debug for BorrowedScramUpsertion<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BorrowedScramUpsertion")
-            .field("name", &self.name)
-            .field("mechanism", &self.mechanism)
-            .field("iterations", &self.iterations)
-            .field("salt", &"<redacted>")
-            .field("salted_password", &"<redacted>")
-            .finish()
-    }
-}
-
-trait ScramDeletionView {
-    fn scram_deletion_name(&self) -> &str;
-    fn scram_deletion_mechanism(&self) -> i8;
-}
-
-impl ScramDeletionView for ScramCredentialDeletion {
-    fn scram_deletion_name(&self) -> &str {
-        &self.name
-    }
-
-    fn scram_deletion_mechanism(&self) -> i8 {
-        self.mechanism
-    }
-}
-
-impl ScramDeletionView for BorrowedScramDeletion<'_> {
-    fn scram_deletion_name(&self) -> &str {
-        self.name
-    }
-
-    fn scram_deletion_mechanism(&self) -> i8 {
-        self.mechanism
-    }
-}
-
-trait ScramUpsertionView {
-    fn scram_upsertion_name(&self) -> &str;
-    fn scram_upsertion_mechanism(&self) -> i8;
-    fn scram_upsertion_iterations(&self) -> i32;
-    fn scram_upsertion_salt(&self) -> &[u8];
-    fn scram_upsertion_password(&self) -> &[u8];
-}
-
-impl ScramUpsertionView for ScramCredentialUpsertion {
-    fn scram_upsertion_name(&self) -> &str {
-        &self.name
-    }
-
-    fn scram_upsertion_mechanism(&self) -> i8 {
-        self.mechanism
-    }
-
-    fn scram_upsertion_iterations(&self) -> i32 {
-        self.iterations
-    }
-
-    fn scram_upsertion_salt(&self) -> &[u8] {
-        &self.salt
-    }
-
-    fn scram_upsertion_password(&self) -> &[u8] {
-        &self.salted_password
-    }
-}
-
-impl ScramUpsertionView for BorrowedScramUpsertion<'_> {
-    fn scram_upsertion_name(&self) -> &str {
-        self.name
-    }
-
-    fn scram_upsertion_mechanism(&self) -> i8 {
-        self.mechanism
-    }
-
-    fn scram_upsertion_iterations(&self) -> i32 {
-        self.iterations
-    }
-
-    fn scram_upsertion_salt(&self) -> &[u8] {
-        self.salt
-    }
-
-    fn scram_upsertion_password(&self) -> &[u8] {
-        self.salted_password
-    }
-}
-
 /// AlterUserScramCredentials v0 (flexible from v0; KIP-554).
 ///
 /// Official Apache JSON (`apiKey: 51`, `validVersions: "0"`,
@@ -7203,36 +6305,19 @@ pub fn encode_alter_user_scram_credentials_request(
     deletions: &[ScramCredentialDeletion],
     upsertions: &[ScramCredentialUpsertion],
 ) -> crate::error::Result<()> {
-    encode_scram_credential_views(buf, deletions, upsertions)
-}
-
-/// Encode AlterUserScramCredentials deletions and upsertions from borrowed bytes.
-pub(crate) fn encode_alter_user_scram_credentials_named(
-    buf: &mut BytesMut,
-    deletions: &[BorrowedScramDeletion<'_>],
-    upsertions: &[BorrowedScramUpsertion<'_>],
-) -> crate::error::Result<()> {
-    encode_scram_credential_views(buf, deletions, upsertions)
-}
-
-fn encode_scram_credential_views<D: ScramDeletionView, U: ScramUpsertionView>(
-    buf: &mut BytesMut,
-    deletions: &[D],
-    upsertions: &[U],
-) -> crate::error::Result<()> {
     buf::put_array_len(buf, true, Some(deletions.len()))?;
     for deletion in deletions {
-        buf::put_compact_string(buf, Some(deletion.scram_deletion_name()))?;
-        buf.put_i8(deletion.scram_deletion_mechanism());
+        buf::put_compact_string(buf, Some(&deletion.name))?;
+        buf.put_i8(deletion.mechanism);
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_array_len(buf, true, Some(upsertions.len()))?;
     for upsertion in upsertions {
-        buf::put_compact_string(buf, Some(upsertion.scram_upsertion_name()))?;
-        buf.put_i8(upsertion.scram_upsertion_mechanism());
-        buf.put_i32(upsertion.scram_upsertion_iterations());
-        buf::put_compact_bytes(buf, Some(upsertion.scram_upsertion_salt()))?;
-        buf::put_compact_bytes(buf, Some(upsertion.scram_upsertion_password()))?;
+        buf::put_compact_string(buf, Some(&upsertion.name))?;
+        buf.put_i8(upsertion.mechanism);
+        buf.put_i32(upsertion.iterations);
+        buf::put_compact_bytes(buf, Some(&upsertion.salt))?;
+        buf::put_compact_bytes(buf, Some(&upsertion.salted_password))?;
         buf::put_empty_tagged_fields(buf);
     }
     buf::put_empty_tagged_fields(buf);
@@ -9244,50 +8329,10 @@ pub fn encode_describe_producers_topics_request(
     buf: &mut BytesMut,
     topics: &[DescribeProducersTopicRequest],
 ) -> crate::error::Result<()> {
-    encode_describe_producers_topic_views(buf, topics)
-}
-
-/// Encode DescribeProducers topics whose names are borrowed from the caller.
-pub(crate) fn encode_describe_producers_named_topics(
-    buf: &mut BytesMut,
-    topics: &[(&str, Vec<i32>)],
-) -> crate::error::Result<()> {
-    encode_describe_producers_topic_views(buf, topics)
-}
-
-trait DescribeProducersTopicView {
-    fn describe_producers_name(&self) -> &str;
-    fn describe_producers_partitions(&self) -> &[i32];
-}
-
-impl DescribeProducersTopicView for DescribeProducersTopicRequest {
-    fn describe_producers_name(&self) -> &str {
-        &self.name
-    }
-
-    fn describe_producers_partitions(&self) -> &[i32] {
-        &self.partition_indexes
-    }
-}
-
-impl DescribeProducersTopicView for (&str, Vec<i32>) {
-    fn describe_producers_name(&self) -> &str {
-        self.0
-    }
-
-    fn describe_producers_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_describe_producers_topic_views<T: DescribeProducersTopicView>(
-    buf: &mut BytesMut,
-    topics: &[T],
-) -> crate::error::Result<()> {
     buf::put_array_len(buf, true, Some(topics.len()))?;
     for topic in topics {
-        buf::put_compact_string(buf, Some(topic.describe_producers_name()))?;
-        let partitions = topic.describe_producers_partitions();
+        buf::put_compact_string(buf, Some(&topic.name))?;
+        let partitions = &topic.partition_indexes;
         buf::put_array_len(buf, true, Some(partitions.len()))?;
         for p in partitions {
             buf.put_i32(*p);
@@ -13608,10 +12653,10 @@ pub fn encode_describe_share_group_offsets_request(
     buf: &mut BytesMut,
     groups: &[DescribeShareGroupOffsetsGroup],
 ) -> crate::error::Result<()> {
-    encode_describe_share_group_offsets_request_views(buf, groups)
+    encode_share_offsets_request_groups(buf, groups)
 }
 
-fn encode_describe_share_group_offsets_request_views<G: ShareOffsetsRequestGroup>(
+fn encode_share_offsets_request_groups<G: ShareOffsetsRequestGroup>(
     buf: &mut BytesMut,
     groups: &[G],
 ) -> crate::error::Result<()> {
@@ -13857,7 +12902,7 @@ pub(crate) fn encode_describe_share_group_offsets_request_refs(
     groups: &[&DescribeShareGroupOffsetsGroup],
 ) -> Result<()> {
     share_offsets_version(version)?;
-    encode_describe_share_group_offsets_request_views(buf, groups)
+    encode_share_offsets_request_groups(buf, groups)
 }
 
 /// Encode a typed share-offset response at version0/1 with exact raw lag.
@@ -16850,103 +15895,16 @@ pub fn encode_alter_replica_log_dirs_request(
     version: i16,
     req: &AlterReplicaLogDirsRequest,
 ) -> crate::error::Result<()> {
-    encode_alter_replica_log_dir_views(buf, version, &req.dirs)
-}
-
-/// One AlterReplicaLogDirs topic whose name is borrowed.
-pub(crate) struct BorrowedAlterReplicaLogDirTopic<'a> {
-    /// Topic name.
-    pub name: &'a str,
-    /// Partitions in this topic.
-    pub partitions: Vec<i32>,
-}
-
-/// One AlterReplicaLogDirs directory whose path and topic names are borrowed.
-pub(crate) struct BorrowedAlterReplicaLogDir<'a> {
-    /// Log directory path.
-    pub path: &'a str,
-    /// Topics in this directory.
-    pub topics: Vec<BorrowedAlterReplicaLogDirTopic<'a>>,
-}
-
-trait AlterReplicaLogDirTopicView {
-    fn alter_log_dir_topic_name(&self) -> &str;
-    fn alter_log_dir_partitions(&self) -> &[i32];
-}
-
-impl AlterReplicaLogDirTopicView for AlterReplicaLogDirsTopic {
-    fn alter_log_dir_topic_name(&self) -> &str {
-        &self.name
-    }
-
-    fn alter_log_dir_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl AlterReplicaLogDirTopicView for BorrowedAlterReplicaLogDirTopic<'_> {
-    fn alter_log_dir_topic_name(&self) -> &str {
-        self.name
-    }
-
-    fn alter_log_dir_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-trait AlterReplicaLogDirView {
-    type Topic: AlterReplicaLogDirTopicView;
-    fn alter_log_dir_path(&self) -> &str;
-    fn alter_log_dir_topics(&self) -> &[Self::Topic];
-}
-
-impl AlterReplicaLogDirView for AlterReplicaLogDirsDirectory {
-    type Topic = AlterReplicaLogDirsTopic;
-
-    fn alter_log_dir_path(&self) -> &str {
-        &self.path
-    }
-
-    fn alter_log_dir_topics(&self) -> &[Self::Topic] {
-        &self.topics
-    }
-}
-
-impl<'a> AlterReplicaLogDirView for BorrowedAlterReplicaLogDir<'a> {
-    type Topic = BorrowedAlterReplicaLogDirTopic<'a>;
-
-    fn alter_log_dir_path(&self) -> &str {
-        self.path
-    }
-
-    fn alter_log_dir_topics(&self) -> &[Self::Topic] {
-        &self.topics
-    }
-}
-
-/// Encode AlterReplicaLogDirs directories whose paths and topic names are borrowed.
-pub(crate) fn encode_alter_replica_log_dirs_named(
-    buf: &mut BytesMut,
-    version: i16,
-    dirs: &[BorrowedAlterReplicaLogDir<'_>],
-) -> crate::error::Result<()> {
-    encode_alter_replica_log_dir_views(buf, version, dirs)
-}
-
-fn encode_alter_replica_log_dir_views<T: AlterReplicaLogDirView>(
-    buf: &mut BytesMut,
-    version: i16,
-    dirs: &[T],
-) -> crate::error::Result<()> {
+    let dirs = &req.dirs;
     let flexible = alter_replica_log_dirs_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(dirs.len()))?;
     for directory in dirs {
-        buf::put_string(buf, flexible, Some(directory.alter_log_dir_path()))?;
-        let topics = directory.alter_log_dir_topics();
+        buf::put_string(buf, flexible, Some(&directory.path))?;
+        let topics = &directory.topics;
         buf::put_array_len(buf, flexible, Some(topics.len()))?;
         for topic in topics {
-            buf::put_string(buf, flexible, Some(topic.alter_log_dir_topic_name()))?;
-            let partitions = topic.alter_log_dir_partitions();
+            buf::put_string(buf, flexible, Some(&topic.name))?;
+            let partitions = &topic.partitions;
             buf::put_array_len(buf, flexible, Some(partitions.len()))?;
             for part in partitions {
                 buf.put_i32(*part);
@@ -17483,58 +16441,15 @@ pub fn encode_describe_log_dirs_request(
     version: i16,
     req: &DescribeLogDirsRequest,
 ) -> crate::error::Result<()> {
-    encode_describe_log_dirs_topic_views(buf, version, req.topics.as_deref())
-}
-
-/// Encode DescribeLogDirs topics whose names are borrowed from the caller.
-///
-/// `topics = None` describes every topic-partition.
-pub(crate) fn encode_describe_log_dirs_named(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[(&str, Vec<i32>)]>,
-) -> crate::error::Result<()> {
-    encode_describe_log_dirs_topic_views(buf, version, topics)
-}
-
-trait DescribableLogDirTopicView {
-    fn log_dir_topic_name(&self) -> &str;
-    fn log_dir_topic_partitions(&self) -> &[i32];
-}
-
-impl DescribableLogDirTopicView for DescribableLogDirTopic {
-    fn log_dir_topic_name(&self) -> &str {
-        &self.name
-    }
-
-    fn log_dir_topic_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl DescribableLogDirTopicView for (&str, Vec<i32>) {
-    fn log_dir_topic_name(&self) -> &str {
-        self.0
-    }
-
-    fn log_dir_topic_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_describe_log_dirs_topic_views<T: DescribableLogDirTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[T]>,
-) -> crate::error::Result<()> {
+    let topics = req.topics.as_deref();
     let flexible = describe_log_dirs_flexible(version)?;
     match topics {
         None => buf::put_array_len(buf, flexible, None)?,
         Some(topics) => {
             buf::put_array_len(buf, flexible, Some(topics.len()))?;
             for topic in topics {
-                buf::put_string(buf, flexible, Some(topic.log_dir_topic_name()))?;
-                let partitions = topic.log_dir_topic_partitions();
+                buf::put_string(buf, flexible, Some(&topic.name))?;
+                let partitions = &topic.partitions;
                 buf::put_array_len(buf, flexible, Some(partitions.len()))?;
                 for part in partitions {
                     buf.put_i32(*part);
@@ -19769,68 +18684,17 @@ pub fn encode_elect_leaders_request(
     version: i16,
     req: &ElectLeadersRequest,
 ) -> crate::error::Result<()> {
-    encode_elect_leaders_topic_views(
-        buf,
-        version,
-        req.election_type,
-        req.topics.as_deref(),
-        req.timeout_ms,
-    )
-}
-
-/// Encode ElectLeaders topics whose names are borrowed from the caller.
-///
-/// `topics = None` elects every partition.
-pub(crate) fn encode_elect_leaders_named(
-    buf: &mut BytesMut,
-    version: i16,
-    election_type: i8,
-    topics: Option<&[(&str, Vec<i32>)]>,
-    timeout_ms: i32,
-) -> crate::error::Result<()> {
-    encode_elect_leaders_topic_views(buf, version, election_type, topics, timeout_ms)
-}
-
-trait ElectLeadersTopicView {
-    fn elect_leaders_name(&self) -> &str;
-    fn elect_leaders_partitions(&self) -> &[i32];
-}
-
-impl ElectLeadersTopicView for ElectLeadersTopic {
-    fn elect_leaders_name(&self) -> &str {
-        &self.topic
-    }
-
-    fn elect_leaders_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl ElectLeadersTopicView for (&str, Vec<i32>) {
-    fn elect_leaders_name(&self) -> &str {
-        self.0
-    }
-
-    fn elect_leaders_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_elect_leaders_topic_views<T: ElectLeadersTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    election_type: i8,
-    topics: Option<&[T]>,
-    timeout_ms: i32,
-) -> crate::error::Result<()> {
+    let timeout_ms = req.timeout_ms;
+    let topics = req.topics.as_deref();
+    let election_type = req.election_type;
     let flexible = elect_leaders_flexible(version)?;
     if version >= 1 {
         buf.put_i8(election_type);
     }
-    buf::put_array_len(buf, flexible, topics.map(<[T]>::len))?;
+    buf::put_array_len(buf, flexible, topics.map(<[ElectLeadersTopic]>::len))?;
     for topic in topics.unwrap_or(&[]) {
-        buf::put_string(buf, flexible, Some(topic.elect_leaders_name()))?;
-        let partitions = topic.elect_leaders_partitions();
+        buf::put_string(buf, flexible, Some(&topic.topic))?;
+        let partitions = &topic.partitions;
         buf::put_array_len(buf, flexible, Some(partitions.len()))?;
         for partition in partitions {
             buf.put_i32(*partition);
@@ -20396,37 +19260,12 @@ impl QuorumBudget {
     }
 }
 
-trait DescribeQuorumTopicView {
-    fn quorum_topic_name(&self) -> &str;
-    fn quorum_partitions(&self) -> &[i32];
-}
-
-impl DescribeQuorumTopicView for DescribeQuorumTopic {
-    fn quorum_topic_name(&self) -> &str {
-        &self.topic
-    }
-
-    fn quorum_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl DescribeQuorumTopicView for (&str, &[i32]) {
-    fn quorum_topic_name(&self) -> &str {
-        self.0
-    }
-
-    fn quorum_partitions(&self) -> &[i32] {
-        self.1
-    }
-}
-
-fn quorum_topics_budget<T: DescribeQuorumTopicView>(topics: &[T]) -> Result<()> {
+fn quorum_topics_budget(topics: &[DescribeQuorumTopic]) -> Result<()> {
     let mut budget = QuorumBudget::default();
     budget.array_len::<DescribeQuorumTopic>(topics.len())?;
     for topic in topics {
-        budget.string_len(topic.quorum_topic_name().len())?;
-        let partitions = topic.quorum_partitions();
+        budget.string_len(topic.topic.len())?;
+        let partitions = &topic.partitions;
         budget.array_len::<i32>(partitions.len())?;
         budget.fixed(partitions.len().saturating_mul(5).saturating_add(1))?;
     }
@@ -20516,29 +19355,13 @@ pub fn encode_describe_quorum_request(
     version: i16,
     req: &DescribeQuorumRequest,
 ) -> crate::error::Result<()> {
-    encode_describe_quorum_topic_views(buf, version, &req.topics)
-}
-
-/// Encode DescribeQuorum topics whose names are borrowed from the caller.
-pub(crate) fn encode_describe_quorum_topics(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[(&str, &[i32])],
-) -> crate::error::Result<()> {
-    encode_describe_quorum_topic_views(buf, version, topics)
-}
-
-fn encode_describe_quorum_topic_views<T: DescribeQuorumTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[T],
-) -> crate::error::Result<()> {
+    let topics = &req.topics;
     let flexible = describe_quorum_flexible(version)?;
     quorum_topics_budget(topics)?;
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.quorum_topic_name()))?;
-        let partitions = topic.quorum_partitions();
+        buf::put_string(buf, flexible, Some(&topic.topic))?;
+        let partitions = &topic.partitions;
         buf::put_array_len(buf, flexible, Some(partitions.len()))?;
         for partition in partitions {
             buf.put_i32(*partition);
@@ -22954,62 +21777,6 @@ mod tests {
     }
 
     #[test]
-    fn create_topics_named_topics_match_owned_topics() {
-        let brokers = [1_i32, 2];
-        let topics = vec![CreatableTopic {
-            name: "orders-topic-name-is-long".into(),
-            num_partitions: 3,
-            replication_factor: 2,
-            assignments: vec![ReplicaAssignment {
-                partition_index: 0,
-                broker_ids: brokers.to_vec(),
-            }],
-            configs: vec![
-                TopicConfig {
-                    name: "cleanup.policy".into(),
-                    value: Some("compact".into()),
-                },
-                TopicConfig {
-                    name: "retention.ms".into(),
-                    value: None,
-                },
-            ],
-        }];
-        let named = [BorrowedCreatableTopic {
-            name: "orders-topic-name-is-long",
-            num_partitions: 3,
-            replication_factor: 2,
-            assignments: vec![BorrowedReplicaAssignment {
-                partition_index: 0,
-                broker_ids: &brokers,
-            }],
-            configs: vec![
-                BorrowedTopicConfig {
-                    name: "cleanup.policy",
-                    value: Some("compact"),
-                },
-                BorrowedTopicConfig {
-                    name: "retention.ms",
-                    value: None,
-                },
-            ],
-        }];
-        for version in 0..=7 {
-            let validate_only = version >= 1;
-            let owned = CreateTopicsRequest {
-                topics: topics.clone(),
-                timeout_ms: 1_000,
-                validate_only,
-            };
-            let mut expected = BytesMut::new();
-            encode_create_topics_request(&mut expected, version, &owned).unwrap();
-            let mut got = BytesMut::new();
-            encode_create_topics_named(&mut got, version, &named, 1_000, validate_only).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn create_topics_v3_roundtrip() {
         let req = CreateTopicsRequest {
             topics: vec![CreatableTopic {
@@ -23774,36 +22541,6 @@ mod tests {
             assert!(cur.is_empty());
             assert_eq!(timeout, 5_000);
             assert_eq!(decoded.len(), 2);
-        }
-    }
-
-    #[test]
-    fn delete_topics_borrowed_topics_match_owned_topics() {
-        let mut topic_id = [0u8; 16];
-        topic_id[15] = 6;
-        let owned = vec![
-            DeleteTopicState::by_name("orders-topic-name-is-long"),
-            DeleteTopicState {
-                name: None,
-                topic_id,
-            },
-        ];
-        let borrowed = [
-            BorrowedDeleteTopic {
-                name: Some("orders-topic-name-is-long"),
-                topic_id: [0; 16],
-            },
-            BorrowedDeleteTopic {
-                name: None,
-                topic_id,
-            },
-        ];
-        for version in [0_i16, 3, 4, 6] {
-            let mut expected = BytesMut::new();
-            encode_delete_topics_states_request(&mut expected, version, &owned, 5_000).unwrap();
-            let mut got = BytesMut::new();
-            encode_delete_topic_list(&mut got, version, &borrowed, 5_000).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
     }
 
@@ -24787,38 +23524,6 @@ mod tests {
     }
 
     #[test]
-    fn create_partitions_named_topics_match_owned_topics() {
-        let assignments = vec![vec![1, 2], vec![2, 3]];
-        let owned = [
-            CreatePartitionsTopic {
-                name: "orders-topic-name-is-long".into(),
-                count: 6,
-                assignments: Some(assignments.clone()),
-            },
-            CreatePartitionsTopic::new("payments", 4),
-        ];
-        let named = [
-            BorrowedCreatePartitionsTopic {
-                name: "orders-topic-name-is-long",
-                count: 6,
-                assignments: Some(assignments.as_slice()),
-            },
-            BorrowedCreatePartitionsTopic {
-                name: "payments",
-                count: 4,
-                assignments: None,
-            },
-        ];
-        for version in 0..=3 {
-            let mut expected = BytesMut::new();
-            encode_create_partitions_request(&mut expected, version, &owned, 5_000, true).unwrap();
-            let mut got = BytesMut::new();
-            encode_create_partitions_named(&mut got, version, &named, 5_000, true).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn create_partitions_response_round_trips() {
         let results = vec![
             TopicResult::new("orders", 0, None),
@@ -25354,65 +24059,6 @@ mod tests {
     }
 
     #[test]
-    fn incremental_alter_configs_named_resources_match_owned_resources() {
-        let owned = [
-            AlterableResource {
-                resource_type: RESOURCE_TOPIC,
-                name: "orders-topic-name-is-long".into(),
-                configs: vec![
-                    AlterConfig::set("cleanup.policy", "compact"),
-                    AlterConfig::delete("retention.ms"),
-                ],
-            },
-            AlterableResource {
-                resource_type: RESOURCE_BROKER,
-                name: "1".into(),
-                configs: vec![AlterConfig::append("listener.name", "PLAINTEXT")],
-            },
-        ];
-        let named = [
-            BorrowedAlterableResource {
-                resource_type: RESOURCE_TOPIC,
-                name: "orders-topic-name-is-long",
-                configs: vec![
-                    BorrowedAlterConfig {
-                        name: "cleanup.policy",
-                        op: ALTER_CONFIG_SET,
-                        value: Some("compact"),
-                    },
-                    BorrowedAlterConfig {
-                        name: "retention.ms",
-                        op: ALTER_CONFIG_DELETE,
-                        value: None,
-                    },
-                ],
-            },
-            BorrowedAlterableResource {
-                resource_type: RESOURCE_BROKER,
-                name: "1",
-                configs: vec![BorrowedAlterConfig {
-                    name: "listener.name",
-                    op: ALTER_CONFIG_APPEND,
-                    value: Some("PLAINTEXT"),
-                }],
-            },
-        ];
-        for version in 0..=1 {
-            let mut expected = BytesMut::new();
-            encode_incremental_alter_configs_resources_request(
-                &mut expected,
-                version,
-                &owned,
-                true,
-            )
-            .unwrap();
-            let mut got = BytesMut::new();
-            encode_incremental_alter_configs_named(&mut got, version, &named, true).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn incremental_alter_configs_response_round_trips() {
         let results = vec![
             AlterConfigsResourceResult {
@@ -25734,42 +24380,6 @@ mod tests {
             let (decoded, _, _) = decode_describe_configs_request(&mut cur, version).unwrap();
             assert!(cur.is_empty());
             assert_eq!(decoded, resources);
-        }
-    }
-
-    #[test]
-    fn describe_configs_named_resources_match_owned_resources() {
-        let keys = vec!["cleanup.policy".to_string(), "retention.ms".to_string()];
-        let owned = [
-            DescribeConfigsResource {
-                resource_type: RESOURCE_TOPIC,
-                name: "orders-topic-name-is-long".into(),
-                keys: Some(keys.clone()),
-            },
-            DescribeConfigsResource {
-                resource_type: RESOURCE_BROKER,
-                name: "1".into(),
-                keys: None,
-            },
-        ];
-        let named = [
-            BorrowedDescribeConfigsResource {
-                resource_type: RESOURCE_TOPIC,
-                name: "orders-topic-name-is-long",
-                keys: Some(keys.as_slice()),
-            },
-            BorrowedDescribeConfigsResource {
-                resource_type: RESOURCE_BROKER,
-                name: "1",
-                keys: None,
-            },
-        ];
-        for version in [0_i16, 1, 3, 4] {
-            let mut expected = BytesMut::new();
-            encode_describe_configs_request(&mut expected, version, &owned, true, true).unwrap();
-            let mut got = BytesMut::new();
-            encode_describe_configs_named(&mut got, version, &named, true, true).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
     }
 
@@ -26295,45 +24905,6 @@ mod tests {
     }
 
     #[test]
-    fn alter_configs_named_resources_match_owned_resources() {
-        let owned = [AlterConfigsResource {
-            resource_type: RESOURCE_TOPIC,
-            name: "orders-topic-name-is-long".into(),
-            configs: vec![
-                TopicConfig {
-                    name: "cleanup.policy".into(),
-                    value: Some("compact".into()),
-                },
-                TopicConfig {
-                    name: "retention.ms".into(),
-                    value: None,
-                },
-            ],
-        }];
-        let named = [BorrowedAlterConfigsResource {
-            resource_type: RESOURCE_TOPIC,
-            name: "orders-topic-name-is-long",
-            configs: vec![
-                BorrowedTopicConfig {
-                    name: "cleanup.policy",
-                    value: Some("compact"),
-                },
-                BorrowedTopicConfig {
-                    name: "retention.ms",
-                    value: None,
-                },
-            ],
-        }];
-        for version in 0..=2 {
-            let mut expected = BytesMut::new();
-            encode_alter_configs_resources_request(&mut expected, version, &owned, true).unwrap();
-            let mut got = BytesMut::new();
-            encode_alter_configs_named(&mut got, version, &named, true).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn alter_configs_response_round_trips() {
         let results = vec![
             AlterConfigsResourceResult {
@@ -26785,43 +25356,6 @@ mod tests {
             assert!(cur.is_empty());
             assert_eq!(decoded, topics);
             assert_eq!(timeout, 1_000);
-        }
-    }
-
-    #[test]
-    fn delete_records_named_topics_match_owned_topics() {
-        let owned = [DeleteRecordsTopic {
-            topic: "orders-topic-name-is-long".into(),
-            partitions: vec![
-                DeleteRecordsPartition {
-                    partition: 0,
-                    offset: 10,
-                },
-                DeleteRecordsPartition {
-                    partition: 2,
-                    offset: 40,
-                },
-            ],
-        }];
-        let named = [(
-            "orders-topic-name-is-long",
-            vec![
-                DeleteRecordsPartition {
-                    partition: 0,
-                    offset: 10,
-                },
-                DeleteRecordsPartition {
-                    partition: 2,
-                    offset: 40,
-                },
-            ],
-        )];
-        for version in 0..=2 {
-            let mut expected = BytesMut::new();
-            encode_delete_records_topics_request(&mut expected, version, &owned, 1_000).unwrap();
-            let mut got = BytesMut::new();
-            encode_delete_records_named_topics(&mut got, version, &named, 1_000).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
     }
 
@@ -27760,54 +26294,6 @@ mod tests {
     }
 
     #[test]
-    fn alter_partition_reassignments_named_topics_match_owned_topics() {
-        let replicas = [1_i32, 2];
-        let owned = [ReassignableTopic::new(
-            "orders-topic-name-is-long",
-            vec![
-                ReassignablePartition::new(0, Some(replicas.to_vec())),
-                ReassignablePartition::new(1, None),
-            ],
-        )];
-        let named = [(
-            "orders-topic-name-is-long",
-            vec![
-                BorrowedReassignmentPartition {
-                    partition_index: 0,
-                    replicas: Some(replicas.as_slice()),
-                },
-                BorrowedReassignmentPartition {
-                    partition_index: 1,
-                    replicas: None,
-                },
-            ],
-        )];
-        let request = AlterPartitionReassignmentsRequestData {
-            timeout_ms: 5_000,
-            allow_replication_factor_change: false,
-            topics: owned.to_vec(),
-        };
-        for version in [0_i16, 1] {
-            let allow = version == 0;
-            let mut expected = BytesMut::new();
-            let owned_request = AlterPartitionReassignmentsRequestData {
-                allow_replication_factor_change: allow,
-                ..request.clone()
-            };
-            encode_alter_partition_reassignments_request_data(
-                &mut expected,
-                version,
-                &owned_request,
-            )
-            .unwrap();
-            let mut got = BytesMut::new();
-            encode_alter_partition_reassignments_named(&mut got, version, 5_000, allow, &named)
-                .unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn alter_partition_reassignments_response_round_trips() {
         let response = AlterPartitionReassignmentsResponse {
             throttle_time_ms: 12,
@@ -28031,23 +26517,6 @@ mod tests {
             assert!(cur.is_empty());
             assert_eq!(timeout, 5_000);
             assert_eq!(decoded.as_deref(), listed);
-        }
-    }
-
-    #[test]
-    fn list_partition_reassignments_named_topics_match_owned_topics() {
-        let owned = [ListReassignmentTopic::new(
-            "orders-topic-name-is-long",
-            vec![0, 2],
-        )];
-        let named = [("orders-topic-name-is-long", vec![0, 2])];
-        for listed in [None, Some(owned.as_slice())] {
-            let mut expected = BytesMut::new();
-            encode_list_partition_reassignments_request(&mut expected, 5_000, listed).unwrap();
-            let mut got = BytesMut::new();
-            let named_listed = listed.map(|_| named.as_slice());
-            encode_list_partition_reassignments_named(&mut got, 5_000, named_listed).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref());
         }
     }
 
@@ -28310,29 +26779,6 @@ mod tests {
             assert_eq!(timeout, 5_000);
             assert!(!validate_only);
             assert_eq!(decoded, updates);
-        }
-    }
-
-    #[test]
-    fn update_features_named_updates_match_owned_updates() {
-        let owned = [FeatureUpdateKey {
-            name: "metadata.version".into(),
-            max_version_level: 5,
-            allow_downgrade: false,
-            upgrade_type: UPGRADE_TYPE_UPGRADE,
-        }];
-        let named = [BorrowedFeatureUpdate {
-            name: "metadata.version",
-            max_version_level: 5,
-            allow_downgrade: false,
-            upgrade_type: UPGRADE_TYPE_UPGRADE,
-        }];
-        for version in 0..=2 {
-            let mut expected = BytesMut::new();
-            encode_update_features_request(&mut expected, version, 5_000, &owned, false).unwrap();
-            let mut got = BytesMut::new();
-            encode_update_features_named(&mut got, version, 5_000, &named, false).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
     }
 
@@ -28885,45 +27331,6 @@ mod tests {
         assert!(cur.is_empty());
         assert_eq!(decoded_deletions, deletions);
         assert_eq!(decoded_upsertions, upsertions);
-    }
-
-    #[test]
-    fn alter_user_scram_named_credentials_match_owned_credentials() {
-        let salt = [1_u8, 2, 3, 4];
-        let salted_password = [9_u8, 8, 7];
-        let owned_deletions = [ScramCredentialDeletion {
-            name: "alice".into(),
-            mechanism: 1,
-        }];
-        let owned_upsertions = [ScramCredentialUpsertion {
-            name: "bob-user-name-is-long".into(),
-            mechanism: 2,
-            iterations: 4096,
-            salt: salt.to_vec(),
-            salted_password: salted_password.to_vec(),
-        }];
-        let named_deletions = [BorrowedScramDeletion {
-            name: "alice",
-            mechanism: 1,
-        }];
-        let named_upsertions = [BorrowedScramUpsertion {
-            name: "bob-user-name-is-long",
-            mechanism: 2,
-            iterations: 4096,
-            salt: &salt,
-            salted_password: &salted_password,
-        }];
-        let mut expected = BytesMut::new();
-        encode_alter_user_scram_credentials_request(
-            &mut expected,
-            &owned_deletions,
-            &owned_upsertions,
-        )
-        .unwrap();
-        let mut got = BytesMut::new();
-        encode_alter_user_scram_credentials_named(&mut got, &named_deletions, &named_upsertions)
-            .unwrap();
-        assert_eq!(got.as_ref(), expected.as_ref());
     }
 
     #[test]
@@ -32693,20 +31100,6 @@ mod tests {
         let decoded = decode_describe_producers_topics_request(&mut cur).unwrap();
         assert!(cur.is_empty());
         assert_eq!(decoded, topics);
-    }
-
-    #[test]
-    fn describe_producers_named_topics_match_owned_topics() {
-        let owned = [DescribeProducersTopicRequest {
-            name: "orders-topic-name-is-long".into(),
-            partition_indexes: vec![0, 2],
-        }];
-        let named = [("orders-topic-name-is-long", vec![0, 2])];
-        let mut expected = BytesMut::new();
-        encode_describe_producers_topics_request(&mut expected, &owned).unwrap();
-        let mut got = BytesMut::new();
-        encode_describe_producers_named_topics(&mut got, &named).unwrap();
-        assert_eq!(got.as_ref(), expected.as_ref());
     }
 
     #[test]
@@ -38375,34 +36768,6 @@ mod tests {
     }
 
     #[test]
-    fn alter_replica_log_dirs_named_dirs_match_owned_dirs() {
-        let owned = [AlterReplicaLogDirsDirectory {
-            path: "/data/kafka-log".into(),
-            topics: vec![AlterReplicaLogDirsTopic::new(
-                "orders-topic-name-is-long",
-                vec![0, 1],
-            )],
-        }];
-        let named = [BorrowedAlterReplicaLogDir {
-            path: "/data/kafka-log",
-            topics: vec![BorrowedAlterReplicaLogDirTopic {
-                name: "orders-topic-name-is-long",
-                partitions: vec![0, 1],
-            }],
-        }];
-        for version in 1..=2 {
-            let request = AlterReplicaLogDirsRequest {
-                dirs: owned.to_vec(),
-            };
-            let mut expected = BytesMut::new();
-            encode_alter_replica_log_dirs_request(&mut expected, version, &request).unwrap();
-            let mut got = BytesMut::new();
-            encode_alter_replica_log_dirs_named(&mut got, version, &named).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn alter_replica_log_dirs_response_round_trips() {
         let response = AlterReplicaLogDirsResponse {
             throttle_time_ms: 12,
@@ -39069,30 +37434,6 @@ mod tests {
                 let decoded = decode_describe_log_dirs_request(&mut cur, version).unwrap();
                 assert!(cur.is_empty());
                 assert_eq!(decoded, *request);
-            }
-        }
-    }
-
-    #[test]
-    fn describe_log_dirs_named_topics_match_owned_topics() {
-        let owned = [DescribableLogDirTopic::new(
-            "orders-topic-name-is-long",
-            vec![0, 1],
-        )];
-        let named = [("orders-topic-name-is-long", vec![0, 1])];
-        for version in 1..=5 {
-            for (owned_topics, named_topics) in [
-                (None, None),
-                (Some(owned.as_slice()), Some(named.as_slice())),
-            ] {
-                let request = DescribeLogDirsRequest {
-                    topics: owned_topics.map(<[DescribableLogDirTopic]>::to_vec),
-                };
-                let mut expected = BytesMut::new();
-                encode_describe_log_dirs_request(&mut expected, version, &request).unwrap();
-                let mut got = BytesMut::new();
-                encode_describe_log_dirs_named(&mut got, version, named_topics).unwrap();
-                assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
             }
         }
     }
@@ -42799,39 +41140,6 @@ mod tests {
     }
 
     #[test]
-    fn elect_leaders_named_topics_match_owned_topics() {
-        let owned = [ElectLeadersTopic {
-            topic: "orders-topic-name-is-long".into(),
-            partitions: vec![1, 0],
-        }];
-        let named = [("orders-topic-name-is-long", vec![1, 0])];
-        for version in 0..=2 {
-            for (owned_topics, named_topics) in [
-                (None, None),
-                (Some(owned.as_slice()), Some(named.as_slice())),
-            ] {
-                let request = ElectLeadersRequest {
-                    election_type: ELECTION_UNCLEAN,
-                    topics: owned_topics.map(<[ElectLeadersTopic]>::to_vec),
-                    timeout_ms: 1_000,
-                };
-                let mut expected = BytesMut::new();
-                encode_elect_leaders_request(&mut expected, version, &request).unwrap();
-                let mut got = BytesMut::new();
-                encode_elect_leaders_named(
-                    &mut got,
-                    version,
-                    ELECTION_UNCLEAN,
-                    named_topics,
-                    1_000,
-                )
-                .unwrap();
-                assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            }
-        }
-    }
-
-    #[test]
     fn elect_leaders_response_round_trips() {
         let response = ElectLeadersResponse {
             throttle_time_ms: 12,
@@ -43314,21 +41622,6 @@ mod tests {
             log_end_offset,
             last_fetch_timestamp,
             last_caught_up_timestamp,
-        }
-    }
-
-    #[test]
-    fn describe_quorum_borrowed_topics_match_owned_topics() {
-        let topic = "__cluster_metadata";
-        let partitions = [0];
-        let borrowed = [(topic, partitions.as_slice())];
-        let owned = DescribeQuorumRequest::singleton(topic, 0);
-        for version in [0_i16, 1, 2] {
-            let mut expected = BytesMut::new();
-            encode_describe_quorum_request(&mut expected, version, &owned).unwrap();
-            let mut got = BytesMut::new();
-            encode_describe_quorum_topics(&mut got, version, &borrowed).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
         }
     }
 
