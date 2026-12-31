@@ -7,6 +7,185 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/mingley/partitionline/compare/v0.2.0...v0.3.0) - 2026-12-31
+
+### Other
+
+- Send owned request types from the admin client
+- Rewrite the docs and benchmark page for readability
+- Remove hand-written size calculations from the protocol encoders
+- Set the client version to 0.3.0
+- Wait for the first request in the pipelined produce tests
+- Settle each pipelined produce batch on its own response
+- Stop the producer visiting its whole queue for every batch
+- Retry produce requests when the idle watch sees a disconnect first
+- Share one disk sync across pipelined Produce requests
+- Read broker request bodies in larger steps
+- Send produce requests without waiting for the previous ack
+- Fix Rust 1.101 lints in the broker and a broken rustdoc link
+- Remove duplicate cooperative codecs and yield bookkeeping from the client
+- Decide whether interval commits are due only once per poll
+- Share consumer dial settings and stop offset scans at unresolved keys
+- Keep the original consumer deadline across queued offset exchanges
+- Document offset recovery, latency limits and the broker read decision
+- Reuse per-topic epochs and validate refreshed leaders once per offset batch
+- Page unresolved single-leader ListOffsets queries after a large I/O failure
+- Link Fetch comparisons and mixed CreateTopics results from the guides and plan
+- Keep Fetch on the short-record path through three-byte offset deltas
+- Document consumer backpressure, native reader timings and remaining release gates
+- Skip repeated decoding of a checked batch blocked by paused records
+- Count paused records when a consumer revisits a short Fetch batch
+- Document RF1 request sizing, Fetch deadlines and the remaining performance gaps
+- Skip duplicate leader misses and back off unresolved consumer ListOffsets retries
+- Link the current RF1 guide and comparison data from the crate documentation
+- Document interleaved Fetch behavior, measured gaps and release blockers
+- Replay Java split Fetch requests and measure the client and broker independently
+- Decode short null-key Kafka records without reparsing each small field
+- Link engineers and agents to the current broker guide, benchmarks and active plan
+- Explain RF1 creation limits, transaction retries and shutdown in release notes and guides
+- Retain paired Admin timings and live CreateTopics frames with release gaps
+- Signal every Admin socket before waiting and share the final shutdown wait
+- Reuse negotiated ListTransactions sockets until transport failure or address change
+- Document mixed Fetch waits, consumer tradeoffs and outstanding reliability gates
+- Store a single preferred replica epoch inline during consumer metadata refresh
+- Keep small topic metrics tables across consumer polls
+- Document offset response validation and the mixed client tail results
+- Reject duplicate ListOffsets replies and index each result without a queue
+- Link RF1 offset migration, release notes and measured latency gaps from the guides and roadmap
+- Explain how to migrate repeated offset queries and configure the RF1 listener
+- Cancel pending heartbeat discovery when a share consumer leaves
+- Explain bounded producer shutdown, cancellation and measured latency gaps
+- Cancel producer tasks before waiting and settle sockets once per shutdown phase
+- Document cold send results, repeated offset selection and remaining broker gaps
+- Split repeated ListOffsets keys into ordered requests within one deadline
+- Reuse fresh topic metadata across concurrent cold producer sends
+- Document RF1 identity negotiation, cold group recovery and discovery latency gaps
+- Retry transient cold classic JoinGroup responses within the initial deadline
+- Share the classic JoinGroup subscription across assignors and member-ID retries
+- Link the Admin and Fetch results and track unresolved tails and release checks
+- Reuse live Admin connections for batched Kafka v10 offset reads
+- Make the 2× target and its measured gaps discoverable from the repository and packaged guides
+- Cancel pending heartbeat discovery when a consumer leaves
+- Fix CI responsiveness, leave/heartbeat race, quorum PositionMismatch, and Maven retries
+- Publish reproducible local setup instructions and prepare the 0.2.2 release notes
+- Map current Kafka APIs, operator discovery, assignor usage and release priorities
+- Serve Kafka DescribeCluster v0–2 on RF1 and verify the advertised profile
+- Reuse checked Fetch headers and fast-path single-batch RF1 journal reads
+- Honor KIP-848 assignors, retry cold coordinator joins and retire cancelled handshakes
+- Record the retry regression, failover evidence and 0.2.2 qualification gates
+- Count elapsed queue time toward linger when a retry starts a producer batch
+- Link operator sizing guidance from the quickstart and refresh release notes
+- Document RF1 capacity planning, verified recoveries and remaining release checks
+- Select OpenSSL 3 in every Git Bash phase and identify broker image pull failures
+- Point packaged guides to current producer evidence and 0.2.2 release gates
+- Sync getrandom 0.4.4 across the client, broker and companion lockfiles
+- combine and sync all open Dependabot dependency updates ([#127](https://github.com/mingley/partitionline/pull/127))
+- Link the verified RF1 readback and track the exact release blockers
+- Report failing capability suites, case identities and commands in CI
+- Document tested group ownership, performance targets and 0.2.2 release gates
+- Keep balanced ownership and distribute equal loads without repeated lookups
+- Balance classic sticky assignments across eligible topics
+- Point packaged guides to the verified comparison replay commands
+- Link client and broker comparison matrices, release evidence and open gates
+- Copy disjoint reverse runs in order and write bounded partition slices
+- Bound cooperative subscription indexing and skip already ordered merges
+- Update broker performance goal, public status and release qualification
+- Document capped consumer gains, remaining Java leads and separate RF1 target
+- Bound record construction before capped polls on checked Kafka batches
+- Refresh the Kafka client and broker guides and 0.2.2 release notes
+- Measure both Kafka isolation levels and publish the separate broker and transaction evidence
+- Use the stable record visitor within the default consumer retention budget
+- Read stable Kafka batches without an intermediate record vector and bound committed cursors
+- Publish the separate Kafka client and broker benchmarks and prepare 0.2.2 release notes
+- Recognize blocked planner tasks in the Kafka conformance backlog audit
+- Keep the Kafka high watermark when a consumer resumes buffered batches
+- Transfer single-partition Fetch pages into the consumer queue without copying records
+- Document current Kafka readback targets, operator capacity and 0.2.2 release evidence
+- Bound buffered consumer scans by poll size and avoid copying large drains
+- Document Kafka broker restart performance and remaining release milestones
+- Document Kafka share consumer recovery, performance pins and 0.2.2 release scope
+- Route share acknowledgements across indexed acquisition runs without allocating key buffers
+- Clarify name resolution and v10 negotiation in the public Kafka API reference
+- Document authenticated offset monitoring in the 0.2.2 release and adoption guides
+- Keep the newly negotiated Kafka Admin bootstrap after SASL or idle expiry
+- Publish the client and RF1 performance evidence in the 0.2.2 release notes and user guides
+- Hand off a complete bootstrap address to the Kafka SDK conformance clients
+- Exclude local Python conformance caches from the client crate
+- Keep one verified remote Kafka offset coordinator per Admin client
+- Reuse the authenticated Admin bootstrap for named Kafka offset reads
+- Link the 0.2.2 release notes to verified Admin and broker comparisons
+- Finish successful OffsetFetch without repeating socket cleanup
+- Move decoded Kafka offset metadata into group Admin results
+- Link consumer selection, release notes and performance goals to measured workloads
+- Decode short-key consumer Fetch records in a single pass
+- Update Kafka client and broker performance goals and release notes
+- Document RF1 broker gains, tail uncertainty and remaining release gates
+- Publish 0.2.2 preparation notes and verified Kafka benchmark entry points
+- Prepare client 0.2.2 after the independent 0.2.1 release tag
+- Deliver capped consumer polls by contiguous partition run
+- Make the verified Kafka consumer comparison and patch notes discoverable
+- Track Kafka response framing across foreground and idle socket reads
+- Track the 69x Kafka performance goal and link the verified RF1 results
+- Link engineers to the producer scheduling evidence and current release status
+- Measure producer queue selection independently of returned-record cleanup
+- Pin packaged roadmap links to the measured RF1 and client results
+- Publish reproducible workload comparisons and release qualification milestones
+- Bound ACL decoding and producer queue scans, and measure RF1 with a fixed Java peer
+- Close locked broker build and CLI prerequisite release checks
+- Link packaged readers to the current recovery and qualification guides
+- Document verified recovery, cancellation, Apache 4.4 and the remaining production milestones
+- Make coordinator fixtures and release test prerequisites deterministic
+- Preserve consumer assignments and live byte charges across cancellation
+- Point engineers and coding agents to the qualified work plan
+- Keep only failed partitions when mapping replica log directory changes
+- Make Kafka use cases, supported behavior and active work easy to find
+- Record consumer cancellation evidence and installed broker qualification
+- Preserve buffered Fetch order when a consumer assignment is cancelled
+- Add a tested two-terminal quickstart and clarify published client status
+- Map negotiated Kafka coverage, production gaps and patch release milestones
+- Prepare crate lockfiles with the supported pin-project-lite patch
+- Reduce group poll stack usage during interval commits
+- Preserve RF1 offsets when the partition directory is missing
+- Refuse RF1 startup with partition data but no catalog
+- Yield every 2048 partitions in AckIndex::fill and accept_solicited_acks
+- Fix warmup timeout race in bench_latency_open_loop test
+- Prepare partitionline 0.2.1 release, LZ4 decode fast path, and CI fixes
+- Verify nested Metadata replies and retain Registry resource trials
+- Qualify the broker archive and keep decode measurements
+- Measure producer batch size and timestamps in one pass
+- Verify the Schema Registry package and HTTPS Basic auth
+- Restore the status validation anchor used in the crate
+- Summarize current production and performance qualification
+- Check every supported Produce body version against Apache SDKs
+- Verify Avro framing through a live Registry and Kafka
+- Record live Registry TLS verification
+- Verify Schema Registry lookup over trusted HTTPS
+- Update live qualification status
+- Check producer acknowledgments and close on Kafka 4.3.1
+- Record the producer work budget and remaining release gates
+- Bound partition reservation work in mixed Produce batches
+- Update release checks and benchmark blockers
+- Summarize production and performance qualification
+- Keep staged producer groups owned across yielding work
+- Verify schema lookup against a pinned live Redpanda Registry
+- Record broker inventory and artifact checks
+- Verify retained benchmark artifact bytes on request
+- Verify both Produce source files in the broker inventory
+- Record paired broker throughput and restart checks
+- Record ListOffsets wire coverage
+- Verify ListOffsets bodies against five Apache SDKs
+- Update the November qualification status
+- Record Produce wire coverage and paired drain results
+- Update release regression tests for the expanded rehearsal
+- Add Apache Produce wire fixtures and record drain timings
+- Record drain cancellation coverage and release rehearsal
+- Keep queued producer records across drain cancellation and bind releases to tags
+- Document the published 0.2.0 release and current validation
+- Merge pull request #122 from mingley/dependabot/cargo/crc32c-0.6.9
+- Merge current main into dependency update for fresh CI
+- Bump sha2 from 0.11.0 to 0.11.1
+- Bump crc32c from 0.6.8 to 0.6.9
+
 ### Removed
 
 - The public `*_cooperative` functions in `partitionline::protocol` and
