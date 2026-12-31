@@ -33,6 +33,12 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The producer no longer visits every queued record each time it sends a
+  batch. With a full 32 MiB buffer against the experimental broker, 3 million
+  100-byte records went from about 420,000 to 1,070,000 records per second.
+  When the broker replies at once and the queue stays short, worker CPU falls
+  about 20%, while a single sending thread that is already saturated is about
+  5% slower.
 - The experimental broker runs Produce requests that one connection has
   pipelined together, so they share a disk sync. Replies keep request order.
   With 16 one-record requests outstanding, one connection went from about
