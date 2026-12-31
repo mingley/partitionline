@@ -3762,7 +3762,7 @@ mod frame_read_deadline_tests {
             }
             this.body_polls += 1;
             if this.advance_on_first_body && this.body_polls == 1 {
-                let mut advance = Box::pin(tokio::time::advance(Duration::from_millis(30)));
+                let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_millis(30)));
                 let _ = advance.as_mut().poll(cx);
                 this.advanced_to = Some(Instant::now());
             }
@@ -4505,7 +4505,7 @@ mod bounded_backpressure_tests {
         let waker = Waker::from(wakes.clone());
         let mut context = Context::from_waker(&waker);
         {
-            let mut watcher = Box::pin(watch_disconnect(&mut socket, &mut ahead, 16));
+            let mut watcher = std::pin::pin!(watch_disconnect(&mut socket, &mut ahead, 16));
             assert!(watcher.as_mut().poll(&mut context).is_pending());
             assert!(watcher.as_mut().poll(&mut context).is_pending());
             let before = wakes.0.load(Ordering::SeqCst);

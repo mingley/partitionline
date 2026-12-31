@@ -59,217 +59,6 @@ pub struct HttpLimits {
     pub timeout: Duration,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn client() -> Result<Client, Error> {
-        Client::new(HttpsTrust {
-            roots: vec![include_bytes!("../../../tests/fixtures/tls/ca1.cert.der").to_vec()],
-            limits: HttpLimits {
-                jobs: 1,
-                ..HttpLimits::default()
-            },
-        })
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn https_timeout_closes_the_socket() {
-        use tokio::io::AsyncReadExt;
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let open = Arc::new(AtomicUsize::new(0));
-        let open_flag = Arc::clone(&open);
-        let peer = tokio::spawn(async move {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                return;
-            };
-            let _started = open_flag.fetch_add(1, Ordering::SeqCst);
-            let mut buf = [0u8; 8];
-            loop {
-                match socket.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => continue,
-                }
-            }
-            let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-        });
-        let client = Client::new(HttpsTrust {
-            roots: vec![include_bytes!("../../../tests/fixtures/tls/ca1.cert.der").to_vec()],
-            limits: HttpLimits {
-                jobs: 1,
-                timeout: Duration::from_millis(200),
-                ..HttpLimits::default()
-            },
-        })
-        .unwrap();
-        let endpoint = Endpoint::parse(&format!("https://127.0.0.1:{port}/token")).unwrap();
-        let result = client.get(&endpoint).await;
-        assert!(result.is_err(), "a silent peer should time out");
-        assert_eq!(
-            open.load(Ordering::SeqCst),
-            0,
-            "https timeout left the accepted socket blocked in a read"
-        );
-        peer.abort();
-        client.shutdown().await.unwrap();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn https_response_closes_the_socket() {
-        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-        use rustls::ServerConfig;
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::net::TcpListener;
-        use tokio_rustls::TlsAcceptor;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let open = Arc::new(AtomicUsize::new(0));
-        let open_flag = Arc::clone(&open);
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let server = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from(
-                    include_bytes!("../../../tests/fixtures/tls/server1.cert.der").to_vec(),
-                )],
-                PrivateKeyDer::try_from(
-                    include_bytes!("../../../tests/fixtures/tls/server1.key.der").to_vec(),
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        let acceptor = TlsAcceptor::from(Arc::new(server));
-        let peer = tokio::spawn(async move {
-            let Ok((socket, _)) = listener.accept().await else {
-                return;
-            };
-            let _started = open_flag.fetch_add(1, Ordering::SeqCst);
-            let Ok(mut tls) = acceptor.accept(socket).await else {
-                let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-                return;
-            };
-            let mut buf = Vec::new();
-            let mut tmp = [0u8; 1024];
-            loop {
-                let Ok(n) = tls.read(&mut tmp).await else {
-                    let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-                    return;
-                };
-                if n == 0 {
-                    let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-                    return;
-                }
-                buf.extend_from_slice(&tmp[..n]);
-                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            let body = b"{\"ok\":true}";
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            if tls.write_all(resp.as_bytes()).await.is_err() || tls.write_all(body).await.is_err() {
-                let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-                return;
-            }
-            let mut tail = [0u8; 8];
-            loop {
-                match tls.read(&mut tail).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => continue,
-                }
-            }
-            let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-        });
-        let client = client().unwrap();
-        let endpoint = Endpoint::parse(&format!("https://localhost:{port}/token")).unwrap();
-        let result = client.get(&endpoint).await;
-        assert!(result.is_ok(), "the token endpoint should answer");
-        assert_eq!(
-            open.load(Ordering::SeqCst),
-            0,
-            "https response left the accepted socket blocked in a read"
-        );
-        peer.abort();
-        client.shutdown().await.unwrap();
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn cancelled_resolution_keeps_http_admission_and_is_joined() {
-        let client = client().unwrap();
-        let permit = client.jobs.clone().try_acquire_owned().unwrap();
-        let (started, entered) = tokio::sync::oneshot::channel();
-        let (release, stalled) = std::sync::mpsc::channel();
-        let other = client.clone();
-        let caller = tokio::spawn(async move {
-            other
-                .resolve(permit, move || {
-                    started.send(()).unwrap();
-                    stalled.recv().unwrap();
-                    Ok(vec![SocketAddr::from(([127, 0, 0, 1], 443))])
-                })
-                .await
-        });
-        entered.await.unwrap();
-        caller.abort();
-        assert!(caller.await.unwrap_err().is_cancelled());
-        assert_eq!(client.jobs.available_permits(), 0);
-        assert_eq!(client.resolver.outstanding.load(Ordering::Acquire), 1);
-        let endpoint = Endpoint::parse("https://localhost/keys").unwrap();
-        assert_eq!(client.get(&endpoint).await.unwrap_err(), Error::Busy);
-        let other = client.clone();
-        let shutdown = tokio::spawn(async move { other.shutdown().await });
-        while !client.activity.stopping.load(Ordering::Acquire) {
-            tokio::task::yield_now().await;
-        }
-        assert!(!shutdown.is_finished());
-        shutdown.abort();
-        assert!(shutdown.await.unwrap_err().is_cancelled());
-        assert_eq!(client.jobs.available_permits(), 0);
-        release.send(()).unwrap();
-        client.shutdown().await.unwrap();
-        assert_eq!(client.resolver.outstanding.load(Ordering::Acquire), 0);
-        assert_eq!(client.jobs.available_permits(), 1);
-        assert!(client.jobs.is_closed());
-    }
-
-    #[test]
-    fn authority_urls_and_transport_limits_are_bounded() {
-        for invalid in [
-            "http://localhost/keys",
-            "https://user@localhost/keys",
-            "https://localhost:0/keys",
-            "https://localhost:65536/keys",
-            "https://localhost:bad/keys",
-            "https://localhost/keys#fragment",
-        ] {
-            assert!(Endpoint::parse(invalid).is_err(), "accepted invalid URL");
-        }
-        assert_eq!(
-            Endpoint::parse("https://LOCALHOST/keys").unwrap().origin(),
-            "https://localhost:443"
-        );
-        assert!(HttpLimits {
-            jobs: 33,
-            ..HttpLimits::default()
-        }
-        .validate()
-        .is_err());
-        assert!(HttpLimits {
-            timeout: Duration::ZERO,
-            ..HttpLimits::default()
-        }
-        .validate()
-        .is_err());
-    }
-}
 impl Default for HttpLimits {
     fn default() -> Self {
         Self {
@@ -666,5 +455,217 @@ impl Client {
             changed.await;
         }
         self.resolver.shutdown().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client() -> Result<Client, Error> {
+        Client::new(HttpsTrust {
+            roots: vec![include_bytes!("../../../tests/fixtures/tls/ca1.cert.der").to_vec()],
+            limits: HttpLimits {
+                jobs: 1,
+                ..HttpLimits::default()
+            },
+        })
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn https_timeout_closes_the_socket() {
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let open = Arc::new(AtomicUsize::new(0));
+        let open_flag = Arc::clone(&open);
+        let peer = tokio::spawn(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let _started = open_flag.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 8];
+            loop {
+                match socket.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => continue,
+                }
+            }
+            let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+        });
+        let client = Client::new(HttpsTrust {
+            roots: vec![include_bytes!("../../../tests/fixtures/tls/ca1.cert.der").to_vec()],
+            limits: HttpLimits {
+                jobs: 1,
+                timeout: Duration::from_millis(200),
+                ..HttpLimits::default()
+            },
+        })
+        .unwrap();
+        let endpoint = Endpoint::parse(&format!("https://127.0.0.1:{port}/token")).unwrap();
+        let result = client.get(&endpoint).await;
+        assert!(result.is_err(), "a silent peer should time out");
+        assert_eq!(
+            open.load(Ordering::SeqCst),
+            0,
+            "https timeout left the accepted socket blocked in a read"
+        );
+        peer.abort();
+        client.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn https_response_closes_the_socket() {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use rustls::ServerConfig;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio_rustls::TlsAcceptor;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let open = Arc::new(AtomicUsize::new(0));
+        let open_flag = Arc::clone(&open);
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let server = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(
+                    include_bytes!("../../../tests/fixtures/tls/server1.cert.der").to_vec(),
+                )],
+                PrivateKeyDer::try_from(
+                    include_bytes!("../../../tests/fixtures/tls/server1.key.der").to_vec(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(server));
+        let peer = tokio::spawn(async move {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            let _started = open_flag.fetch_add(1, Ordering::SeqCst);
+            let Ok(mut tls) = acceptor.accept(socket).await else {
+                let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+                return;
+            };
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            loop {
+                let Ok(n) = tls.read(&mut tmp).await else {
+                    let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+                    return;
+                };
+                if n == 0 {
+                    let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+                    return;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let body = b"{\"ok\":true}";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            if tls.write_all(resp.as_bytes()).await.is_err() || tls.write_all(body).await.is_err() {
+                let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+                return;
+            }
+            let mut tail = [0u8; 8];
+            loop {
+                match tls.read(&mut tail).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => continue,
+                }
+            }
+            let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
+        });
+        let client = client().unwrap();
+        let endpoint = Endpoint::parse(&format!("https://localhost:{port}/token")).unwrap();
+        let result = client.get(&endpoint).await;
+        assert!(result.is_ok(), "the token endpoint should answer");
+        assert_eq!(
+            open.load(Ordering::SeqCst),
+            0,
+            "https response left the accepted socket blocked in a read"
+        );
+        peer.abort();
+        client.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelled_resolution_keeps_http_admission_and_is_joined() {
+        let client = client().unwrap();
+        let permit = client.jobs.clone().try_acquire_owned().unwrap();
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (release, stalled) = std::sync::mpsc::channel();
+        let other = client.clone();
+        let caller = tokio::spawn(async move {
+            other
+                .resolve(permit, move || {
+                    started.send(()).unwrap();
+                    stalled.recv().unwrap();
+                    Ok(vec![SocketAddr::from(([127, 0, 0, 1], 443))])
+                })
+                .await
+        });
+        entered.await.unwrap();
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+        assert_eq!(client.jobs.available_permits(), 0);
+        assert_eq!(client.resolver.outstanding.load(Ordering::Acquire), 1);
+        let endpoint = Endpoint::parse("https://localhost/keys").unwrap();
+        assert_eq!(client.get(&endpoint).await.unwrap_err(), Error::Busy);
+        let other = client.clone();
+        let shutdown = tokio::spawn(async move { other.shutdown().await });
+        while !client.activity.stopping.load(Ordering::Acquire) {
+            tokio::task::yield_now().await;
+        }
+        assert!(!shutdown.is_finished());
+        shutdown.abort();
+        assert!(shutdown.await.unwrap_err().is_cancelled());
+        assert_eq!(client.jobs.available_permits(), 0);
+        release.send(()).unwrap();
+        client.shutdown().await.unwrap();
+        assert_eq!(client.resolver.outstanding.load(Ordering::Acquire), 0);
+        assert_eq!(client.jobs.available_permits(), 1);
+        assert!(client.jobs.is_closed());
+    }
+
+    #[test]
+    fn authority_urls_and_transport_limits_are_bounded() {
+        for invalid in [
+            "http://localhost/keys",
+            "https://user@localhost/keys",
+            "https://localhost:0/keys",
+            "https://localhost:65536/keys",
+            "https://localhost:bad/keys",
+            "https://localhost/keys#fragment",
+        ] {
+            assert!(Endpoint::parse(invalid).is_err(), "accepted invalid URL");
+        }
+        assert_eq!(
+            Endpoint::parse("https://LOCALHOST/keys").unwrap().origin(),
+            "https://localhost:443"
+        );
+        assert!(HttpLimits {
+            jobs: 33,
+            ..HttpLimits::default()
+        }
+        .validate()
+        .is_err());
+        assert!(HttpLimits {
+            timeout: Duration::ZERO,
+            ..HttpLimits::default()
+        }
+        .validate()
+        .is_err());
     }
 }

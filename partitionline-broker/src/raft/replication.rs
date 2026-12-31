@@ -3689,368 +3689,6 @@ impl Drop for ReplicationHandler {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn snapshot_cut_open(root: &Path) -> Result<Node, Error> {
-        let mut c = protocol::Config::new(2, vec![1, 2, 3], "snapshot-cut".into())?;
-        c.election_timeouts = election::Timeouts::new(5, 5).map_err(protocol::Error::from)?;
-        let mut config = Config::new(c);
-        config.max_queued_requests = 2;
-        let identity = snapshot::Identity::new(
-            "snapshot-cut".into(),
-            "__cluster_metadata".into(),
-            0,
-            vec![1, 2, 3],
-        )?;
-        let store =
-            snapshot::Store::open(root.join("images"), identity, snapshot::Limits::default())?;
-        Node::open_with_snapshots(
-            root.join("metadata.wal"),
-            root.join("election.wal"),
-            config,
-            store,
-            0,
-        )
-    }
-    fn snapshot_cut_write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
-        use std::io::Write;
-        std::fs::File::create(path)?.write_all(bytes.as_ref())
-    }
-    fn snapshot_cut_copy(source: &Path, target: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(target)?;
-        for entry in std::fs::read_dir(source)? {
-            let entry = entry?;
-            let path = target.join(entry.file_name());
-            if entry.file_type()?.is_dir() {
-                snapshot_cut_copy(&entry.path(), &path)?;
-            } else {
-                std::fs::copy(entry.path(), &path)?;
-                std::fs::File::open(path)?.sync_all()?;
-            }
-        }
-        Ok(())
-    }
-    #[test]
-    fn snapshot_install_process_cut_helper() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(root) = std::env::var_os("PL_SNAPSHOT_INSTALL_CUT_ROOT") else {
-            return Ok(());
-        };
-        let root = std::path::PathBuf::from(root);
-        let after_core = std::env::var("PL_SNAPSHOT_INSTALL_CUT_PHASE")? == "summary";
-        let mut node = snapshot_cut_open(&root)?;
-        node.campaign(5, 77)?;
-        assert_eq!(node.state().election.persistent.voted_for, Some(2));
-        node.receive(
-            &Request {
-                leader: 1,
-                peer: 2,
-                sequence: 1,
-                term: 2,
-                previous: LogPosition::default(),
-                leader_commit: 1,
-                entries: vec![Record::barrier(2, 1)?],
-            },
-            5,
-        )?;
-        let a = node.checkpoint([1; 16], 5)?;
-        let record = Record {
-            term: 2,
-            index: 2,
-            kind: RecordKind::Data,
-            payload: b"retained-prefix".to_vec(),
-        };
-        node.receive(
-            &Request {
-                leader: 1,
-                peer: 2,
-                sequence: 2,
-                term: 2,
-                previous: a.base,
-                leader_commit: 1,
-                entries: vec![record],
-            },
-            5,
-        )?;
-        let identity = snapshot::Identity::new(
-            "snapshot-cut".into(),
-            "__cluster_metadata".into(),
-            0,
-            vec![1, 2, 3],
-        )?;
-        let mut source = snapshot::Store::open(
-            root.join("source-images"),
-            identity,
-            snapshot::Limits::default(),
-        )?;
-        let entries = vec![
-            snapshot::Entry {
-                term: 2,
-                index: 1,
-                barrier: true,
-                voters: false,
-                payload: vec![],
-            },
-            snapshot::Entry {
-                term: 2,
-                index: 2,
-                barrier: false,
-                voters: false,
-                payload: b"retained-prefix".to_vec(),
-            },
-            snapshot::Entry {
-                term: 2,
-                index: 3,
-                barrier: false,
-                voters: false,
-                payload: b"snapshot-catchup".to_vec(),
-            },
-        ];
-        let image = source
-            .create([2; 16], LogPosition { term: 2, index: 3 }, &entries)?
-            .descriptor();
-        source.start_read([2; 16])?;
-        let request = SnapshotRequest {
-            leader: 1,
-            peer: 2,
-            sequence: 3,
-            term: 2,
-            leader_commit: 3,
-            descriptor: image,
-        };
-        node.begin_snapshot(request, 5)?;
-        loop {
-            let chunk = source.next_chunk()?;
-            node.receive_snapshot_chunk(request, chunk.offset, &chunk.bytes, 5)?;
-            if chunk.done {
-                break;
-            }
-        }
-        node.install_cut = Some(([2; 16], after_core));
-        node.finish_snapshot(request, 5)?;
-        Err("install phase did not terminate child".into())
-    }
-    #[test]
-    fn snapshot_install_receipt_and_summary_process_cuts_recover_prefix_and_local_vote(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        for phase in ["receipt", "summary"] {
-            let root = std::env::temp_dir().join(format!(
-                "partitionline-install-cut-{}-{phase}",
-                std::process::id()
-            ));
-            std::fs::create_dir(&root)?;
-            let child = std::process::Command::new(std::env::current_exe()?)
-                .args([
-                    "--exact",
-                    "raft::replication::tests::snapshot_install_process_cut_helper",
-                    "--nocapture",
-                ])
-                .env("PL_SNAPSHOT_INSTALL_CUT_ROOT", &root)
-                .env("PL_SNAPSHOT_INSTALL_CUT_PHASE", phase)
-                .output()?;
-            assert_eq!(child.status.code(), Some(87));
-            let output = std::env::var_os("PL_SNAPSHOT_RESPONSE_DIR")
-                .map(std::path::PathBuf::from)
-                .map(|root| root.join(format!("install-cut-{phase}")));
-            if let Some(output) = &output {
-                snapshot_cut_copy(&root, &output.join("before-reopen"))?;
-                snapshot_cut_write(
-                    output.join("child.log"),
-                    [child.stdout, child.stderr].concat(),
-                )?;
-                snapshot_cut_write(output.join("cut.json"),format!("{{\"schema_version\":1,\"profile\":\"actual-owner-install-process-cut\",\"phase\":\"{phase}\",\"exit_code\":87,\"source_sha\":\"{}\",\"group\":{{\"cluster_id\":\"snapshot-cut\",\"topic\":\"__cluster_metadata\",\"partition\":0,\"voters\":[1,2,3]}},\"local_id\":2,\"prior_committed_end\":1,\"prior_tail\":{{\"term\":2,\"index\":2}},\"expected_selected_generation\":\"02020202020202020202020202020202\",\"expected_committed_end\":3,\"expected_local_term\":2,\"expected_local_vote\":2}}\n",std::env::var("PL_SNAPSHOT_SOURCE_SHA").unwrap_or_else(|_|"development-WORK".into())))?;
-            }
-            let node = snapshot_cut_open(&root)?;
-            assert!(node.state().ready);
-            assert_eq!(node.state().committed_end, 3);
-            assert_eq!(
-                node.state().base_position,
-                LogPosition { term: 2, index: 3 }
-            );
-            assert_eq!(
-                node.selected_snapshot()?
-                    .ok_or("missing selected image")?
-                    .generation,
-                [2; 16]
-            );
-            assert_eq!(node.state().election.persistent.term, 2);
-            assert_eq!(node.state().election.persistent.voted_for, Some(2));
-            let records = node.fetch_committed(1, 3, 1024)?;
-            assert_eq!(records[1].payload, b"retained-prefix");
-            assert_eq!(records[2].payload, b"snapshot-catchup");
-            if let Some(output) = &output {
-                snapshot_cut_copy(&root, &output.join("after-reopen"))?;
-            }
-            drop(node);
-            std::fs::remove_dir_all(root)?;
-        }
-        Ok(())
-    }
-    #[test]
-    fn full_queue_canceled_work_and_owner_completion_have_distinct_outcomes(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!(
-            "partitionline-replication-queue-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root)?;
-        let mut controller = protocol::Config::new(1, vec![1], "queue-test".into())?;
-        controller.election_timeouts = election::Timeouts::new(5, 5)?;
-        controller.max_queued_requests = 2;
-        let mut config = Config::new(controller);
-        config.max_queued_requests = 2;
-        let mut node = Node::open(
-            root.join("metadata"),
-            root.join("election"),
-            config.clone(),
-            0,
-        )?;
-        node.campaign(5, 77)?;
-        node.activate_leader(5)?;
-        let (sender, receiver) = mpsc::channel(2);
-        let stopping = Arc::new(AtomicBool::new(false));
-        let handler = ReplicationHandler {
-            sender,
-            stopping: stopping.clone(),
-            join: Mutex::new(None),
-            admission: Semaphore::new(config.max_queued_requests),
-            config,
-            snapshot_limits: None,
-        };
-        let (canceled, canceled_receiver) = oneshot::channel();
-        handler.enqueue(Command::Propose(b"canceled".to_vec(), canceled))?;
-        let (valid, valid_receiver) = oneshot::channel();
-        handler.enqueue(Command::Propose(b"accepted".to_vec(), valid))?;
-        let (extra, _extra_receiver) = oneshot::channel();
-        assert!(matches!(
-            handler.enqueue(Command::State(extra)),
-            Err(Error::Busy)
-        ));
-        drop(canceled_receiver);
-        let start = Instant::now()
-            .checked_sub(std::time::Duration::from_millis(10))
-            .ok_or("clock underflow")?;
-        let worker = std::thread::spawn(move || run_actor(node, receiver, stopping, start));
-        assert_eq!(valid_receiver.blocking_recv()??, 2);
-        handler.enqueue(Command::Stop)?;
-        let final_state = worker.join().map_err(|_| "owner panicked")??;
-        assert_eq!(final_state.committed_end, 2);
-        assert_eq!(final_state.wal_durable_ops, 5);
-        drop(handler);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-    #[tokio::test]
-    async fn unconsumed_fetch_receipt_keeps_admission_bounded(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!(
-            "partitionline-replication-receipt-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root)?;
-        let mut controller = protocol::Config::new(1, vec![1], "receipt-test".into())?;
-        controller.election_timeouts = election::Timeouts::new(5, 5)?;
-        controller.max_queued_requests = 1;
-        let mut config = Config::new(controller);
-        config.max_queued_requests = 1;
-        let local_config = config.clone();
-        let storage = root.clone();
-        let node = tokio::task::spawn_blocking(move || -> Result<Node, Error> {
-            let mut node = Node::open(
-                storage.join("metadata"),
-                storage.join("election"),
-                local_config,
-                0,
-            )?;
-            node.campaign(5, 77)?;
-            node.activate_leader(5)?;
-            node.propose(b"initial", 5)?;
-            Ok(node)
-        })
-        .await??;
-        let (sender, receiver) = mpsc::channel(1);
-        let (release, parked) = oneshot::channel();
-        let stopping = Arc::new(AtomicBool::new(false));
-        let owner_stop = stopping.clone();
-        let start = Instant::now()
-            .checked_sub(std::time::Duration::from_millis(10))
-            .ok_or("clock underflow")?;
-        let task = tokio::task::spawn_blocking(move || {
-            if parked.blocking_recv().is_ok() {
-                run_actor(node, receiver, owner_stop, start).map(|_| ())
-            } else {
-                Ok(())
-            }
-        });
-        let handler = ReplicationHandler {
-            sender,
-            stopping,
-            join: Mutex::new(Some(task)),
-            config,
-            admission: Semaphore::new(1),
-            snapshot_limits: None,
-        };
-        let mut pending = Box::pin(handler.fetch_committed(1, 2, 1024));
-        std::future::poll_fn(|cx| match std::future::Future::poll(pending.as_mut(), cx) {
-            std::task::Poll::Pending => std::task::Poll::Ready(Ok(())),
-            std::task::Poll::Ready(_) => {
-                std::task::Poll::Ready(Err("parked owner replied unexpectedly"))
-            }
-        })
-        .await?;
-        release.send(()).map_err(|_| "owner stopped")?;
-        // Internal FIFO state query proves the receipt exists without polling its receiver.
-        let (barrier, barrier_receiver) = oneshot::channel();
-        handler
-            .sender
-            .reserve()
-            .await?
-            .send(Command::State(barrier));
-        assert_eq!(barrier_receiver.await??.committed_end, 2);
-        assert!(matches!(
-            handler.propose(b"too-early".to_vec()).await,
-            Err(Error::Busy)
-        ));
-        assert_eq!(pending.await?.len(), 2);
-        assert_eq!(handler.propose(b"after-consumption".to_vec()).await?, 3);
-        handler.shutdown().await?;
-        drop(handler);
-        tokio::task::spawn_blocking(move || std::fs::remove_dir_all(root)).await??;
-        Ok(())
-    }
-    #[test]
-    fn follower_commit_runtime_checks_entry_term_before_persistence(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!(
-            "partitionline-replication-term-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root)?;
-        let config = Config::new(protocol::Config::new(1, vec![1, 2, 3], "term-test".into())?);
-        let mut node = Node::open(root.join("metadata"), root.join("election"), config, 0)?;
-        let request = Request {
-            leader: 2,
-            peer: 1,
-            sequence: 1,
-            term: 3,
-            previous: LogPosition::default(),
-            leader_commit: 0,
-            entries: vec![Record::barrier(3, 1)?],
-        };
-        node.receive(&request, 0)?;
-        let before = node.state().wal_durable_ops;
-        assert!(matches!(
-            node.log.commit(1, 2, 2, 1, 2, None),
-            Err(Error::InvalidPeer)
-        ));
-        assert_eq!(node.state().wal_durable_ops, before);
-        assert_eq!(node.state().committed_end, 0);
-        drop(node);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-}
-
 /// Exact directory/configuration context of a private typed exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Context {
@@ -4952,5 +4590,367 @@ impl Node {
             self.log.store()?.cancel_read();
         }
         Ok(commit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn snapshot_cut_open(root: &Path) -> Result<Node, Error> {
+        let mut c = protocol::Config::new(2, vec![1, 2, 3], "snapshot-cut".into())?;
+        c.election_timeouts = election::Timeouts::new(5, 5).map_err(protocol::Error::from)?;
+        let mut config = Config::new(c);
+        config.max_queued_requests = 2;
+        let identity = snapshot::Identity::new(
+            "snapshot-cut".into(),
+            "__cluster_metadata".into(),
+            0,
+            vec![1, 2, 3],
+        )?;
+        let store =
+            snapshot::Store::open(root.join("images"), identity, snapshot::Limits::default())?;
+        Node::open_with_snapshots(
+            root.join("metadata.wal"),
+            root.join("election.wal"),
+            config,
+            store,
+            0,
+        )
+    }
+    fn snapshot_cut_write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+        use std::io::Write;
+        std::fs::File::create(path)?.write_all(bytes.as_ref())
+    }
+    fn snapshot_cut_copy(source: &Path, target: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(target)?;
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            let path = target.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                snapshot_cut_copy(&entry.path(), &path)?;
+            } else {
+                std::fs::copy(entry.path(), &path)?;
+                std::fs::File::open(path)?.sync_all()?;
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn snapshot_install_process_cut_helper() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(root) = std::env::var_os("PL_SNAPSHOT_INSTALL_CUT_ROOT") else {
+            return Ok(());
+        };
+        let root = std::path::PathBuf::from(root);
+        let after_core = std::env::var("PL_SNAPSHOT_INSTALL_CUT_PHASE")? == "summary";
+        let mut node = snapshot_cut_open(&root)?;
+        node.campaign(5, 77)?;
+        assert_eq!(node.state().election.persistent.voted_for, Some(2));
+        node.receive(
+            &Request {
+                leader: 1,
+                peer: 2,
+                sequence: 1,
+                term: 2,
+                previous: LogPosition::default(),
+                leader_commit: 1,
+                entries: vec![Record::barrier(2, 1)?],
+            },
+            5,
+        )?;
+        let a = node.checkpoint([1; 16], 5)?;
+        let record = Record {
+            term: 2,
+            index: 2,
+            kind: RecordKind::Data,
+            payload: b"retained-prefix".to_vec(),
+        };
+        node.receive(
+            &Request {
+                leader: 1,
+                peer: 2,
+                sequence: 2,
+                term: 2,
+                previous: a.base,
+                leader_commit: 1,
+                entries: vec![record],
+            },
+            5,
+        )?;
+        let identity = snapshot::Identity::new(
+            "snapshot-cut".into(),
+            "__cluster_metadata".into(),
+            0,
+            vec![1, 2, 3],
+        )?;
+        let mut source = snapshot::Store::open(
+            root.join("source-images"),
+            identity,
+            snapshot::Limits::default(),
+        )?;
+        let entries = vec![
+            snapshot::Entry {
+                term: 2,
+                index: 1,
+                barrier: true,
+                voters: false,
+                payload: vec![],
+            },
+            snapshot::Entry {
+                term: 2,
+                index: 2,
+                barrier: false,
+                voters: false,
+                payload: b"retained-prefix".to_vec(),
+            },
+            snapshot::Entry {
+                term: 2,
+                index: 3,
+                barrier: false,
+                voters: false,
+                payload: b"snapshot-catchup".to_vec(),
+            },
+        ];
+        let image = source
+            .create([2; 16], LogPosition { term: 2, index: 3 }, &entries)?
+            .descriptor();
+        source.start_read([2; 16])?;
+        let request = SnapshotRequest {
+            leader: 1,
+            peer: 2,
+            sequence: 3,
+            term: 2,
+            leader_commit: 3,
+            descriptor: image,
+        };
+        node.begin_snapshot(request, 5)?;
+        loop {
+            let chunk = source.next_chunk()?;
+            node.receive_snapshot_chunk(request, chunk.offset, &chunk.bytes, 5)?;
+            if chunk.done {
+                break;
+            }
+        }
+        node.install_cut = Some(([2; 16], after_core));
+        node.finish_snapshot(request, 5)?;
+        Err("install phase did not terminate child".into())
+    }
+    #[test]
+    fn snapshot_install_receipt_and_summary_process_cuts_recover_prefix_and_local_vote(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        for phase in ["receipt", "summary"] {
+            let root = std::env::temp_dir().join(format!(
+                "partitionline-install-cut-{}-{phase}",
+                std::process::id()
+            ));
+            std::fs::create_dir(&root)?;
+            let child = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "raft::replication::tests::snapshot_install_process_cut_helper",
+                    "--nocapture",
+                ])
+                .env("PL_SNAPSHOT_INSTALL_CUT_ROOT", &root)
+                .env("PL_SNAPSHOT_INSTALL_CUT_PHASE", phase)
+                .output()?;
+            assert_eq!(child.status.code(), Some(87));
+            let output = std::env::var_os("PL_SNAPSHOT_RESPONSE_DIR")
+                .map(std::path::PathBuf::from)
+                .map(|root| root.join(format!("install-cut-{phase}")));
+            if let Some(output) = &output {
+                snapshot_cut_copy(&root, &output.join("before-reopen"))?;
+                snapshot_cut_write(
+                    output.join("child.log"),
+                    [child.stdout, child.stderr].concat(),
+                )?;
+                snapshot_cut_write(output.join("cut.json"),format!("{{\"schema_version\":1,\"profile\":\"actual-owner-install-process-cut\",\"phase\":\"{phase}\",\"exit_code\":87,\"source_sha\":\"{}\",\"group\":{{\"cluster_id\":\"snapshot-cut\",\"topic\":\"__cluster_metadata\",\"partition\":0,\"voters\":[1,2,3]}},\"local_id\":2,\"prior_committed_end\":1,\"prior_tail\":{{\"term\":2,\"index\":2}},\"expected_selected_generation\":\"02020202020202020202020202020202\",\"expected_committed_end\":3,\"expected_local_term\":2,\"expected_local_vote\":2}}\n",std::env::var("PL_SNAPSHOT_SOURCE_SHA").unwrap_or_else(|_|"development-WORK".into())))?;
+            }
+            let node = snapshot_cut_open(&root)?;
+            assert!(node.state().ready);
+            assert_eq!(node.state().committed_end, 3);
+            assert_eq!(
+                node.state().base_position,
+                LogPosition { term: 2, index: 3 }
+            );
+            assert_eq!(
+                node.selected_snapshot()?
+                    .ok_or("missing selected image")?
+                    .generation,
+                [2; 16]
+            );
+            assert_eq!(node.state().election.persistent.term, 2);
+            assert_eq!(node.state().election.persistent.voted_for, Some(2));
+            let records = node.fetch_committed(1, 3, 1024)?;
+            assert_eq!(records[1].payload, b"retained-prefix");
+            assert_eq!(records[2].payload, b"snapshot-catchup");
+            if let Some(output) = &output {
+                snapshot_cut_copy(&root, &output.join("after-reopen"))?;
+            }
+            drop(node);
+            std::fs::remove_dir_all(root)?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn full_queue_canceled_work_and_owner_completion_have_distinct_outcomes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "partitionline-replication-queue-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root)?;
+        let mut controller = protocol::Config::new(1, vec![1], "queue-test".into())?;
+        controller.election_timeouts = election::Timeouts::new(5, 5)?;
+        controller.max_queued_requests = 2;
+        let mut config = Config::new(controller);
+        config.max_queued_requests = 2;
+        let mut node = Node::open(
+            root.join("metadata"),
+            root.join("election"),
+            config.clone(),
+            0,
+        )?;
+        node.campaign(5, 77)?;
+        node.activate_leader(5)?;
+        let (sender, receiver) = mpsc::channel(2);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let handler = ReplicationHandler {
+            sender,
+            stopping: stopping.clone(),
+            join: Mutex::new(None),
+            admission: Semaphore::new(config.max_queued_requests),
+            config,
+            snapshot_limits: None,
+        };
+        let (canceled, canceled_receiver) = oneshot::channel();
+        handler.enqueue(Command::Propose(b"canceled".to_vec(), canceled))?;
+        let (valid, valid_receiver) = oneshot::channel();
+        handler.enqueue(Command::Propose(b"accepted".to_vec(), valid))?;
+        let (extra, _extra_receiver) = oneshot::channel();
+        assert!(matches!(
+            handler.enqueue(Command::State(extra)),
+            Err(Error::Busy)
+        ));
+        drop(canceled_receiver);
+        let start = Instant::now()
+            .checked_sub(std::time::Duration::from_millis(10))
+            .ok_or("clock underflow")?;
+        let worker = std::thread::spawn(move || run_actor(node, receiver, stopping, start));
+        assert_eq!(valid_receiver.blocking_recv()??, 2);
+        handler.enqueue(Command::Stop)?;
+        let final_state = worker.join().map_err(|_| "owner panicked")??;
+        assert_eq!(final_state.committed_end, 2);
+        assert_eq!(final_state.wal_durable_ops, 5);
+        drop(handler);
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
+    #[tokio::test]
+    async fn unconsumed_fetch_receipt_keeps_admission_bounded(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "partitionline-replication-receipt-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root)?;
+        let mut controller = protocol::Config::new(1, vec![1], "receipt-test".into())?;
+        controller.election_timeouts = election::Timeouts::new(5, 5)?;
+        controller.max_queued_requests = 1;
+        let mut config = Config::new(controller);
+        config.max_queued_requests = 1;
+        let local_config = config.clone();
+        let storage = root.clone();
+        let node = tokio::task::spawn_blocking(move || -> Result<Node, Error> {
+            let mut node = Node::open(
+                storage.join("metadata"),
+                storage.join("election"),
+                local_config,
+                0,
+            )?;
+            node.campaign(5, 77)?;
+            node.activate_leader(5)?;
+            node.propose(b"initial", 5)?;
+            Ok(node)
+        })
+        .await??;
+        let (sender, receiver) = mpsc::channel(1);
+        let (release, parked) = oneshot::channel();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let owner_stop = stopping.clone();
+        let start = Instant::now()
+            .checked_sub(std::time::Duration::from_millis(10))
+            .ok_or("clock underflow")?;
+        let task = tokio::task::spawn_blocking(move || {
+            if parked.blocking_recv().is_ok() {
+                run_actor(node, receiver, owner_stop, start).map(|_| ())
+            } else {
+                Ok(())
+            }
+        });
+        let handler = ReplicationHandler {
+            sender,
+            stopping,
+            join: Mutex::new(Some(task)),
+            config,
+            admission: Semaphore::new(1),
+            snapshot_limits: None,
+        };
+        let mut pending = Box::pin(handler.fetch_committed(1, 2, 1024));
+        std::future::poll_fn(|cx| match std::future::Future::poll(pending.as_mut(), cx) {
+            std::task::Poll::Pending => std::task::Poll::Ready(Ok(())),
+            std::task::Poll::Ready(_) => {
+                std::task::Poll::Ready(Err("parked owner replied unexpectedly"))
+            }
+        })
+        .await?;
+        release.send(()).map_err(|_| "owner stopped")?;
+        // Internal FIFO state query proves the receipt exists without polling its receiver.
+        let (barrier, barrier_receiver) = oneshot::channel();
+        handler
+            .sender
+            .reserve()
+            .await?
+            .send(Command::State(barrier));
+        assert_eq!(barrier_receiver.await??.committed_end, 2);
+        assert!(matches!(
+            handler.propose(b"too-early".to_vec()).await,
+            Err(Error::Busy)
+        ));
+        assert_eq!(pending.await?.len(), 2);
+        assert_eq!(handler.propose(b"after-consumption".to_vec()).await?, 3);
+        handler.shutdown().await?;
+        drop(handler);
+        tokio::task::spawn_blocking(move || std::fs::remove_dir_all(root)).await??;
+        Ok(())
+    }
+    #[test]
+    fn follower_commit_runtime_checks_entry_term_before_persistence(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "partitionline-replication-term-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root)?;
+        let config = Config::new(protocol::Config::new(1, vec![1, 2, 3], "term-test".into())?);
+        let mut node = Node::open(root.join("metadata"), root.join("election"), config, 0)?;
+        let request = Request {
+            leader: 2,
+            peer: 1,
+            sequence: 1,
+            term: 3,
+            previous: LogPosition::default(),
+            leader_commit: 0,
+            entries: vec![Record::barrier(3, 1)?],
+        };
+        node.receive(&request, 0)?;
+        let before = node.state().wal_durable_ops;
+        assert!(matches!(
+            node.log.commit(1, 2, 2, 1, 2, None),
+            Err(Error::InvalidPeer)
+        ));
+        assert_eq!(node.state().wal_durable_ops, before);
+        assert_eq!(node.state().committed_end, 0);
+        drop(node);
+        std::fs::remove_dir_all(root)?;
+        Ok(())
     }
 }
