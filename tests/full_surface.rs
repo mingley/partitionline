@@ -2069,6 +2069,60 @@ async fn idempotent_lost_ack_multi_record_batch_retries_without_duplicate() {
     producer.close().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() {
+    const RECORDS: usize = 60_000;
+    let mock = common::Mock::start().await;
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::from_millis(1);
+    pcfg.enable_idempotence = true;
+    pcfg.connections = 1;
+    pcfg.batch_records = 1_000;
+    pcfg.retry_backoff = Duration::from_millis(1);
+    pcfg.retry_backoff_max = Duration::from_millis(1);
+    let producer = Producer::new(pcfg).await.unwrap();
+    let started = Instant::now();
+    // Records keep arriving between the members of each batch that comes back.
+    for index in 0..RECORDS {
+        if index % 10_000 == 5_000 {
+            mock.set_produce_drop_response_times(1);
+        }
+        let record = || ProduceRecord::to("t").partition(0).value(&b"value"[..]);
+        while let Err(error) = producer.try_send(record()) {
+            assert!(matches!(error, Error::QueueFull), "{error}");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        if index % 16 == 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+    producer.flush().await.unwrap();
+    assert_eq!(mock.log_len("t", 0), RECORDS);
+    // A stalled batch would wait for its 30 second delivery timeout.
+    assert!(started.elapsed() < Duration::from_secs(20));
+    producer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn retried_records_wait_for_a_starting_broker_to_report_their_topic() {
+    let mock = common::Mock::start().await;
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::from_millis(5);
+    pcfg.enable_idempotence = true;
+    pcfg.retry_backoff = Duration::from_millis(5);
+    pcfg.retry_backoff_max = Duration::from_millis(5);
+    let producer = Producer::new(pcfg).await.unwrap();
+    let record = || ProduceRecord::to("t").partition(0).value(&b"value"[..]);
+    producer.send(record()).await.unwrap();
+    mock.set_produce_drop_response_times(1);
+    mock.set_metadata_unknown_topics_times(4);
+    let sent = producer.send_all([record(), record(), record()]).await;
+    assert_eq!(sent.expect("the retry must outlast the restart").len(), 3);
+    assert_eq!(mock.log_len("t", 0), 4);
+    assert_eq!(producer.retries_in_flight(), 0);
+    producer.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn idempotent_lost_ack_ambiguous_expiration_remains_explicit() {
     let mock = common::Mock::start().await;

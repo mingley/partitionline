@@ -1252,6 +1252,9 @@ struct CoordinatorConnection {
 
 /// Idempotent sequence numbers, keyed by topic so a steady partition does not
 /// copy the topic name on every batch.
+/// How often a connection checks batches that wait for another one's.
+const HELD_BATCH_POLL: Duration = Duration::from_millis(5);
+
 type SequenceMap = HashMap<Arc<str>, HashMap<i32, i32>>;
 
 const TXN_ERROR_KIND_MASK: u64 = 7;
@@ -1319,7 +1322,8 @@ struct Shared {
     buffer_nudge: Notify,
     meta_tx: mpsc::Sender<Arc<str>>,
     connect_tx: mpsc::Sender<(i32, usize)>,
-    retry_tx: mpsc::Sender<Pending>,
+    /// Unbounded, because `buffer_memory` already limits the records in it.
+    retry_tx: mpsc::UnboundedSender<Pending>,
     retry_admission: WorkerAdmission,
     meta_task: parking_lot::Mutex<Option<Arc<tokio::task::JoinHandle<()>>>>,
     connect_task: parking_lot::Mutex<Option<Arc<tokio::task::JoinHandle<()>>>>,
@@ -1497,19 +1501,17 @@ impl Drop for BufferReservation<'_> {
 }
 
 impl Shared {
+    /// Hand a record to the retry task. A closed producer gives it back.
     #[expect(
         clippy::result_large_err,
         reason = "Rejected sends return the owned record without allocating."
     )]
-    fn try_retry(
-        &self,
-        pending: Pending,
-    ) -> std::result::Result<(), mpsc::error::TrySendError<Pending>> {
+    fn try_retry(&self, pending: Pending) -> std::result::Result<(), Pending> {
         let _commit = self.retry_admission.commit.lock();
         if self.closed.load(Ordering::SeqCst) || !self.retry_admission.is_accepting() {
-            return Err(mpsc::error::TrySendError::Closed(pending));
+            return Err(pending);
         }
-        self.retry_tx.try_send(pending)
+        self.retry_tx.send(pending).map_err(|rejected| rejected.0)
     }
 
     fn clear_sticky(&self) {
@@ -1629,6 +1631,23 @@ impl Shared {
         }
         code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
             && base > self.settled.lock().next(first.epoch_gen, topic, partition)
+    }
+
+    /// Whether every batch before `first`'s is settled or was sent ahead of it on
+    /// the connection that sent through `sent`.
+    ///
+    /// A broker remembers only the last few batches of a producer. A newer batch
+    /// that overtook a retry could push the retried one out of that memory, and
+    /// the broker would then reject records it had already stored.
+    fn may_send(&self, sent: &SettledSequences, first: &Pending) -> bool {
+        let (Some(base), Some(partition)) = (first.batch_base_seq, first.rec.partition) else {
+            return true;
+        };
+        let topic = first.rec.topic.as_ref();
+        // A superseded epoch means the batch takes new sequences first.
+        first.epoch_gen != self.epoch_gen.load(Ordering::SeqCst)
+            || base <= sent.next(first.epoch_gen, topic, partition)
+            || base <= self.settled.lock().next(first.epoch_gen, topic, partition)
     }
 
     /// Record that sequences through `last` need no further attempt.
@@ -2458,7 +2477,7 @@ impl Producer {
         let cap = (100_000 / n_conn).max(4_096);
         let (meta_tx, meta_rx) = mpsc::channel(8);
         let (connect_tx, connect_rx) = mpsc::channel(16);
-        let (retry_tx, retry_rx) = mpsc::channel(cap.max(1024));
+        let (retry_tx, retry_rx) = mpsc::unbounded_channel();
         let sticky_policy = cfg.partitioner.arc().unkeyed_batching_policy();
         let mut seeded_keys = HashMap::new();
         if let Some(coord) = txn.as_ref() {
@@ -6638,7 +6657,7 @@ fn finish_slot_connect(
 fn test_shared(cfg: ProducerConfig, meta: BrokerConn) -> Arc<Shared> {
     let (meta_tx, _meta_rx) = mpsc::channel(1);
     let (connect_tx, _connect_rx) = mpsc::channel(1);
-    let (retry_tx, _retry_rx) = mpsc::channel(1);
+    let (retry_tx, _retry_rx) = mpsc::unbounded_channel();
     let sticky_policy = cfg.partitioner.arc().unkeyed_batching_policy();
     Arc::new(Shared {
         cfg: cfg.clone(),
@@ -6757,6 +6776,7 @@ async fn spawn_slot_worker(
         shared: shared.clone(),
         write_buf: BytesMut::with_capacity(2 * 1024 * 1024),
         pending: PendingQueue::default(),
+        sent: SettledSequences::default(),
         pending_estimate: 0,
         earliest_deadline: None,
         in_flight: VecDeque::new(),
@@ -6784,7 +6804,7 @@ async fn spawn_slot_worker(
 
 struct RetryReceiver {
     weak: std::sync::Weak<Shared>,
-    rx: mpsc::Receiver<Pending>,
+    rx: mpsc::UnboundedReceiver<Pending>,
 }
 
 impl Drop for RetryReceiver {
@@ -6805,7 +6825,7 @@ impl Drop for RetryReceiver {
 
 fn retry_loop(
     weak: std::sync::Weak<Shared>,
-    rx: mpsc::Receiver<Pending>,
+    rx: mpsc::UnboundedReceiver<Pending>,
 ) -> impl std::future::Future<Output = ()> + Send {
     // Capture the whole owner before the future can be dropped or spawned.
     // Its weak Shared reference adds no cycle through Shared::retry_task.
@@ -6866,12 +6886,18 @@ fn retry_loop(
                 // Nothing is sent until that per-record deadline.
                 nudge_retry_leaders(&shared, batch.remaining.as_slice());
             }
+            // One failed lookup answers for every record of its topic.
+            let mut no_leader: Option<Arc<str>> = None;
             for pending in batch.remaining.by_ref() {
                 let _count = RetryCountGuard {
                     shared: &shared,
                     count: 1,
                 };
-                retry_one(&shared, pending).await;
+                if no_leader.as_ref() == Some(&pending.rec.topic) {
+                    postpone_retry(&shared, pending);
+                    continue;
+                }
+                no_leader = retry_one(&shared, pending).await;
             }
         }
     }
@@ -7047,13 +7073,36 @@ fn remember_known_leader_slots(
     }
 }
 
-async fn retry_one(shared: &Arc<Shared>, p: Pending) {
+/// Put a record back in line because its partition has no known leader yet.
+fn postpone_retry(shared: &Shared, mut pending: Pending) {
+    let delay = crate::config::retry_backoff_delay(
+        shared.cfg.retry_backoff,
+        shared.cfg.retry_backoff_max,
+        pending.retry,
+    );
+    pending.retry_after = Instant::now() + delay;
+    pending.skip_meta_refresh = true;
+    let _ = shared.retries_out.fetch_add(1, Ordering::SeqCst);
+    if let Err(pending) = shared.try_retry(pending) {
+        let _ = shared.retries_out.fetch_sub(1, Ordering::SeqCst);
+        fail_pendings(shared, vec![pending], Error::Timeout);
+    }
+}
+
+/// True when a later metadata request may find the leader, as while a broker
+/// starts. Kafka reports a topic as unknown until it has loaded it.
+fn leader_may_appear(error: &Error) -> bool {
+    error.is_retriable() || matches!(error, Error::UnknownTopic(_))
+}
+
+/// Give a record back to the worker for its partition.
+///
+/// Returns the topic if the record was postponed because it has no leader.
+async fn retry_one(shared: &Arc<Shared>, p: Pending) -> Option<Arc<str>> {
     let mut guard = RetryGuard { shared, p: Some(p) };
-    let Some(p) = guard.p.as_mut() else {
-        return;
-    };
+    let p = guard.p.as_mut()?;
     if shared.closed.load(Ordering::SeqCst) || Instant::now() >= p.deadline {
-        return;
+        return None;
     }
     let now = Instant::now();
     if now < p.retry_after {
@@ -7062,7 +7111,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
         tokio::time::sleep(wait.min(rest)).await;
     }
     if shared.closed.load(Ordering::SeqCst) || Instant::now() >= p.deadline {
-        return;
+        return None;
     }
     let skip_meta = p.skip_meta_refresh;
     p.skip_meta_refresh = false;
@@ -7083,36 +7132,41 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
         invalidate_cached_topic(shared, p.rec.topic.as_ref());
         let rest = p.deadline.saturating_duration_since(Instant::now());
         if rest.is_zero() {
-            return;
+            return None;
         }
         let meta_timeout = shared.cfg.request_timeout.min(rest);
-        if partitions_for_timeout(shared, &p.rec.topic, meta_timeout)
-            .await
-            .is_err()
-        {
-            return;
+        if let Err(error) = partitions_for_timeout(shared, &p.rec.topic, meta_timeout).await {
+            if !leader_may_appear(&error) {
+                return None;
+            }
+            let pending = guard.p.take()?;
+            let topic = Arc::clone(&pending.rec.topic);
+            postpone_retry(shared, pending);
+            return Some(topic);
         }
         if shared.closed.load(Ordering::SeqCst) {
-            return;
+            return None;
         }
     }
     if shared.sticky.is_some() {
         retry_sticky_one(shared, &mut guard).await;
-        return;
+        return None;
     }
     if p.rec.partition.is_none() {
         if let Some(np) = shared.cluster.lock().partition_count(p.rec.topic.as_ref()) {
             p.rec.partition = Some(pick_part(&p.rec, np, shared.partitioner.as_ref()));
         }
     }
-    let Some(part) = p.rec.partition else {
-        return;
-    };
+    let part = p.rec.partition?;
     let node = if let Some(node) = cached_node {
         node
     } else {
-        let Ok(node) = shared.cluster.lock().leader_id(p.rec.topic.as_ref(), part) else {
-            return;
+        let found = shared.cluster.lock().leader_id(p.rec.topic.as_ref(), part);
+        let Ok(node) = found else {
+            let pending = guard.p.take()?;
+            let topic = Arc::clone(&pending.rec.topic);
+            postpone_retry(shared, pending);
+            return Some(topic);
         };
         node
     };
@@ -7122,7 +7176,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
     let deadline = p.deadline;
     loop {
         if shared.closed.load(Ordering::SeqCst) || Instant::now() >= deadline {
-            return;
+            return None;
         }
         let handle = {
             let nodes = shared.nodes.lock();
@@ -7133,7 +7187,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
         if let Some(w) = handle {
             let rest = deadline.saturating_duration_since(Instant::now());
             if rest.is_zero() {
-                return;
+                return None;
             }
             match tokio::time::timeout(rest, w.reserve()).await {
                 Ok(Ok(permit)) => {
@@ -7144,7 +7198,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
                             continue;
                         }
                     }
-                    return;
+                    return None;
                 }
                 Ok(Err(_)) => {
                     // A worker can exit after its handle was read. Keep the
@@ -7152,7 +7206,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
                     retire_closed_worker(shared, node, slot, &w.id);
                 }
                 Err(_) => {
-                    return;
+                    return None;
                 }
             }
         }
@@ -7163,7 +7217,7 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) {
             _ = notified => {}
             _ = tokio::time::sleep(rest.min(Duration::from_millis(10))) => {
                 if Instant::now() >= deadline || shared.closed.load(Ordering::SeqCst) {
-                    return;
+                    return None;
                 }
             }
         }
@@ -7283,6 +7337,8 @@ struct Worker {
     shared: Arc<Shared>,
     write_buf: BytesMut,
     pending: PendingQueue,
+    /// How far this connection has sent each partition's sequences.
+    sent: SettledSequences,
     /// Sum of [`estimate`] for `pending`. Steady-state batching reads this
     /// instead of scanning the queue.
     pending_estimate: usize,
@@ -7560,10 +7616,15 @@ impl Worker {
 
     /// Queue the records the last receive delivered.
     fn accept_received(&mut self) {
-        for pending in &self.pending.received {
-            self.pending_estimate = self.pending_estimate.saturating_add(pending.wire_size());
-        }
+        let queued = self.pending.fresh_len();
         self.pending.accept_received();
+        self.pending_estimate = self
+            .pending
+            .fresh()
+            .skip(queued)
+            .fold(self.pending_estimate, |total, pending| {
+                total.saturating_add(pending.wire_size())
+            });
         self.earliest_deadline = self.pending.earliest_deadline();
     }
 
@@ -7572,11 +7633,14 @@ impl Worker {
     /// The linger timer sends the batch if they do not arrive.
     fn batch_demand(&self) -> Demand {
         let cfg = &self.shared.cfg;
-        if self.pending.is_empty() || cfg.linger.is_zero() || self.shared.sticky.is_some() {
+        if self.pending.fresh_len() == 0 || cfg.linger.is_zero() || self.shared.sticky.is_some() {
             return Demand::ANY;
         }
         Demand {
-            items: cfg.batch_records.saturating_sub(self.pending.len()).max(1),
+            items: cfg
+                .batch_records
+                .saturating_sub(self.pending.fresh_len())
+                .max(1),
             weight: cfg
                 .produce_batch_bytes()
                 .saturating_sub(self.pending_estimate)
@@ -7591,20 +7655,62 @@ impl Worker {
     }
 
     fn queued_batch_ready(&self) -> bool {
-        if let Some(first) = self.pending.first() {
-            if let Some(base) = first.batch_base_seq {
-                let need = first.batch_len;
-                let count = count_leading_sequence(&self.pending, base);
-                return count >= need;
-            }
-        }
-        self.pending.len() >= self.shared.cfg.batch_records
+        self.pending.fresh_len() >= self.shared.cfg.batch_records
             || self.pending_estimate >= self.shared.cfg.produce_batch_bytes()
     }
 
     fn refresh_earliest_deadline(&mut self, removed: Instant) {
         if self.earliest_deadline == Some(removed) {
             self.earliest_deadline = self.pending.earliest_deadline();
+        }
+    }
+
+    /// True when some topic of `groups` has no cached metadata.
+    fn lacks_metadata(&self, groups: &ProduceGroups) -> bool {
+        let cluster = self.shared.cluster.lock();
+        groups
+            .iter()
+            .any(|(topic, _, _)| cluster.topic_fetched_at(topic).is_none())
+    }
+
+    /// True when a batch that already has its sequences can go out now.
+    fn has_sequenced(&self) -> bool {
+        self.pending
+            .has_sequenced(|first| self.shared.may_send(&self.sent, first))
+    }
+
+    /// Set aside the batches of `groups` that must wait for earlier ones, and
+    /// record the rest as sent. False when none is left.
+    fn hold_early_batches(&mut self, groups: &mut ProduceGroups) -> bool {
+        let early = |group: &(Arc<str>, i32, Vec<Pending>)| {
+            let first = group.2.first();
+            first.is_some_and(|first| !self.shared.may_send(&self.sent, first))
+        };
+        if groups.iter().any(early) {
+            let taken = std::mem::replace(groups, ProduceGroups::Empty).into_one_many();
+            let (held, ready): (Vec<_>, Vec<_>) =
+                taken.one.into_iter().chain(taken.shell).partition(early);
+            for (_, _, records) in held {
+                self.pending.park(records);
+            }
+            self.earliest_deadline = self.pending.earliest_deadline();
+            *groups = ProduceGroups::Many(ready);
+        }
+        for (topic, partition, records) in groups.iter() {
+            if let Some((last, seq)) = records.last().and_then(|p| p.seq.map(|seq| (p, seq))) {
+                self.sent.settle(last.epoch_gen, topic, *partition, seq);
+            }
+        }
+        !groups.is_empty()
+    }
+
+    /// Forget what was sent for the partitions of `lost`, so that later batches
+    /// wait until these are settled or sent again.
+    fn forget_sent(&mut self, lost: &[Pending]) {
+        for record in lost {
+            if record.batch_base_seq.is_some() && record.batch_base_seq == record.seq {
+                self.sent.forget(&record.rec);
+            }
         }
     }
 
@@ -7627,7 +7733,7 @@ impl Worker {
     }
 
     fn recompute_pending_estimate(&mut self) {
-        self.pending_estimate = self.pending.iter().fold(0, |total, pending| {
+        self.pending_estimate = self.pending.fresh().fold(0, |total, pending| {
             total.saturating_add(pending.wire_size())
         });
         self.earliest_deadline = self.pending.earliest_deadline();
@@ -7856,7 +7962,7 @@ impl Worker {
 
     fn linger_expired(&self, start: Option<Instant>) -> bool {
         let linger = self.shared.cfg.linger;
-        if self.pending.is_empty() {
+        if self.pending.fresh_len() == 0 {
             return false;
         }
         if linger.is_zero() {
@@ -7877,16 +7983,8 @@ impl Worker {
         if !self.sticky_complete() {
             return false;
         }
-        if let Some(first) = self
-            .pending
-            .first()
-            .filter(|_| self.shared.sticky.is_none())
-        {
-            if let Some(base) = first.batch_base_seq {
-                let need = first.batch_len;
-                let count = count_leading_sequence(&self.pending, base);
-                return count >= need;
-            }
+        if self.has_sequenced() || self.conn.is_closed() {
+            return true;
         }
         // Zero linger is ready as soon as a record is queued. Checking it
         // first skips a size scan of the whole pending queue.
@@ -7982,6 +8080,13 @@ impl Worker {
             let next_wake = match (next_wake, ack_wait) {
                 (Some(wake), Some(ack)) => Some(wake.min(ack)),
                 (wake, ack) => wake.or(ack),
+            };
+
+            // Another connection may settle what a held batch waits for.
+            let next_wake = if self.in_flight.is_empty() && self.pending.has_sequenced(|_| true) {
+                Some(next_wake.map_or(HELD_BATCH_POLL, |wake| wake.min(HELD_BATCH_POLL)))
+            } else {
+                next_wake
             };
 
             let demand = self.batch_demand();
@@ -8185,6 +8290,14 @@ impl Worker {
         let mut groups = if self.shared.sticky.is_some() {
             let batch = self.take_sticky_batch().await;
             self.grouper.group(batch)
+        } else if self.has_sequenced() {
+            let max_bytes = self.shared.cfg.produce_batch_bytes();
+            let (shared, sent) = (&self.shared, &self.sent);
+            let groups = self
+                .pending
+                .take_sequenced(max_bytes, |first| shared.may_send(sent, first));
+            self.earliest_deadline = self.pending.earliest_deadline();
+            groups
         } else {
             self.take_batch(self.shared.cfg.batch_records)
         };
@@ -8261,6 +8374,12 @@ impl Worker {
             };
             match identities {
                 Ok(ids) => ids,
+                // A retry elsewhere dropped the metadata, or a starting broker
+                // has not reported the topic yet.
+                Err(_) if self.lacks_metadata(&groups) => {
+                    self.requeue(groups).await;
+                    return Ok(());
+                }
                 Err(error) => {
                     self.fail_kept_groups(groups, clone_err(&error)).await;
                     self.note_fail(error.clone());
@@ -8274,6 +8393,9 @@ impl Worker {
         let producer_epoch = self.shared.producer_epoch.load(Ordering::SeqCst);
         let epoch_gen = self.shared.epoch_gen.load(Ordering::SeqCst);
         assign_sequences(&mut groups, producer_id, &self.shared.seqs, epoch_gen);
+        if self.shared.sticky.is_none() && !self.hold_early_batches(&mut groups) {
+            return Ok(());
+        }
 
         let fault = {
             let mut g = self.shared.pre_send_fault.lock();
@@ -9006,6 +9128,7 @@ impl Worker {
     }
 
     fn requeue_pendings_sync(&mut self, mut pendings: Vec<Pending>) {
+        self.forget_sent(&pendings);
         if let Some(policy) = &self.shared.sticky {
             let mut policy = policy.lock();
             for p in &pendings {
@@ -9055,12 +9178,7 @@ impl Worker {
             let _ = self.shared.retries_out.fetch_add(1, Ordering::SeqCst);
             match self.shared.try_retry(p) {
                 Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(p)) => {
-                    let _ = self.shared.retries_out.fetch_sub(1, Ordering::SeqCst);
-                    fail_pendings(&self.shared, vec![p], Error::QueueFull);
-                    self.note_fail(Error::QueueFull);
-                }
-                Err(mpsc::error::TrySendError::Closed(p)) => {
+                Err(p) => {
                     let _ = self.shared.retries_out.fetch_sub(1, Ordering::SeqCst);
                     fail_pendings(&self.shared, vec![p], Error::Closed);
                     self.note_fail(Error::Closed);
@@ -9071,6 +9189,7 @@ impl Worker {
     }
 
     async fn requeue_pendings(&mut self, mut pendings: Vec<Pending>) {
+        self.forget_sent(&pendings);
         if let Some(policy) = &self.shared.sticky {
             seal_queued_sticky(policy, &pendings).await;
         }
@@ -9110,12 +9229,7 @@ impl Worker {
                 let _ = self.shared.retries_out.fetch_add(1, Ordering::SeqCst);
                 match self.shared.try_retry(pending) {
                     Ok(()) => {}
-                    Err(mpsc::error::TrySendError::Full(pending)) => {
-                        let _ = self.shared.retries_out.fetch_sub(1, Ordering::SeqCst);
-                        fail_pendings(&self.shared, vec![pending], Error::QueueFull);
-                        self.note_fail(Error::QueueFull);
-                    }
-                    Err(mpsc::error::TrySendError::Closed(pending)) => {
+                    Err(pending) => {
                         let _ = self.shared.retries_out.fetch_sub(1, Ordering::SeqCst);
                         fail_pendings(&self.shared, vec![pending], Error::Closed);
                         self.note_fail(Error::Closed);
@@ -9130,7 +9244,11 @@ impl Worker {
     async fn drain_inflight(&mut self) {
         while !self.pending.is_empty() || !self.in_flight.is_empty() {
             self.purge_expired_pending().await;
-            if !self.pending.is_empty() {
+            // A closed connection hands everything back in `fire`.
+            let sendable = self.pending.fresh_len() > 0
+                || self.has_sequenced()
+                || self.conn.is_closed() && !self.pending.is_empty();
+            if sendable {
                 while self.in_flight.len() >= self.shared.cfg.max_in_flight {
                     if let Err(e) = self.wait_one().await {
                         self.fail_kept_inflight(clone_err(&e)).await;
@@ -9140,9 +9258,21 @@ impl Worker {
                 if let Err(e) = self.fire().await {
                     self.note_fail(e);
                 }
-            } else if let Err(e) = self.wait_one().await {
-                self.fail_kept_inflight(clone_err(&e)).await;
-                self.note_fail(e);
+            } else if !self.in_flight.is_empty() {
+                if let Err(e) = self.wait_one().await {
+                    self.fail_kept_inflight(clone_err(&e)).await;
+                    self.note_fail(e);
+                }
+            } else if !self.pending.is_empty() {
+                // The batch these wait for is with the retry task or on another
+                // connection.
+                let arrived = self.data.take_many(&mut self.pending.received, Demand::ANY);
+                let arrived = tokio::time::timeout(HELD_BATCH_POLL, arrived).await;
+                self.accept_received();
+                if arrived == Ok(0) {
+                    // Closed, so nothing more arrives here.
+                    tokio::time::sleep(HELD_BATCH_POLL).await;
+                }
             }
         }
     }
@@ -9534,17 +9664,6 @@ async fn seal_queued_sticky(policy: &parking_lot::Mutex<StickyState>, pendings: 
 }
 
 /// How many leading records share `base`.
-fn count_leading_sequence(pending: &PendingQueue, base: i32) -> usize {
-    let mut count = 0usize;
-    for record in pending.iter() {
-        if record.batch_base_seq != Some(base) {
-            break;
-        }
-        count = count.saturating_add(1);
-    }
-    count
-}
-
 /// How many queued records carry this sticky cohort id.
 fn count_sticky_id(pending: &PendingQueue, id: u128) -> usize {
     let mut count = 0usize;
@@ -9622,6 +9741,14 @@ impl SettledSequences {
             .and_then(|parts| parts.get(&partition))
             .copied()
             .unwrap_or(0)
+    }
+
+    fn forget(&mut self, record: &ProduceRecord) {
+        if let Some(partition) = record.partition {
+            if let Some(parts) = self.next.get_mut(record.topic.as_ref()) {
+                let _ = parts.remove(&partition);
+            }
+        }
     }
 
     fn settle(&mut self, epoch_gen: u64, topic: &Arc<str>, partition: i32, sequence: i32) {
@@ -11657,6 +11784,7 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
+            sent: SettledSequences::default(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
@@ -11787,6 +11915,7 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
+            sent: SettledSequences::default(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
@@ -11922,7 +12051,7 @@ mod tests {
             counts: Arc::clone(&observed_counts),
         });
         let mut shared = test_shared(cfg, meta);
-        let (tx, rx) = mpsc::channel(4);
+        let (tx, rx) = mpsc::unbounded_channel();
         Arc::get_mut(&mut shared).unwrap().retry_tx = tx.clone();
         *observed_shared.lock() = Arc::downgrade(&shared);
         let metadata_lock = shared.meta.lock().await;
@@ -11940,13 +12069,11 @@ mod tests {
         shared.buffered_bytes.store(15, Ordering::SeqCst);
         shared.retries_out.store(3, Ordering::SeqCst);
         let retry = tokio::spawn(retry_loop(Arc::downgrade(&shared), rx));
-        tokio::time::timeout(Duration::from_secs(1), async {
-            while tx.capacity() != 4 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the actor did not drain the retry batch");
+        // This runtime has one thread, so the actor runs until it waits,
+        // which is after it drained the channel.
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
         assert!(!retry.is_finished());
         assert!(outcomes
             .iter_mut()
@@ -11999,7 +12126,7 @@ mod tests {
                     cfg = cfg.partitioner(crate::partitioner::StickyPartitioner::new());
                 }
                 let mut shared = test_shared(cfg, meta);
-                let (tx, rx) = mpsc::channel(4);
+                let (tx, rx) = mpsc::unbounded_channel();
                 Arc::get_mut(&mut shared).unwrap().retry_tx = tx.clone();
                 *observed_shared.lock() = Arc::downgrade(&shared);
                 let _previous = shared.cluster.lock().brokers.insert(1, addr.clone());
@@ -12042,13 +12169,11 @@ mod tests {
                     .store(5 * u64::try_from(count).unwrap(), Ordering::SeqCst);
                 shared.retries_out.store(count, Ordering::SeqCst);
                 let retry = tokio::spawn(retry_loop(Arc::downgrade(&shared), rx));
-                tokio::time::timeout(Duration::from_secs(1), async {
-                    while tx.capacity() != 4 {
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await
-                .expect("the actor did not drain the retry batch");
+                // This runtime has one thread, so the actor runs until it waits,
+                // which is after it drained the channel.
+                for _ in 0..4 {
+                    tokio::task::yield_now().await;
+                }
                 assert!(!retry.is_finished());
                 assert!(outcomes.iter_mut().all(|outcome| matches!(
                     outcome.try_recv(),
@@ -12094,7 +12219,7 @@ mod tests {
                 cfg = cfg.partitioner(crate::partitioner::StickyPartitioner::new());
             }
             let mut shared = test_shared(cfg, meta);
-            let (tx, rx) = mpsc::channel(4);
+            let (tx, rx) = mpsc::unbounded_channel();
             Arc::get_mut(&mut shared).unwrap().retry_tx = tx.clone();
             let _previous = shared.cluster.lock().brokers.insert(1, addr.clone());
             let _previous = shared
@@ -12188,7 +12313,7 @@ mod tests {
             counts: Arc::clone(&observed_counts),
         });
         let mut shared = test_shared(cfg, meta);
-        let (tx, rx) = mpsc::channel(4);
+        let (tx, rx) = mpsc::unbounded_channel();
         Arc::get_mut(&mut shared).unwrap().retry_tx = tx.clone();
         *observed_shared.lock() = Arc::downgrade(&shared);
         let _previous = shared.cluster.lock().brokers.insert(1, addr.clone());
@@ -12231,7 +12356,6 @@ mod tests {
             outcomes.push(outcome);
             assert!(shared.try_retry(pending).is_ok());
         }
-        assert_eq!(tx.capacity(), 1);
         retry.abort();
         assert!(retry.await.unwrap_err().is_cancelled());
         for outcome in outcomes {
@@ -12397,7 +12521,7 @@ mod tests {
                     cfg = cfg.partitioner(crate::partitioner::StickyPartitioner::new());
                 }
                 let mut shared = test_shared(cfg, meta);
-                let (tx, rx) = mpsc::channel(4);
+                let (tx, rx) = mpsc::unbounded_channel();
                 Arc::get_mut(&mut shared).unwrap().retry_tx = tx.clone();
                 *observed_shared.lock() = Arc::downgrade(&shared);
                 let mut outcomes = Vec::new();
@@ -12444,10 +12568,7 @@ mod tests {
                 assert_eq!(shared.retries_out.load(Ordering::SeqCst), 0);
                 assert_eq!(shared.m_errors.load(Ordering::SeqCst), 3);
                 assert!(tx.is_closed());
-                assert!(matches!(
-                    shared.try_retry(queued("later", Some(0))),
-                    Err(mpsc::error::TrySendError::Closed(_))
-                ));
+                assert!(shared.try_retry(queued("later", Some(0))).is_err());
                 if let Some(records) = &shared.sticky_records {
                     assert_eq!(records.used.load(Ordering::Acquire), 0);
                 }
@@ -12569,6 +12690,7 @@ mod tests {
             shared: Arc::clone(&shared),
             write_buf: BytesMut::new(),
             pending: PendingQueue::default(),
+            sent: SettledSequences::default(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: VecDeque::new(),
@@ -12701,17 +12823,14 @@ mod tests {
                 .unwrap();
         let (peer, _) = listener.accept().await.unwrap();
         let mut shared = test_shared(ProducerConfig::default(), meta);
-        let (tx, mut rx) = mpsc::channel(2);
+        let (tx, mut rx) = mpsc::unbounded_channel();
         Arc::get_mut(&mut shared).unwrap().retry_tx = tx;
         assert!(shared.try_retry(queued("t", Some(0))).is_ok());
         shared.retry_admission.close();
         rx.close();
         assert_eq!(rx.try_recv().unwrap().rec.partition, Some(0));
         assert!(rx.try_recv().is_err());
-        assert!(matches!(
-            shared.try_retry(queued("t", Some(1))),
-            Err(mpsc::error::TrySendError::Closed(_))
-        ));
+        assert!(shared.try_retry(queued("t", Some(1))).is_err());
         assert!(rx.recv().await.is_none());
         drop(peer);
     }
@@ -12806,7 +12925,7 @@ mod tests {
                 .await
                 .unwrap()
                 .expect("retry failed to transfer the pending record");
-            retry.await.unwrap();
+            assert!(retry.await.unwrap().is_none());
             assert_eq!(retried.seq, Some(7));
             assert_eq!(retried.batch_base_seq, Some(7));
             assert_eq!(retried.epoch_gen, 3);
@@ -13847,7 +13966,7 @@ mod tests {
 
     async fn pending_worker_fixture(
         n: usize,
-        retry_tx: Option<mpsc::Sender<Pending>>,
+        retry_tx: Option<mpsc::UnboundedSender<Pending>>,
     ) -> (Worker, DrainReceipts) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -13902,6 +14021,7 @@ mod tests {
             shared,
             write_buf: BytesMut::new(),
             pending: pending.into(),
+            sent: SettledSequences::default(),
             pending_estimate,
             earliest_deadline: Some(deadline),
             in_flight: VecDeque::new(),
@@ -13947,7 +14067,7 @@ mod tests {
         let retained_deadline = retained.iter().map(|pending| pending.deadline).min();
         let batch = records_of(worker.take_batch(count));
         assert_eq!(batch.len(), count);
-        assert_eq!(worker.pending.len(), total - count);
+        assert_eq!(worker.pending.fresh_len(), total - count);
         assert_eq!(worker.pending_estimate, retained_estimate);
         assert_eq!(worker.earliest_deadline, retained_deadline);
         for (index, pending) in batch.iter().chain(worker.pending.iter()).enumerate() {
@@ -13998,7 +14118,7 @@ mod tests {
             queue.accept_received();
             sent.extend(queue.pop_first().map(|r| r.deadline));
         }
-        let left = queue.len();
+        let left = queue.fresh_len();
         assert_eq!(queue.iter().count(), left);
         sent.extend(std::iter::from_fn(|| queue.pop_first()).map(|r| r.deadline));
         let seconds = [4, 6].into_iter();
@@ -14011,7 +14131,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_connection_closed_by_the_idle_watch_retries_its_records() {
-        let (retry_tx, mut retries) = mpsc::channel(8);
+        let (retry_tx, mut retries) = mpsc::unbounded_channel();
         let (mut worker, mut receipts) = pending_worker_fixture(3, Some(retry_tx)).await;
         worker.shared.closed.store(false, Ordering::SeqCst);
         let groups = worker.take_batch(2);
@@ -14475,18 +14595,47 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_does_not_mix_sequenced_batches_of_one_partition() {
-        let sequenced = |partition: i32, base: i32| {
-            let mut record = queued("t", Some(partition));
-            record.batch_base_seq = Some(base);
-            record
+    fn a_retried_batch_is_sent_whole_and_before_newer_ones() {
+        let record = |partition, base: Option<i32>, len| {
+            let mut pending = queued("t", Some(partition));
+            pending.batch_base_seq = base;
+            pending.batch_len = len;
+            pending
         };
-        let count = |records| take(records, 10, usize::MAX);
-        assert_eq!(count(vec![sequenced(0, 4), sequenced(0, 4)]), 2);
-        assert_eq!(count(vec![sequenced(0, 1), sequenced(0, 2)]), 1);
-        assert_eq!(count(vec![sequenced(0, 1), queued("t", Some(0))]), 1);
-        let interleaved = vec![sequenced(0, 1), sequenced(1, 2), sequenced(0, 3)];
-        assert_eq!(count(interleaved), 2);
+        let mut queue = PendingQueue::default();
+        // New records land between the members, and batch 5 is back before 2.
+        queue.push(record(0, Some(5), 1));
+        queue.push(record(0, Some(2), 3));
+        queue.push(record(0, None, 1));
+        queue.push(record(0, Some(2), 3));
+        queue.push(record(1, Some(2), 1));
+        assert_eq!((queue.fresh_len(), queue.iter().count()), (1, 5));
+        let sent = |groups: ProduceGroups| {
+            let mut sent: Vec<_> = groups
+                .iter()
+                .map(|(_, partition, records)| {
+                    (*partition, records[0].batch_base_seq, records.len())
+                })
+                .collect();
+            sent.sort_unstable();
+            sent
+        };
+        assert_eq!(
+            sent(queue.take_sequenced(usize::MAX, |_| true)),
+            [(1, Some(2), 1)]
+        );
+        assert!(!queue.has_sequenced(|_| true));
+        queue.push(record(0, Some(2), 3));
+        queue.push(record(1, Some(9), 1));
+        // The size limit never splits a batch or stops the first one.
+        assert_eq!(sent(queue.take_sequenced(1, |_| true)), [(0, Some(2), 3)]);
+        assert_eq!(
+            sent(queue.take_sequenced(usize::MAX, |_| true)),
+            [(0, Some(5), 1), (1, Some(9), 1)]
+        );
+        assert!(!queue.has_sequenced(|_| true) && !queue.is_empty());
+        assert_eq!(queue.take().len(), 1);
+        assert!(queue.is_empty());
     }
 
     #[test]
@@ -15243,7 +15392,7 @@ mod rediscover_stop_tests {
         let cfg = ProducerConfig::bootstrap([addr.clone()]);
         let (meta_tx, _meta_rx) = mpsc::channel(1);
         let (connect_tx, _connect_rx) = mpsc::channel(1);
-        let (retry_tx, _retry_rx) = mpsc::channel(1);
+        let (retry_tx, _retry_rx) = mpsc::unbounded_channel();
         let sticky_policy = cfg.partitioner.arc().unkeyed_batching_policy();
         let shared = Arc::new(Shared {
             cfg: cfg.clone(),
@@ -15446,6 +15595,7 @@ mod rediscover_stop_tests {
             shared: Arc::clone(&shared),
             write_buf: bytes::BytesMut::new(),
             pending: super::PendingQueue::default(),
+            sent: super::SettledSequences::default(),
             pending_estimate: 0,
             earliest_deadline: None,
             in_flight: std::collections::VecDeque::new(),

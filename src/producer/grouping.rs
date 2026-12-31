@@ -60,9 +60,8 @@ pub(super) struct Grouper {
 impl Grouper {
     /// Move the next batch out of `queue`.
     ///
-    /// A batch holds at least one record. It stops at `max_records`, before the
-    /// record that would pass `max_bytes`, and before a record whose partition
-    /// already has records from another sequenced batch.
+    /// A batch holds at least one record. It stops at `max_records` and before
+    /// the record that would pass `max_bytes`.
     pub(super) fn take_batch(
         &mut self,
         queue: &mut PendingQueue,
@@ -74,14 +73,8 @@ impl Grouper {
         let mut taken = 0usize;
         while let Some(next) = queue.first() {
             let slot = self.find(&next.rec.topic, partition_of(next));
-            if taken > 0 {
-                let group = slot.and_then(|slot| self.groups.get(slot));
-                let other_batch = group
-                    .and_then(|(_, _, records)| records.first())
-                    .is_some_and(|first| first.batch_base_seq != next.batch_base_seq);
-                if other_batch || taken >= max_records {
-                    break;
-                }
+            if taken > 0 && taken >= max_records {
+                break;
             }
             let overhead = if slot.is_none() { batch_overhead } else { 0 };
             let total = bytes

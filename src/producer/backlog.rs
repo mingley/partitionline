@@ -1,9 +1,10 @@
 //! Records a worker has accepted but not sent.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Instant;
 
-use super::Pending;
+use super::{Pending, ProduceGroups, RecordMetadata};
 
 /// A receive smaller than this is copied behind the records already queued.
 const SMALL_RECEIVE: usize = 64;
@@ -24,17 +25,62 @@ pub(super) struct PendingQueue {
     pub(super) received: Vec<Pending>,
     /// An emptied chunk, to become the next landing space.
     spare: VecDeque<Pending>,
+    /// Batches that already have sequences. New records never join these.
+    sequenced: Vec<SequencedBatch>,
+}
+
+/// A batch that has its sequences and is waiting to be sent, or sent again.
+///
+/// After a failed send it comes back record by record. The broker knows it by
+/// its first sequence and its length, so it can only be sent whole.
+struct SequencedBatch {
+    records: Vec<Pending>,
+}
+
+impl SequencedBatch {
+    fn complete(&self) -> bool {
+        self.records
+            .first()
+            .is_some_and(|first| self.records.len() >= first.batch_len)
+    }
+
+    fn same_partition(&self, record: &Pending) -> bool {
+        self.records.first().is_some_and(|first| {
+            first.rec.partition == record.rec.partition && first.rec.topic == record.rec.topic
+        })
+    }
+
+    fn holds(&self, record: &Pending) -> bool {
+        self.order() == Some((record.epoch_gen, record.batch_base_seq))
+            && self.same_partition(record)
+    }
+
+    /// Sorts the batches of one partition.
+    fn order(&self) -> Option<(u64, Option<i32>)> {
+        self.records
+            .first()
+            .map(|first| (first.epoch_gen, first.batch_base_seq))
+    }
+
+    fn wire_size(&self) -> usize {
+        self.records
+            .iter()
+            .fold(0, |total, record| total.saturating_add(record.wire_size()))
+    }
 }
 
 impl PendingQueue {
-    pub(super) fn len(&self) -> usize {
+    /// True when nothing is held, including sequenced batches.
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0 && self.sequenced.is_empty()
+    }
+
+    /// Records without a sequence.
+    pub(super) fn fresh_len(&self) -> usize {
         self.len
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
+    /// The next record without a sequence.
     pub(super) fn first(&self) -> Option<&Pending> {
         self.chunks.front()?.front()
     }
@@ -44,7 +90,105 @@ impl PendingQueue {
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &Pending> {
+        let sequenced = self.sequenced.iter().flat_map(|batch| &batch.records);
+        sequenced.chain(self.fresh())
+    }
+
+    /// Records without a sequence.
+    pub(super) fn fresh(&self) -> impl Iterator<Item = &Pending> {
         self.chunks.iter().flatten()
+    }
+
+    /// True when a whole sequenced batch passes `sendable`.
+    pub(super) fn has_sequenced(&self, mut sendable: impl FnMut(&Pending) -> bool) -> bool {
+        self.sequenced
+            .iter()
+            .any(|batch| self.is_next(batch, &mut sendable))
+    }
+
+    /// True for a whole batch with no older one of its partition waiting here.
+    fn is_next(&self, batch: &SequencedBatch, sendable: &mut impl FnMut(&Pending) -> bool) -> bool {
+        batch.complete()
+            && batch.records.first().is_some_and(|first| {
+                let older = |other: &SequencedBatch| {
+                    other.order() < batch.order() && other.same_partition(first)
+                };
+                sendable(first) && !self.sequenced.iter().any(older)
+            })
+    }
+
+    /// Hold a whole batch that must wait for the ones before it.
+    pub(super) fn park(&mut self, records: Vec<Pending>) {
+        if !records.is_empty() {
+            self.sequenced.push(SequencedBatch { records });
+        }
+    }
+
+    /// Take the oldest whole batch of each partition that passes `sendable`.
+    ///
+    /// Stops adding batches at `max_bytes`, but takes at least one.
+    pub(super) fn take_sequenced(
+        &mut self,
+        max_bytes: usize,
+        mut sendable: impl FnMut(&Pending) -> bool,
+    ) -> ProduceGroups {
+        let mut bytes = 0usize;
+        let mut chosen = Vec::new();
+        for (at, batch) in self.sequenced.iter().enumerate() {
+            if !self.is_next(batch, &mut sendable) {
+                continue;
+            }
+            let total = bytes.saturating_add(batch.wire_size());
+            if chosen.is_empty() || total <= max_bytes {
+                bytes = total;
+                chosen.push(at);
+            }
+        }
+        let mut groups = Vec::with_capacity(chosen.len());
+        for at in chosen.into_iter().rev() {
+            let mut records = self.sequenced.swap_remove(at).records;
+            // Two connections may each have returned a part.
+            if !records.is_sorted_by_key(|record| record.seq) {
+                records.sort_by_key(|record| record.seq);
+            }
+            if let Some(first) = records.first() {
+                let topic = Arc::clone(&first.rec.topic);
+                let partition = first
+                    .rec
+                    .partition
+                    .unwrap_or(RecordMetadata::UNKNOWN_PARTITION);
+                groups.push((topic, partition, records));
+            }
+        }
+        if groups.len() > 1 {
+            return ProduceGroups::Many(groups);
+        }
+        groups
+            .pop()
+            .map_or(ProduceGroups::Empty, ProduceGroups::One)
+    }
+
+    /// Set aside the received records that belong to a batch sent before.
+    ///
+    /// Sticky batches are kept together by their own tag.
+    fn collect_retries(&mut self) {
+        let is_retry = |record: &Pending| record.batch_base_seq.is_some() && record.tag().is_none();
+        if !self.received.iter().any(is_retry) {
+            return;
+        }
+        for record in self.received.extract_if(.., |record| is_retry(record)) {
+            // They come back in order, so the last batch is the likely one.
+            match self
+                .sequenced
+                .iter_mut()
+                .rfind(|batch| batch.holds(&record))
+            {
+                Some(batch) => batch.records.push(record),
+                None => self.sequenced.push(SequencedBatch {
+                    records: vec![record],
+                }),
+            }
+        }
     }
 
     #[cfg(test)]
@@ -55,6 +199,7 @@ impl PendingQueue {
 
     /// Queue everything in `received`.
     pub(super) fn accept_received(&mut self) {
+        self.collect_retries();
         let mut last = self.last().map(|last| last.deadline);
         if last.is_none() {
             self.unordered = false;
@@ -94,7 +239,16 @@ impl PendingQueue {
     pub(super) fn take(&mut self) -> Vec<Pending> {
         self.len = 0;
         let mut chunks = std::mem::take(&mut self.chunks).into_iter();
-        let mut records = Vec::from(chunks.next().unwrap_or_default());
+        let sequenced = std::mem::take(&mut self.sequenced);
+        if sequenced.is_empty() {
+            let mut records = Vec::from(chunks.next().unwrap_or_default());
+            records.extend(chunks.flatten());
+            return records;
+        }
+        let mut records: Vec<_> = sequenced
+            .into_iter()
+            .flat_map(|batch| batch.records)
+            .collect();
         records.extend(chunks.flatten());
         records
     }
@@ -107,7 +261,7 @@ impl PendingQueue {
 
     /// Soonest delivery deadline.
     pub(super) fn earliest_deadline(&self) -> Option<Instant> {
-        if self.unordered {
+        if self.unordered || !self.sequenced.is_empty() {
             self.iter().map(|pending| pending.deadline).min()
         } else {
             self.first().map(|pending| pending.deadline)

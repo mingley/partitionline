@@ -425,6 +425,7 @@ struct State {
     created_topics: HashMap<String, CreatedTopic>,
     topic_id_overrides: HashMap<String, [u8; 16]>,
     metadata_calls: u32,
+    metadata_unknown_topics_left: u32,
     last_metadata_allow_auto: Option<bool>,
     last_metadata_version: Option<i16>,
     last_api_versions_version: Option<i16>,
@@ -975,6 +976,7 @@ fn new_state(
         created_topics,
         topic_id_overrides: HashMap::new(),
         metadata_calls: 0,
+        metadata_unknown_topics_left: 0,
         last_metadata_allow_auto: None,
         last_metadata_version: None,
         last_api_versions_version: None,
@@ -2590,6 +2592,12 @@ impl Mock {
         let mut st = self.state.lock();
         st.produce_delay = Some(delay);
         st.produce_delay_left = Some(n);
+    }
+
+    /// Report every topic as unknown in the next `n` Metadata responses, as a
+    /// broker does while it starts.
+    pub fn set_metadata_unknown_topics_times(&self, n: u32) {
+        self.state.lock().metadata_unknown_topics_left = n;
     }
 
     pub fn set_metadata_delay(&self, delay: std::time::Duration) {
@@ -5633,6 +5641,14 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                                     .insert(topic.topic_id, name.clone());
                             }
                         }
+                    }
+                }
+                if st.metadata_unknown_topics_left > 0 {
+                    st.metadata_unknown_topics_left -= 1;
+                    for topic in &mut md.topics {
+                        topic.error_code = error::UNKNOWN_TOPIC_OR_PARTITION;
+                        topic.topic_id = [0; 16];
+                        topic.partitions.clear();
                     }
                 }
                 encode_metadata_response(&mut body, header.api_version, &md).unwrap();
