@@ -14549,6 +14549,47 @@ async fn kip848_acks_assignment_only_after_apply() {
     b.leave().await.unwrap();
 }
 
+/// An assignment applied while a heartbeat is in flight must still be
+/// acknowledged: that heartbeat's response answers a request without the ack.
+#[tokio::test]
+async fn kip848_ack_survives_a_heartbeat_already_in_flight() {
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 2);
+    let mut ccfg = ConsumerConfig::bootstrap([mock.addr.clone()]);
+    ccfg.max_wait_ms = 10;
+    let mut a = ConsumerGroup::join_consumer(ccfg.clone(), "ack-flight-848", "t")
+        .await
+        .unwrap();
+    let _ = a.poll().await.unwrap();
+    let b = ConsumerGroup::join_consumer(ccfg, "ack-flight-848", "t")
+        .await
+        .unwrap();
+    common::wait_pred("A heartbeats at the new epoch", || {
+        mock.cg_heartbeat_acks()
+            .iter()
+            .any(|(_, epoch, ack)| *epoch == 2 && ack.is_none())
+    })
+    .await;
+
+    // Heartbeats leave every 150 ms and now take 600 ms to answer, so one is
+    // in flight when the poll applies the smaller assignment.
+    mock.set_cg_heartbeat_delay(Duration::from_millis(600));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let _ = a.poll().await.unwrap();
+    assert_eq!(a.assignment().len(), 1, "poll applies the shrink");
+    mock.set_cg_heartbeat_delay(Duration::ZERO);
+
+    let kept = a.assignment()[0].partition;
+    common::wait_pred("A acknowledges the applied assignment", || {
+        mock.cg_heartbeat_acks()
+            .iter()
+            .any(|(_, epoch, ack)| *epoch == 2 && ack.as_deref() == Some(&[kept][..]))
+    })
+    .await;
+    a.leave().await.unwrap();
+    b.leave().await.unwrap();
+}
+
 /// KL03-15: malformed heartbeat responses must surface from poll as an
 /// INVALID_REQUEST broker error instead of spinning silently in the loop.
 /// A short burst keeps the test deterministic: no healthy heartbeat can
