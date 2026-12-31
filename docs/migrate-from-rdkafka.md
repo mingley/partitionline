@@ -15,7 +15,7 @@ rewrite call sites: the ideas carry over, the types do not.
 rdkafka = { version = "0.39", features = ["cmake-build"] }
 
 # after
-partitionline = "0.2"
+partitionline = "0.3"
 ```
 
 You no longer need librdkafka or OpenSSL. You do need a C compiler, for `ring`.

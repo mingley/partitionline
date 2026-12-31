@@ -26,7 +26,7 @@ no `unsafe` code of its own.
 
 ```toml
 [dependencies]
-partitionline = "0.2"
+partitionline = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

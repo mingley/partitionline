@@ -22,7 +22,7 @@ Decompressed record batches are limited to 64 MiB.
 | `unsafe` code | Yes, for SIMD | Only in the CRC-32 checksum |
 
 ```toml
-partitionline = { version = "0.2", default-features = false }
+partitionline = { version = "0.3", default-features = false }
 ```
 
 Both write standard gzip at level 6 and read each other's output. Compared with
@@ -41,7 +41,7 @@ application turns on a C zlib feature, Partitionline uses that too.
 ## Zstd
 
 ```toml
-partitionline = { version = "0.2", features = ["zstd"] }
+partitionline = { version = "0.3", features = ["zstd"] }
 ```
 
 Choose a level from 1 to 19 with `ProducerConfig::zstd_level`. The default is 3.

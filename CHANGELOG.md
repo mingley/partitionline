@@ -7,6 +7,8 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
 read their sections below too.
 
@@ -57,6 +59,8 @@ read their sections below too.
 
 ### Fixed
 
+Producer:
+
 - An idempotent producer no longer loses records when a connection drops or a
   broker restarts under load. A retried batch could wait for its delivery
   timeout, be overtaken by newer ones, or fail because the starting broker did
@@ -69,8 +73,6 @@ read their sections below too.
   send.
 - Idempotent sequence numbers wrap after 2,147,483,647 records to one partition
   instead of stopping there.
-Producer:
-
 - A broker rejection for one partition no longer fails the other requests in
   flight on that connection. Those records could be reported as failed although
   the broker had stored them.
@@ -85,6 +87,9 @@ Producer:
 
 Consumer and groups:
 
+- A KIP-848 group member always acknowledges a new assignment. If a poll applied
+  one while a heartbeat was in flight, the acknowledgement was dropped and the
+  coordinator kept waiting for it.
 - Dropping a `Consumer::fetch` future, for example in a timeout or `select!`,
   could skip records that were decoded but never returned.
 - `Consumer::fetch` counts paused records against `buffer_memory` for short,

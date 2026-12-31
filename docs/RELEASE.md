@@ -26,7 +26,7 @@ raises the minor version. See [API stability](api-stability.md).
 
    ```sh
    bash scripts/ci-crate-consumer.sh
-   bash scripts/ci-publish-ready.sh
+   cargo publish --dry-run --locked
    bash scripts/rehearse-partial-release.sh --self-test
    ```
 
@@ -38,15 +38,17 @@ it needs. Start a new CI run instead.
 ## Publish
 
 ```sh
-DRY_RUN=1 bash scripts/owner-cut-release.sh    # rehearse
-bash scripts/owner-cut-release.sh              # publish
+git tag -a vX.Y.Z -m "partitionline X.Y.Z"
+git push origin vX.Y.Z
 ```
 
-With a crates.io token on your machine, this publishes from there. Without one,
-it pushes the tag `vX.Y.Z`, and the `release.yml` workflow publishes. That
-workflow needs
+The tag starts the `release.yml` workflow. It checks the commit again, publishes
+to crates.io and creates the GitHub release. It needs
 [trusted publishing](https://crates.io/docs/trusted-publishing) set up on
-crates.io, or a `CARGO_REGISTRY_TOKEN` secret.
+crates.io for `release.yml`, or a `CARGO_REGISTRY_TOKEN` secret.
+
+If signing in to crates.io fails, nothing is published. Fix the setting, then
+run the workflow again from the Actions page with the same tag.
 
 Only the client is published. **A published version cannot be replaced,** only
 yanked.

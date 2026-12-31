@@ -367,7 +367,7 @@ Build with `--release`. Reuse one `Producer`: clones share its connections.
 | zstd | `Compression::Zstd` | Needs the `zstd` feature. Levels 1 to 19 through `zstd_level`. |
 
 ```toml
-partitionline = { version = "0.2", features = ["zstd"] }
+partitionline = { version = "0.3", features = ["zstd"] }
 ```
 
 Consumers decompress automatically. See [Compression](compression.md) for the
@@ -396,7 +396,7 @@ For spans on send, fetch, poll and transactions, enable the `tracing` feature
 and install a subscriber:
 
 ```toml
-partitionline = { version = "0.2", features = ["tracing"] }
+partitionline = { version = "0.3", features = ["tracing"] }
 ```
 
 ## Troubleshooting
