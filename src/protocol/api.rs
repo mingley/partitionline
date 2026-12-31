@@ -1264,30 +1264,6 @@ fn add_one_endpoint_len(total: usize, endpoint: &NodeEndpoint) -> Result<usize> 
     add_endpoint_len(total, buf::unsigned_varint_size(0))
 }
 
-/// Endpoints measured or written before the caller is paused.
-const NODE_ENDPOINT_ENCODE_CHUNK: usize = 8 * 1024;
-
-async fn compact_node_endpoints_len_cooperative(endpoints: &[NodeEndpoint]) -> Result<usize> {
-    let mut total = metadata_array_len(true, Some(endpoints.len()))?;
-    let mut start = 0usize;
-    while start < endpoints.len() {
-        let end = start
-            .saturating_add(NODE_ENDPOINT_ENCODE_CHUNK)
-            .min(endpoints.len());
-        let Some(slice) = endpoints.get(start..end) else {
-            return Err(Error::protocol("node endpoint slice"));
-        };
-        for endpoint in slice {
-            total = add_one_endpoint_len(total, endpoint)?;
-        }
-        start = end;
-        if start < endpoints.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(total)
-}
-
 fn write_node_endpoint(buf: &mut BytesMut, endpoint: &NodeEndpoint) -> Result<()> {
     buf.put_i32(endpoint.node_id);
     buf::put_string(buf, true, Some(endpoint.host.as_str()))?;
@@ -1295,50 +1271,6 @@ fn write_node_endpoint(buf: &mut BytesMut, endpoint: &NodeEndpoint) -> Result<()
     buf::put_string(buf, true, endpoint.rack.as_deref())?;
     buf::put_empty_tagged_fields(buf);
     Ok(())
-}
-
-async fn put_compact_node_endpoints_cooperative(
-    buf: &mut BytesMut,
-    endpoints: &[NodeEndpoint],
-) -> Result<()> {
-    buf::put_array_len(buf, true, Some(endpoints.len()))?;
-    let mut start = 0usize;
-    while start < endpoints.len() {
-        let end = start
-            .saturating_add(NODE_ENDPOINT_ENCODE_CHUNK)
-            .min(endpoints.len());
-        let Some(slice) = endpoints.get(start..end) else {
-            return Err(Error::protocol("node endpoint slice"));
-        };
-        for endpoint in slice {
-            write_node_endpoint(buf, endpoint)?;
-        }
-        start = end;
-        if start < endpoints.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(())
-}
-
-/// [`encode_top_level_node_endpoints`], yielding while hosts are still being measured and written.
-///
-/// Encoding 2,000,000 endpoints held the caller for 679ms. A host is still written.
-pub(crate) async fn encode_top_level_node_endpoints_cooperative(
-    buf: &mut BytesMut,
-    include: bool,
-    endpoints: &[NodeEndpoint],
-) -> Result<()> {
-    if include && !endpoints.is_empty() {
-        let payload = compact_node_endpoints_len_cooperative(endpoints).await?;
-        buf::put_unsigned_varint(buf, 1);
-        buf::put_unsigned_varint(buf, 0);
-        buf::put_unsigned_varint(buf, buf::u32_from_usize(payload)?);
-        put_compact_node_endpoints_cooperative(buf, endpoints).await
-    } else {
-        buf::put_empty_tagged_fields(buf);
-        Ok(())
-    }
 }
 
 fn add_endpoint_len(total: usize, next: usize) -> Result<usize> {
@@ -1376,82 +1308,6 @@ pub(crate) fn decode_top_level_node_endpoints<B: Buf>(
         Ok(())
     })?;
     Ok(endpoints)
-}
-
-/// [`decode_top_level_node_endpoints`], yielding while broker hosts are read.
-///
-/// Decoding 2,000,000 endpoints held the caller for 700ms. A broker host is still read.
-pub(crate) async fn decode_top_level_node_endpoints_cooperative<B: Buf>(
-    buf: &mut B,
-    include: bool,
-) -> Result<Vec<NodeEndpoint>> {
-    let count = buf::usize_from_u32(buf::get_unsigned_varint(buf)?)?;
-    if count > buf.remaining() {
-        return Err(Error::protocol(
-            "tagged field count exceeds remaining bytes",
-        ));
-    }
-    let mut endpoints = Vec::new();
-    let mut previous: Option<u32> = None;
-    for _ in 0..count {
-        let tag = buf::get_unsigned_varint(buf)?;
-        if previous.is_some_and(|seen| tag <= seen) {
-            return Err(Error::protocol(
-                "tagged fields must be in ascending tag order",
-            ));
-        }
-        previous = Some(tag);
-        let size = buf::usize_from_u32(buf::get_unsigned_varint(buf)?)?;
-        buf::need(buf, size)?;
-        if include && tag == 0 {
-            endpoints = decode_node_endpoints_limited(buf, size).await?;
-        } else {
-            buf.advance(size);
-        }
-    }
-    Ok(endpoints)
-}
-
-/// Compact NodeEndpoints that occupy exactly `size` bytes of `buf`.
-async fn decode_node_endpoints_limited<B: Buf>(
-    buf: &mut B,
-    size: usize,
-) -> Result<Vec<NodeEndpoint>> {
-    let floor = buf
-        .remaining()
-        .checked_sub(size)
-        .ok_or_else(|| Error::protocol("short NodeEndpoints"))?;
-    let count = buf::get_array_len(buf, true)?.unwrap_or(0);
-    if buf.remaining() < floor {
-        return Err(Error::protocol("NodeEndpoints leftover"));
-    }
-    let mut out = Vec::with_capacity(count);
-    let mut walked = 0usize;
-    for _ in 0..count {
-        let node_id = buf::get_i32(buf)?;
-        let host = buf::get_string(buf, true)?.unwrap_or_default();
-        let port = buf::get_i32(buf)?;
-        let rack = buf::get_string(buf, true)?;
-        buf::skip_tagged_fields(buf)?;
-        if buf.remaining() < floor {
-            return Err(Error::protocol("NodeEndpoints leftover"));
-        }
-        out.push(NodeEndpoint {
-            node_id,
-            host,
-            port,
-            rack,
-        });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if buf.remaining() != floor {
-        return Err(Error::protocol("NodeEndpoints leftover"));
-    }
-    Ok(out)
 }
 
 /// Decode Fetch's tagged endpoints against the response-wide metadata budget.
@@ -1558,50 +1414,6 @@ fn get_compact_node_endpoints_with_budget<B: Buf>(
         push_budgeted_endpoint(&mut out, endpoint, metadata)?;
     }
     Ok(out)
-}
-
-/// Cooperative Fetch endpoint decoding with response-wide metadata accounting.
-pub(crate) async fn decode_top_level_node_endpoints_cooperative_with_budget<B: Buf>(
-    buf: &mut B,
-    include: bool,
-    metadata: &mut records::DecodeMetadataBudget,
-) -> Result<Vec<NodeEndpoint>> {
-    let count = buf::usize_from_u32(buf::get_unsigned_varint(buf)?)?;
-    if count > buf.remaining() {
-        return Err(Error::protocol(
-            "tagged field count exceeds remaining bytes",
-        ));
-    }
-    let mut endpoints = Vec::new();
-    let mut previous: Option<u32> = None;
-    for _ in 0..count {
-        let tag = buf::get_unsigned_varint(buf)?;
-        if previous.is_some_and(|seen| tag <= seen) {
-            return Err(Error::protocol(
-                "tagged fields must be in ascending tag order",
-            ));
-        }
-        previous = Some(tag);
-        let size = buf::usize_from_u32(buf::get_unsigned_varint(buf)?)?;
-        buf::need(buf, size)?;
-        if include && tag == 0 {
-            let mut value = (&mut *buf).take(size);
-            let entries = buf::get_array_len(&mut value, true)?.unwrap_or(0);
-            for i in 0..entries {
-                let endpoint = read_budgeted_endpoint(&mut value, metadata)?;
-                push_budgeted_endpoint(&mut endpoints, endpoint, metadata)?;
-                if (i + 1) % (8 * 1024) == 0 && i + 1 < entries {
-                    tokio::task::yield_now().await;
-                }
-            }
-            if value.remaining() != 0 {
-                return Err(Error::protocol("NodeEndpoints leftover"));
-            }
-        } else {
-            buf.advance(size);
-        }
-    }
-    Ok(endpoints)
 }
 
 /// One partition in a Metadata response.
@@ -2532,7 +2344,6 @@ pub(crate) fn encode_metadata_request_names(
     encode_metadata_request_ref(buf, version, topics, allow_auto)
 }
 
-#[cfg(test)]
 pub(crate) fn encode_metadata_request_ref<T: AsRef<str>>(
     buf: &mut BytesMut,
     version: i16,
@@ -2543,7 +2354,6 @@ pub(crate) fn encode_metadata_request_ref<T: AsRef<str>>(
 }
 
 /// Encode Metadata from caller topic names, including the authorized-operations flag.
-#[cfg(test)]
 pub(crate) fn encode_metadata_request_named<T: AsRef<str>>(
     buf: &mut BytesMut,
     version: i16,
@@ -2617,106 +2427,6 @@ fn encode_named_metadata_request<T: AsRef<str>>(
     )?;
     debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-/// [`encode_named_metadata_request`], yielding while topic names are still being written.
-///
-/// Encoding 2,000,000 names held the caller for 444ms.
-async fn encode_named_metadata_request_cooperative<T: AsRef<str> + Sync>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[T]>,
-    allow_auto: bool,
-    include_topic_authorized_operations: bool,
-) -> crate::error::Result<()> {
-    if version == 0 {
-        return metadata_legacy::encode_names(
-            buf,
-            topics,
-            allow_auto,
-            include_topic_authorized_operations,
-        );
-    }
-    MetadataRequest::build(version, None, allow_auto)?;
-    let flexible = version >= 9;
-    let body_start = buf.len();
-    let rows = match topics {
-        None => metadata_array_len(flexible, None)?,
-        Some(topics) => {
-            let mut names = 0usize;
-            let mut walked = 0usize;
-            for topic in topics.iter() {
-                names =
-                    add_metadata_len(names, metadata_string_len(flexible, Some(topic.as_ref()))?)?;
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            metadata_topic_rows_len(version, flexible, topics.len(), names)?
-        }
-    };
-    let planned = add_metadata_len(rows, metadata_request_tail_len(version))?;
-    reserve_metadata_body(buf, planned);
-    match topics {
-        None => buf::put_array_len(buf, flexible, None)?,
-        Some(topics) => {
-            buf::put_array_len(buf, flexible, Some(topics.len()))?;
-            let mut walked = 0usize;
-            for topic in topics {
-                if version >= 10 {
-                    buf.extend_from_slice(&[0; 16]);
-                }
-                buf::put_string(buf, flexible, Some(topic.as_ref()))?;
-                if flexible {
-                    buf::put_empty_tagged_fields(buf);
-                }
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    }
-    write_metadata_request_tail(
-        buf,
-        version,
-        allow_auto,
-        include_topic_authorized_operations,
-        false,
-    )?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-/// [`encode_metadata_request_ref`], yielding while topic names are still being written.
-pub(crate) async fn encode_metadata_request_ref_cooperative<T: AsRef<str> + Sync>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[T]>,
-    allow_auto: bool,
-) -> crate::error::Result<()> {
-    encode_named_metadata_request_cooperative(buf, version, topics, allow_auto, false).await
-}
-
-/// [`encode_metadata_request_named`], yielding while topic names are still being written.
-pub(crate) async fn encode_metadata_request_named_cooperative<T: AsRef<str> + Sync>(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[T]>,
-    allow_auto: bool,
-    include_topic_authorized_operations: bool,
-) -> crate::error::Result<()> {
-    encode_named_metadata_request_cooperative(
-        buf,
-        version,
-        topics,
-        allow_auto,
-        include_topic_authorized_operations,
-    )
-    .await
 }
 
 fn write_metadata_request_tail(
@@ -2834,127 +2544,6 @@ pub fn encode_metadata_request_topics_with_include_cluster_authorized_operations
     )?;
     debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-/// [`encode_metadata_request_topics_with_include_cluster_authorized_operations`], yielding while topic rows are still being written.
-///
-/// Encoding 2,000,000 topic rows held the caller for 431ms.
-pub async fn encode_metadata_request_topics_with_include_cluster_authorized_operations_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[MetadataRequestTopic]>,
-    allow_auto: bool,
-    include_topic_authorized_operations: bool,
-    include_cluster_authorized_operations: bool,
-) -> crate::error::Result<()> {
-    if version == 0 {
-        return metadata_legacy::encode_topics(
-            buf,
-            topics,
-            allow_auto,
-            include_topic_authorized_operations,
-            include_cluster_authorized_operations,
-        );
-    }
-    if version < 1 {
-        return Err(Error::Unsupported(
-            "MetadataRequest versions older than 1 are not supported.".into(),
-        ));
-    }
-    if !allow_auto && version < 4 {
-        return Err(Error::Unsupported(
-            "MetadataRequest versions older than 4 don't support the allowAutoTopicCreation field"
-                .into(),
-        ));
-    }
-    let mut walked = 0usize;
-    if let Some(topics) = topics {
-        for topic in topics {
-            if topic.name.is_none() && version < 12 {
-                return Err(Error::Unsupported(format!(
-                    "MetadataRequest version {version} does not support null topic names."
-                )));
-            }
-            if topic.topic_id != [0; 16] && version < 12 {
-                return Err(Error::Unsupported(format!(
-                    "MetadataRequest version {version} does not support non-zero topic IDs."
-                )));
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    let flexible = version >= 9;
-    let body_start = buf.len();
-    let rows = match topics {
-        None => metadata_array_len(flexible, None)?,
-        Some(topics) => {
-            let mut names = 0usize;
-            for topic in topics {
-                names =
-                    add_metadata_len(names, metadata_string_len(flexible, topic.name.as_deref())?)?;
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            metadata_topic_rows_len(version, flexible, topics.len(), names)?
-        }
-    };
-    let planned = add_metadata_len(rows, metadata_request_tail_len(version))?;
-    reserve_metadata_body(buf, planned);
-    match topics {
-        None => buf::put_array_len(buf, flexible, None)?,
-        Some(topics) => {
-            buf::put_array_len(buf, flexible, Some(topics.len()))?;
-            for topic in topics {
-                if version >= 10 {
-                    buf.extend_from_slice(&topic.topic_id);
-                }
-                buf::put_string(buf, flexible, topic.name.as_deref())?;
-                if flexible {
-                    buf::put_empty_tagged_fields(buf);
-                }
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    }
-    write_metadata_request_tail(
-        buf,
-        version,
-        allow_auto,
-        include_topic_authorized_operations,
-        include_cluster_authorized_operations,
-    )?;
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-/// [`encode_metadata_request_topics`], yielding while topic rows are still being written.
-pub async fn encode_metadata_request_topics_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: Option<&[MetadataRequestTopic]>,
-    allow_auto: bool,
-    include_topic_authorized_operations: bool,
-) -> crate::error::Result<()> {
-    encode_metadata_request_topics_with_include_cluster_authorized_operations_cooperative(
-        buf,
-        version,
-        topics,
-        allow_auto,
-        include_topic_authorized_operations,
-        false,
-    )
-    .await
 }
 
 /// Decode Metadata request: topic names (`None` is all topics),
@@ -3238,164 +2827,6 @@ pub(crate) fn decode_metadata_response_into<B: Buf>(
     Ok(())
 }
 
-/// [`decode_metadata_response_into`], yielding while topics and long partition lists are decoded.
-///
-/// Decoding 2,000,000 topics held the caller for 708ms. A topic name is still read.
-/// Decoding 2,000,000 brokers held the caller for 612ms. A broker host is still read.
-pub(crate) async fn decode_metadata_response_into_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-    out: &mut MetadataResponse,
-) -> Result<()> {
-    if version == 0 {
-        let body = metadata_legacy::take_body(buf)?;
-        *out = metadata_legacy::decode_response(&body)?;
-        return Ok(());
-    }
-    let flexible = version >= 9;
-    let throttle_time_ms = if version >= 3 { buf::get_i32(buf)? } else { 0 };
-    let broker_count = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    if out.brokers.len() > broker_count {
-        out.brokers.truncate(broker_count);
-    }
-    let new_brokers = broker_count.saturating_sub(out.brokers.len());
-    reserve_additional(&mut out.brokers, new_brokers)?;
-    let mut walked = 0usize;
-    for index in 0..broker_count {
-        let node_id = buf::get_i32(buf)?;
-        if out.brokers.get(index).is_some() {
-            let broker = out
-                .brokers
-                .get_mut(index)
-                .ok_or_else(|| Error::protocol("metadata broker slot"))?;
-            broker.node_id = node_id;
-            if !buf::read_nullable_string_into(buf, flexible, &mut broker.host)? {
-                return Err(Error::protocol("null broker host"));
-            }
-            broker.port = buf::get_i32(buf)?;
-            if version >= 1 {
-                read_optional_string_into(buf, flexible, &mut broker.rack)?;
-            } else {
-                broker.rack = None;
-            }
-        } else {
-            let host = buf::get_string(buf, flexible)?
-                .ok_or_else(|| Error::protocol("null broker host"))?;
-            let port = buf::get_i32(buf)?;
-            let rack = if version >= 1 {
-                buf::get_string(buf, flexible)?
-            } else {
-                None
-            };
-            out.brokers.push(Broker {
-                node_id,
-                host,
-                port,
-                rack,
-            });
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if version >= 2 {
-        read_optional_string_into(buf, flexible, &mut out.cluster_id)?;
-    } else {
-        out.cluster_id = None;
-    }
-    out.controller_id = if version >= 1 {
-        buf::get_i32(buf)?
-    } else {
-        MetadataResponse::NO_CONTROLLER_ID
-    };
-    let topic_count = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    if out.topics.len() > topic_count {
-        out.topics.truncate(topic_count);
-    }
-    let new_topics = topic_count.saturating_sub(out.topics.len());
-    reserve_additional(&mut out.topics, new_topics)?;
-    walked = 0;
-    for index in 0..topic_count {
-        let error_code = buf::get_i16(buf)?;
-        if out.topics.get(index).is_some() {
-            let topic = out
-                .topics
-                .get_mut(index)
-                .ok_or_else(|| Error::protocol("metadata topic slot"))?;
-            topic.error_code = error_code;
-            read_optional_string_into(buf, flexible, &mut topic.name)?;
-            topic.topic_id = if version >= 10 {
-                buf::get_uuid(buf)?
-            } else {
-                [0u8; 16]
-            };
-            topic.is_internal = if version >= 1 {
-                buf::get_bool(buf)?
-            } else {
-                false
-            };
-            read_metadata_partitions_cooperative(buf, version, flexible, &mut topic.partitions)
-                .await?;
-            topic.topic_authorized_operations = if version >= 8 {
-                buf::get_i32(buf)?
-            } else {
-                MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
-            };
-        } else {
-            let name = buf::get_string(buf, flexible)?;
-            let topic_id = if version >= 10 {
-                buf::get_uuid(buf)?
-            } else {
-                [0u8; 16]
-            };
-            let is_internal = if version >= 1 {
-                buf::get_bool(buf)?
-            } else {
-                false
-            };
-            let mut partitions = Vec::new();
-            read_metadata_partitions_cooperative(buf, version, flexible, &mut partitions).await?;
-            let topic_authorized_operations = if version >= 8 {
-                buf::get_i32(buf)?
-            } else {
-                MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
-            };
-            out.topics.push(TopicMetadata {
-                error_code,
-                name,
-                topic_id,
-                is_internal,
-                partitions,
-                topic_authorized_operations,
-            });
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    out.cluster_authorized_operations = if (8..=10).contains(&version) {
-        buf::get_i32(buf)?
-    } else {
-        MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
-    };
-    out.error_code = if version >= 13 { buf::get_i16(buf)? } else { 0 };
-    out.throttle_time_ms = throttle_time_ms;
-    if flexible {
-        buf::skip_tagged_fields(buf)?;
-    }
-    Ok(())
-}
-
 fn read_metadata_partitions<B: Buf>(
     buf: &mut B,
     version: i16,
@@ -3457,30 +2888,6 @@ fn pull_metadata_partitions<B: Buf>(
         index = index.saturating_add(1);
     }
     Ok(index)
-}
-
-async fn read_metadata_partitions_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-    flexible: bool,
-    partitions: &mut Vec<PartitionMetadata>,
-) -> Result<()> {
-    let part_count = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    if partitions.len() > part_count {
-        partitions.truncate(part_count);
-    }
-    let mut next = 0usize;
-    while next < part_count {
-        let end = next.saturating_add(256).min(part_count);
-        if end > partitions.len() {
-            reserve_additional(partitions, end - partitions.len())?;
-        }
-        next = pull_metadata_partitions(buf, version, flexible, partitions, next, end)?;
-        if next < part_count {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(())
 }
 
 fn fill_metadata_partition<B: Buf>(
@@ -3553,11 +2960,6 @@ pub fn encode_metadata_response(
     Ok(())
 }
 
-/// Topics measured or written before the caller is paused.
-const METADATA_TOPIC_ENCODE_CHUNK: usize = 8 * 1024;
-/// Brokers measured or written before the caller is paused.
-const METADATA_BROKER_ENCODE_CHUNK: usize = 8 * 1024;
-
 fn write_metadata_broker(
     buf: &mut BytesMut,
     version: i16,
@@ -3589,57 +2991,6 @@ fn metadata_broker_len(version: i16, flexible: bool, broker: &Broker) -> Result<
         total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
     }
     Ok(total)
-}
-
-async fn add_metadata_brokers_len(
-    mut total: usize,
-    version: i16,
-    flexible: bool,
-    brokers: &[Broker],
-) -> Result<usize> {
-    let mut start = 0usize;
-    while start < brokers.len() {
-        let end = start
-            .saturating_add(METADATA_BROKER_ENCODE_CHUNK)
-            .min(brokers.len());
-        let Some(slice) = brokers.get(start..end) else {
-            return Err(Error::protocol("metadata broker slice"));
-        };
-        for broker in slice {
-            total =
-                add_metadata_response_len(total, metadata_broker_len(version, flexible, broker)?)?;
-        }
-        start = end;
-        if start < brokers.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(total)
-}
-
-async fn write_metadata_brokers(
-    buf: &mut BytesMut,
-    version: i16,
-    flexible: bool,
-    brokers: &[Broker],
-) -> Result<()> {
-    let mut start = 0usize;
-    while start < brokers.len() {
-        let end = start
-            .saturating_add(METADATA_BROKER_ENCODE_CHUNK)
-            .min(brokers.len());
-        let Some(slice) = brokers.get(start..end) else {
-            return Err(Error::protocol("metadata broker slice"));
-        };
-        for broker in slice {
-            write_metadata_broker(buf, version, flexible, broker)?;
-        }
-        start = end;
-        if start < brokers.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(())
 }
 
 fn write_metadata_topic(
@@ -3729,135 +3080,12 @@ fn metadata_topic_len(version: i16, flexible: bool, topic: &TopicMetadata) -> Re
     Ok(total)
 }
 
-async fn add_metadata_topics_len(
-    mut total: usize,
-    version: i16,
-    flexible: bool,
-    topics: &[TopicMetadata],
-) -> Result<usize> {
-    let mut start = 0usize;
-    while start < topics.len() {
-        let end = start
-            .saturating_add(METADATA_TOPIC_ENCODE_CHUNK)
-            .min(topics.len());
-        let Some(slice) = topics.get(start..end) else {
-            return Err(Error::protocol("metadata topic slice"));
-        };
-        for topic in slice {
-            total =
-                add_metadata_response_len(total, metadata_topic_len(version, flexible, topic)?)?;
-        }
-        start = end;
-        if start < topics.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(total)
-}
-
-async fn metadata_response_len_cooperative(
-    version: i16,
-    flexible: bool,
-    resp: &MetadataResponse,
-) -> Result<usize> {
-    let mut total = 0usize;
-    if version >= 3 {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    total = add_metadata_response_len(
-        total,
-        metadata_array_len(flexible, Some(resp.brokers.len()))?,
-    )?;
-    total = add_metadata_brokers_len(total, version, flexible, &resp.brokers).await?;
-    if version >= 2 {
-        total = add_metadata_response_len(
-            total,
-            metadata_string_len(flexible, resp.cluster_id.as_deref())?,
-        )?;
-    }
-    if version >= 1 {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    total = add_metadata_response_len(
-        total,
-        metadata_array_len(flexible, Some(resp.topics.len()))?,
-    )?;
-    total = add_metadata_topics_len(total, version, flexible, &resp.topics).await?;
-    if (8..=10).contains(&version) {
-        total = add_metadata_response_len(total, 4)?;
-    }
-    if version >= 13 {
-        total = add_metadata_response_len(total, 2)?;
-    }
-    if flexible {
-        total = add_metadata_response_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
 fn metadata_topics_len(version: i16, flexible: bool, topics: &[TopicMetadata]) -> Result<usize> {
     let mut total = 0usize;
     for topic in topics {
         total = add_metadata_response_len(total, metadata_topic_len(version, flexible, topic)?)?;
     }
     Ok(total)
-}
-
-/// [`encode_metadata_response`], yielding while topic names are still being measured and written.
-///
-/// Encoding 400,000 metadata topics held the caller for 186ms. A topic name is still written.
-/// Encoding 2,000,000 brokers held the caller for 499ms. A broker host is still written.
-pub async fn encode_metadata_response_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    resp: &MetadataResponse,
-) -> Result<()> {
-    if version == 0 {
-        metadata_legacy::validate_response(resp)?;
-    }
-    let flexible = version >= 9;
-    let body_start = buf.len();
-    let planned = metadata_response_len_cooperative(version, flexible, resp).await?;
-    reserve_metadata_body(buf, planned);
-    if version >= 3 {
-        buf.put_i32(resp.throttle_time_ms);
-    }
-    buf::put_array_len(buf, flexible, Some(resp.brokers.len()))?;
-    write_metadata_brokers(buf, version, flexible, &resp.brokers).await?;
-    if version >= 2 {
-        buf::put_string(buf, flexible, resp.cluster_id.as_deref())?;
-    }
-    if version >= 1 {
-        buf.put_i32(resp.controller_id);
-    }
-    buf::put_array_len(buf, flexible, Some(resp.topics.len()))?;
-    let mut start = 0usize;
-    while start < resp.topics.len() {
-        let end = start
-            .saturating_add(METADATA_TOPIC_ENCODE_CHUNK)
-            .min(resp.topics.len());
-        let Some(slice) = resp.topics.get(start..end) else {
-            return Err(Error::protocol("metadata topic slice"));
-        };
-        for topic in slice {
-            write_metadata_topic(buf, version, flexible, topic)?;
-        }
-        start = end;
-        if start < resp.topics.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    if (8..=10).contains(&version) {
-        buf.put_i32(resp.cluster_authorized_operations);
-    }
-    if version >= 13 {
-        buf.put_i16(resp.error_code);
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
 }
 
 fn metadata_response_len(version: i16, flexible: bool, resp: &MetadataResponse) -> Result<usize> {
@@ -5134,11 +4362,6 @@ fn encode_produce_response_id_fields(
     Ok(())
 }
 
-/// Produce response partitions grouped or written before the caller is paused.
-const PRODUCE_RESPONSE_ENCODE_CHUNK: usize = 8 * 1024;
-/// Produce request partitions measured or written before the caller is paused.
-const PRODUCE_REQUEST_ENCODE_CHUNK: usize = 8 * 1024;
-
 fn plan_produce_partition(
     mut total: usize,
     flexible: bool,
@@ -5173,134 +4396,6 @@ fn plan_produce_partition(
         total = add_produce_len(total, buf::unsigned_varint_size(0))?;
     }
     Ok(total)
-}
-
-async fn produce_request_is_compressed(topics: &[ProduceTopicData]) -> bool {
-    let mut walked = 0usize;
-    for topic in topics {
-        for part in &topic.partitions {
-            if produce_batch_is_compressed(&part.records).unwrap_or(true) {
-                return true;
-            }
-            walked = walked.saturating_add(1);
-            if walked == PRODUCE_REQUEST_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    false
-}
-
-async fn produce_request_plan_cooperative(
-    version: i16,
-    flexible: bool,
-    transactional_id: Option<&str>,
-    topics: &[ProduceTopicData],
-) -> Result<ProduceRequestPlan> {
-    let compressed = produce_request_is_compressed(topics).await;
-    let mut staged = Vec::new();
-    let mut total = if version >= 3 {
-        metadata_string_len(flexible, transactional_id)?
-    } else {
-        0
-    };
-    total = add_produce_len(total, 6)?;
-    total = add_produce_len(total, metadata_array_len(flexible, Some(topics.len()))?)?;
-    let mut walked = 0usize;
-    for topic in topics {
-        if version <= 12 {
-            total = add_produce_len(total, metadata_string_len(flexible, Some(&topic.topic))?)?;
-        } else {
-            total = add_produce_len(total, 16)?;
-        }
-        total = add_produce_len(
-            total,
-            metadata_array_len(flexible, Some(topic.partitions.len()))?,
-        )?;
-        for part in &topic.partitions {
-            total = plan_produce_partition(total, flexible, compressed, part, &mut staged)?;
-            walked = walked.saturating_add(1);
-            if walked == PRODUCE_REQUEST_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if flexible {
-        total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(ProduceRequestPlan { len: total, staged })
-}
-
-/// [`encode_produce_request`], yielding while partition batches are still being measured and written.
-///
-/// Encoding 400,000 empty batches held the caller for 516ms. A batch is still written.
-pub async fn encode_produce_request_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    transactional_id: Option<&str>,
-    acks: i16,
-    timeout_ms: i32,
-    topics: &[ProduceTopicData],
-) -> Result<()> {
-    if version == 13 {
-        return Err(Error::Unsupported(
-            "Produce v13 requires explicit topic IDs".into(),
-        ));
-    }
-    let flexible = produce_flexible(version)?;
-    let body_start = buf.len();
-    let plan =
-        produce_request_plan_cooperative(version, flexible, transactional_id, topics).await?;
-    let needed = body_start.saturating_add(plan.len);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    let mut staged = plan.staged.into_iter();
-    if version >= 3 {
-        buf::put_string(buf, flexible, transactional_id)?;
-    }
-    buf.put_i16(acks);
-    buf.put_i32(timeout_ms);
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        if version <= 12 {
-            buf::put_string(buf, flexible, Some(&topic.topic))?;
-        }
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for part in &topic.partitions {
-            buf.put_i32(part.index);
-            let ready = staged.next().flatten();
-            let batch_len = match ready.as_ref() {
-                Some(ready) => ready.len(),
-                None => produce_uncompressed_batch_len(&part.records)?,
-            };
-            let mark = buf.len();
-            if let Err(error) = write_produce_batch(buf, flexible, &part.records, batch_len, ready)
-            {
-                buf.truncate(mark);
-                return Err(error);
-            }
-            walked = walked.saturating_add(1);
-            if walked == PRODUCE_REQUEST_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), plan.len);
-    Ok(())
 }
 
 fn write_produce_response_partition(
@@ -5363,160 +4458,6 @@ fn produce_response_partition_len(
         )?;
     }
     Ok(total)
-}
-
-async fn produce_response_groups_cooperative(
-    parts: &[ProducePartitionResponse],
-) -> (Vec<&str>, HashMap<&str, Vec<usize>>) {
-    let mut order = Vec::new();
-    let mut slots: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut walked = 0usize;
-    for (index, part) in parts.iter().enumerate() {
-        if let Some(group) = slots.get_mut(part.topic.as_str()) {
-            group.push(index);
-        } else {
-            let _ = slots.insert(part.topic.as_str(), vec![index]);
-            order.push(part.topic.as_str());
-        }
-        walked = walked.saturating_add(1);
-        if walked == PRODUCE_RESPONSE_ENCODE_CHUNK {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    (order, slots)
-}
-
-async fn produce_response_len_cooperative(
-    version: i16,
-    flexible: bool,
-    parts: &[ProducePartitionResponse],
-    order: &[&str],
-    slots: &HashMap<&str, Vec<usize>>,
-    endpoints: &[NodeEndpoint],
-) -> Result<usize> {
-    let mut total = metadata_array_len(flexible, Some(order.len()))?;
-    let mut walked = 0usize;
-    for topic in order {
-        if version <= 12 {
-            total = add_produce_len(total, metadata_string_len(flexible, Some(topic))?)?;
-        } else {
-            total = add_produce_len(total, 16)?;
-        }
-        let grouped = slots.get(topic).map(Vec::as_slice).unwrap_or(&[]);
-        total = add_produce_len(total, metadata_array_len(flexible, Some(grouped.len()))?)?;
-        for index in grouped {
-            let Some(part) = parts.get(*index) else {
-                continue;
-            };
-            total = add_produce_len(
-                total,
-                produce_response_partition_len(version, flexible, part)?,
-            )?;
-            walked = walked.saturating_add(1);
-            if walked == PRODUCE_RESPONSE_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    if version >= 1 {
-        total = add_produce_len(total, 4)?;
-    }
-    if flexible {
-        if version >= 10 && !endpoints.is_empty() {
-            let inner = compact_node_endpoints_len_cooperative(endpoints).await?;
-            total = add_produce_len(
-                total,
-                buf::unsigned_varint_size(1)
-                    + buf::unsigned_varint_size(0)
-                    + buf::unsigned_varint_size(buf::u32_from_usize(inner)?)
-                    + inner,
-            )?;
-        } else {
-            total = add_produce_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    Ok(total)
-}
-
-/// [`encode_produce_response`], yielding while partitions are still being grouped, measured, and written.
-///
-/// Encoding 600,000 partitions held the caller for 212ms. A partition row is still written.
-pub async fn encode_produce_response_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    parts: &[ProducePartitionResponse],
-) -> Result<()> {
-    encode_produce_response_id_fields_cooperative(buf, version, parts, &[], 0, None).await
-}
-
-async fn encode_produce_response_id_fields_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    parts: &[ProducePartitionResponse],
-    endpoints: &[NodeEndpoint],
-    throttle_time_ms: i32,
-    topic_ids: Option<&[(String, [u8; 16])]>,
-) -> Result<()> {
-    let (order, slots) = produce_response_groups_cooperative(parts).await;
-    let mut checked_ids: HashMap<&str, [u8; 16]> = HashMap::new();
-    if version == 13 {
-        let identities = topic_ids
-            .ok_or_else(|| Error::Unsupported("Produce v13 requires explicit topic IDs".into()))?;
-        for topic in &order {
-            let id = produce_topic_id(topic, identities)?;
-            let _ = checked_ids.insert(topic, id);
-        }
-    }
-    let flexible = produce_flexible(version)?;
-    let body_start = buf.len();
-    let planned =
-        produce_response_len_cooperative(version, flexible, parts, &order, &slots, endpoints)
-            .await?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    buf::put_array_len(buf, flexible, Some(order.len()))?;
-    let mut walked = 0usize;
-    for topic in &order {
-        if version <= 12 {
-            buf::put_string(buf, flexible, Some(topic))?;
-        } else if let Some(id) = checked_ids.get(topic) {
-            buf.extend_from_slice(id);
-        } else {
-            let id = produce_topic_id(topic, topic_ids.unwrap_or(&[]))?;
-            buf.extend_from_slice(&id);
-        }
-        let grouped = slots.get(topic).map(Vec::as_slice).unwrap_or(&[]);
-        buf::put_array_len(buf, flexible, Some(grouped.len()))?;
-        for index in grouped {
-            let Some(part) = parts.get(*index) else {
-                continue;
-            };
-            write_produce_response_partition(buf, version, flexible, part)?;
-            walked = walked.saturating_add(1);
-            if walked == PRODUCE_RESPONSE_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    if version >= 1 {
-        buf.put_i32(throttle_time_ms);
-    }
-    if flexible {
-        encode_top_level_node_endpoints_cooperative(buf, version >= 10, endpoints).await?;
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
 }
 
 fn add_produce_len(total: usize, next: usize) -> Result<usize> {
@@ -5792,7 +4733,6 @@ fn take_produce_topic_bytes(buf: &mut Bytes, flexible: bool) -> Result<Bytes> {
 ///
 /// `acks` is cleared first. A caller that passes the previous response's
 /// list keeps that allocation when the next response fits.
-#[cfg(test)]
 pub(crate) fn decode_produce_acks_into(
     buf: &mut Bytes,
     version: i16,
@@ -5830,64 +4770,6 @@ pub(crate) fn decode_produce_acks_into(
     let throttle_time_ms = if version >= 1 { buf::get_i32(buf)? } else { 0 };
     let endpoints = if flexible {
         decode_top_level_node_endpoints(buf, version >= 10)?
-    } else {
-        Vec::new()
-    };
-    Ok((endpoints, throttle_time_ms))
-}
-
-/// [`decode_produce_acks_into`], yielding while topics and long partition lists are decoded.
-///
-/// Decoding 2,000,000 topics held the caller for 1045ms. A topic name and a base offset are still read.
-pub(crate) async fn decode_produce_acks_into_cooperative(
-    buf: &mut Bytes,
-    version: i16,
-    acks: &mut Vec<ProduceAck>,
-) -> Result<(Vec<NodeEndpoint>, i32)> {
-    acks.clear();
-    let flexible = produce_flexible(version)?;
-    let topic_count = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    let mut walked = 0usize;
-    for _ in 0..topic_count {
-        let mut topic_id = [0; 16];
-        let mut topic = if version <= 12 {
-            take_produce_topic_bytes(buf, flexible)?
-        } else {
-            topic_id = buf::get_uuid(buf)?;
-            Bytes::new()
-        };
-        let part_count = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        let mut next = 0usize;
-        while next < part_count {
-            let end = next.saturating_add(1024).min(part_count);
-            reserve_additional(acks, end - next)?;
-            let mut pull = ProduceAckPull {
-                buf,
-                version,
-                flexible,
-                topic: &mut topic,
-                topic_id,
-                part_count,
-                acks,
-            };
-            pull_produce_acks(&mut pull, next, end)?;
-            next = end;
-            if next < part_count {
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let throttle_time_ms = if version >= 1 { buf::get_i32(buf)? } else { 0 };
-    let endpoints = if flexible {
-        decode_top_level_node_endpoints_cooperative(buf, version >= 10).await?
     } else {
         Vec::new()
     };
@@ -5972,13 +4854,8 @@ mod tests {
             let mut budget = records::DecodeMetadataBudget::for_wire_limit(1);
             let mut cursor = &wire[..];
             assert_eq!(
-                decode_top_level_node_endpoints_cooperative_with_budget(
-                    &mut cursor,
-                    true,
-                    &mut budget
-                )
-                .await
-                .unwrap(),
+                decode_top_level_node_endpoints_with_budget(&mut cursor, true, &mut budget)
+                    .unwrap(),
                 *expected
             );
             assert!(cursor.is_empty());
@@ -5993,13 +4870,9 @@ mod tests {
             decode_top_level_node_endpoints_with_budget(&mut &wire[..], true, &mut budget).is_err()
         );
         let mut budget = records::DecodeMetadataBudget::for_wire_limit(1);
-        assert!(decode_top_level_node_endpoints_cooperative_with_budget(
-            &mut &wire[..],
-            true,
-            &mut budget
-        )
-        .await
-        .is_err());
+        assert!(
+            decode_top_level_node_endpoints_with_budget(&mut &wire[..], true, &mut budget).is_err()
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -6019,13 +4892,9 @@ mod tests {
         );
         assert_eq!(budget.remaining_slots::<NodeEndpoint>(), initial);
         let mut budget = records::DecodeMetadataBudget::for_wire_limit(1);
-        assert!(decode_top_level_node_endpoints_cooperative_with_budget(
-            &mut &wire[..],
-            true,
-            &mut budget
-        )
-        .await
-        .is_err());
+        assert!(
+            decode_top_level_node_endpoints_with_budget(&mut &wire[..], true, &mut budget).is_err()
+        );
         assert_eq!(budget.remaining_slots::<NodeEndpoint>(), initial);
     }
 
@@ -6050,9 +4919,7 @@ mod tests {
         let mut budget = records::DecodeMetadataBudget::for_wire_limit(1);
         let mut split = (&wire[..cut]).chain(&wire[cut..]);
         assert_eq!(
-            decode_top_level_node_endpoints_cooperative_with_budget(&mut split, true, &mut budget)
-                .await
-                .unwrap(),
+            decode_top_level_node_endpoints_with_budget(&mut split, true, &mut budget).unwrap(),
             expected
         );
         assert!(!split.has_remaining());
@@ -6069,12 +4936,11 @@ mod tests {
         )
         .is_err());
         let mut budget = records::DecodeMetadataBudget::for_wire_limit(1);
-        assert!(decode_top_level_node_endpoints_cooperative_with_budget(
+        assert!(decode_top_level_node_endpoints_with_budget(
             &mut &truncated[..],
             true,
             &mut budget
         )
-        .await
         .is_err());
     }
 
@@ -6257,579 +5123,6 @@ mod tests {
         assert_eq!(decoded.finalized_features.len(), 1);
         assert_eq!(decoded.finalized_features[0].name, "ready");
         assert!(!segmented.has_remaining());
-    }
-
-    fn empty_batch() -> crate::protocol::records::RecordBatch {
-        crate::protocol::records::RecordBatch {
-            base_offset: 0,
-            partition_leader_epoch:
-                crate::protocol::records::RecordBatch::NO_PARTITION_LEADER_EPOCH,
-            attributes: 0,
-            base_timestamp: 0,
-            max_timestamp: 0,
-            producer_id: crate::protocol::records::RecordBatch::NO_PRODUCER_ID,
-            producer_epoch: crate::protocol::records::RecordBatch::NO_PRODUCER_EPOCH,
-            base_sequence: crate::protocol::records::RecordBatch::NO_SEQUENCE,
-            records: Vec::new(),
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_produce_request_partitions_does_not_hold_the_caller() {
-        let batch = empty_batch();
-        let topics = [ProduceTopicData {
-            topic: "t".to_string(),
-            partitions: (0..400_000i32)
-                .map(|index| ProducePartitionData {
-                    index,
-                    records: batch.clone(),
-                })
-                .collect(),
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_produce_request_cooperative(&mut body, 7, None, 1, 1_000, &topics)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding produce request partitions held the caller for {elapsed:?}"
-        );
-        let sample = [
-            ProduceTopicData {
-                topic: "orders".to_string(),
-                partitions: vec![ProducePartitionData {
-                    index: 1,
-                    records: empty_batch(),
-                }],
-            },
-            ProduceTopicData {
-                topic: "billing".to_string(),
-                partitions: vec![ProducePartitionData {
-                    index: 0,
-                    records: empty_batch(),
-                }],
-            },
-        ];
-        for version in [7i16, 9] {
-            let mut once = BytesMut::new();
-            let mut paced = BytesMut::new();
-            encode_produce_request(&mut once, version, None, 1, 1_000, &sample)
-                .unwrap_or_else(|error| panic!("{error}"));
-            encode_produce_request_cooperative(&mut paced, version, None, 1, 1_000, &sample)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(once, paced, "version {version}");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_node_endpoints_does_not_hold_the_caller() {
-        let endpoints: Vec<NodeEndpoint> = (0..2_000_000i32)
-            .map(|index| NodeEndpoint::new(index, "h", 9092, None))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_top_level_node_endpoints_cooperative(&mut body, true, &endpoints)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding node endpoints held the caller for {elapsed:?}"
-        );
-        let sample = [NodeEndpoint::new(2, "broker-2", 9092, Some("a".into()))];
-        let mut once = BytesMut::new();
-        let mut paced = BytesMut::new();
-        encode_top_level_node_endpoints(&mut once, true, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_top_level_node_endpoints_cooperative(&mut paced, true, &sample)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-        let mut omitted = BytesMut::new();
-        let mut omitted_paced = BytesMut::new();
-        encode_top_level_node_endpoints(&mut omitted, false, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_top_level_node_endpoints_cooperative(&mut omitted_paced, false, &sample)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(omitted, omitted_paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_produce_response_partitions_does_not_hold_the_caller() {
-        let parts: Vec<ProducePartitionResponse> = (0..600_000i32)
-            .map(|index| ProducePartitionResponse::partition_response("t", index, 0))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_produce_response_cooperative(&mut body, 7, &parts)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding produce partitions held the caller for {elapsed:?}"
-        );
-        let mut rich = ProducePartitionResponse::partition_response("orders", 1, 3);
-        rich.base_offset = 10;
-        rich.log_append_time_ms = 11;
-        rich.log_start_offset = 1;
-        rich.current_leader_id = 4;
-        rich.current_leader_epoch = 2;
-        rich.record_errors = vec![ProduceRecordError::new(0, Some("bad".into()))];
-        rich.error_message = Some("nope".into());
-        let sample = [
-            rich,
-            ProducePartitionResponse::partition_response("orders", 2, 0),
-            ProducePartitionResponse::partition_response("billing", 0, 0),
-        ];
-        for version in [7i16, 9, 12] {
-            let mut once = BytesMut::new();
-            let mut paced = BytesMut::new();
-            encode_produce_response(&mut once, version, &sample)
-                .unwrap_or_else(|error| panic!("{error}"));
-            encode_produce_response_cooperative(&mut paced, version, &sample)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(once, paced, "version {version}");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_metadata_brokers_does_not_hold_the_caller() {
-        let brokers: Vec<Broker> = (0..2_000_000i32)
-            .map(|index| Broker::new(index, "h", 9092, None))
-            .collect();
-        let response = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers,
-            cluster_id: None,
-            controller_id: 1,
-            topics: Vec::new(),
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_metadata_response_cooperative(&mut body, 1, &response)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding metadata brokers held the caller for {elapsed:?}"
-        );
-        let sample = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers: vec![Broker::new(7, "localhost", 9092, Some("rack".into()))],
-            cluster_id: None,
-            controller_id: 7,
-            topics: Vec::new(),
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let mut once = BytesMut::new();
-        let mut paced = BytesMut::new();
-        encode_metadata_response(&mut once, 1, &sample).unwrap_or_else(|error| panic!("{error}"));
-        encode_metadata_response_cooperative(&mut paced, 1, &sample)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_metadata_response_topics_does_not_hold_the_caller() {
-        let topics: Vec<TopicMetadata> = (0..400_000)
-            .map(|_| TopicMetadata::error(0, Some("t"), [0; 16]))
-            .collect();
-        let response = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers: Vec::new(),
-            cluster_id: None,
-            controller_id: MetadataResponse::NO_CONTROLLER_ID,
-            topics,
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_metadata_response_cooperative(&mut body, 12, &response)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding metadata topics held the caller for {elapsed:?}"
-        );
-        let mut topic = TopicMetadata::error(3, Some("orders"), [9; 16]);
-        topic.is_internal = true;
-        topic.topic_authorized_operations = 7;
-        topic.partitions = vec![PartitionMetadata::new(
-            0,
-            1,
-            Some(2),
-            Some(5),
-            vec![2, 3],
-            vec![2],
-            vec![4],
-        )];
-        let sample = MetadataResponse {
-            throttle_time_ms: 5,
-            brokers: vec![Broker::new(2, "localhost", 9092, Some("rack".into()))],
-            cluster_id: Some("cluster".into()),
-            controller_id: 2,
-            topics: vec![topic],
-            cluster_authorized_operations: 1,
-            error_code: 4,
-        };
-        for version in [1i16, 10, 12, 13] {
-            let mut once = BytesMut::new();
-            let mut paced = BytesMut::new();
-            encode_metadata_response(&mut once, version, &sample)
-                .unwrap_or_else(|error| panic!("{error}"));
-            encode_metadata_response_cooperative(&mut paced, version, &sample)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(once, paced, "version {version}");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_metadata_topics_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let mut body = BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_metadata_request_ref_cooperative(&mut body, 12, Some(&names), false) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding metadata topics held the caller for {elapsed:?}"
-        );
-        let sample = ["orders".to_string()];
-        let mut once = BytesMut::new();
-        let mut paced = BytesMut::new();
-        encode_metadata_request(&mut once, 12, Some(&sample), false)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_metadata_request_ref_cooperative(&mut paced, 12, Some(&sample), false)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_metadata_topic_rows_does_not_hold_the_caller() {
-        let topics: Vec<MetadataRequestTopic> = (0..2_000_000)
-            .map(|index| MetadataRequestTopic::by_name(format!("topic-{index}")))
-            .collect();
-        let mut body = BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_metadata_request_topics_cooperative(
-                &mut body,
-                12,
-                Some(&topics),
-                false,
-                false,
-            ) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding metadata topic rows held the caller for {elapsed:?}"
-        );
-        let sample = [MetadataRequestTopic::by_name("orders")];
-        let mut once = BytesMut::new();
-        let mut paced = BytesMut::new();
-        encode_metadata_request_topics(&mut once, 12, Some(&sample), false, true)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_metadata_request_topics_cooperative(&mut paced, 12, Some(&sample), false, true)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_metadata_brokers_does_not_hold_the_caller() {
-        let brokers = 2_000_000i32;
-        let mut body = BytesMut::new();
-        body.put_i32(brokers);
-        for index in 0..brokers {
-            let host = format!("host-{index}");
-            body.put_i32(index);
-            body.put_i16(i16::try_from(host.len()).unwrap_or(0));
-            body.extend_from_slice(host.as_bytes());
-            body.put_i32(9092);
-            body.put_i16(-1);
-        }
-        body.put_i32(1);
-        body.put_i32(0);
-        let mut cursor: &[u8] = &body;
-        let mut image = MetadataResponse::blank();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_metadata_response_into_cooperative(&mut cursor, 1, &mut image) => {
-                decoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "decoding metadata brokers held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = BytesMut::new();
-        sample.put_i32(1);
-        sample.put_i32(7);
-        sample.put_i16(9);
-        sample.extend_from_slice(b"localhost");
-        sample.put_i32(9092);
-        sample.put_i16(-1);
-        sample.put_i32(7);
-        sample.put_i32(0);
-        let bytes = sample.freeze();
-        let mut sync_cursor: &[u8] = &bytes;
-        let mut paced_cursor: &[u8] = &bytes;
-        let mut sync_image = MetadataResponse::blank();
-        let mut paced_image = MetadataResponse::blank();
-        decode_metadata_response_into(&mut sync_cursor, 1, &mut sync_image)
-            .unwrap_or_else(|error| panic!("{error}"));
-        decode_metadata_response_into_cooperative(&mut paced_cursor, 1, &mut paced_image)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync_image.brokers.len(), paced_image.brokers.len());
-        for (left, right) in sync_image.brokers.iter().zip(paced_image.brokers.iter()) {
-            assert_eq!(left.node_id, right.node_id);
-            assert_eq!(left.host, right.host);
-            assert_eq!(left.port, right.port);
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_metadata_topics_does_not_hold_the_caller() {
-        let topics = 2_000_000i32;
-        let mut body = BytesMut::new();
-        body.put_i32(0);
-        body.put_i32(1);
-        body.put_i32(topics);
-        for index in 0..topics {
-            let name = format!("topic-{index}");
-            body.put_i16(0);
-            body.put_i16(i16::try_from(name.len()).unwrap_or(0));
-            body.extend_from_slice(name.as_bytes());
-            body.put_u8(0);
-            body.put_i32(0);
-        }
-        let mut cursor: &[u8] = &body;
-        let mut image = MetadataResponse::blank();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_metadata_response_into_cooperative(&mut cursor, 1, &mut image) => {
-                decoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "decoding metadata topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = BytesMut::new();
-        sample.put_i32(0);
-        sample.put_i32(1);
-        sample.put_i32(1);
-        sample.put_i16(0);
-        sample.put_i16(6);
-        sample.extend_from_slice(b"orders");
-        sample.put_u8(0);
-        sample.put_i32(0);
-        let bytes = sample.freeze();
-        let mut sync_cursor: &[u8] = &bytes;
-        let mut paced_cursor: &[u8] = &bytes;
-        let mut sync_image = MetadataResponse::blank();
-        let mut paced_image = MetadataResponse::blank();
-        decode_metadata_response_into(&mut sync_cursor, 1, &mut sync_image)
-            .unwrap_or_else(|error| panic!("{error}"));
-        decode_metadata_response_into_cooperative(&mut paced_cursor, 1, &mut paced_image)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync_image.topics.len(), paced_image.topics.len());
-        for (left, right) in sync_image.topics.iter().zip(paced_image.topics.iter()) {
-            assert_eq!(left.name, right.name);
-            assert_eq!(left.error_code, right.error_code);
-            assert_eq!(left.partitions.len(), right.partitions.len());
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_metadata_partitions_does_not_hold_the_caller() {
-        let partitions = 400_000i32;
-        let mut body = BytesMut::new();
-        body.put_i32(1);
-        body.put_i32(1);
-        body.put_i16(9);
-        body.extend_from_slice(b"localhost");
-        body.put_i32(9092);
-        body.put_i16(-1);
-        body.put_i32(1);
-        body.put_i32(1);
-        body.put_i16(0);
-        body.put_i16(1);
-        body.extend_from_slice(b"t");
-        body.put_u8(0);
-        body.put_i32(partitions);
-        let partition = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
-        for index in 0..partitions {
-            let mut one = partition;
-            one[2..6].copy_from_slice(&index.to_be_bytes());
-            body.extend_from_slice(&one);
-        }
-        let mut cursor: &[u8] = &body;
-        let mut image = MetadataResponse::blank();
-        let started = std::time::Instant::now();
-        {
-            let decoding = decode_metadata_response_into_cooperative(&mut cursor, 1, &mut image);
-            tokio::pin!(decoding);
-            tokio::select! {
-                _ = &mut decoding => {}
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            let elapsed = started.elapsed();
-            assert!(
-                elapsed < std::time::Duration::from_millis(80),
-                "decoding metadata partitions held the caller for {elapsed:?}"
-            );
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_produce_ack_topics_does_not_hold_the_caller() {
-        let topics = 2_000_000i32;
-        let mut body = BytesMut::new();
-        body.put_i32(topics);
-        let partition = [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ];
-        for index in 0..topics {
-            let name = format!("topic-{index}");
-            body.put_i16(i16::try_from(name.len()).unwrap_or(0));
-            body.extend_from_slice(name.as_bytes());
-            body.put_i32(1);
-            body.extend_from_slice(&partition);
-        }
-        body.put_i32(0);
-        let mut cursor = body.freeze();
-        let mut acks = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_produce_acks_into_cooperative(&mut cursor, 3, &mut acks) => {
-                let _decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "decoding produce ack topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = BytesMut::new();
-        sample.put_i32(1);
-        sample.put_i16(6);
-        sample.extend_from_slice(b"orders");
-        sample.put_i32(1);
-        sample.extend_from_slice(&partition);
-        sample.put_i32(0);
-        let frozen = sample.freeze();
-        let mut sync_cursor = frozen.clone();
-        let mut paced_cursor = frozen;
-        let mut sync_acks = Vec::new();
-        let mut paced_acks = Vec::new();
-        let _sync = decode_produce_acks_into(&mut sync_cursor, 3, &mut sync_acks)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let _paced = decode_produce_acks_into_cooperative(&mut paced_cursor, 3, &mut paced_acks)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync_acks.len(), paced_acks.len());
-        for (left, right) in sync_acks.iter().zip(paced_acks.iter()) {
-            assert_eq!(left.topic, right.topic);
-            assert_eq!(left.partition, right.partition);
-            assert_eq!(left.base_offset, right.base_offset);
-            assert_eq!(left.error_code, right.error_code);
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_produce_acks_does_not_hold_the_caller() {
-        let partitions = 500_000i32;
-        let mut body = BytesMut::new();
-        body.put_i32(1);
-        body.put_i16(1);
-        body.extend_from_slice(b"t");
-        body.put_i32(partitions);
-        let partition = [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ];
-        for index in 0..partitions {
-            let mut one = partition;
-            one[0..4].copy_from_slice(&index.to_be_bytes());
-            body.extend_from_slice(&one);
-        }
-        body.put_i32(0);
-        let mut cursor = body.freeze();
-        let mut acks = Vec::new();
-        let elapsed = {
-            let mut work = std::pin::pin!(decode_produce_acks_into_cooperative(
-                &mut cursor,
-                3,
-                &mut acks
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding produce acks held the caller for {elapsed:?}"
-        );
     }
 
     #[test]
@@ -7391,24 +5684,6 @@ mod tests {
                 .map(|part| (part.topic.as_str(), part.partition))
                 .collect::<Vec<_>>()),
             Some(vec![("orders", 1), ("orders", 0), ("payments", 0)])
-        );
-    }
-
-    #[test]
-    fn grouping_many_produce_responses_does_not_hold_the_caller() {
-        // 20_000 unique topics: finding each name held the caller 1.39s.
-        let parts: Vec<_> = (0..20_000)
-            .map(|index| {
-                ProducePartitionResponse::partition_response(format!("t{index}"), index, 0)
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let grouped = ProduceResponse::to_data(&parts);
-        let elapsed = started.elapsed();
-        assert_eq!(grouped.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping produce responses held the caller for {elapsed:?}"
         );
     }
 

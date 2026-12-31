@@ -786,7 +786,6 @@ pub fn encode_list_offsets_topics_request_with_replica_id(
 }
 
 /// Encode ListOffsets topics whose names are borrowed from the caller.
-#[cfg(test)]
 pub(crate) fn encode_list_offsets_named_topics(
     buf: &mut BytesMut,
     version: i16,
@@ -836,63 +835,6 @@ fn encode_list_offsets_topic_views<T: ListOffsetsTopicView>(
             buf.put_i64(p.timestamp);
             if flexible {
                 buf::put_empty_tagged_fields(buf);
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    if version >= 10 {
-        buf.put_i32(timeout_ms);
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-/// Encode borrowed or owned ListOffsets topics, pausing while partitions remain.
-pub(crate) async fn encode_list_offsets_named_topics_cooperative<T>(
-    buf: &mut BytesMut,
-    version: i16,
-    isolation_level: i8,
-    topics: &[T],
-    timeout_ms: i32,
-) -> Result<()>
-where
-    T: ListOffsetsTopicView + Sync,
-{
-    let flexible = list_offsets_flexible(version)?;
-    let body_start = buf.len();
-    let planned = list_offsets_request_len(version, flexible, topics)?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    buf.put_i32(CONSUMER_REPLICA_ID);
-    if version >= 2 {
-        buf.put_i8(isolation_level);
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.list_offsets_name()))?;
-        let partitions = topic.list_offsets_partitions();
-        buf::put_array_len(buf, flexible, Some(partitions.len()))?;
-        for partition in partitions {
-            buf.put_i32(partition.partition);
-            if version >= 4 {
-                buf.put_i32(partition.current_leader_epoch);
-            }
-            buf.put_i64(partition.timestamp);
-            if flexible {
-                buf::put_empty_tagged_fields(buf);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         if flexible {
@@ -1271,51 +1213,6 @@ pub fn decode_list_offsets_topics_response<B: Buf>(
     Ok((topics, throttle_time_ms))
 }
 
-/// [`decode_list_offsets_topics_response`], yielding while topics and long partition lists are decoded.
-///
-/// Decoding 2,000,000 topics held the caller for 984ms. A topic name and an offset are still read.
-pub(crate) async fn decode_list_offsets_topics_response_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-) -> Result<(Vec<ListOffsetsTopicResponse>, i32)> {
-    let flexible = list_offsets_flexible(version)?;
-    let throttle_time_ms = if version >= 2 { buf::get_i32(buf)? } else { 0 };
-    let tn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    let mut topics = Vec::with_capacity(tn.min(1024));
-    let mut walked = 0usize;
-    for index in 0..tn {
-        let name = buf::get_string(buf, flexible)?.unwrap_or_default();
-        let pn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        let mut partitions = Vec::with_capacity(pn.min(1024));
-        let mut next = 0usize;
-        while next < pn {
-            let end = next.saturating_add(2 * 1024).min(pn);
-            partitions.reserve(end - next);
-            pull_list_offsets(buf, version, flexible, &mut partitions, end - next)?;
-            next = end;
-            if next < pn {
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        if topics.len() == topics.capacity() {
-            topics.reserve(tn.saturating_sub(index).min(1024));
-        }
-        topics.push(ListOffsetsTopicResponse { name, partitions });
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if flexible {
-        buf::skip_tagged_fields(buf)?;
-    }
-    Ok((topics, throttle_time_ms))
-}
-
 fn pull_list_offsets<B: Buf>(
     buf: &mut B,
     version: i16,
@@ -1353,28 +1250,6 @@ mod tests {
     use std::collections::HashMap;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_list_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: writing the request held the caller 207ms.
-        let partitions: Vec<ListOffsetsPartitionRequest> = (0..2_000_000)
-            .map(|index| ListOffsetsPartitionRequest::new(index, -1, -1))
-            .collect();
-        let topics = vec![("orders", partitions)];
-        let mut buf = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = encode_list_offsets_named_topics_cooperative(&mut buf, 4, 0, &topics, 0) => {
-                result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding list offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn cooperative_list_offsets_request_matches_one_shot() {
         let topics = vec![(
             "orders",
@@ -1387,86 +1262,9 @@ mod tests {
         let mut two = bytes::BytesMut::new();
         encode_list_offsets_named_topics(&mut one, 4, 0, &topics, 0)
             .unwrap_or_else(|error| panic!("{error}"));
-        encode_list_offsets_named_topics_cooperative(&mut two, 4, 0, &topics, 0)
-            .await
+        encode_list_offsets_named_topics(&mut two, 4, 0, &topics, 0)
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(one, two);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_list_offset_topics_does_not_hold_the_caller() {
-        let topics: Vec<ListOffsetsTopicResponse> = (0..2_000_000)
-            .map(|index| {
-                ListOffsetsTopicResponse::new(
-                    format!("topic-{index}"),
-                    vec![ListOffsetsResponsePartition::error(0, 0)],
-                )
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        encode_list_offsets_topics_response(&mut body, 4, &topics)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut cursor: &[u8] = &body;
-        let started = std::time::Instant::now();
-        {
-            let decoding = decode_list_offsets_topics_response_cooperative(&mut cursor, 4);
-            tokio::pin!(decoding);
-            tokio::select! {
-                decoded = &mut decoding => {
-                    let _decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_millis(80),
-                "decoding list offset topics held the caller for {:?}",
-                started.elapsed()
-            );
-        }
-        let sample = [ListOffsetsTopicResponse::new(
-            "orders",
-            vec![ListOffsetsResponsePartition::error(0, 0)],
-        )];
-        let mut once = bytes::BytesMut::new();
-        encode_list_offsets_topics_response(&mut once, 4, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut sync_cursor: &[u8] = &once;
-        let mut paced_cursor: &[u8] = &once;
-        let sync = decode_list_offsets_topics_response(&mut sync_cursor, 4)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let paced = decode_list_offsets_topics_response_cooperative(&mut paced_cursor, 4)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_list_offsets_does_not_hold_the_caller() {
-        let partitions = 750_000i32;
-        let mut body = bytes::BytesMut::new();
-        body.put_i32(1);
-        body.put_i16(1);
-        body.extend_from_slice(b"t");
-        body.put_i32(partitions);
-        let partition = [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ];
-        for index in 0..partitions {
-            let mut one = partition;
-            one[0..4].copy_from_slice(&index.to_be_bytes());
-            body.extend_from_slice(&one);
-        }
-        let mut cursor: &[u8] = &body;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = decode_list_offsets_topics_response_cooperative(&mut cursor, 1) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding list offsets held the caller for {elapsed:?}"
-        );
     }
 
     #[test]

@@ -16,9 +16,9 @@ use crate::partitioner::{
     partition_for_key, to_positive, Partitioner, PartitionerBox, StickyState, StickyTag,
 };
 use crate::protocol::api::{
-    decode_metadata_response_into_cooperative, decode_produce_acks_into_cooperative,
-    encode_metadata_request, encode_metadata_request_ref_cooperative, ApiVersion,
-    ApiVersionsResponse, MetadataResponse, ProduceAck, ProduceRequest,
+    decode_metadata_response_into, decode_produce_acks_into, encode_metadata_request,
+    encode_metadata_request_ref, ApiVersion, ApiVersionsResponse, MetadataResponse, ProduceAck,
+    ProduceRequest,
 };
 use crate::protocol::api_keys::{
     pick_version, ADD_OFFSETS_TO_TXN, ADD_PARTITIONS_TO_TXN, END_TXN, FIND_COORDINATOR,
@@ -39,12 +39,12 @@ use crate::protocol::txn::{
     can_handle_abortable_error, classify_add_offsets_error, classify_add_partitions_error,
     classify_end_txn_error, classify_produce_error, classify_txn_offset_commit_error,
     client_epoch_bump_capable, decode_add_offsets_to_txn_response,
-    decode_add_partitions_to_txn_response_cooperative, decode_end_txn_response,
-    decode_txn_offset_commit_response_cooperative, encode_add_offsets_to_txn_request,
-    encode_add_partitions_to_txn_borrowed_cooperative, encode_end_txn_request,
-    encode_txn_offset_commit_borrowed_cooperative, BorrowedTxnOffsetPartition,
-    BorrowedTxnOffsetTopic, BorrowedTxnTopic, EndTxnRequest, TransactionResult,
-    TxnErrorDisposition, TxnOffsetCommitMember, TxnOffsetCommitRequest,
+    decode_add_partitions_to_txn_response, decode_end_txn_response,
+    decode_txn_offset_commit_response, encode_add_offsets_to_txn_request,
+    encode_add_partitions_to_txn_borrowed, encode_end_txn_request,
+    encode_txn_offset_commit_borrowed, BorrowedTxnOffsetPartition, BorrowedTxnOffsetTopic,
+    BorrowedTxnTopic, EndTxnRequest, TransactionResult, TxnErrorDisposition, TxnOffsetCommitMember,
+    TxnOffsetCommitRequest,
 };
 
 /// Pre-send failure injection point for testing buffer ownership and resource contracts.
@@ -2644,31 +2644,23 @@ impl Producer {
 
     /// Queue each send with the place it had in the input.
     ///
-    /// Queuing 4,000,000 sends held the caller for 356 milliseconds. Order
-    /// stays the same.
-    async fn queue_pending_sends(
+    /// Order stays the same.
+    fn queue_pending_sends(
         recs: impl IntoIterator<Item = ProduceRecord>,
     ) -> VecDeque<(usize, ProduceRecord)> {
         let iter = recs.into_iter();
         let (lower, upper) = iter.size_hint();
         let mut pending = VecDeque::with_capacity(upper.unwrap_or(lower));
-        let mut walked = 0usize;
         for (index, rec) in iter.enumerate() {
             pending.push_back((index, rec));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         pending
     }
 
     /// Split later sends into ones that still need metadata and ones that do not.
     ///
-    /// Splitting 4,000,000 unready sends held the caller for 1.019 seconds.
     /// A topic that needs metadata is recorded once. Each side keeps its order.
-    async fn split_unready_sends(
+    fn split_unready_sends(
         pending: &mut VecDeque<(usize, ProduceRecord)>,
         topics: &mut Vec<Arc<str>>,
         seen: &mut HashSet<Arc<str>>,
@@ -2676,18 +2668,12 @@ impl Producer {
     ) -> Vec<(usize, ProduceRecord)> {
         let mut ready = Vec::new();
         let mut rest = VecDeque::with_capacity(pending.len());
-        let mut walked = 0usize;
         while let Some(later) = pending.pop_front() {
             if needs_metadata(&later.1) {
                 remember_unready_topic(topics, seen, &later.1.topic);
                 rest.push_back(later);
             } else {
                 ready.push(later);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         *pending = rest;
@@ -2696,19 +2682,18 @@ impl Producer {
 
     /// Queue records and wait for their delivery results.
     ///
-    /// Records that already have metadata are handed to workers while a
-    /// stale topic is resolved, so those batches fill during the lookup.
-    /// Topics that still need metadata share one request. Empty input
-    /// returns an empty vec. A successful result contains every record's
-    /// metadata. On error, other accepted records may still be delivered.
-    /// With `acks=0`, returned offsets are `-1` because the broker sends no
-    /// acknowledgement. Queuing the records pauses every 8,192.
+    /// Records that already have metadata are handed to workers while a stale
+    /// topic is resolved, so those batches fill during the lookup. Topics that
+    /// still need metadata share one request. Empty input returns an empty vec. A
+    /// successful result contains every record's metadata. On error, other
+    /// accepted records may still be delivered. With `acks=0`, returned offsets
+    /// are `-1` because the broker sends no acknowledgement.
     pub async fn send_all(
         &self,
         recs: impl IntoIterator<Item = ProduceRecord>,
     ) -> Result<Vec<RecordMetadata>> {
         self.ensure_send_open()?;
-        let mut pending = Self::queue_pending_sends(recs).await;
+        let mut pending = Self::queue_pending_sends(recs);
         if pending.is_empty() {
             return Ok(Vec::new());
         }
@@ -2728,8 +2713,7 @@ impl Producer {
                     &mut topics,
                     &mut seen_topics,
                     |record| topic_needs_metadata(&self.inner.shared, &record.topic),
-                )
-                .await;
+                );
                 let refresh_now = !ready.is_empty() || topics.len() > 1;
                 if refresh_now {
                     let budget = self.inner.shared.cfg.max_block;
@@ -3609,13 +3593,12 @@ impl Producer {
             bytes_buffered: self.inner.shared.buffered_bytes.load(Ordering::Relaxed),
             ack_latency: self.inner.shared.ack_latency.snapshot(),
             throttle: self.inner.shared.throttle_metrics.snapshot(),
-            topics: crate::metrics::snapshot_produce_topics(&self.inner.shared.topics.lock()),
+            topics: crate::metrics::snapshot_produce_topics(&self.inner.shared.topics),
         }
     }
 
     /// [`Self::metrics`], pausing while topic rows are copied.
     ///
-    /// Snapshotting 200,000 produce topics held the caller for 223 milliseconds.
     /// Rows stay sorted by topic name.
     #[must_use]
     pub async fn metrics_async(&self) -> crate::ProducerMetrics {
@@ -3627,8 +3610,7 @@ impl Producer {
             bytes_buffered: self.inner.shared.buffered_bytes.load(Ordering::Relaxed),
             ack_latency: self.inner.shared.ack_latency.snapshot(),
             throttle: self.inner.shared.throttle_metrics.snapshot(),
-            topics: crate::metrics::snapshot_produce_topics_cooperative(&self.inner.shared.topics)
-                .await,
+            topics: crate::metrics::snapshot_produce_topics(&self.inner.shared.topics),
         }
     }
 
@@ -3955,7 +3937,7 @@ impl Producer {
         // group coordinator also performs AddOffsetsToTxn. Skip that
         // RPC when the broker advertised v5 (Java `isTransactionV2Enabled`).
         let load_topics = async {
-            let topics = unique_offset_topics(&offsets).await;
+            let topics = unique_offset_topics(&offsets);
             if topics.len() > 1 {
                 let names: Vec<Arc<str>> = topics.iter().copied().map(Arc::<str>::from).collect();
                 let requested =
@@ -4064,11 +4046,11 @@ impl Producer {
         } else {
             load_topics.await?;
         }
-        let grouped = group_txn_offsets(&offsets, &self.inner.shared.cluster).await;
+        let grouped = group_txn_offsets(&offsets, &self.inner.shared.cluster);
         let mut attempt = 0u32;
         loop {
             let mut payload = BytesMut::new();
-            encode_txn_offset_commit_borrowed_cooperative(
+            encode_txn_offset_commit_borrowed(
                 &mut payload,
                 version,
                 &tid,
@@ -4077,8 +4059,7 @@ impl Producer {
                 epoch,
                 member,
                 &grouped,
-            )
-            .await?;
+            )?;
             let body = group_coord_roundtrip(
                 &self.inner.shared,
                 group_id,
@@ -4090,14 +4071,13 @@ impl Producer {
                 },
                 timeout_remaining(deadline)?,
                 |body| {
-                    Box::pin(async move {
-                        decode_txn_offset_commit_response_cooperative(&mut { body }, version).await
-                    })
+                    Box::pin(
+                        async move { decode_txn_offset_commit_response(&mut { body }, version) },
+                    )
                 },
             )
             .await?;
-            let err =
-                decode_txn_offset_commit_response_cooperative(&mut body.clone(), version).await?;
+            let err = decode_txn_offset_commit_response(&mut body.clone(), version)?;
             if err == 0 {
                 break;
             }
@@ -4444,15 +4424,13 @@ impl Producer {
             .await?;
         drop(conn);
         let mut body = body;
-        decode_shared_metadata(&self.inner.shared, &mut body, version).await?;
+        decode_shared_metadata(&self.inner.shared, &mut body, version)?;
         let mut snap = MetadataResponse::blank();
         snap.topics = crate::consumer::snapshot_named_topics(
             &self.inner.shared.metadata_image,
             topic.as_str(),
-        )
-        .await;
-        let infos =
-            crate::consumer::partition_infos_from_cooperative(&snap, Some(topic.as_str())).await?;
+        );
+        let infos = crate::consumer::partition_infos_from(&snap, Some(topic.as_str()))?;
         if infos.is_empty() {
             return Err(Error::UnknownTopic(topic));
         }
@@ -5939,16 +5917,12 @@ async fn group_coord_roundtrip(
     result
 }
 
-async fn decode_shared_metadata(
-    shared: &Shared,
-    body: &mut bytes::Bytes,
-    version: i16,
-) -> Result<()> {
+fn decode_shared_metadata(shared: &Shared, body: &mut bytes::Bytes, version: i16) -> Result<()> {
     let mut image = MetadataResponse::blank();
-    decode_metadata_response_into_cooperative(body, version, &mut image).await?;
+    decode_metadata_response_into(body, version, &mut image)?;
     image.check()?;
     let mut cluster = shared.cluster.lock().clone();
-    cluster.apply_image(&image, version).await;
+    cluster.apply_image(&image, version);
     *shared.cluster.lock() = cluster;
     let mut stored = shared.metadata_image.lock();
     *stored = image;
@@ -5989,7 +5963,7 @@ fn metadata_topic<'a>(
 
 /// First topic slot for each name. A later copy of the same name is ignored.
 ///
-/// Indexing 2,000,000 topics held the caller for 2637ms. A topic name is still stored.
+/// A topic name is still stored.
 async fn index_metadata_image_cooperative(
     image: &parking_lot::Mutex<MetadataResponse>,
 ) -> HashMap<String, (i16, bool)> {
@@ -6028,31 +6002,6 @@ async fn index_metadata_image_cooperative(
     slots
 }
 
-/// First topic slot for each name. A later copy of the same name is ignored.
-#[cfg(test)]
-fn index_metadata_topics(topics: &[crate::protocol::api::TopicMetadata]) -> HashMap<&str, usize> {
-    let mut slots = HashMap::with_capacity(topics.len());
-    for (index, topic) in topics.iter().enumerate() {
-        let Some(name) = topic.name.as_deref() else {
-            continue;
-        };
-        if slots.contains_key(name) {
-            continue;
-        }
-        let _ = slots.insert(name, index);
-    }
-    slots
-}
-
-#[cfg(test)]
-fn metadata_topic_at<'a>(
-    topics: &'a [crate::protocol::api::TopicMetadata],
-    slots: &HashMap<&str, usize>,
-    name: &str,
-) -> Option<&'a crate::protocol::api::TopicMetadata> {
-    slots.get(name).and_then(|index| topics.get(*index))
-}
-
 fn prepared_topic_error(failed: &HashMap<Arc<str>, Error>, topic: &Arc<str>) -> Option<Error> {
     failed.get(topic.as_ref()).map(clone_err)
 }
@@ -6066,7 +6015,6 @@ async fn record_unfresh_topics(
     failed: &mut HashMap<Arc<str>, Error>,
 ) {
     let mut pending = Vec::new();
-    let mut walked = 0usize;
     for topic in requested {
         if !failed.contains_key(topic.as_ref()) {
             let ready = {
@@ -6078,24 +6026,20 @@ async fn record_unfresh_topics(
                 pending.push(topic);
             }
         }
-        pause_stale_topic(&mut walked).await;
     }
     if pending.is_empty() {
         return;
     }
     let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
-    let mut noted = 0usize;
     for topic in pending {
         let error = match slots.get(topic.as_ref()) {
             Some((code, _)) if *code != 0 => Error::broker(*code, topic.to_string()),
             Some((_, true)) => {
-                pause_metadata_result(&mut noted).await;
                 continue;
             }
             _ => Error::UnknownTopic(topic.to_string()),
         };
         let _ = failed.insert(Arc::clone(topic), error);
-        pause_metadata_result(&mut noted).await;
     }
 }
 
@@ -6115,7 +6059,7 @@ async fn refresh_queued_topics(
         Err(error) => return Some(Err(error)),
     };
     let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
-    Some(last_metadata_topic_result(&slots, &requested).await)
+    Some(last_metadata_topic_result(&slots, &requested))
 }
 
 /// One idle poll. A queued response leaves the socket connected.
@@ -6211,15 +6155,14 @@ async fn watch_idle_txn_socket(shared: &Shared) {
 
 /// Stale names in first-seen order.
 ///
-/// Collecting 2,000,000 stale topics held the caller for 2350ms. A topic name is still stored.
-async fn collect_stale_metadata_topics(
+/// A topic name is still stored.
+fn collect_stale_metadata_topics(
     cluster: &parking_lot::Mutex<Cluster>,
     topics: &[Arc<str>],
     max_age: Duration,
 ) -> Vec<Arc<str>> {
     let mut requested = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for topic in topics {
         let fresh = {
             let stored = cluster.lock();
@@ -6229,20 +6172,18 @@ async fn collect_stale_metadata_topics(
         if !fresh {
             let _ = remember_unique_arc(&mut requested, &mut seen, topic);
         }
-        pause_stale_topic(&mut walked).await;
     }
     requested
 }
 
 /// The last requested topic decides the result. An earlier error is replaced.
 ///
-/// Noting 4,000,000 metadata results held the caller for 269ms. A topic name is still stored.
-async fn last_metadata_topic_result(
+/// A topic name is still stored.
+fn last_metadata_topic_result(
     slots: &HashMap<String, (i16, bool)>,
     requested: &[Arc<str>],
 ) -> Result<()> {
     let mut last = Ok(());
-    let mut walked = 0usize;
     for topic in requested {
         last = match slots.get(topic.as_ref()) {
             None => Err(Error::UnknownTopic(topic.to_string())),
@@ -6250,25 +6191,8 @@ async fn last_metadata_topic_result(
             Some((_, false)) => Err(Error::UnknownTopic(topic.to_string())),
             Some((_, true)) => Ok(()),
         };
-        pause_metadata_result(&mut walked).await;
     }
     last
-}
-
-async fn pause_metadata_result(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 8 * 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
-}
-
-async fn pause_stale_topic(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 8 * 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
 }
 
 fn remember_unique_arc(
@@ -6295,7 +6219,7 @@ async fn refresh_topics_within(
     timeout: Duration,
 ) -> Result<Vec<Arc<str>>> {
     let requested =
-        collect_stale_metadata_topics(&shared.cluster, topics, shared.cfg.metadata_max_age).await;
+        collect_stale_metadata_topics(&shared.cluster, topics, shared.cfg.metadata_max_age);
     if requested.is_empty() {
         return Ok(requested);
     }
@@ -6312,7 +6236,7 @@ async fn refresh_topics_within(
     let allow = shared.cfg.allow_auto_topic_creation;
     let names: Vec<&str> = requested.iter().map(|topic| topic.as_ref()).collect();
     let mut encoded = bytes::BytesMut::new();
-    encode_metadata_request_ref_cooperative(&mut encoded, version, Some(&names), allow).await?;
+    encode_metadata_request_ref(&mut encoded, version, Some(&names), allow)?;
     let body = conn
         .roundtrip_deadline(
             METADATA,
@@ -6326,7 +6250,7 @@ async fn refresh_topics_within(
         .await?;
     drop(conn);
     let mut body = body;
-    decode_shared_metadata(shared, &mut body, version).await?;
+    decode_shared_metadata(shared, &mut body, version)?;
     let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
     let mut succeeded = Vec::new();
     for topic in &requested {
@@ -6371,7 +6295,7 @@ async fn partitions_for_timeout(
     let allow = shared.cfg.allow_auto_topic_creation;
     let names = [topic.as_ref()];
     let mut encoded = bytes::BytesMut::new();
-    encode_metadata_request_ref_cooperative(&mut encoded, version, Some(&names), allow).await?;
+    encode_metadata_request_ref(&mut encoded, version, Some(&names), allow)?;
     let body = conn
         .roundtrip_deadline(
             METADATA,
@@ -6386,7 +6310,7 @@ async fn partitions_for_timeout(
     // Publish before releasing the async metadata socket. Decoding a large
     // response can yield, letting the next sender see a still-cold cache.
     let mut body = body;
-    decode_shared_metadata(shared, &mut body, version).await?;
+    decode_shared_metadata(shared, &mut body, version)?;
     let n = partition_count_from_image(shared, topic.as_ref())?;
     drop(conn);
     drop_fast_topic(shared, topic);
@@ -6873,7 +6797,7 @@ fn retry_loop(
                 }
                 // The sockets start while each record still waits for retry_after.
                 // Nothing is sent until that per-record deadline.
-                nudge_retry_leaders(&shared, batch.remaining.as_slice()).await;
+                nudge_retry_leaders(&shared, batch.remaining.as_slice());
             }
             for pending in batch.remaining.by_ref() {
                 let _count = RetryCountGuard {
@@ -6954,12 +6878,12 @@ impl Drop for RetryGuard<'_> {
 }
 
 /// Open a leader socket for every retried partition whose leader is known.
-async fn nudge_retry_leaders(shared: &Shared, batch: &[Pending]) {
+fn nudge_retry_leaders(shared: &Shared, batch: &[Pending]) {
     if shared.sticky.is_some() {
         return;
     }
     let n_conn = shared.cfg.connections.max(1);
-    let slots = collect_retry_leader_slots(&shared.cluster, batch, n_conn).await;
+    let slots = collect_retry_leader_slots(&shared.cluster, batch, n_conn);
     for (node, slot) in slots {
         try_nudge_slot(&shared.connect_tx, node, slot);
     }
@@ -6969,9 +6893,8 @@ fn leader_scan_chunk() -> usize {
     8 * 1024
 }
 
-/// Looking up 2,000,000 missing leaders held the caller for 231ms.
 /// A missing topic is still skipped.
-async fn collect_retry_leader_slots(
+fn collect_retry_leader_slots(
     cluster: &parking_lot::Mutex<Cluster>,
     batch: &[Pending],
     n_conn: usize,
@@ -6995,9 +6918,6 @@ async fn collect_retry_leader_slots(
             }
         }
         start = end;
-        if start < batch.len() {
-            tokio::task::yield_now().await;
-        }
     }
     slots
 }
@@ -7412,16 +7332,10 @@ impl AckIndex {
         let one_topic = match groups.first() {
             Some((topic, _, _)) => {
                 let mut same = true;
-                let mut walked = 0usize;
                 for (name, _, _) in groups {
                     if !Arc::ptr_eq(name, topic) {
                         same = false;
                         break;
-                    }
-                    walked = walked.saturating_add(1);
-                    if walked == 2 * 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
                     }
                 }
                 same
@@ -7450,13 +7364,9 @@ impl AckIndex {
                             }
                         }
                     }
-                    if chunk_end < groups.len() {
-                        tokio::task::yield_now().await;
-                    }
                 }
             }
         } else {
-            let mut walked = 0usize;
             for (slot, (topic, part, _)) in groups.iter().enumerate() {
                 if let Some(parts) = self.topics.get_mut(topic.as_ref()) {
                     match parts.get_mut(part) {
@@ -7471,52 +7381,30 @@ impl AckIndex {
                     let _ = parts.insert(*part, (slot, generation));
                     let _ = self.topics.insert(Arc::clone(topic), parts);
                 }
-                walked = walked.saturating_add(1);
-                if walked == 2 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
-        self.drop_previous_generation(generation).await;
+        self.drop_previous_generation(generation);
     }
 
     /// Drop acknowledgement slots from the previous batch.
     ///
-    /// Dropping 100,000 topics held the caller for 167 milliseconds. One
-    /// partition per topic never reached the partition pause. The walk now
-    /// pauses every 8,192 partitions across topics. A topic left empty is
-    /// still removed. The current batch stays.
-    async fn drop_previous_generation(&mut self, generation: u64) {
+    /// A topic left empty is still removed. The current batch stays.
+    fn drop_previous_generation(&mut self, generation: u64) {
         let mut previous = std::mem::take(&mut self.topics);
-        let mut walked = 0usize;
         for (name, mut parts) in previous.drain() {
             if parts.len() <= 2 * 1024 {
-                parts.retain(|_, entry| {
-                    walked = walked.saturating_add(1);
-                    entry.1 == generation
-                });
+                parts.retain(|_, entry| entry.1 == generation);
             } else {
                 let mut kept = HashMap::new();
                 for (partition, entry) in parts.drain() {
                     if entry.1 == generation {
                         let _ = kept.insert(partition, entry);
                     }
-                    walked = walked.saturating_add(1);
-                    if walked >= 2 * 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
                 parts = kept;
             }
             if !parts.is_empty() {
                 let _ = self.topics.insert(name, parts);
-            }
-            walked = walked.saturating_add(1);
-            if walked >= 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -7680,11 +7568,11 @@ impl Worker {
         self.pending.push(pending);
     }
 
-    async fn account_pending_from(&mut self, from: usize) {
+    fn account_pending_from(&mut self, from: usize) {
         let Some(added) = self.pending.get(from..) else {
             return;
         };
-        let (extra, earliest) = fold_pending_estimates(added, self.earliest_deadline).await;
+        let (extra, earliest) = fold_pending_estimates(added, self.earliest_deadline);
         self.pending_estimate = self.pending_estimate.saturating_add(extra);
         self.earliest_deadline = earliest;
     }
@@ -7695,11 +7583,11 @@ impl Worker {
         std::mem::take(&mut self.pending)
     }
 
-    async fn queued_batch_ready(&self) -> bool {
+    fn queued_batch_ready(&self) -> bool {
         if let Some(first) = self.pending.first() {
             if let Some(base) = first.batch_base_seq {
                 let need = first.batch_len;
-                let count = count_leading_sequence(&self.pending, base).await;
+                let count = count_leading_sequence(&self.pending, base);
                 return count >= need;
             }
         }
@@ -7707,9 +7595,9 @@ impl Worker {
             || self.pending_estimate >= self.shared.cfg.produce_batch_bytes()
     }
 
-    async fn refresh_earliest_deadline(&mut self, removed: Instant) {
+    fn refresh_earliest_deadline(&mut self, removed: Instant) {
         if self.earliest_deadline == Some(removed) {
-            self.earliest_deadline = earliest_queued_deadline(&self.pending).await;
+            self.earliest_deadline = earliest_queued_deadline(&self.pending);
         }
     }
 
@@ -7720,20 +7608,14 @@ impl Worker {
         let mut pending_estimate = self.pending_estimate;
         let mut earliest_deadline = self.earliest_deadline;
         let mut refresh_deadline = false;
-        let mut walked = 0usize;
         for pending in selected {
             pending_estimate = pending_estimate.saturating_sub(estimate(pending));
             if earliest_deadline == Some(pending.deadline) {
                 refresh_deadline = true;
             }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         if refresh_deadline {
-            earliest_deadline = earliest_queued_deadline(retained).await;
+            earliest_deadline = earliest_queued_deadline(retained);
         }
 
         let batch = fill_spare(&mut self.spare_batch, &mut self.pending, n);
@@ -7742,8 +7624,8 @@ impl Worker {
         batch
     }
 
-    async fn recompute_pending_estimate(&mut self) {
-        let (total, earliest) = fold_pending_estimates(&self.pending, None).await;
+    fn recompute_pending_estimate(&mut self) {
+        let (total, earliest) = fold_pending_estimates(&self.pending, None);
         self.pending_estimate = total;
         self.earliest_deadline = earliest;
     }
@@ -7780,10 +7662,9 @@ impl Worker {
                 let policy = policy.lock();
                 !policy.cancelled(tag) && !policy.owned_by(tag, &self.id)
             })
-        })
-        .await;
+        });
         self.pending = retained;
-        self.recompute_pending_estimate().await;
+        self.recompute_pending_estimate();
         if !displaced.is_empty() {
             self.requeue_pendings(displaced).await;
         }
@@ -7837,11 +7718,11 @@ impl Worker {
             };
             if let Some(pending) = singleton {
                 let deadline = pending.deadline;
-                self.refresh_earliest_deadline(deadline).await;
+                self.refresh_earliest_deadline(deadline);
                 return vec![pending];
             }
             if let Some((tag, members, cancelled, owned)) = counted {
-                let count = count_sticky_id(&self.pending, tag.id).await;
+                let count = count_sticky_id(&self.pending, tag.id);
                 if cancelled || (owned && count >= members) {
                     let cluster = shared.cluster.lock();
                     let Some(policy) = &shared.sticky else {
@@ -7862,10 +7743,9 @@ impl Worker {
             if let Some((cancelled, tag_id, pending)) = sealed {
                 let (retained, mut batch) = partition_pending(pending, |record| {
                     record.sticky.is_some_and(|member| member.id == tag_id)
-                })
-                .await;
+                });
                 self.pending = retained;
-                self.recompute_pending_estimate().await;
+                self.recompute_pending_estimate();
                 if cancelled {
                     self.fail_kept_batch(batch, Error::Timeout).await;
                     continue;
@@ -7885,8 +7765,7 @@ impl Worker {
             tokio::select! {
                 n = self.data.recv_many(&mut self.pending, shared.cfg.batch_records.max(1)) => {
                     if n == 0 { return Vec::new(); }
-                    self.account_pending_from(self.pending.len().saturating_sub(n))
-                        .await;
+                    self.account_pending_from(self.pending.len().saturating_sub(n));
                 }
                 _ = notified => {}
                 _ = tokio::time::sleep(rest.min(Duration::from_millis(10))) => {}
@@ -7909,33 +7788,26 @@ impl Worker {
             return;
         }
         let now = Instant::now();
-        let Some(first) = self.first_expired_pending(now).await else {
+        let Some(first) = self.first_expired_pending(now) else {
             return;
         };
         // One pass from the first expired record. Survivors stay in order.
         let mut expired = Vec::new();
-        let mut walked = 0usize;
         for pending in self.pending.split_off(first) {
             if self.record_expired(&pending, now) {
                 expired.push(pending);
             } else {
                 self.pending.push(pending);
             }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         if !expired.is_empty() {
-            self.recompute_pending_estimate().await;
+            self.recompute_pending_estimate();
             self.fail_kept_batch(expired, Error::Timeout).await;
         }
     }
 
-    async fn first_expired_pending(&self, now: Instant) -> Option<usize> {
+    fn first_expired_pending(&self, now: Instant) -> Option<usize> {
         let mut index = 0usize;
-        let mut walked = 0usize;
         while index < self.pending.len() {
             if self
                 .pending
@@ -7945,11 +7817,6 @@ impl Worker {
                 return Some(index);
             }
             index = index.saturating_add(1);
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         None
     }
@@ -8011,7 +7878,7 @@ impl Worker {
         start.map(|s| s.elapsed() >= linger).unwrap_or(false)
     }
 
-    async fn can_fire(&self, linger_start: Option<Instant>) -> bool {
+    fn can_fire(&self, linger_start: Option<Instant>) -> bool {
         if self.pending.is_empty() {
             return false;
         }
@@ -8030,13 +7897,13 @@ impl Worker {
         {
             if let Some(base) = first.batch_base_seq {
                 let need = first.batch_len;
-                let count = count_leading_sequence(&self.pending, base).await;
+                let count = count_leading_sequence(&self.pending, base);
                 return count >= need;
             }
         }
         // Zero linger is ready as soon as a record is queued. Checking it
         // first skips a size scan of the whole pending queue.
-        self.linger_expired(linger_start) || self.queued_batch_ready().await
+        self.linger_expired(linger_start) || self.queued_batch_ready()
     }
 
     async fn run(mut self) {
@@ -8067,7 +7934,7 @@ impl Worker {
             if self.pending.is_empty() || linger_start.is_none() {
                 linger_start = self.new_linger_start();
             }
-            if self.can_fire(linger_start).await {
+            if self.can_fire(linger_start) {
                 if let Err(e) = self.fire().await {
                     self.note_fail(e);
                 }
@@ -8133,8 +8000,7 @@ impl Worker {
                 () = retired.as_mut() => break,
                 _ = wake_shared.cache_nudge.notified(), if wake_shared.sticky.is_some() => {}
                 n = self.data.recv_many(&mut self.pending, room) => {
-                    self.account_pending_from(self.pending.len().saturating_sub(n))
-                        .await;
+                    self.account_pending_from(self.pending.len().saturating_sub(n));
                     if n == 0 {
                         self.pull_ready();
                         self.drain_inflight().await;
@@ -8318,8 +8184,7 @@ impl Worker {
                 self.shared.cfg.batch_records,
                 self.shared.cfg.produce_batch_bytes(),
                 &mut self.group_scratch.batch_bases,
-            )
-            .await;
+            );
             self.drain_pending(n).await
         };
         if let Some(p) = batch.iter().find(|p| p.rec.partition.is_none()) {
@@ -8334,7 +8199,7 @@ impl Worker {
             .min()
             .unwrap_or_else(|| Instant::now() + self.shared.cfg.delivery_timeout);
         let now = now_ms();
-        let (mut groups, shell) = group_pending(batch, &mut self.group_scratch).await;
+        let (mut groups, shell) = group_pending(batch, &mut self.group_scratch);
         self.park_batch(shell);
         if groups.is_empty() {
             return Ok(());
@@ -8406,7 +8271,7 @@ impl Worker {
         let producer_id = self.shared.producer_id.load(Ordering::SeqCst);
         let producer_epoch = self.shared.producer_epoch.load(Ordering::SeqCst);
         let epoch_gen = self.shared.epoch_gen.load(Ordering::SeqCst);
-        assign_sequences(&mut groups, producer_id, &self.shared.seqs, epoch_gen).await;
+        assign_sequences(&mut groups, producer_id, &self.shared.seqs, epoch_gen);
 
         let fault = {
             let mut g = self.shared.pre_send_fault.lock();
@@ -8569,7 +8434,7 @@ impl Worker {
         }
 
         if acks == 0 {
-            complete_acks0(&self.shared, groups, &mut self.ack_tracker).await;
+            complete_acks0(&self.shared, groups, &mut self.ack_tracker);
             return Ok(());
         }
         self.in_flight.push_back(InFlight {
@@ -8642,7 +8507,7 @@ impl Worker {
         if version >= 13 {
             if let Some(inf) = guard.inf.as_ref() {
                 if inf.topic_ids.len() > 1 {
-                    fill_ids_by_uuid(inf.topic_ids.as_slice(), &mut self.ack_index.by_uuid).await;
+                    fill_ids_by_uuid(inf.topic_ids.as_slice(), &mut self.ack_index.by_uuid);
                 }
             }
         }
@@ -8651,8 +8516,7 @@ impl Worker {
         let seen = &mut self.ack_seen;
         let mut acks = std::mem::take(&mut self.spare_acks);
         let decoded = async {
-            let (endpoints, throttle) =
-                decode_produce_acks_into_cooperative(&mut body, version, &mut acks).await?;
+            let (endpoints, throttle) = decode_produce_acks_into(&mut body, version, &mut acks)?;
             if version >= 13 {
                 let inf = guard
                     .inf
@@ -8670,9 +8534,8 @@ impl Worker {
                             ))?;
                         }
                     } else {
-                        fill_ack_topics(&inf.groups, Some(name), requested).await;
+                        fill_ack_topics(&inf.groups, Some(name), requested);
                         clear_ack_parts(seen);
-                        let mut walked = 0usize;
                         for ack in &acks {
                             if *sent == [0; 16] || ack.topic_id == [0; 16] || ack.topic_id != *sent
                             {
@@ -8688,15 +8551,10 @@ impl Worker {
                                     "Produce v13 unsolicited or duplicate partition response",
                                 ))?;
                             }
-                            walked = walked.saturating_add(1);
-                            if walked == 8 * 1024 {
-                                walked = 0;
-                                tokio::task::yield_now().await;
-                            }
                         }
                     }
                 } else {
-                    solicited_v13_acks(&inf.groups, &acks, by_uuid, requested, seen).await?;
+                    solicited_v13_acks(&inf.groups, &acks, by_uuid, requested, seen)?;
                 }
             }
             Ok((endpoints, throttle))
@@ -8730,9 +8588,6 @@ impl Worker {
                     self.shared.cluster.lock().apply_node_endpoints(slice);
                 }
                 start = end;
-                if start < endpoints.len() {
-                    tokio::task::yield_now().await;
-                }
             }
         }
         let mut slots = std::mem::take(&mut self.ack_slots);
@@ -8771,9 +8626,7 @@ impl Worker {
                 version,
                 inf.topic_ids.as_slice(),
                 ack_ids,
-            )
-            .await
-            {
+            ) {
                 self.ack_slots = slots;
                 self.spare_acks = responses;
                 self.fail_kept_groups(inf.groups, clone_err(&error)).await;
@@ -8898,8 +8751,7 @@ impl Worker {
                         let mut pendings = pendings;
                         let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
                         self.shared.retire_sticky(&pendings, false);
-                        self.shared
-                            .release_buffer(sum_pending_bytes(&pendings).await);
+                        self.shared.release_buffer(sum_pending_bytes(&pendings));
                         let tracker = self
                             .shared
                             .topic_tracker_cached(&mut self.ack_tracker, &topic);
@@ -8912,11 +8764,10 @@ impl Worker {
                             .map(|p| ack_latency_ns(ack, p.queued_at))
                             .unwrap_or(0);
                         let (lat_n, lat_sum, lat_min, lat_max) =
-                            fold_queued_latency(&pendings, ack).await;
+                            fold_queued_latency(&pendings, ack);
                         let mut stamped = None;
-                        let chunks = detach_pending_chunks(&mut pendings).await;
+                        let chunks = detach_pending_chunks(&mut pendings);
                         let mut index = 0usize;
-                        let mut walked = 0usize;
                         for chunk in chunks {
                             for p in chunk {
                                 // KL09-16: build ack metadata only when a
@@ -8939,11 +8790,6 @@ impl Worker {
                                     }
                                 }
                                 index = index.saturating_add(1);
-                                walked = walked.saturating_add(1);
-                                if walked == 8 * 1024 {
-                                    walked = 0;
-                                    tokio::task::yield_now().await;
-                                }
                             }
                         }
                         self.shared.note_ack_latency_on(
@@ -8999,7 +8845,7 @@ impl Worker {
         if !self.shared.in_txn.load(Ordering::SeqCst) {
             return Err(Error::protocol("produce outside a transaction"));
         }
-        remember_grouped_txn_parts(&self.shared.txn_partitions, groups).await;
+        remember_grouped_txn_parts(&self.shared.txn_partitions, groups);
         // Produce v12 is transaction V2 (KIP-890 Part 2): Produce also
         // performs AddPartitionsToTxn. Skip that RPC only for this leader.
         // Do not record the skip in the shared set: a later v3–v11 leader
@@ -9016,7 +8862,7 @@ impl Worker {
         if added.is_empty() {
             return Ok(());
         }
-        let topics = group_txn_partitions(&added).await;
+        let topics = group_txn_partitions(&added);
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         loop {
@@ -9026,20 +8872,19 @@ impl Worker {
             let remaining = match timeout_remaining(deadline) {
                 Ok(remaining) => remaining,
                 Err(error) => {
-                    forget_added_txn_parts(&self.shared.txn_partitions, &added).await;
+                    forget_added_txn_parts(&self.shared.txn_partitions, &added);
                     return Err(error);
                 }
             };
             let mut payload = BytesMut::new();
-            encode_add_partitions_to_txn_borrowed_cooperative(
+            encode_add_partitions_to_txn_borrowed(
                 &mut payload,
                 version,
                 &tid,
                 pid,
                 epoch,
                 &topics,
-            )
-            .await?;
+            )?;
             let body = match txn_roundtrip(
                 &self.shared,
                 ADD_PARTITIONS_TO_TXN,
@@ -9051,8 +8896,7 @@ impl Worker {
                 remaining,
                 |body| {
                     Box::pin(async move {
-                        decode_add_partitions_to_txn_response_cooperative(&mut { body }, version)
-                            .await
+                        decode_add_partitions_to_txn_response(&mut { body }, version)
                     })
                 },
             )
@@ -9060,20 +8904,17 @@ impl Worker {
             {
                 Ok(b) => b,
                 Err(e) => {
-                    forget_added_txn_parts(&self.shared.txn_partitions, &added).await;
+                    forget_added_txn_parts(&self.shared.txn_partitions, &added);
                     return Err(e);
                 }
             };
-            let err =
-                match decode_add_partitions_to_txn_response_cooperative(&mut body.clone(), version)
-                    .await
-                {
-                    Ok(e) => e,
-                    Err(e) => {
-                        forget_added_txn_parts(&self.shared.txn_partitions, &added).await;
-                        return Err(e);
-                    }
-                };
+            let err = match decode_add_partitions_to_txn_response(&mut body.clone(), version) {
+                Ok(e) => e,
+                Err(e) => {
+                    forget_added_txn_parts(&self.shared.txn_partitions, &added);
+                    return Err(e);
+                }
+            };
             if err == 0 {
                 break;
             }
@@ -9090,7 +8931,7 @@ impl Worker {
                     continue;
                 }
             }
-            forget_added_txn_parts(&self.shared.txn_partitions, &added).await;
+            forget_added_txn_parts(&self.shared.txn_partitions, &added);
             let e = Error::broker(err, "AddPartitionsToTxn");
             self.shared.apply_txn_disposition(
                 classify_add_partitions_error(err, can_handle),
@@ -9098,7 +8939,7 @@ impl Worker {
             );
             return Err(e);
         }
-        remember_added_txn_parts(&self.shared.txn_added, &added).await;
+        remember_added_txn_parts(&self.shared.txn_added, &added);
         Ok(())
     }
 
@@ -9247,16 +9088,15 @@ impl Worker {
             seal_queued_sticky(policy, &pendings).await;
         }
         let now = Instant::now();
-        let (group_of, groups) = retry_topic_groups_cooperative(&pendings).await;
+        let (group_of, groups) = retry_topic_groups(&pendings);
         let mut firsts = vec![usize::MAX; groups.len()];
         for (i, &gi) in group_of.iter().enumerate() {
             if let Some(first) = firsts.get_mut(gi) {
                 *first = (*first).min(i);
             }
         }
-        let chunks = detach_pending_chunks(&mut pendings).await;
+        let chunks = detach_pending_chunks(&mut pendings);
         let mut index = 0usize;
-        let mut walked = 0usize;
         for chunk in chunks {
             for mut pending in chunk {
                 let group_index = group_of.get(index).copied().unwrap_or(index);
@@ -9294,11 +9134,6 @@ impl Worker {
                     }
                 }
                 index = index.saturating_add(1);
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
         self.park_batch(pendings);
@@ -9339,13 +9174,11 @@ fn remember_txn_part(map: &mut TxnPartSet, topic: &Arc<str>, partition: i32) {
 
 /// Record partitions that AddPartitionsToTxn accepted.
 ///
-/// Remembering 2,000,000 transaction partitions held the caller for 1278ms.
-/// A partition is still stored.
-/// Record every produced partition before AddPartitionsToTxn.
+/// A partition is still stored. Record every produced partition before
+/// AddPartitionsToTxn.
 ///
-/// Remembering 2,000,000 grouped partitions held the caller for 1252ms.
 /// A partition is still stored.
-async fn remember_grouped_txn_parts(
+fn remember_grouped_txn_parts(
     set: &parking_lot::Mutex<TxnPartSet>,
     groups: &[(Arc<str>, i32, Vec<Pending>)],
 ) {
@@ -9359,16 +9192,10 @@ async fn remember_grouped_txn_parts(
             }
         }
         start = end;
-        if start < groups.len() {
-            tokio::task::yield_now().await;
-        }
     }
 }
 
-async fn remember_added_txn_parts(
-    sent: &parking_lot::Mutex<TxnPartSet>,
-    added: &[(Arc<str>, i32)],
-) {
+fn remember_added_txn_parts(sent: &parking_lot::Mutex<TxnPartSet>, added: &[(Arc<str>, i32)]) {
     let mut start = 0usize;
     while start < added.len() {
         let end = start.saturating_add(1024).min(added.len());
@@ -9379,9 +9206,6 @@ async fn remember_added_txn_parts(
             }
         }
         start = end;
-        if start < added.len() {
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -9398,7 +9222,6 @@ fn remember_txn_part_owned(map: &mut TxnPartSet, topic: Arc<str>, partition: i32
 
 /// Partitions in `wanted` that are not yet in `sent`.
 ///
-/// Listing 5,000,000 unsent transaction partitions held the caller for 283ms.
 /// A partition is still collected.
 async fn unsent_txn_partitions(
     wanted: &parking_lot::Mutex<TxnPartSet>,
@@ -9462,9 +9285,8 @@ fn txn_part_present(map: &TxnPartSet, topic: &Arc<str>, partition: i32) -> bool 
 
 /// Drop partitions that AddPartitionsToTxn did not accept.
 ///
-/// Forgetting 2,000,000 transaction partitions held the caller for 945ms.
 /// A partition is still removed.
-async fn forget_added_txn_parts(set: &parking_lot::Mutex<TxnPartSet>, added: &[(Arc<str>, i32)]) {
+fn forget_added_txn_parts(set: &parking_lot::Mutex<TxnPartSet>, added: &[(Arc<str>, i32)]) {
     let mut start = 0usize;
     while start < added.len() {
         let end = start.saturating_add(8 * 1024).min(added.len());
@@ -9475,9 +9297,6 @@ async fn forget_added_txn_parts(set: &parking_lot::Mutex<TxnPartSet>, added: &[(
             }
         }
         start = end;
-        if start < added.len() {
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -9491,35 +9310,6 @@ fn forget_txn_part(map: &mut TxnPartSet, topic: &Arc<str>, partition: i32) {
     if empty {
         let _ = map.remove(topic.as_ref());
     }
-}
-
-async fn retry_topic_groups_cooperative(
-    pendings: &[Pending],
-) -> (Vec<usize>, Vec<(Arc<str>, u32)>) {
-    let mut group_of = Vec::with_capacity(pendings.len());
-    let mut groups: Vec<(Arc<str>, u32)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
-    for pending in pendings {
-        let incremented = pending.retry.saturating_add(1);
-        if let Some(&group) = slots.get(pending.rec.topic.as_ref()) {
-            if let Some(slot) = groups.get_mut(group) {
-                slot.1 = slot.1.max(incremented);
-            }
-            group_of.push(group);
-        } else {
-            let group = groups.len();
-            let _ = slots.insert(pending.rec.topic.as_ref(), group);
-            group_of.push(group);
-            groups.push((Arc::clone(&pending.rec.topic), incremented));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    (group_of, groups)
 }
 
 fn retry_topic_groups(pendings: &[Pending]) -> (Vec<usize>, Vec<(Arc<str>, u32)>) {
@@ -9543,10 +9333,9 @@ fn retry_topic_groups(pendings: &[Pending]) -> (Vec<usize>, Vec<(Arc<str>, u32)>
     (group_of, groups)
 }
 
-async fn group_txn_partitions(parts: &[(Arc<str>, i32)]) -> Vec<BorrowedTxnTopic<'_>> {
+fn group_txn_partitions(parts: &[(Arc<str>, i32)]) -> Vec<BorrowedTxnTopic<'_>> {
     let mut topics: Vec<BorrowedTxnTopic<'_>> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for (topic, part) in parts {
         let placed = if let Some(&slot) = slots.get(topic.as_ref()) {
             if let Some(group) = topics.get_mut(slot) {
@@ -9566,11 +9355,6 @@ async fn group_txn_partitions(parts: &[(Arc<str>, i32)]) -> Vec<BorrowedTxnTopic
                 partitions: vec![*part],
             });
         }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     topics
 }
@@ -9579,26 +9363,20 @@ fn requested_topic_set(requested: &[Arc<str>]) -> HashSet<&str> {
     requested.iter().map(|name| name.as_ref()).collect()
 }
 
-async fn unique_offset_topics(
+fn unique_offset_topics(
     offsets: &[(crate::TopicPartition, crate::OffsetAndMetadata)],
 ) -> Vec<&str> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut topics = Vec::new();
-    let mut walked = 0usize;
     for (tp, _) in offsets {
         if seen.insert(tp.topic.as_str()) {
             topics.push(tp.topic.as_str());
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     topics
 }
 
-async fn group_txn_offsets<'a>(
+fn group_txn_offsets<'a>(
     offsets: &'a [(crate::TopicPartition, crate::OffsetAndMetadata)],
     cluster: &parking_lot::Mutex<crate::cluster::Cluster>,
 ) -> Vec<BorrowedTxnOffsetTopic<'a>> {
@@ -9638,9 +9416,6 @@ async fn group_txn_offsets<'a>(
             }
         }
         next = end;
-        if next < offsets.len() {
-            tokio::task::yield_now().await;
-        }
     }
     topics
 }
@@ -9669,15 +9444,14 @@ fn take_group_shell(scratch: &mut ProduceGroupScratch) -> Vec<(Arc<str>, i32, Ve
 
 /// Open one list per partition, then index those lists.
 ///
-/// Shelling 2,000,000 partitions held the caller for 2098ms. A partition list is still reserved.
-async fn shell_one_topic_groups(
+/// A partition list is still reserved.
+fn shell_one_topic_groups(
     topic: &Arc<str>,
     scratch: &mut ProduceGroupScratch,
     mut groups: Vec<(Arc<str>, i32, Vec<Pending>)>,
 ) -> Vec<(Arc<str>, i32, Vec<Pending>)> {
     let partitions = scratch.partition_order.len();
-    reserve_len(&mut groups, partitions.min(2048));
-    let mut walked = 0usize;
+    reserve_len(&mut groups, partitions);
     for index in 0..partitions {
         let Some(partition) = scratch.partition_order.get(index).copied() else {
             continue;
@@ -9688,29 +9462,15 @@ async fn shell_one_topic_groups(
             .copied()
             .unwrap_or(0);
         let mut part = take_part_list(scratch);
-        reserve_additional(&mut part, count).await;
-        if groups.len() == groups.capacity() {
-            let target = groups.len().saturating_add(2048).min(partitions);
-            reserve_len(&mut groups, target);
-        }
+        reserve_len(&mut part, count);
         groups.push((Arc::clone(topic), partition, part));
-        pause_shell_partition(&mut walked).await;
     }
     scratch.partition_order.clear();
     scratch.partition_slots.clear();
     for (index, (_, partition, _)) in groups.iter().enumerate() {
         let _inserted = scratch.partition_slots.insert(*partition, index);
-        pause_shell_partition(&mut walked).await;
     }
     groups
-}
-
-async fn pause_shell_partition(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
 }
 
 fn take_part_list(scratch: &mut ProduceGroupScratch) -> Vec<Pending> {
@@ -9720,60 +9480,20 @@ fn take_part_list(scratch: &mut ProduceGroupScratch) -> Vec<Pending> {
 }
 
 /// Reserve each partition list and replace its count with its slot.
-async fn reserve_grouped_topic_counts(order: &[Arc<str>], buckets: &mut ProduceBuckets) {
-    let mut walked = 0usize;
+fn reserve_grouped_topic_counts(order: &[Arc<str>], buckets: &mut ProduceBuckets) {
     for topic in order {
         let Some(groups) = buckets.get_mut(topic.as_ref()) else {
-            pause_walk(&mut walked).await;
             continue;
         };
-        let mut partitions = groups.order.as_mut_slice();
-        let mut index = 0;
-        loop {
-            let len = (PRODUCE_GROUP_WALK_CHUNK - walked).min(partitions.len());
-            let (chunk, rest) = partitions.split_at_mut(len);
-            for (partition, records) in chunk {
-                // The count pass adds each partition to its topic's order once.
-                let count = groups.slots.insert(*partition, index).unwrap_or_default();
-                reserve_len(records, count);
-                index += 1;
-            }
-            walked += len.max(1);
-            if walked == PRODUCE_GROUP_WALK_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-            if rest.is_empty() {
-                break;
-            }
-            partitions = rest;
+        for (index, (partition, records)) in groups.order.iter_mut().enumerate() {
+            // The count pass adds each partition to its topic's order once.
+            let count = groups.slots.insert(*partition, index).unwrap_or_default();
+            reserve_len(records, count);
         }
     }
 }
 
-const PRODUCE_GROUP_WALK_CHUNK: usize = 8 * 1024;
-
-async fn pause_walk(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == PRODUCE_GROUP_WALK_CHUNK {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
-}
-
-async fn reserve_additional<T>(items: &mut Vec<T>, count: usize) {
-    while items.capacity() < count {
-        let step = count.saturating_sub(items.capacity()).min(8 * 1024);
-        // The target cannot exceed count; Vec reserves relative to its length.
-        let target = items.capacity() + step;
-        items.reserve_exact(target - items.len());
-        if items.capacity() < count {
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
-async fn group_pending(
+fn group_pending(
     batch: Vec<Pending>,
     scratch: &mut ProduceGroupScratch,
 ) -> (ProduceGroups, Vec<Pending>) {
@@ -9799,44 +9519,22 @@ async fn group_pending(
         let topic = &pending.rec.topic;
         Arc::ptr_eq(topic, &topic0) || topic.as_ref() == topic0.as_ref()
     };
-    // Classify the first bounded slice with the original allocation. A second
-    // topic stops the walk, and a small homogeneous batch returns directly.
+    // A homogeneous batch keeps its original allocation. A second topic
+    // stops the walk.
     let mut one_partition = true;
-    let mut one_topic = batch
+    let one_topic = batch
         .iter()
         .skip(1)
-        .take(PRODUCE_GROUP_WALK_CHUNK)
         .all(|pending| same_topic(pending, &mut one_partition));
-    let needs_pause = batch.len() > PRODUCE_GROUP_WALK_CHUNK;
-    if !needs_pause && one_topic && one_partition {
+    if one_topic && one_partition {
         return (ProduceGroups::One((topic0, part0, batch)), Vec::new());
     }
 
     scratch.grouping_input = batch.into();
-    if needs_pause && one_topic {
-        tokio::task::yield_now().await;
-        let mut walked = 0usize;
-        for pending in scratch
-            .grouping_input
-            .iter()
-            .skip(PRODUCE_GROUP_WALK_CHUNK + 1)
-        {
-            if !same_topic(pending, &mut one_partition) {
-                one_topic = false;
-                break;
-            }
-            pause_walk(&mut walked).await;
-        }
-    }
-    if one_partition && one_topic {
-        let batch = std::mem::take(&mut scratch.grouping_input).into();
-        return (ProduceGroups::One((topic0, part0, batch)), Vec::new());
-    }
     if one_topic {
         let groups = take_group_shell(scratch);
         scratch.partition_slots.clear();
         scratch.partition_order.clear();
-        let mut walked = 0usize;
         for pending in &scratch.grouping_input {
             let partition = pending
                 .rec
@@ -9848,10 +9546,8 @@ async fn group_pending(
                 scratch.partition_order.push(partition);
                 let _inserted = scratch.partition_slots.insert(partition, 1);
             }
-            pause_walk(&mut walked).await;
         }
-        scratch.grouping_output = shell_one_topic_groups(&topic0, scratch, groups).await;
-        let mut walked = 0usize;
+        scratch.grouping_output = shell_one_topic_groups(&topic0, scratch, groups);
         while let Some(pending) = scratch.grouping_input.pop_front() {
             let partition = pending
                 .rec
@@ -9871,7 +9567,6 @@ async fn group_pending(
                     .grouping_output
                     .push((Arc::clone(&topic0), partition, part));
             }
-            pause_walk(&mut walked).await;
         }
         let groups = std::mem::take(&mut scratch.grouping_output);
         let batch = std::mem::take(&mut scratch.grouping_input).into();
@@ -9884,9 +9579,7 @@ async fn group_pending(
     order.clear();
     {
         let buckets = &mut scratch.buckets;
-        let mut walked = 0usize;
         for pending in &scratch.grouping_input {
-            pause_walk(&mut walked).await;
             let partition = pending
                 .rec
                 .partition
@@ -9920,10 +9613,8 @@ async fn group_pending(
                 },
             );
         }
-        reserve_grouped_topic_counts(&order, buckets).await;
-        let mut walked = 0usize;
+        reserve_grouped_topic_counts(&order, buckets);
         while !scratch.grouping_input.is_empty() {
-            pause_walk(&mut walked).await;
             let Some(pending) = scratch.grouping_input.pop_front() else {
                 break;
             };
@@ -9968,18 +9659,16 @@ async fn group_pending(
     scratch.spare_parts = spare_parts;
     scratch.spare_slots = spare_slots;
     scratch.spare_orders = spare_orders;
-    let out = assemble_mixed_groups(scratch, order).await;
+    let out = assemble_mixed_groups(scratch, order);
     let batch = std::mem::take(&mut scratch.grouping_input).into();
     (ProduceGroups::from_vec(out), batch)
 }
 
 /// Build produce groups after a mixed batch has been counted.
 ///
-/// Draining 200,000 topics held the caller for 119 milliseconds. The walk
-/// pauses every 8,192 partitions. Topic order and partition order stay the
-/// same. Empty partition lists are kept for the next batch, up to the spare
-/// cap.
-async fn assemble_mixed_groups(
+/// Topic order and partition order stay the same. Empty partition lists are kept
+/// for the next batch, up to the spare cap.
+fn assemble_mixed_groups(
     scratch: &mut ProduceGroupScratch,
     mut order: Vec<Arc<str>>,
 ) -> Vec<(Arc<str>, i32, Vec<Pending>)> {
@@ -9987,7 +9676,6 @@ async fn assemble_mixed_groups(
     let mut spare_slots = std::mem::take(&mut scratch.spare_slots);
     let mut spare_orders = std::mem::take(&mut scratch.spare_orders);
     let mut total = 0usize;
-    let mut walked = 0usize;
     for topic in &order {
         total = total.saturating_add(
             scratch
@@ -9996,15 +9684,9 @@ async fn assemble_mixed_groups(
                 .map(|groups| groups.order.len())
                 .unwrap_or(0),
         );
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     scratch.grouping_output = take_group_shell(scratch);
     reserve_len(&mut scratch.grouping_output, total);
-    walked = 0;
     for topic in order.drain(..) {
         let Some(PendingParts {
             order: partitions,
@@ -10020,11 +9702,6 @@ async fn assemble_mixed_groups(
             scratch
                 .grouping_output
                 .push((Arc::clone(&topic), partition, pending));
-            walked = walked.saturating_add(1);
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         slots.clear();
         if spare_slots.len() < 64 {
@@ -10158,7 +9835,7 @@ impl Iterator for ProduceGroupsIntoIter {
     }
 }
 
-/// Mark sticky cohorts sealed, pausing between slices.
+/// Mark sticky cohorts sealed.
 ///
 /// The policy lock covers one slice. A long queue can still reach a deadline.
 async fn seal_queued_sticky(policy: &parking_lot::Mutex<StickyState>, pendings: &[Pending]) {
@@ -10179,60 +9856,35 @@ async fn seal_queued_sticky(policy: &parking_lot::Mutex<StickyState>, pendings: 
 }
 
 /// Earliest delivery deadline still queued.
-///
-/// A long queue pauses between slices.
-async fn earliest_queued_deadline(pending: &[Pending]) -> Option<Instant> {
+fn earliest_queued_deadline(pending: &[Pending]) -> Option<Instant> {
     let mut earliest = None;
-    let mut walked = 0usize;
     for record in pending {
         earliest = Some(match earliest {
             Some(current) if current <= record.deadline => current,
             _ => record.deadline,
         });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     earliest
 }
 
 /// How many leading records share `base`.
-///
-/// A long queue pauses between slices so a readiness check can still reach a
-/// deadline.
-async fn count_leading_sequence(pending: &[Pending], base: i32) -> usize {
+fn count_leading_sequence(pending: &[Pending], base: i32) -> usize {
     let mut count = 0usize;
-    let mut walked = 0usize;
     for record in pending {
         if record.batch_base_seq != Some(base) {
             break;
         }
         count = count.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     count
 }
 
 /// How many queued records carry this sticky cohort id.
-///
-/// A long queue pauses between slices.
-async fn count_sticky_id(pending: &[Pending], id: u128) -> usize {
+fn count_sticky_id(pending: &[Pending], id: u128) -> usize {
     let mut count = 0usize;
-    let mut walked = 0usize;
     for record in pending {
         if record.sticky.is_some_and(|member| member.id == id) {
             count = count.saturating_add(1);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     count
@@ -10241,19 +9893,10 @@ async fn count_sticky_id(pending: &[Pending], id: u128) -> usize {
 #[cfg(test)]
 fn take_count(pending: &[Pending], rec_limit: usize, byte_limit: usize) -> usize {
     let mut bases = HashMap::new();
-    block_on_take(take_count_in(pending, rec_limit, byte_limit, &mut bases))
+    take_count_in(pending, rec_limit, byte_limit, &mut bases)
 }
 
-#[cfg(test)]
-fn block_on_take<T>(future: impl std::future::Future<Output = T>) -> T {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap_or_else(|error| panic!("{error}"));
-    runtime.block_on(future)
-}
-
-async fn take_count_in(
+fn take_count_in(
     pending: &[Pending],
     rec_limit: usize,
     byte_limit: usize,
@@ -10267,7 +9910,6 @@ async fn take_count_in(
         let mut n = 0usize;
         let mut bytes = 0usize;
         let mut one_group = true;
-        let mut walked = 0usize;
         for p in pending.iter().take(rec_limit) {
             if p.rec.partition.unwrap_or(0) != part || p.rec.topic.as_ref() != topic {
                 one_group = false;
@@ -10282,11 +9924,6 @@ async fn take_count_in(
             }
             bytes = bytes.saturating_add(add);
             n += 1;
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
             if bytes >= byte_limit {
                 break;
             }
@@ -10297,7 +9934,6 @@ async fn take_count_in(
     }
     let mut n = 0;
     let mut bytes = 0usize;
-    let mut walked = 0usize;
     for parts in bases.values_mut() {
         parts.clear();
     }
@@ -10335,11 +9971,6 @@ async fn take_count_in(
         }
         bytes = bytes.saturating_add(add);
         n += 1;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
         if bytes >= byte_limit {
             break;
         }
@@ -10358,36 +9989,25 @@ async fn take_count_in(
 /// harmless because the take enforces the bound. Overflow fails closed to `usize::MAX`
 /// (record travels alone); queue-time rejection makes it unreachable.
 /// Sum record-size estimates and the earliest delivery deadline.
-///
-/// A long queue pauses between slices so admission accounting can still reach
-/// a deadline.
-async fn fold_pending_estimates(
+fn fold_pending_estimates(
     pendings: &[Pending],
     mut earliest: Option<Instant>,
 ) -> (usize, Option<Instant>) {
     let mut total = 0usize;
-    let mut walked = 0usize;
     for pending in pendings {
         total = total.saturating_add(estimate(pending));
         earliest = Some(match earliest {
             Some(current) if current <= pending.deadline => current,
             _ => pending.deadline,
         });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     (total, earliest)
 }
 
 /// Split `pending` into `(kept, taken)`, preserving order in each side.
 ///
-/// `take` selects the second list. A long queue pauses between slices so the
-/// split can still reach a deadline. The predicate runs without a yield inside
-/// one slice, so a lock it takes must be dropped before it returns.
-async fn partition_pending<F>(pending: Vec<Pending>, mut take: F) -> (Vec<Pending>, Vec<Pending>)
+/// `take` selects the second list.
+fn partition_pending<F>(pending: Vec<Pending>, mut take: F) -> (Vec<Pending>, Vec<Pending>)
 where
     F: FnMut(&Pending) -> bool,
 {
@@ -10401,13 +10021,10 @@ where
             break;
         }
         prefix += 1;
-        if prefix.is_multiple_of(1024) {
-            tokio::task::yield_now().await;
-        }
     }
     // Sticky ownership often leaves the entire queue on one side. Return its
     // allocation directly. A mixed queue still evaluates the predicate once
-    // per record, in the same order, even if the policy changes at a yield.
+    // per record, in the same order.
     if prefix == pending.len() {
         return if first_taken {
             (Vec::new(), pending)
@@ -10417,26 +10034,18 @@ where
     }
     let mut records = pending.into_iter();
     let mut same = Vec::with_capacity(prefix);
-    for (index, record) in records.by_ref().take(prefix).enumerate() {
-        same.push(record);
-        if (index + 1).is_multiple_of(1024) {
-            tokio::task::yield_now().await;
-        }
-    }
+    same.extend(records.by_ref().take(prefix));
     let other: Vec<_> = records.next().into_iter().collect();
     let (mut kept, mut taken) = if first_taken {
         (other, same)
     } else {
         (same, other)
     };
-    for (index, record) in records.enumerate() {
+    for record in records {
         if take(&record) {
             taken.push(record);
         } else {
             kept.push(record);
-        }
-        if (index + 1).is_multiple_of(1024) {
-            tokio::task::yield_now().await;
         }
     }
     (kept, taken)
@@ -10453,16 +10062,14 @@ fn estimate(p: &Pending) -> usize {
 
 /// Drop sequences assigned under a superseded producer epoch.
 ///
-/// A retained batch whose sequence was assigned under a superseded epoch
-/// (shared epoch bump or identity renewal while it was pending, in flight, or
-/// queued for retry) must drop the stale assignment and re-take a sequence
-/// under the current epoch. Sending the old base sequence with the new epoch
-/// would fail with `OUT_OF_ORDER_SEQUENCE_NUMBER`; reusing seq zero twice on
-/// one partition would silently dedup away a record. A long batch pauses
-/// between slices.
-async fn refresh_sequence_epoch(pendings: &mut [Pending], epoch_gen: u64) {
+/// A retained batch whose sequence was assigned under a superseded epoch (shared
+/// epoch bump or identity renewal while it was pending, in flight, or queued for
+/// retry) must drop the stale assignment and re-take a sequence under the current
+/// epoch. Sending the old base sequence with the new epoch would fail with
+/// `OUT_OF_ORDER_SEQUENCE_NUMBER`; reusing seq zero twice on one partition would
+/// silently dedup away a record.
+fn refresh_sequence_epoch(pendings: &mut [Pending], epoch_gen: u64) {
     let mut index = 0usize;
-    let mut walked = 0usize;
     while index < pendings.len() {
         if let Some(pending) = pendings.get_mut(index) {
             if pending.epoch_gen != epoch_gen {
@@ -10473,37 +10080,24 @@ async fn refresh_sequence_epoch(pendings: &mut [Pending], epoch_gen: u64) {
             }
         }
         index = index.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
 /// True when every record already has a sequence.
 ///
-/// A long batch pauses between slices. The first missing sequence returns
-/// immediately.
-async fn sequences_already_assigned(pendings: &[Pending]) -> bool {
-    let mut walked = 0usize;
+/// The first missing sequence returns immediately.
+fn sequences_already_assigned(pendings: &[Pending]) -> bool {
     for pending in pendings {
         if pending.seq.is_none() {
             return false;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     true
 }
 
-async fn stamp_sequences(pendings: &mut [Pending], base: i32) {
+fn stamp_sequences(pendings: &mut [Pending], base: i32) {
     let count = pendings.len();
     let mut index = 0usize;
-    let mut walked = 0usize;
     while index < pendings.len() {
         if let Some(pending) = pendings.get_mut(index) {
             if pending.seq.is_none() {
@@ -10513,15 +10107,10 @@ async fn stamp_sequences(pendings: &mut [Pending], base: i32) {
             }
         }
         index = index.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
-async fn assign_sequences(
+fn assign_sequences(
     groups: &mut [(Arc<str>, i32, Vec<Pending>)],
     producer_id: i64,
     seqs: &parking_lot::Mutex<SequenceMap>,
@@ -10544,8 +10133,8 @@ async fn assign_sequences(
             }
         }
         for (_, partition, pendings) in groups.iter_mut() {
-            refresh_sequence_epoch(pendings, epoch_gen).await;
-            if sequences_already_assigned(pendings).await {
+            refresh_sequence_epoch(pendings, epoch_gen);
+            if sequences_already_assigned(pendings) {
                 continue;
             }
             let base = {
@@ -10555,20 +10144,20 @@ async fn assign_sequences(
                 };
                 sequence_in(parts, *partition, pendings.len())
             };
-            stamp_sequences(pendings, base).await;
+            stamp_sequences(pendings, base);
         }
         return;
     }
     for (topic, partition, pendings) in groups.iter_mut() {
-        refresh_sequence_epoch(pendings, epoch_gen).await;
-        if sequences_already_assigned(pendings).await {
+        refresh_sequence_epoch(pendings, epoch_gen);
+        if sequences_already_assigned(pendings) {
             continue;
         }
         let base = {
             let mut map = seqs.lock();
             sequence_of(&mut map, topic, *partition, pendings.len())
         };
-        stamp_sequences(pendings, base).await;
+        stamp_sequences(pendings, base);
     }
 }
 
@@ -10650,17 +10239,11 @@ where
 
 /// First topic id for each name. A later copy of the same name is ignored,
 /// including when the first id is all zeros.
-async fn fill_topic_ids(ids: &[(Arc<str>, [u8; 16])], index: &mut HashMap<Arc<str>, [u8; 16]>) {
+fn fill_topic_ids(ids: &[(Arc<str>, [u8; 16])], index: &mut HashMap<Arc<str>, [u8; 16]>) {
     index.clear();
-    let mut walked = 0usize;
     for (name, id) in ids {
         if !index.contains_key(name.as_ref()) {
             let _ = index.insert(Arc::clone(name), *id);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -10679,17 +10262,11 @@ fn topic_id_for<'a>(
 }
 
 /// First name for each non-zero topic id.
-async fn fill_ids_by_uuid(ids: &[(Arc<str>, [u8; 16])], index: &mut HashMap<[u8; 16], Arc<str>>) {
+fn fill_ids_by_uuid(ids: &[(Arc<str>, [u8; 16])], index: &mut HashMap<[u8; 16], Arc<str>>) {
     index.clear();
-    let mut walked = 0usize;
     for (name, id) in ids {
         if *id != [0; 16] && !index.contains_key(id) {
             let _ = index.insert(*id, Arc::clone(name));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -10698,7 +10275,7 @@ async fn fill_ids_by_uuid(ids: &[(Arc<str>, [u8; 16])], index: &mut HashMap<[u8;
 ///
 /// A name-based response with a non-UTF-8 topic is an error. A later copy of
 /// the same partition is ignored, matching the indexed acknowledgement path.
-async fn place_produce_ack_slots(
+fn place_produce_ack_slots(
     index: &AckIndex,
     acks: &[crate::protocol::api::ProduceAck],
     slots: &mut [Option<usize>],
@@ -10706,7 +10283,6 @@ async fn place_produce_ack_slots(
     topic_ids: &[(Arc<str>, [u8; 16])],
     by_uuid: Option<&HashMap<[u8; 16], Arc<str>>>,
 ) -> Result<()> {
-    let mut walked = 0usize;
     for (ack_at, ack) in acks.iter().enumerate() {
         let topic = if version >= 13 {
             name_for_topic_id(topic_ids, by_uuid, ack.topic_id)
@@ -10724,11 +10300,6 @@ async fn place_produce_ack_slots(
                     }
                 }
             }
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     Ok(())
@@ -10799,13 +10370,12 @@ fn clear_ack_parts(parts: &mut HashMap<Arc<str>, HashSet<i32>>) {
     }
 }
 
-async fn fill_ack_topics(
+fn fill_ack_topics(
     groups: &[(Arc<str>, i32, Vec<Pending>)],
     name: Option<&Arc<str>>,
     requested: &mut HashMap<Arc<str>, HashSet<i32>>,
 ) {
     clear_ack_parts(requested);
-    let mut walked = 0usize;
     for (topic, partition, _) in groups {
         let skip =
             name.is_some_and(|name| !Arc::ptr_eq(topic, name) && topic.as_ref() != name.as_ref());
@@ -10817,11 +10387,6 @@ async fn fill_ack_topics(
                 let _ = parts.insert(*partition);
                 let _ = requested.insert(Arc::clone(topic), parts);
             }
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -10840,25 +10405,24 @@ fn ack_partition_is_new(
     true
 }
 
-async fn solicited_v13_acks(
+fn solicited_v13_acks(
     groups: &[(Arc<str>, i32, Vec<Pending>)],
     acks: &[ProduceAck],
     by_id: &HashMap<[u8; 16], Arc<str>>,
     requested: &mut HashMap<Arc<str>, HashSet<i32>>,
     seen: &mut HashMap<Arc<str>, HashSet<i32>>,
 ) -> Result<()> {
-    fill_ack_topics(groups, None, requested).await;
+    fill_ack_topics(groups, None, requested);
     clear_ack_parts(seen);
-    accept_solicited_acks(acks, by_id, requested, seen).await
+    accept_solicited_acks(acks, by_id, requested, seen)
 }
 
-async fn accept_solicited_acks(
+fn accept_solicited_acks(
     acks: &[ProduceAck],
     by_id: &HashMap<[u8; 16], Arc<str>>,
     requested: &HashMap<Arc<str>, HashSet<i32>>,
     seen: &mut HashMap<Arc<str>, HashSet<i32>>,
 ) -> Result<()> {
-    let mut walked = 0usize;
     for ack in acks {
         let Some(name) = by_id.get(&ack.topic_id) else {
             return Err(Error::protocol(
@@ -10873,11 +10437,6 @@ async fn accept_solicited_acks(
                 "Produce v13 unsolicited or duplicate partition response",
             ));
         }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(())
 }
@@ -10890,10 +10449,8 @@ fn reserve_len<T>(items: &mut Vec<T>, count: usize) {
 
 /// Index groups for a Produce body.
 ///
-/// Filling 12,000,000 partitions of one topic held the caller for 190
-/// milliseconds. That fill pauses every 8,192 partitions. A second topic
-/// still starts a fresh index.
-async fn index_produce_groups(
+/// A second topic still starts a fresh index.
+fn index_produce_groups(
     groups: &[(Arc<str>, i32, Vec<Pending>)],
     scratch: &mut ProduceGroupScratch,
 ) {
@@ -10909,7 +10466,6 @@ async fn index_produce_groups(
         }
         let mut same = true;
         if let Some(parts) = scratch.parts.first_mut() {
-            let mut walked = 0usize;
             for (index, (topic, _, _)) in groups.iter().enumerate() {
                 if !Arc::ptr_eq(topic, first) {
                     same = false;
@@ -10920,11 +10476,6 @@ async fn index_produce_groups(
                     reserve_len(parts, next_cap);
                 }
                 parts.push(index);
-                walked = walked.saturating_add(1);
-                if walked == 2 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             if !same {
                 parts.clear();
@@ -10936,7 +10487,6 @@ async fn index_produce_groups(
         }
     }
     scratch.topic_slots.clear();
-    let mut walked = 0usize;
     for (index, (topic, _, _)) in groups.iter().enumerate() {
         if let Some(&slot) = scratch.topic_slots.get(topic.as_ref()) {
             if let Some(parts) = scratch.parts.get_mut(slot) {
@@ -10958,11 +10508,6 @@ async fn index_produce_groups(
                 parts.push(index);
             }
             let _ = scratch.topic_slots.insert(Arc::clone(topic), slot);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -11043,10 +10588,10 @@ async fn encode_produce_body_async(
     }
     buf.put_i16(acks);
     buf.put_i32(timeout_ms);
-    index_produce_groups(groups, groups_scratch).await;
+    index_produce_groups(groups, groups_scratch);
     crate::protocol::buf::put_array_len(buf, flexible, Some(groups_scratch.topics.len()))?;
     if version >= 13 && topic_ids.len() > 1 {
-        fill_topic_ids(topic_ids, &mut groups_scratch.topic_ids).await;
+        fill_topic_ids(topic_ids, &mut groups_scratch.topic_ids);
     }
     write_indexed_produce_topics(
         buf,
@@ -11070,10 +10615,7 @@ async fn encode_produce_body_async(
 
 /// Write one indexed produce topic after another.
 ///
-/// Encoding 80,000 topics of one record each held the caller for 180
-/// milliseconds. The pause counts partitions across topics, every 8,192.
-/// Partitions already written stay in the buffer. A topic with no
-/// partitions still counts once.
+/// Partitions already written stay in the buffer.
 #[expect(
     clippy::too_many_arguments,
     reason = "produce body needs pid, epoch, seq, and batch knobs together"
@@ -11093,7 +10635,6 @@ async fn write_indexed_produce_topics(
 ) -> Result<()> {
     let flexible = version >= 9;
     let topic_count = groups_scratch.topics.len();
-    let mut walked = 0usize;
     for topic_slot in 0..topic_count {
         let Some(group_at) = groups_scratch.topics.get(topic_slot).copied() else {
             continue;
@@ -11116,13 +10657,7 @@ async fn write_indexed_produce_topics(
             .map(Vec::len)
             .unwrap_or(0);
         crate::protocol::buf::put_array_len(buf, flexible, Some(part_count))?;
-        if part_count == 0 {
-            walked = walked.saturating_add(1);
-            if walked == 512 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
+
         for part_slot in 0..part_count {
             let Some(i) = groups_scratch
                 .parts
@@ -11181,11 +10716,6 @@ async fn write_indexed_produce_topics(
                     return Err(error);
                 }
             }
-            walked = walked.saturating_add(1);
-            if walked == 512 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         if flexible {
             crate::protocol::buf::put_empty_tagged_fields(buf);
@@ -11217,8 +10747,7 @@ async fn encode_flexible_partition_async(
         producer_epoch,
         base_sequence,
         transactional,
-    )
-    .await?;
+    )?;
     if compression == Compression::None {
         let compact = crate::protocol::buf::u32_from_usize(size)?
             .checked_add(1)
@@ -11229,7 +10758,7 @@ async fn encode_flexible_partition_async(
         );
         crate::protocol::buf::put_unsigned_varint(buf, compact);
         let start = buf.len();
-        write_uncompressed_pendings(buf, &header, pendings, now, scratch).await?;
+        write_uncompressed_pendings(buf, &header, pendings, now, scratch)?;
         if buf.len().saturating_sub(start) != size {
             return Err(Error::protocol("uncompressed batch length mismatch"));
         }
@@ -11277,8 +10806,7 @@ async fn encode_classic_partition_async(
         producer_epoch,
         base_sequence,
         transactional,
-    )
-    .await?;
+    )?;
     let batch_len = if compression == Compression::None {
         size
     } else {
@@ -11290,7 +10818,7 @@ async fn encode_classic_partition_async(
     buf.put_i32(wire_len);
     let start = buf.len();
     if compression == Compression::None {
-        write_uncompressed_pendings(buf, &header, pendings, now, scratch).await?;
+        write_uncompressed_pendings(buf, &header, pendings, now, scratch)?;
     } else {
         crate::protocol::records::write_packed_batch(buf, &header, scratch)?;
         scratch.shrink_to_caps();
@@ -11302,7 +10830,7 @@ async fn encode_classic_partition_async(
 }
 
 // Measure the wire batch for no compression, or the unpacked section for a codec.
-async fn measure_pending_batch(
+fn measure_pending_batch(
     pendings: &[Pending],
     compression: Compression,
     now: i64,
@@ -11336,7 +10864,6 @@ async fn measure_pending_batch(
         0
     };
     let mut max_timestamp = base_timestamp;
-    let mut walked = 0usize;
     for (index, pending) in pendings.iter().enumerate() {
         let record = EncodeRecord {
             timestamp: pending.rec.timestamp.unwrap_or(now),
@@ -11350,11 +10877,6 @@ async fn measure_pending_batch(
             )?)
             .ok_or_else(|| Error::protocol("batch size overflow"))?;
         max_timestamp = max_timestamp.max(record.timestamp);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     header.max_timestamp = max_timestamp;
     Ok((header, size))
@@ -11398,7 +10920,6 @@ async fn pack_compressed_pendings(
     let compression = Compression::from_attributes(header.attributes)?;
     crate::protocol::records::begin_packed_section(scratch);
     let mut written = 0usize;
-    let mut walked = 0usize;
     let mut encode_error = None;
     for (index, pending) in pendings.iter_mut().enumerate() {
         let appended = {
@@ -11421,11 +10942,6 @@ async fn pack_compressed_pendings(
             break;
         }
         written = index.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     if let Some(error) = encode_error {
         crate::protocol::records::abandon_packed(scratch);
@@ -11440,7 +10956,7 @@ async fn pack_compressed_pendings(
     .await
 }
 
-async fn write_uncompressed_pendings(
+fn write_uncompressed_pendings(
     buf: &mut BytesMut,
     header: &BatchHeader,
     pendings: &mut [Pending],
@@ -11452,7 +10968,6 @@ async fn write_uncompressed_pendings(
         crate::protocol::records::start_record_batch(buf, header);
     let mut header_wires = std::mem::take(&mut scratch.header_wires);
     let mut written = 0usize;
-    let mut walked = 0usize;
     let mut encode_error = None;
     for (index, pending) in pendings.iter_mut().enumerate() {
         let rec = EncodeRecord {
@@ -11472,11 +10987,6 @@ async fn write_uncompressed_pendings(
             break;
         }
         written = index.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     scratch.header_wires = header_wires;
     if let Some(error) = encode_error {
@@ -11500,14 +11010,14 @@ async fn write_uncompressed_pendings(
     Ok(())
 }
 
-async fn complete_acks0(
+fn complete_acks0(
     shared: &Shared,
     groups: impl IntoIterator<Item = (Arc<str>, i32, Vec<Pending>)>,
     ack_tracker: &mut Option<(Arc<str>, Arc<crate::metrics::ProduceTopicTracker>)>,
 ) {
     for (topic, part, mut pendings) in groups {
         shared.retire_sticky(&pendings, false);
-        shared.release_buffer(sum_pending_bytes(&pendings).await);
+        shared.release_buffer(sum_pending_bytes(&pendings));
         let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
         let tracker = shared.topic_tracker_cached(ack_tracker, &topic);
         shared.note_acked_on(&tracker, n);
@@ -11518,9 +11028,9 @@ async fn complete_acks0(
             .first()
             .map(|p| ack_latency_ns(ack, p.queued_at))
             .unwrap_or(0);
-        let (lat_n, lat_sum, lat_min, lat_max) = fold_queued_latency(&pendings, ack).await;
+        let (lat_n, lat_sum, lat_min, lat_max) = fold_queued_latency(&pendings, ack);
         let mut stamped = None;
-        let chunks = detach_pending_chunks(&mut pendings).await;
+        let chunks = detach_pending_chunks(&mut pendings);
         for chunk in chunks {
             for p in chunk {
                 // KL09-16: build ack metadata only when a caller oneshot
@@ -11558,25 +11068,17 @@ async fn complete_acks0(
 }
 
 /// Fold per-record ack latency without touching atomics.
-///
-/// A long batch pauses between slices.
-async fn fold_queued_latency(pendings: &[Pending], ack: Instant) -> (u64, u64, u64, u64) {
+fn fold_queued_latency(pendings: &[Pending], ack: Instant) -> (u64, u64, u64, u64) {
     let mut lat_n = 0u64;
     let mut lat_sum = 0u64;
     let mut lat_min = u64::MAX;
     let mut lat_max = 0u64;
-    let mut walked = 0usize;
     for pending in pendings {
         let ns = ack_latency_ns(ack, pending.queued_at);
         lat_n += 1;
         lat_sum = lat_sum.saturating_add(ns);
         lat_min = lat_min.min(ns);
         lat_max = lat_max.max(ns);
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     (lat_n, lat_sum, lat_min, lat_max)
 }
@@ -11644,7 +11146,7 @@ async fn fail_kept_pendings(
     err: Error,
 ) -> Vec<Pending> {
     shared.retire_sticky(&pendings, true);
-    let bytes = sum_pending_bytes(&pendings).await;
+    let bytes = sum_pending_bytes(&pendings);
     shared.release_buffer(bytes);
     let one_topic = one_failure_topic(&pendings);
     if one_topic {
@@ -11653,7 +11155,7 @@ async fn fail_kept_pendings(
             shared.note_errors(&first.rec.topic, n);
         }
     }
-    let chunks = detach_pending_chunks(&mut pendings).await;
+    let chunks = detach_pending_chunks(&mut pendings);
     for mut chunk in chunks {
         for pending in chunk.drain(..) {
             fail_one_pending(shared, pending, &err, one_topic);
@@ -11666,35 +11168,21 @@ async fn fail_kept_pendings(
 /// Move records off `pendings` in order, leaving its allocation in place.
 ///
 /// Each slice is taken from the tail and the slices are restored to front-to-back
-/// order. A long batch pauses between slices.
-async fn detach_pending_chunks(pendings: &mut Vec<Pending>) -> Vec<Vec<Pending>> {
+/// order.
+fn detach_pending_chunks(pendings: &mut Vec<Pending>) -> Vec<Vec<Pending>> {
     let mut chunks = Vec::new();
     while !pendings.is_empty() {
         let start = pendings.len().saturating_sub(512);
         chunks.push(pendings.split_off(start));
-        if !pendings.is_empty() {
-            tokio::task::yield_now().await;
-        }
     }
     chunks.reverse();
     chunks
 }
 
-async fn sum_pending_bytes(pendings: &[Pending]) -> u64 {
-    let mut total = 0u64;
-    let mut walked = 0usize;
-    for pending in pendings {
-        total = total.saturating_add(rec_bytes(&pending.rec));
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if walked != 0 {
-        tokio::task::yield_now().await;
-    }
-    total
+fn sum_pending_bytes(pendings: &[Pending]) -> u64 {
+    pendings.iter().fold(0u64, |total, pending| {
+        total.saturating_add(rec_bytes(&pending.rec))
+    })
 }
 
 fn clone_err(err: &Error) -> Error {
@@ -12212,11 +11700,7 @@ mod tests {
             0,
             |buf| encode_add_partitions_to_txn_request(buf, 0, "third", 7, 1, &topics),
             Duration::from_secs(5),
-            |body| {
-                Box::pin(async move {
-                    decode_add_partitions_to_txn_response_cooperative(&mut { body }, 0).await
-                })
-            },
+            |body| Box::pin(async move { decode_add_partitions_to_txn_response(&mut { body }, 0) }),
         )
         .await
     }
@@ -13372,75 +12856,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn incremental_reservation_completes_for_empty_and_cleared_vectors() {
-        let mut timed_out = Vec::new();
-        for capacity in [0, 8 * 1024] {
-            let mut items = Vec::<usize>::with_capacity(capacity);
-            if capacity != 0 {
-                items.extend(0..64);
-                items.clear();
-            }
-            let before_capacity = items.capacity();
-            let target = before_capacity.max(8 * 1024) + 2 * 8 * 1024 + 37;
-            let result = tokio::time::timeout(
-                Duration::from_secs(1),
-                reserve_additional(&mut items, target),
-            )
-            .await;
-            assert!(items.is_empty(), "reservation changed the vector length");
-            if result.is_err() {
-                timed_out.push((before_capacity, items.capacity(), target));
-                continue;
-            }
-            assert!(items.capacity() >= target);
-            let reserved = items.capacity();
-            items.extend(0..target);
-            assert_eq!(items.capacity(), reserved);
-            assert!(items.iter().copied().eq(0..target));
-        }
-        assert!(
-            timed_out.is_empty(),
-            "incremental reservation did not finish: {timed_out:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn incremental_reservation_preserves_partially_filled_vectors() {
-        let mut items = Vec::with_capacity(8 * 1024);
-        items.extend(0_usize..64);
-        let before = items.clone();
-        let target = items.capacity() + 2 * 8 * 1024 + 37;
-        let result = tokio::time::timeout(
-            Duration::from_secs(1),
-            reserve_additional(&mut items, target),
-        )
-        .await;
-        assert_eq!(items, before, "reservation changed existing contents");
-        assert!(
-            result.is_ok(),
-            "partially filled reservation did not finish"
-        );
-        assert!(items.capacity() >= target);
-        let reserved = items.capacity();
-        items.extend(64..target);
-        assert_eq!(items.capacity(), reserved);
-        assert!(items.iter().copied().eq(0..target));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn incremental_reservation_handles_zero_sized_elements() {
-        let mut items = vec![(); 7];
-        tokio::time::timeout(
-            Duration::from_secs(1),
-            reserve_additional(&mut items, usize::MAX),
-        )
-        .await
-        .expect("zero-sized reservation did not finish");
-        assert_eq!(items, [(); 7]);
-        assert_eq!(items.capacity(), usize::MAX);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn grouping_large_partitions_completes_with_reused_record_lists() {
         let topic = Arc::<str>::from("orders");
         let mut scratch = ProduceGroupScratch::default();
@@ -13460,10 +12875,7 @@ mod tests {
                     batch.push(pending);
                 }
             }
-            let (groups, shell) =
-                tokio::time::timeout(Duration::from_secs(2), group_pending(batch, &mut scratch))
-                    .await
-                    .expect("grouping large partitions did not finish");
+            let (groups, shell) = group_pending(batch, &mut scratch);
             assert!(shell.is_empty());
             let ProduceGroups::Many(groups) = groups else {
                 panic!("expected two partition groups");
@@ -13664,7 +13076,7 @@ mod tests {
                 }],
             )];
             let mut cluster = Cluster::default();
-            cluster.apply_image(&image, 7).await;
+            cluster.apply_image(&image, 7);
             *shared.cluster.lock() = cluster;
             let producer = Producer {
                 inner: Arc::new(Inner {
@@ -13948,508 +13360,18 @@ mod tests {
         while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_sends_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let value = Bytes::from_static(b"x");
-        let recs: Vec<ProduceRecord> = (0..4_000_000)
-            .map(|_| ProduceRecord {
-                topic: Arc::clone(&topic),
-                partition: Some(0),
-                key: None,
-                value: Some(value.clone()),
-                timestamp: None,
-                headers: Vec::new(),
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { Producer::queue_pending_sends(recs).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting sends held the caller for {elapsed:?}"
-        );
-        let mut first = ProduceRecord::to("orders");
-        first.partition = Some(1);
-        let mut second = ProduceRecord::to("payments");
-        second.partition = Some(2);
-        let queued = Producer::queue_pending_sends([first, second]).await;
-        assert_eq!(
-            queued.front().map(|(index, rec)| (*index, rec.partition)),
-            Some((0, Some(1)))
-        );
-        assert_eq!(
-            queued.back().map(|(index, rec)| (*index, rec.partition)),
-            Some((1, Some(2)))
-        );
-        assert!(Producer::queue_pending_sends(Vec::<ProduceRecord>::new())
-            .await
-            .is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn splitting_many_unready_sends_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let value = Bytes::from_static(b"x");
-        let recs: Vec<ProduceRecord> = (0..4_000_000)
-            .map(|_| ProduceRecord {
-                topic: Arc::clone(&topic),
-                partition: Some(0),
-                key: None,
-                value: Some(value.clone()),
-                timestamp: None,
-                headers: Vec::new(),
-            })
-            .collect();
-        let mut pending = Producer::queue_pending_sends(recs).await;
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut topics = Vec::new();
-            let mut seen = HashSet::new();
-            Producer::split_unready_sends(&mut pending, &mut topics, &mut seen, |_| true).await
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "splitting unready sends held the caller for {elapsed:?}"
-        );
-        let mut orders = ProduceRecord::to("orders");
-        orders.partition = Some(0);
-        let mut payments = ProduceRecord::to("payments");
-        payments.partition = Some(1);
-        let mut orders_again = ProduceRecord::to("orders");
-        orders_again.partition = Some(2);
-        let mut pending = Producer::queue_pending_sends([orders, payments, orders_again]).await;
-        let mut topics = Vec::new();
-        let mut seen = HashSet::new();
-        let first = pending.pop_front().expect("first send");
-        remember_unready_topic(&mut topics, &mut seen, &first.1.topic);
-        let ready = Producer::split_unready_sends(&mut pending, &mut topics, &mut seen, |record| {
-            record.topic.as_ref() == "orders"
-        })
-        .await;
-        assert_eq!(topics.len(), 1);
-        assert_eq!(
-            ready.first().map(|(index, rec)| (*index, rec.partition)),
-            Some((1, Some(1)))
-        );
-        assert_eq!(
-            pending.front().map(|(index, rec)| (*index, rec.partition)),
-            Some((2, Some(2)))
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_added_partitions_does_not_hold_the_caller() {
-        let topics: Vec<crate::protocol::txn::TxnPartitionsTopic> = (0..200_000)
-            .map(|index| crate::protocol::txn::TxnPartitionsTopic {
-                topic: format!("topic-{index}"),
-                partitions: vec![index],
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::txn::encode_add_partitions_to_txn_response(&mut body, 3, &topics, 0)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_add_partitions_to_txn_response_cooperative(&mut body, 3) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded, 0);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding added partitions held the caller for {elapsed:?}"
-        );
-        let sample = [crate::protocol::txn::TxnPartitionsTopic {
-            topic: "orders".to_string(),
-            partitions: vec![4],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::txn::encode_add_partitions_to_txn_response(&mut encoded, 3, &sample, 6)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::txn::decode_add_partitions_to_txn_topics_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = crate::protocol::txn::decode_add_partitions_to_txn_topics_response_cooperative(
-            &mut paced, 3,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.0.first().map(|item| item.topic.as_str()),
-            Some("orders")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.error_code),
-            Some(6)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_txn_offsets_does_not_hold_the_caller() {
-        let topics: Vec<crate::protocol::txn::TxnOffsetCommitResponseTopic> = (0..200_000)
-            .map(|index| crate::protocol::txn::TxnOffsetCommitResponseTopic {
-                topic: format!("topic-{index}"),
-                partitions: vec![crate::protocol::txn::TxnOffsetCommitResponsePartition {
-                    partition: index,
-                    error_code: 0,
-                }],
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::txn::encode_txn_offset_commit_topics_response(&mut body, 3, &topics)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_txn_offset_commit_response_cooperative(&mut body, 3) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded, 0);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding txn offsets held the caller for {elapsed:?}"
-        );
-        let sample = [crate::protocol::txn::TxnOffsetCommitResponseTopic {
-            topic: "orders".to_string(),
-            partitions: vec![crate::protocol::txn::TxnOffsetCommitResponsePartition {
-                partition: 4,
-                error_code: 6,
-            }],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::txn::encode_txn_offset_commit_topics_response(&mut encoded, 3, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::txn::decode_txn_offset_commit_topics_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = crate::protocol::txn::decode_txn_offset_commit_topics_response_cooperative(
-            &mut paced, 3,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.0.first().map(|item| item.topic.as_str()),
-            Some("orders")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.error_code),
-            Some(6)
-        );
-    }
-
     fn group_pending_now(
         batch: Vec<Pending>,
         scratch: &mut ProduceGroupScratch,
     ) -> (ProduceGroups, Vec<Pending>) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap_or_else(|error| panic!("{error}"));
-        runtime.block_on(group_pending(batch, scratch))
+        group_pending(batch, scratch)
     }
 
     fn index_produce_groups_now(
         groups: &[(Arc<str>, i32, Vec<Pending>)],
         scratch: &mut ProduceGroupScratch,
     ) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap_or_else(|error| panic!("{error}"));
-        runtime.block_on(index_produce_groups(groups, scratch));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn noting_many_metadata_results_does_not_hold_the_caller() {
-        let requested: Vec<Arc<str>> = (0..4_000_000)
-            .map(|index| Arc::from(format!("topic-{index}")))
-            .collect();
-        let slots = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = last_metadata_topic_result(&slots, &requested) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "noting metadata results held the caller for {:?}",
-            started.elapsed()
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let kept: Arc<str> = Arc::from("kept");
-        let mut sample_slots = HashMap::new();
-        let _ = sample_slots.insert("payments".to_string(), (7i16, false));
-        let _ = sample_slots.insert("kept".to_string(), (0, true));
-        let noted = last_metadata_topic_result(
-            &sample_slots,
-            &[
-                Arc::clone(&orders),
-                Arc::clone(&payments),
-                Arc::clone(&kept),
-            ],
-        )
-        .await;
-        assert!(noted.is_ok());
-        let replaced = last_metadata_topic_result(
-            &sample_slots,
-            &[
-                Arc::clone(&kept),
-                Arc::clone(&payments),
-                Arc::clone(&orders),
-            ],
-        )
-        .await;
-        assert!(matches!(replaced, Err(Error::UnknownTopic(name)) if name == "orders"));
-        let broker = last_metadata_topic_result(&sample_slots, &[Arc::clone(&payments)])
-            .await
-            .expect_err("payments");
-        assert_eq!(broker.broker_code(), Some(7));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_stale_topics_does_not_hold_the_caller() {
-        let topics: Vec<Arc<str>> = (0..2_000_000)
-            .map(|index| Arc::from(format!("topic-{index}")))
-            .collect();
-        let cluster = parking_lot::Mutex::new(Cluster::default());
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = collect_stale_metadata_topics(&cluster, &topics, Duration::from_secs(30)) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "collecting stale topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let sample = [
-            Arc::clone(&orders),
-            Arc::clone(&orders),
-            Arc::clone(&payments),
-        ];
-        let mut fresh = Cluster::default();
-        let mut image = MetadataResponse::blank();
-        image.topics = vec![crate::protocol::api::TopicMetadata::new(
-            0,
-            "orders",
-            false,
-            vec![crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: 0,
-                leader_id: 1,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            }],
-        )];
-        fresh.apply_image(&image, 1).await;
-        let stored = parking_lot::Mutex::new(fresh);
-        let stale = collect_stale_metadata_topics(&stored, &sample, Duration::from_secs(30)).await;
-        assert_eq!(stale.len(), 1);
-        assert_eq!(stale.first().map(Arc::as_ref), Some("payments"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_metadata_topics_does_not_hold_the_caller() {
-        let topics: Vec<crate::protocol::api::TopicMetadata> = (0..2_000_000)
-            .map(|index| {
-                crate::protocol::api::TopicMetadata::new(
-                    0,
-                    format!("topic-{index}"),
-                    false,
-                    Vec::new(),
-                )
-            })
-            .collect();
-        let mut image = MetadataResponse::blank();
-        image.topics = topics;
-        let stored = parking_lot::Mutex::new(image);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = index_metadata_image_cooperative(&stored) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "indexing metadata topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = MetadataResponse::blank();
-        sample.topics = vec![
-            crate::protocol::api::TopicMetadata::new(0, "orders", false, Vec::new()),
-            crate::protocol::api::TopicMetadata::new(5, "orders", false, Vec::new()),
-            crate::protocol::api::TopicMetadata::new(7, "payments", false, Vec::new()),
-        ];
-        let paced = index_metadata_image_cooperative(&parking_lot::Mutex::new(sample)).await;
-        assert_eq!(paced.get("orders").copied(), Some((0, false)));
-        assert_eq!(paced.get("payments").copied(), Some((7, false)));
-    }
-
-    #[test]
-    fn matching_many_metadata_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning the image for each name held the caller 1.70s.
-        let topics: Vec<crate::protocol::api::TopicMetadata> = (0..20_000)
-            .map(|index| {
-                crate::protocol::api::TopicMetadata::new(0, format!("t{index}"), false, Vec::new())
-            })
-            .collect();
-        let names: Vec<String> = (0..20_000).map(|index| format!("t{index}")).collect();
-        let started = std::time::Instant::now();
-        let slots = index_metadata_topics(&topics);
-        let mut hits = 0usize;
-        for name in &names {
-            if metadata_topic_at(&topics, &slots, name).is_some() {
-                hits = hits.saturating_add(1);
-            }
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(hits, 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching metadata topics held the caller for {elapsed:?}"
-        );
-        let mut duplicated = topics;
-        duplicated.push(crate::protocol::api::TopicMetadata::new(
-            5,
-            "t0",
-            false,
-            Vec::new(),
-        ));
-        let slots = index_metadata_topics(&duplicated);
-        assert_eq!(
-            metadata_topic_at(&duplicated, &slots, "t0").map(|topic| topic.error_code),
-            Some(0)
-        );
-        assert!(metadata_topic_at(&duplicated, &slots, "other").is_none());
-    }
-
-    #[test]
-    fn finding_many_failed_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning earlier failures held the caller 1.37s.
-        let names: Vec<Arc<str>> = (0..20_000)
-            .map(|index| Arc::from(format!("t{index}")))
-            .collect();
-        let mut failed = HashMap::new();
-        let started = std::time::Instant::now();
-        for name in &names {
-            if prepared_topic_error(&failed, name).is_some() {
-                continue;
-            }
-            let _ = failed.insert(Arc::clone(name), Error::UnknownTopic(name.to_string()));
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(failed.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "finding failed topics held the caller for {elapsed:?}"
-        );
-        assert!(matches!(
-            prepared_topic_error(&failed, &names[0]),
-            Some(Error::UnknownTopic(name)) if name == "t0"
-        ));
-        assert!(prepared_topic_error(&failed, &Arc::from("other")).is_none());
-    }
-
-    #[test]
-    fn remembering_many_unready_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning earlier topics held the caller 1.52s.
-        let names: Vec<Arc<str>> = (0..20_000)
-            .map(|index| Arc::from(format!("t{index}")))
-            .collect();
-        let first = Arc::clone(&names[0]);
-        let started = std::time::Instant::now();
-        let mut topics = Vec::new();
-        let mut seen = HashSet::new();
-        for name in &names {
-            remember_unready_topic(&mut topics, &mut seen, name);
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(topics.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering unready topics held the caller for {elapsed:?}"
-        );
-        let Some(stored) = topics.first() else {
-            panic!("missing topic");
-        };
-        assert!(Arc::ptr_eq(stored, &first));
-        remember_unready_topic(&mut topics, &mut seen, &first);
-        assert_eq!(topics.len(), 20_000);
-        assert_eq!(topics.get(1).map(Arc::as_ref), Some("t1"));
-    }
-
-    #[test]
-    fn finding_many_requested_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning earlier requests held the caller 1.43s.
-        let requested: Vec<Arc<str>> = (0..20_000)
-            .map(|index| Arc::from(format!("t{index}")))
-            .collect();
-        let topics: Vec<&str> = requested.iter().map(|name| name.as_ref()).collect();
-        let started = std::time::Instant::now();
-        let known = requested_topic_set(&requested);
-        let mut hits = 0usize;
-        for topic in &topics {
-            if known.contains(*topic) {
-                hits = hits.saturating_add(1);
-            }
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(hits, 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "finding requested topics held the caller for {elapsed:?}"
-        );
-        assert!(known.contains("t0"));
-        assert!(!known.contains("other"));
-    }
-
-    #[test]
-    fn remembering_many_requested_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning earlier requests held the caller 1.43s.
-        let names: Vec<Arc<str>> = (0..20_000)
-            .map(|index| Arc::from(format!("t{index}")))
-            .collect();
-        let mut out = Vec::new();
-        let mut seen = HashSet::new();
-        let started = std::time::Instant::now();
-        for topic in &names {
-            let _ = remember_unique_arc(&mut out, &mut seen, topic);
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(out.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering requested topics held the caller for {elapsed:?}"
-        );
-        let first = names.first().expect("first topic");
-        assert!(!remember_unique_arc(&mut out, &mut seen, first));
-        assert_eq!(out.len(), 20_000);
-        assert_eq!(out.first().map(Arc::as_ref), Some("t0"));
-        assert_eq!(out.get(1).map(Arc::as_ref), Some("t1"));
+        index_produce_groups(groups, scratch);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -15340,455 +14262,6 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn sealing_many_sticky_records_does_not_hold_the_caller() {
-        // 4_000_000 records: sealing one sticky cohort held the caller 710ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for index in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.sticky = Some(crate::partitioner::StickyTag {
-                id: 1,
-                index,
-                identity: None,
-            });
-            batch.push(pending);
-        }
-        let mut state = StickyState::new(
-            crate::partitioner::StickyPartitionerConfig::default(),
-            1_000,
-            1_000,
-        );
-        state.install_seal_target(1);
-        let policy = parking_lot::Mutex::new(state);
-        let mut one = queued("orders", Some(0));
-        one.sticky = Some(crate::partitioner::StickyTag {
-            id: 1,
-            index: 0,
-            identity: None,
-        });
-        seal_queued_sticky(&policy, &[one]).await;
-        assert!(policy.lock().cohort_is_sealed(1));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = seal_queued_sticky(&policy, &batch) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "sealing sticky records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn finding_the_earliest_deadline_does_not_hold_the_caller() {
-        // 4_000_000 records: finding the earliest deadline held the caller 152ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let now = Instant::now();
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.deadline = now;
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            earliest = earliest_queued_deadline(&batch) => {
-                assert!(earliest.is_some());
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "finding the earliest deadline held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn counting_many_queued_sequences_does_not_hold_the_caller() {
-        // 4_000_000 records: counting one sequence base held the caller 191ms.
-        // Counting one sticky cohort held the caller 188ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for index in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.batch_base_seq = Some(7);
-            pending.batch_len = 4_000_000;
-            pending.sticky = Some(crate::partitioner::StickyTag {
-                id: 1,
-                index,
-                identity: None,
-            });
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            count = count_leading_sequence(&batch, 7) => {
-                assert_eq!(count, 4_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let sequence_elapsed = started.elapsed();
-        assert!(
-            sequence_elapsed < std::time::Duration::from_millis(80),
-            "counting queued sequences held the caller for {sequence_elapsed:?}"
-        );
-        let started = std::time::Instant::now();
-        tokio::select! {
-            count = count_sticky_id(&batch, 1) => {
-                assert_eq!(count, 4_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let sticky_elapsed = started.elapsed();
-        assert!(
-            sticky_elapsed < std::time::Duration::from_millis(80),
-            "counting sticky records held the caller for {sticky_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn sizing_many_produce_records_does_not_hold_the_caller() {
-        // 4_000_000 records: choosing a produce batch held the caller 385ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.batch_base_seq = Some(1);
-            batch.push(pending);
-        }
-        let mut bases = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            n = take_count_in(&batch, usize::MAX, usize::MAX, &mut bases) => {
-                assert_eq!(n, 4_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "choosing a produce batch held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn folding_many_ack_latencies_does_not_hold_the_caller() {
-        // 4_000_000 records: folding ack latency held the caller 228ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let queued_at = Instant::now();
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.queued_at = queued_at;
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            (n, _, _, _) = fold_queued_latency(&batch, queued_at) => {
-                assert_eq!(n, 4_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "folding ack latency held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_retries_does_not_hold_the_caller() {
-        // 4_000_000 records: grouping a retry held the caller 750ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            (group_of, groups) = retry_topic_groups_cooperative(&batch) => {
-                assert_eq!(groups.len(), 1);
-                assert_eq!(group_of.len(), 4_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping retries held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn releasing_many_failed_records_does_not_hold_the_caller() {
-        // 4_000_000 records: summing failed record sizes held the caller 166ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            bytes = sum_pending_bytes(&batch) => {
-                assert_eq!(bytes, 0);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "summing failed record sizes held the caller for {elapsed:?}"
-        );
-        let mut small = vec![
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-            queued("payments", Some(2)),
-        ];
-        let small_ptr = small.as_ptr();
-        let small_cap = small.capacity();
-        let chunks = detach_pending_chunks(&mut small).await;
-        assert!(small.is_empty());
-        assert!(small.capacity() >= small_cap);
-        assert_eq!(small.as_ptr(), small_ptr);
-        assert_eq!(chunks.len(), 1);
-        assert_eq!(
-            chunks
-                .first()
-                .and_then(|chunk| chunk.get(1))
-                .and_then(|pending| pending.rec.partition),
-            Some(1)
-        );
-
-        // 4_000_000 records: detaching the failed batch held the caller 926ms.
-        {
-            let mut held_chunks = Vec::new();
-            let detaching = detach_pending_chunks(&mut batch);
-            tokio::pin!(detaching);
-            let started = std::time::Instant::now();
-            tokio::select! {
-                chunks = &mut detaching => {
-                    held_chunks = chunks;
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            let elapsed = started.elapsed();
-            assert!(
-                elapsed < std::time::Duration::from_millis(80),
-                "releasing failed records held the caller for {elapsed:?}"
-            );
-            let _ = held_chunks.len();
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn splitting_many_queued_records_does_not_hold_the_caller() {
-        let mut small = vec![
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-            queued("payments", Some(0)),
-        ];
-        small[1].seq = Some(4);
-        let (kept, taken) = partition_pending(small, |record| record.seq.is_some()).await;
-        assert_eq!(kept.len(), 2);
-        assert_eq!(taken.len(), 1);
-        assert_eq!(taken.first().and_then(|record| record.seq), Some(4));
-        assert_eq!(
-            kept.first().map(|record| record.rec.topic.as_ref()),
-            Some("orders")
-        );
-        assert_eq!(
-            kept.get(1).map(|record| record.rec.topic.as_ref()),
-            Some("payments")
-        );
-
-        for selected in [false, true] {
-            let homogeneous = vec![queued("orders", Some(0)), queued("orders", Some(1))];
-            let allocation = homogeneous.as_ptr();
-            let mut visited = Vec::new();
-            let (kept, taken) = partition_pending(homogeneous, |record| {
-                visited.push(record.rec.partition);
-                selected
-            })
-            .await;
-            let (whole, empty) = if selected {
-                (taken, kept)
-            } else {
-                (kept, taken)
-            };
-            assert!(empty.is_empty());
-            assert_eq!(whole.as_ptr(), allocation);
-            assert_eq!(visited, [Some(0), Some(1)]);
-        }
-        // The first change at index one must not evaluate a stateful predicate twice.
-        let mixed: Vec<_> = (0..6)
-            .map(|partition| queued("orders", Some(partition)))
-            .collect();
-        let mut visited = Vec::new();
-        let (kept, taken) = partition_pending(mixed, |record| {
-            visited.push(record.rec.partition);
-            matches!(record.rec.partition, Some(0 | 2 | 5))
-        })
-        .await;
-        let partitions = |records: Vec<Pending>| {
-            records
-                .into_iter()
-                .map(|r| r.rec.partition)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(visited, (0..6).map(Some).collect::<Vec<_>>());
-        assert_eq!(partitions(kept), [Some(1), Some(3), Some(4)]);
-        assert_eq!(partitions(taken), [Some(0), Some(2), Some(5)]);
-
-        // A consistently matching predicate still yields before the final
-        // record. This catches an uninterrupted scan on a fast host.
-        let probe: Vec<_> = (0..1025)
-            .map(|partition| queued("orders", Some(partition)))
-            .collect();
-        let mut visits = 0;
-        tokio::select! {
-            biased;
-            _ = partition_pending(probe, |_| { visits += 1; false }) => {
-                panic!("queue split completed before yielding");
-            }
-            () = std::future::ready(()) => {}
-        }
-        assert_eq!(visits, 1024);
-
-        // 4_000_000 records: moving the queue held the caller 1.32s.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        // The worker keeps its queue after selection. Returning the vector
-        // also keeps its destructors outside the timer when the scan is fast.
-        let worker = tokio::spawn(partition_pending(batch, |_| false));
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        let (kept, taken) = worker.await.unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(kept.len(), 4_000_000);
-        assert!(taken.is_empty());
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "splitting queued records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn estimating_many_queued_records_does_not_hold_the_caller() {
-        // 4_000_000 records: summing queued record sizes held the caller 356ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            (total, _) = fold_pending_estimates(&batch, None) => {
-                assert_eq!(total, 96_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "estimating queued records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refreshing_many_produce_epochs_does_not_hold_the_caller() {
-        // 4_000_000 records: clearing a superseded epoch held the caller 149ms.
-        // Checking that every sequence was already assigned held the caller 148ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            pending.seq = Some(1);
-            pending.epoch_gen = 0;
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            ready = sequences_already_assigned(&batch) => {
-                assert!(ready);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let read_elapsed = started.elapsed();
-        assert!(
-            read_elapsed < std::time::Duration::from_millis(80),
-            "checking produce sequences held the caller for {read_elapsed:?}"
-        );
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = refresh_sequence_epoch(&mut batch, 1) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let write_elapsed = started.elapsed();
-        assert!(
-            write_elapsed < std::time::Duration::from_millis(80),
-            "refreshing produce epochs held the caller for {write_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn stamping_many_produce_sequences_does_not_hold_the_caller() {
-        let mut small = vec![
-            queued("orders", Some(0)),
-            queued("orders", Some(0)),
-            queued("orders", Some(1)),
-        ];
-        stamp_sequences(&mut small, 7).await;
-        assert_eq!(small.first().and_then(|pending| pending.seq), Some(7));
-        assert_eq!(small.get(1).and_then(|pending| pending.seq), Some(8));
-        assert_eq!(small.get(2).and_then(|pending| pending.seq), Some(9));
-        assert_eq!(
-            small.first().and_then(|pending| pending.batch_base_seq),
-            Some(7)
-        );
-        assert_eq!(small.first().map(|pending| pending.batch_len), Some(3));
-        stamp_sequences(&mut small, 100).await;
-        assert_eq!(small.first().and_then(|pending| pending.seq), Some(7));
-
-        // 4_000_000 records: assigning produce sequences held the caller 202ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(4_000_000);
-        for _ in 0..4_000_000 {
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = stamp_sequences(&mut batch, 7) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "stamping produce sequences held the caller for {elapsed:?}"
-        );
-    }
-
     fn queued(topic: &str, partition: Option<i32>) -> Pending {
         let now = Instant::now();
         let mut rec = ProduceRecord::to(topic);
@@ -15904,7 +14377,7 @@ mod tests {
 
         worker.pending[0].retry = 1;
         assert_eq!(worker.new_linger_start(), Some(queued));
-        assert!(worker.can_fire(worker.new_linger_start()).await);
+        assert!(worker.can_fire(worker.new_linger_start()));
 
         // An early retry only consumes the time already spent in the queue.
         let recent = Instant::now();
@@ -15912,36 +14385,8 @@ mod tests {
         assert_eq!(worker.new_linger_start(), Some(recent));
     }
 
-    async fn check_cancelled_drain(count: usize, total: usize) {
-        use std::task::Poll;
-
+    async fn check_drain(count: usize, total: usize) {
         let (mut worker, mut receivers) = drain_pending_fixture(total).await;
-        let expected_estimate = worker.pending_estimate;
-        let expected_deadline = worker.earliest_deadline;
-        let charge = worker.shared.buffered_bytes.load(Ordering::SeqCst);
-
-        let mut draining = Box::pin(worker.drain_pending(count));
-        let state = std::future::poll_fn(|cx| Poll::Ready(draining.as_mut().poll(cx))).await;
-        assert!(state.is_pending(), "drain did not reach its first yield");
-        drop(draining);
-
-        for receiver in &mut receivers {
-            assert!(
-                matches!(
-                    receiver.try_recv(),
-                    Err(oneshot::error::TryRecvError::Empty)
-                ),
-                "dropping drain closed a pending receipt"
-            );
-        }
-        assert_eq!(worker.pending.len(), total);
-        assert_eq!(worker.pending_estimate, expected_estimate);
-        assert_eq!(worker.earliest_deadline, expected_deadline);
-        assert_eq!(worker.shared.buffered_bytes.load(Ordering::SeqCst), charge);
-        for (index, pending) in worker.pending.iter().enumerate() {
-            assert_eq!(pending.rec.partition, Some(i32::try_from(index).unwrap()));
-        }
-
         let retained = &worker.pending[count..];
         let retained_estimate: usize = retained.iter().map(estimate).sum();
         let retained_deadline = retained.iter().map(|pending| pending.deadline).min();
@@ -15964,279 +14409,9 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn drain_pending_cancellation_during_prefix_scan() {
-        check_cancelled_drain(8_193, 8_193).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn drain_pending_cancellation_during_suffix_scan() {
-        // Removing only the earliest record makes the retained suffix the
-        // first scan that can yield.
-        check_cancelled_drain(1, 8_193).await;
-    }
-
-    #[derive(Clone, Copy)]
-    enum GroupingCancellation {
-        Classification,
-        SingleTopicScatter,
-        Reservation,
-        MixedScatter,
-        Assembly,
-    }
-
-    async fn cancel_pending_grouping(worker: &mut Worker, stage: GroupingCancellation) {
-        use std::task::Poll;
-
-        let topic: Arc<str> = Arc::from("grouping-fixture");
-        let other: Arc<str> = Arc::from("grouping-other");
-        let (selected, polls) = match stage {
-            GroupingCancellation::Classification => (8_193, 1),
-            GroupingCancellation::SingleTopicScatter => (8_193, 3),
-            GroupingCancellation::Reservation => (8_194, 2),
-            GroupingCancellation::MixedScatter => (8_193, 2),
-            GroupingCancellation::Assembly => (2_051, 1),
-        };
-        for (i, pending) in worker.pending.iter_mut().enumerate() {
-            let (other_topic, partition) = match stage {
-                GroupingCancellation::Classification => (false, 0),
-                GroupingCancellation::SingleTopicScatter => (false, i % 2),
-                GroupingCancellation::MixedScatter => (!i.is_multiple_of(2), i % 3),
-                // A wide first topic and one partition in the second topic.
-                GroupingCancellation::Reservation | GroupingCancellation::Assembly => (i == 1, i),
-            };
-            pending.rec.topic = if other_topic {
-                Arc::clone(&other)
-            } else {
-                Arc::clone(&topic)
-            };
-            pending.rec.partition = Some(i32::try_from(partition).unwrap());
-            pending.rec.timestamp = Some(i64::try_from(i).unwrap());
-        }
-        worker.pending_estimate = worker.pending.iter().map(estimate).sum();
-        let batch = worker.drain_pending(selected).await;
-        let mut grouping = Box::pin(group_pending(batch, &mut worker.group_scratch));
-        for _ in 0..polls {
-            let state = std::future::poll_fn(|cx| Poll::Ready(grouping.as_mut().poll(cx))).await;
-            assert!(
-                state.is_pending(),
-                "grouping did not reach the chosen yield"
-            );
-        }
-        drop(grouping);
-        if matches!(stage, GroupingCancellation::Reservation) {
-            // The pause was during reservation, before scatter moved any records.
-            assert_eq!(worker.group_scratch.grouping_input.len(), selected);
-        }
-    }
-
-    fn assert_grouping_receipts_pending(
-        receivers: &mut [oneshot::Receiver<Result<RecordMetadata>>],
-    ) {
-        for receiver in receivers {
-            assert!(
-                matches!(
-                    receiver.try_recv(),
-                    Err(oneshot::error::TryRecvError::Empty)
-                ),
-                "dropping grouping closed a pending receipt"
-            );
-        }
-    }
-
-    async fn check_grouping_cancellation(stage: GroupingCancellation) {
-        let total = match stage {
-            GroupingCancellation::Assembly => 2_055,
-            _ => 8_197,
-        };
-        let (mut worker, mut receivers) = drain_pending_fixture(total).await;
-        let shared = Arc::clone(&worker.shared);
-        let budget = Arc::new(StickyRecordBudget::new(total));
-        for (i, record) in worker.pending.iter_mut().enumerate() {
-            record.sticky_record = Some(budget.acquire().unwrap());
-            record.retry = u32::from(i.is_multiple_of(3));
-        }
-        let charge = shared.buffered_bytes.load(Ordering::SeqCst);
-
-        cancel_pending_grouping(&mut worker, stage).await;
-        assert_grouping_receipts_pending(&mut receivers);
-        assert_eq!(budget.used.load(Ordering::SeqCst), total);
-        assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), charge);
-        drop(worker);
-
-        for (i, receiver) in receivers.iter_mut().enumerate() {
-            let result = receiver.try_recv();
-            if i.is_multiple_of(3) {
-                assert!(matches!(result, Ok(Err(Error::Timeout))));
-            } else {
-                assert!(matches!(result, Ok(Err(Error::Closed))));
-            }
-        }
-        assert_eq!(budget.used.load(Ordering::SeqCst), 0);
-        assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
-        assert_eq!(shared.m_errors.load(Ordering::SeqCst), charge);
-        assert_eq!(shared.live_workers.load(Ordering::SeqCst), 0);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_classification() {
-        check_grouping_cancellation(GroupingCancellation::Classification).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_single_topic_scatter() {
-        check_grouping_cancellation(GroupingCancellation::SingleTopicScatter).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_wide_reservation() {
-        check_grouping_cancellation(GroupingCancellation::Reservation).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_mixed_scatter() {
-        check_grouping_cancellation(GroupingCancellation::MixedScatter).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_assembly() {
-        check_grouping_cancellation(GroupingCancellation::Assembly).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_cancellation_retry_fifo() {
-        let total = 8_197;
-        let (retry_tx, mut retry_rx) = mpsc::channel(total);
-        let (mut worker, mut receivers) = pending_worker_fixture(total, Some(retry_tx)).await;
-        let shared = Arc::clone(&worker.shared);
-        shared.closed.store(false, Ordering::SeqCst);
-        let charge = shared.buffered_bytes.load(Ordering::SeqCst);
-
-        cancel_pending_grouping(&mut worker, GroupingCancellation::MixedScatter).await;
-        assert_grouping_receipts_pending(&mut receivers);
-        drop(worker);
-        assert_grouping_receipts_pending(&mut receivers);
-        assert_eq!(shared.retries_out.load(Ordering::SeqCst), total);
-        assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), charge);
-
-        let mut seen = vec![false; total];
-        let mut last = HashMap::new();
-        let mut recovered = Vec::with_capacity(total);
-        for _ in 0..total {
-            let pending = retry_rx.try_recv().unwrap();
-            let index = usize::try_from(pending.rec.timestamp.unwrap()).unwrap();
-            assert!(!std::mem::replace(&mut seen[index], true));
-            let key = (
-                Arc::clone(&pending.rec.topic),
-                pending.rec.partition.unwrap(),
-            );
-            if let Some(previous) = last.insert(key, index) {
-                assert!(previous < index, "records reordered inside a partition");
-            }
-            assert_eq!(pending.retry, 1);
-            recovered.push(pending);
-        }
-        assert!(retry_rx.try_recv().is_err());
-        assert!(seen.into_iter().all(|seen| seen));
-        shared.retries_out.store(0, Ordering::SeqCst);
-        fail_pendings(&shared, recovered, Error::Closed);
-        assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
-        assert!(receivers
-            .iter_mut()
-            .all(|rx| matches!(rx.try_recv(), Ok(Err(Error::Closed)))));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn timestamp_freezing_at_existing_encode_yields() {
-        use std::task::Poll;
-
-        for compression in [Compression::None, Compression::Gzip] {
-            let topic = Arc::<str>::from("t");
-            let mut groups = vec![(
-                Arc::clone(&topic),
-                0,
-                (0..8193).map(|_| queued("t", Some(0))).collect(),
-            )];
-            let mut buf = BytesMut::new();
-            let mut scratch = CompressScratch::default();
-            let mut group_scratch = ProduceGroupScratch::default();
-            let mut first = Box::pin(encode_produce_body_async(
-                &mut buf,
-                9,
-                1,
-                1000,
-                &mut groups,
-                &[],
-                compression,
-                1000,
-                -1,
-                -1,
-                None,
-                &mut scratch,
-                &mut group_scratch,
-            ));
-            let state = std::future::poll_fn(|cx| Poll::Ready(first.as_mut().poll(cx))).await;
-            assert!(
-                state.is_pending(),
-                "first yield should happen during sizing"
-            );
-            drop(first);
-            let records = &groups.first().unwrap().2;
-            assert!(records.iter().all(|record| record.rec.timestamp.is_none()));
-
-            buf.clear();
-            let mut second = Box::pin(encode_produce_body_async(
-                &mut buf,
-                9,
-                1,
-                1000,
-                &mut groups,
-                &[],
-                compression,
-                1000,
-                -1,
-                -1,
-                None,
-                &mut scratch,
-                &mut group_scratch,
-            ));
-            let state = std::future::poll_fn(|cx| Poll::Ready(second.as_mut().poll(cx))).await;
-            assert!(state.is_pending(), "sizing must yield");
-            let state = std::future::poll_fn(|cx| Poll::Ready(second.as_mut().poll(cx))).await;
-            assert!(state.is_pending(), "encoding must yield after 8192 records");
-            drop(second);
-            let records = &groups.first().unwrap().2;
-            assert_eq!(records.first().unwrap().rec.timestamp, Some(1000));
-            assert_eq!(records.get(8191).unwrap().rec.timestamp, Some(1000));
-            assert_eq!(records.get(8192).unwrap().rec.timestamp, None);
-
-            // This fixture retains the group itself; the current worker does
-            // not retain it when its enclosing future is canceled.
-            buf.clear();
-            encode_produce_body_async(
-                &mut buf,
-                9,
-                1,
-                1000,
-                &mut groups,
-                &[],
-                compression,
-                2000,
-                -1,
-                -1,
-                None,
-                &mut scratch,
-                &mut group_scratch,
-            )
-            .await
-            .unwrap();
-            let records = &groups.first().unwrap().2;
-            assert_eq!(records.first().unwrap().rec.timestamp, Some(1000));
-            assert_eq!(records.get(8191).unwrap().rec.timestamp, Some(1000));
-            let tail = records.get(8192).unwrap().rec.timestamp;
-            assert!(tail.is_some());
-            println!(
-                "TIMESTAMP_CANCEL compression={compression:?} preencode=unset partial=8192 resumed_tail={tail:?}"
-            );
+    async fn drain_pending_keeps_order_and_totals_for_the_retained_suffix() {
+        for (count, total) in [(1, 65), (64, 65), (65, 65)] {
+            check_drain(count, total).await;
         }
     }
 
@@ -16486,35 +14661,6 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_txn_offsets_does_not_hold_the_caller() {
-        // 2_000_000 offsets: grouping held the caller 405ms.
-        let offsets: Vec<_> = (0..2_000_000)
-            .map(|index| {
-                (
-                    crate::TopicPartition::new("orders", index),
-                    crate::OffsetAndMetadata::new(0),
-                )
-            })
-            .collect();
-        let cluster = parking_lot::Mutex::new(crate::cluster::Cluster::default());
-        let started = std::time::Instant::now();
-        tokio::select! {
-            grouped = group_txn_offsets(&offsets, &cluster) => {
-                assert_eq!(
-                    grouped.first().map(|topic| topic.partitions.len()),
-                    Some(2_000_000)
-                );
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping txn offsets held the caller for {elapsed:?}"
-        );
-    }
-
     #[tokio::test]
     async fn transactional_offsets_group_by_first_seen_topic() {
         let offsets = [
@@ -16531,12 +14677,12 @@ mod tests {
                 crate::OffsetAndMetadata::from_wire(9, 7, "b".into()),
             ),
         ];
-        let names = unique_offset_topics(&offsets).await;
+        let names = unique_offset_topics(&offsets);
         assert_eq!(names.first().copied(), Some("orders"));
         assert_eq!(names.get(1).copied(), Some("payments"));
         assert_eq!(names.len(), 2);
         let cluster = parking_lot::Mutex::new(crate::cluster::Cluster::default());
-        let grouped = group_txn_offsets(&offsets, &cluster).await;
+        let grouped = group_txn_offsets(&offsets, &cluster);
         assert_eq!(grouped.first().map(|topic| topic.topic), Some("orders"));
         assert_eq!(
             grouped.first().map(|topic| {
@@ -16611,257 +14757,6 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn looking_up_many_missing_leaders_does_not_hold_the_caller() {
-        let batch: Vec<Pending> = (0..2_000_000)
-            .map(|index| queued("orders", Some(index)))
-            .collect();
-        let cluster = parking_lot::Mutex::new(Cluster::default());
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = collect_retry_leader_slots(&cluster, &batch, 1) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "looking up missing leaders held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut known = Cluster::default();
-        let mut image = MetadataResponse::blank();
-        image.brokers = vec![crate::protocol::api::Broker::new(
-            4,
-            "127.0.0.1",
-            9092,
-            None,
-        )];
-        image.topics = vec![crate::protocol::api::TopicMetadata::new(
-            0,
-            "orders",
-            false,
-            vec![crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: 0,
-                leader_id: 4,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            }],
-        )];
-        known.apply_image(&image, 1).await;
-        let found = collect_retry_leader_slots(
-            &parking_lot::Mutex::new(known),
-            &[queued("orders", Some(0)), queued("orders", None)],
-            1,
-        )
-        .await;
-        assert!(found.contains(&(4, 0)));
-        assert_eq!(found.len(), 1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_grouped_txn_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let set = parking_lot::Mutex::new(TxnPartSet::new());
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = remember_grouped_txn_parts(&set, &groups) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "remembering grouped transaction partitions held the caller for {:?}",
-            started.elapsed()
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let sample = [
-            (Arc::clone(&orders), 0, Vec::new()),
-            (Arc::clone(&orders), 0, Vec::new()),
-            (Arc::clone(&payments), 4, Vec::new()),
-        ];
-        let stored = parking_lot::Mutex::new(TxnPartSet::new());
-        remember_grouped_txn_parts(&stored, &sample).await;
-        let guard = stored.lock();
-        assert!(txn_part_present(&guard, &orders, 0));
-        assert!(txn_part_present(&guard, &payments, 4));
-        assert_eq!(guard.get(orders.as_ref()).map(HashSet::len), Some(1));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn forgetting_many_txn_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let added: Vec<(Arc<str>, i32)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index))
-            .collect();
-        let mut set: TxnPartSet = HashMap::new();
-        let mut parts = HashSet::new();
-        for index in 0..2_000_000 {
-            let _ = parts.insert(index);
-        }
-        let _ = set.insert(Arc::clone(&topic), parts);
-        let stored = parking_lot::Mutex::new(set);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = forget_added_txn_parts(&stored, &added) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "forgetting transaction partitions held the caller for {:?}",
-            started.elapsed()
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let mut sample: TxnPartSet = HashMap::new();
-        remember_txn_part(&mut sample, &orders, 0);
-        remember_txn_part(&mut sample, &orders, 1);
-        remember_txn_part(&mut sample, &payments, 4);
-        let sample_set = parking_lot::Mutex::new(sample);
-        forget_added_txn_parts(&sample_set, &[(Arc::clone(&orders), 0)]).await;
-        let guard = sample_set.lock();
-        assert!(!txn_part_present(&guard, &orders, 0));
-        assert!(txn_part_present(&guard, &orders, 1));
-        assert!(txn_part_present(&guard, &payments, 4));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_txn_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let added: Vec<(Arc<str>, i32)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index))
-            .collect();
-        let sent = parking_lot::Mutex::new(TxnPartSet::new());
-        {
-            let mut work = std::pin::pin!(remember_added_txn_parts(&sent, &added));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => {}
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_millis(80),
-                "remembering transaction partitions held the caller for {:?}",
-                started.elapsed()
-            );
-        }
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let sample = [
-            (Arc::clone(&orders), 0),
-            (Arc::clone(&orders), 0),
-            (Arc::clone(&payments), 4),
-        ];
-        let stored = parking_lot::Mutex::new(TxnPartSet::new());
-        remember_added_txn_parts(&stored, &sample).await;
-        let guard = stored.lock();
-        assert!(txn_part_present(&guard, &orders, 0));
-        assert!(txn_part_present(&guard, &payments, 4));
-        assert_eq!(guard.get(orders.as_ref()).map(HashSet::len), Some(1));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_unsent_txn_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let mut wanted: TxnPartSet = HashMap::new();
-        let mut parts = HashSet::new();
-        for index in 0..5_000_000 {
-            let _ = parts.insert(index);
-        }
-        let _ = wanted.insert(Arc::clone(&topic), parts);
-        let wanted = parking_lot::Mutex::new(wanted);
-        let sent = parking_lot::Mutex::new(TxnPartSet::new());
-        {
-            let mut held = Vec::new();
-            let mut work = std::pin::pin!(unsent_txn_partitions(&wanted, &sent));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                listed = &mut work => {
-                    held = listed;
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_millis(80),
-                "listing unsent transaction partitions held the caller for {:?}",
-                started.elapsed()
-            );
-            let _ = held.len();
-        }
-        let orders: Arc<str> = Arc::from("orders");
-        let mut sample_wanted: TxnPartSet = HashMap::new();
-        let mut sample_parts = HashSet::new();
-        let _ = sample_parts.insert(0);
-        let _ = sample_parts.insert(1);
-        let _ = sample_wanted.insert(Arc::clone(&orders), sample_parts);
-        let mut sample_sent: TxnPartSet = HashMap::new();
-        let mut sent_parts = HashSet::new();
-        let _ = sent_parts.insert(0);
-        let _ = sample_sent.insert(Arc::clone(&orders), sent_parts);
-        let stored_wanted = parking_lot::Mutex::new(sample_wanted);
-        let stored_sent = parking_lot::Mutex::new(sample_sent);
-        let listed = unsent_txn_partitions(&stored_wanted, &stored_sent).await;
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed.first().map(|(_, part)| *part), Some(1));
-        assert!(stored_wanted
-            .lock()
-            .get(orders.as_ref())
-            .is_some_and(|parts| parts.contains(&0) && parts.contains(&1)));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_txn_partitions_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping held the caller 345ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let parts: Vec<(Arc<str>, i32)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            grouped = group_txn_partitions(&parts) => {
-                assert_eq!(
-                    grouped.first().map(|topic| topic.partitions.len()),
-                    Some(2_000_000)
-                );
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping txn partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_offset_topics_does_not_hold_the_caller() {
-        // 2_000_000 offsets: listing topic names held the caller 330ms.
-        let offsets: Vec<_> = (0..2_000_000)
-            .map(|index| {
-                (
-                    crate::TopicPartition::new("orders", index),
-                    crate::OffsetAndMetadata::new(0),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            topics = unique_offset_topics(&offsets) => {
-                assert_eq!(topics.len(), 1);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing offset topics held the caller for {elapsed:?}"
-        );
-    }
-
     #[tokio::test]
     async fn transactional_partitions_share_one_topic_entry() {
         let mut set = TxnPartSet::new();
@@ -16889,7 +14784,7 @@ mod tests {
             (Arc::clone(&payments), 0),
             (Arc::clone(&orders), 0),
         ];
-        let grouped = group_txn_partitions(&parts).await;
+        let grouped = group_txn_partitions(&parts);
         assert_eq!(grouped.first().map(|topic| topic.topic), Some("orders"));
         assert_eq!(
             grouped.first().map(|topic| topic.partitions.as_slice()),
@@ -16927,838 +14822,13 @@ mod tests {
             queued("t", Some(1)),
             queued("u", Some(0)),
         ];
-        assert_eq!(
-            block_on_take(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases)),
-            3
-        );
+        assert_eq!(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases), 3);
         assert_eq!(bases.len(), 2);
-        assert_eq!(
-            block_on_take(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases)),
-            3
-        );
+        assert_eq!(take_count_in(&mixed_topics, 10, usize::MAX, &mut bases), 3);
         let mut same_base = vec![queued("t", Some(0)), queued("t", Some(0))];
         same_base[0].batch_base_seq = Some(4);
         same_base[1].batch_base_seq = Some(4);
-        assert_eq!(
-            block_on_take(take_count_in(&same_base, 10, usize::MAX, &mut bases)),
-            2
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_produce_ids_by_uuid_does_not_hold_the_caller() {
-        // 500_000 ids: recording each name held the caller 470ms.
-        let ids: Vec<(Arc<str>, [u8; 16])> = (0..500_000u32)
-            .map(|index| {
-                let mut id = [0u8; 16];
-                id[..4].copy_from_slice(&index.to_be_bytes());
-                if id == [0; 16] {
-                    id[15] = 1;
-                }
-                (Arc::<str>::from(format!("topic-{index}")), id)
-            })
-            .collect();
-        let mut index = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = fill_ids_by_uuid(&ids, &mut index) => {
-                assert_eq!(index.len(), 500_000);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering produce ids by uuid held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let repeated = vec![
-            (Arc::clone(&orders), [0; 16]),
-            (Arc::clone(&orders), [1; 16]),
-            (Arc::clone(&payments), [1; 16]),
-        ];
-        let mut index = HashMap::new();
-        fill_ids_by_uuid(&repeated, &mut index).await;
-        assert!(!index.contains_key(&[0; 16]));
-        assert_eq!(index.get(&[1; 16]).map(Arc::as_ref), Some("orders"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_produce_topic_ids_does_not_hold_the_caller() {
-        // 500_000 topics: recording each id held the caller 419ms.
-        let ids: Vec<(Arc<str>, [u8; 16])> = (0..500_000u32)
-            .map(|index| {
-                let mut id = [0u8; 16];
-                id[..4].copy_from_slice(&index.to_be_bytes());
-                (Arc::<str>::from(format!("topic-{index}")), id)
-            })
-            .collect();
-        let mut index = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = fill_topic_ids(&ids, &mut index) => {
-                assert_eq!(index.len(), 500_000);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering produce topic ids held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let repeated = vec![
-            (Arc::clone(&orders), [0; 16]),
-            (Arc::clone(&orders), [1; 16]),
-        ];
-        let mut index = HashMap::new();
-        fill_topic_ids(&repeated, &mut index).await;
-        assert_eq!(index.get(orders.as_ref()).copied(), Some([0; 16]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_produce_partitions_does_not_hold_the_caller() {
-        // 200_000 partitions: encoding each one-record batch held the caller 394ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..200_000)
-            .map(|index| {
-                let mut pending = queued("orders", Some(index));
-                pending.rec.topic = Arc::clone(&topic);
-                (Arc::clone(&topic), index, vec![pending])
-            })
-            .collect();
-        let mut buf = bytes::BytesMut::new();
-        let mut scratch = CompressScratch::default();
-        let mut groups_scratch = ProduceGroupScratch::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_produce_body_async(
-                &mut buf,
-                9,
-                1,
-                1_000,
-                &mut groups,
-                &[],
-                Compression::None,
-                0,
-                -1,
-                -1,
-                None,
-                &mut scratch,
-                &mut groups_scratch,
-            ) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding produce partitions held the caller for {elapsed:?}"
-        );
-        let mut first = queued("orders", Some(0));
-        first.rec.topic = Arc::clone(&topic);
-        let mut second = queued("orders", Some(7));
-        second.rec.topic = Arc::clone(&topic);
-        let mut small = vec![
-            (Arc::clone(&topic), 0, vec![first]),
-            (Arc::clone(&topic), 7, vec![second]),
-        ];
-        let mut once = bytes::BytesMut::new();
-        let mut twice = bytes::BytesMut::new();
-        encode_produce_body_async(
-            &mut once,
-            9,
-            1,
-            1_000,
-            &mut small,
-            &[],
-            Compression::None,
-            0,
-            -1,
-            -1,
-            None,
-            &mut scratch,
-            &mut groups_scratch,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        encode_produce_body_async(
-            &mut twice,
-            9,
-            1,
-            1_000,
-            &mut small,
-            &[],
-            Compression::None,
-            0,
-            -1,
-            -1,
-            None,
-            &mut scratch,
-            &mut groups_scratch,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, twice);
-        assert!(once.windows(4).any(|bytes| bytes == 7i32.to_be_bytes()));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_produce_topics_does_not_hold_the_caller() {
-        // 80_000 topics: encoding each one-record batch held the caller 180ms.
-        let mut groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..80_000)
-            .map(|index| {
-                let topic: Arc<str> = Arc::from(format!("topic-{index}"));
-                let mut pending = queued("orders", Some(0));
-                pending.rec.topic = Arc::clone(&topic);
-                (topic, 0, vec![pending])
-            })
-            .collect();
-        let mut buf = bytes::BytesMut::new();
-        let mut scratch = CompressScratch::default();
-        let mut groups_scratch = ProduceGroupScratch::default();
-        index_produce_groups(&groups, &mut groups_scratch).await;
-        let elapsed = {
-            let mut work = std::pin::pin!(write_indexed_produce_topics(
-                &mut buf,
-                9,
-                &mut groups,
-                &[],
-                Compression::None,
-                0,
-                -1,
-                -1,
-                false,
-                &mut scratch,
-                &groups_scratch,
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                encoded = &mut work => {
-                    let elapsed = started.elapsed();
-                    encoded.unwrap_or_else(|error| panic!("{error}"));
-                    elapsed
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding produce topics held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let mut orders_record = queued("orders", Some(1));
-        orders_record.rec.topic = Arc::clone(&orders);
-        let mut payments_record = queued("payments", Some(4));
-        payments_record.rec.topic = Arc::clone(&payments);
-        let mut few = vec![
-            (Arc::clone(&orders), 1, vec![orders_record]),
-            (Arc::clone(&payments), 4, vec![payments_record]),
-        ];
-        let mut once = bytes::BytesMut::new();
-        let mut twice = bytes::BytesMut::new();
-        encode_produce_body_async(
-            &mut once,
-            9,
-            1,
-            1_000,
-            &mut few,
-            &[],
-            Compression::None,
-            0,
-            -1,
-            -1,
-            None,
-            &mut scratch,
-            &mut groups_scratch,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        encode_produce_body_async(
-            &mut twice,
-            9,
-            1,
-            1_000,
-            &mut few,
-            &[],
-            Compression::None,
-            0,
-            -1,
-            -1,
-            None,
-            &mut scratch,
-            &mut groups_scratch,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, twice);
-        assert!(once.windows(6).any(|bytes| bytes == b"orders"));
-        assert!(once.windows(8).any(|bytes| bytes == b"payments"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_produce_groups_does_not_hold_the_caller() {
-        // 500_000 topics: recording each name held the caller 482ms.
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..500_000)
-            .map(|index| (Arc::<str>::from(format!("topic-{index}")), 0, Vec::new()))
-            .collect();
-        let mut scratch = ProduceGroupScratch::default();
-        let (elapsed, finished) = {
-            let mut work = std::pin::pin!(index_produce_groups(&groups, &mut scratch));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => (started.elapsed(), true),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => (started.elapsed(), false),
-            }
-        };
-        if finished {
-            assert_eq!(scratch.topics.len(), 500_000);
-            assert_eq!(scratch.topics.first().copied(), Some(0));
-        }
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing produce topics held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let alias: Arc<str> = Arc::from("orders");
-        let aliased = vec![(Arc::clone(&orders), 0, Vec::new()), (alias, 3, Vec::new())];
-        let mut scratch = ProduceGroupScratch::default();
-        index_produce_groups(&aliased, &mut scratch).await;
-        assert_eq!(scratch.topics, vec![0]);
-        assert_eq!(scratch.parts.first().map(Vec::as_slice), Some(&[0, 1][..]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_same_topic_groups_does_not_hold_the_caller() {
-        // 12_000_000 partitions of one topic: filling the index held the caller 190ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..12_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let mut scratch = ProduceGroupScratch::default();
-        let elapsed = {
-            let mut work = std::pin::pin!(index_produce_groups(&groups, &mut scratch));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing one produce topic held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let same = vec![
-            (Arc::clone(&orders), 1, Vec::new()),
-            (Arc::clone(&orders), 4, Vec::new()),
-        ];
-        let mut scratch = ProduceGroupScratch::default();
-        index_produce_groups(&same, &mut scratch).await;
-        assert_eq!(scratch.topics, vec![0]);
-        assert_eq!(scratch.parts.first().map(Vec::as_slice), Some(&[0, 1][..]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn checking_many_solicited_acks_does_not_hold_the_caller() {
-        // 2_000_000 acknowledgements: checking each one held the caller 2.65s.
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let mut requested = HashMap::new();
-        fill_ack_topics(&groups, None, &mut requested).await;
-        let id = [1u8; 16];
-        let mut by_id = HashMap::new();
-        let _ = by_id.insert(id, Arc::clone(&topic));
-        let acks: Vec<ProduceAck> = (0..2_000_000)
-            .map(|partition| ProduceAck {
-                topic: bytes::Bytes::new(),
-                topic_id: id,
-                partition,
-                error_code: 0,
-                base_offset: 0,
-                log_append_time_ms: 0,
-                current_leader_id: -1,
-                current_leader_epoch: -1,
-            })
-            .collect();
-        let mut seen = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            checked = accept_solicited_acks(&acks, &by_id, &requested, &mut seen) => {
-                checked.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(seen.get(topic.as_ref()).map(HashSet::len), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "checking solicited acks held the caller for {elapsed:?}"
-        );
-        let duplicate = ProduceAck {
-            topic: bytes::Bytes::new(),
-            topic_id: id,
-            partition: 0,
-            error_code: 0,
-            base_offset: 0,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        let again = ProduceAck {
-            topic: bytes::Bytes::new(),
-            topic_id: id,
-            partition: 0,
-            error_code: 0,
-            base_offset: 1,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        let mut seen = HashMap::new();
-        accept_solicited_acks(&[duplicate], &by_id, &requested, &mut seen)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert!(
-            accept_solicited_acks(&[again], &by_id, &requested, &mut seen)
-                .await
-                .is_err()
-        );
-        let unknown = ProduceAck {
-            topic: bytes::Bytes::new(),
-            topic_id: [9; 16],
-            partition: 0,
-            error_code: 0,
-            base_offset: 0,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        assert!(
-            accept_solicited_acks(&[unknown], &by_id, &requested, &mut seen)
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_requested_acks_does_not_hold_the_caller() {
-        // 2_000_000 partitions: recording each requested acknowledgement held the caller 1.29s.
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let mut requested = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = fill_ack_topics(&groups, None, &mut requested) => {
-                assert_eq!(requested.get(topic.as_ref()).map(HashSet::len), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering requested acks held the caller for {elapsed:?}"
-        );
-        let repeated = vec![
-            (Arc::clone(&topic), 4, Vec::new()),
-            (Arc::clone(&topic), 4, Vec::new()),
-        ];
-        let mut requested = HashMap::new();
-        fill_ack_topics(&repeated, None, &mut requested).await;
-        assert_eq!(requested.get(topic.as_ref()).map(HashSet::len), Some(1));
-        assert!(requested
-            .get(topic.as_ref())
-            .is_some_and(|parts| parts.contains(&4)));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_produce_acks_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let mut index = AckIndex::default();
-        index.fill(&groups).await;
-        let name = bytes::Bytes::from_static(b"orders");
-        let acks: Vec<crate::protocol::api::ProduceAck> = (0..2_000_000)
-            .map(|partition| crate::protocol::api::ProduceAck {
-                topic: name.clone(),
-                topic_id: [0; 16],
-                partition,
-                error_code: 0,
-                base_offset: 0,
-                log_append_time_ms: 0,
-                current_leader_id: -1,
-                current_leader_epoch: -1,
-            })
-            .collect();
-        let mut slots = vec![None; acks.len()];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            placed = place_produce_ack_slots(&index, &acks, &mut slots, 9, &[], None) => {
-                placed.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(slots.first().copied().flatten(), Some(0));
-                assert_eq!(slots.last().copied().flatten(), Some(1_999_999));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching produce acks held the caller for {elapsed:?}"
-        );
-        let mut small = AckIndex::default();
-        small
-            .fill(&[
-                (Arc::clone(&topic), 4, Vec::new()),
-                (Arc::clone(&topic), 4, Vec::new()),
-            ])
-            .await;
-        let first = crate::protocol::api::ProduceAck {
-            topic: name.clone(),
-            topic_id: [0; 16],
-            partition: 4,
-            error_code: 0,
-            base_offset: 8,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        let second = crate::protocol::api::ProduceAck {
-            topic: name.clone(),
-            topic_id: [0; 16],
-            partition: 4,
-            error_code: 0,
-            base_offset: 9,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        let mut slots = vec![None];
-        place_produce_ack_slots(&small, &[first, second], &mut slots, 9, &[], None)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(slots[0], Some(0));
-        let bad = crate::protocol::api::ProduceAck {
-            topic: bytes::Bytes::from_static(b"\xff"),
-            topic_id: [0; 16],
-            partition: 0,
-            error_code: 0,
-            base_offset: 0,
-            log_append_time_ms: 0,
-            current_leader_id: -1,
-            current_leader_epoch: -1,
-        };
-        assert!(
-            place_produce_ack_slots(&index, &[bad], &mut slots, 9, &[], None)
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_produce_acks_does_not_hold_the_caller() {
-        // 2_000_000 partitions: recording each acknowledgement slot held the caller 1.50s.
-        let topic: Arc<str> = Arc::from("orders");
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, Vec::new()))
-            .collect();
-        let mut index = AckIndex::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = index.fill(&groups) => {
-                assert_eq!(index.get("orders", 0), Some(0));
-                assert_eq!(index.get("orders", 1_999_999), Some(1_999_999));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing produce acks held the caller for {elapsed:?}"
-        );
-        let repeated = vec![
-            (Arc::clone(&topic), 4, Vec::new()),
-            (Arc::clone(&topic), 4, Vec::new()),
-        ];
-        index.fill(&repeated).await;
-        assert_eq!(index.get("orders", 4), Some(0));
-        assert_eq!(index.get("orders", 0), None);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn dropping_many_ack_topics_does_not_hold_the_caller() {
-        // 100_000 topics: dropping the previous batch held the caller 167ms.
-        let groups: Vec<(Arc<str>, i32, Vec<Pending>)> = (0..100_000)
-            .map(|index| (Arc::<str>::from(format!("topic-{index}")), 0, Vec::new()))
-            .collect();
-        let mut index = AckIndex::default();
-        index.fill(&groups).await;
-        let topic: Arc<str> = Arc::from("orders");
-        let again = [(Arc::clone(&topic), 0, Vec::new())];
-        let started = std::time::Instant::now();
-        {
-            let fill = index.fill(&again);
-            tokio::pin!(fill);
-            tokio::select! {
-                _ = &mut fill => {}
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            let elapsed = started.elapsed();
-            assert!(
-                elapsed < std::time::Duration::from_millis(80),
-                "dropping previous ack topics held the caller for {elapsed:?}"
-            );
-        }
-        let mut index = AckIndex::default();
-        let alpha: Arc<str> = Arc::from("alpha");
-        let beta: Arc<str> = Arc::from("beta");
-        index
-            .fill(&[
-                (Arc::clone(&alpha), 1, Vec::new()),
-                (Arc::clone(&beta), 2, Vec::new()),
-            ])
-            .await;
-        index.fill(&again).await;
-        assert_eq!(index.get("orders", 0), Some(0));
-        assert_eq!(index.get("alpha", 1), None);
-        assert_eq!(index.get("beta", 2), None);
-    }
-
-    async fn check_grouped_reservation_chunks(partitions_per_topic: &[usize]) {
-        use std::task::Poll;
-
-        let chunk = PRODUCE_GROUP_WALK_CHUNK;
-        let total: usize = partitions_per_topic.iter().sum();
-        let yields = total / chunk;
-        for last_poll in 1..=yields + 1 {
-            let mut order = Vec::with_capacity(partitions_per_topic.len());
-            let mut buckets = ProduceBuckets::with_capacity(partitions_per_topic.len());
-            for (topic_index, &partitions) in partitions_per_topic.iter().enumerate() {
-                let topic: Arc<str> = Arc::from(format!("topic-{topic_index}"));
-                let mut groups = PendingParts {
-                    order: Vec::with_capacity(partitions),
-                    slots: HashMap::with_capacity(partitions),
-                };
-                for index in 0..partitions {
-                    let partition = i32::try_from(partitions - index).unwrap();
-                    let count = index % 3 + 1;
-                    groups.order.push((partition, Vec::new()));
-                    let _ = groups.slots.insert(partition, count);
-                }
-                order.push(Arc::clone(&topic));
-                let _ = buckets.insert(topic, groups);
-            }
-            {
-                let mut work = std::pin::pin!(reserve_grouped_topic_counts(&order, &mut buckets));
-                for poll in 1..=last_poll {
-                    let state =
-                        std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await;
-                    assert_eq!(
-                        state.is_pending(),
-                        poll <= yields,
-                        "unexpected grouped reservation state at poll {poll}",
-                    );
-                }
-            }
-
-            let completed = total.min(last_poll * chunk);
-            let mut checked = 0;
-            for (topic, &partitions) in order.iter().zip(partitions_per_topic) {
-                let groups = buckets.get(topic.as_ref()).expect("topic");
-                assert_eq!(groups.order.len(), partitions);
-                assert_eq!(groups.slots.len(), partitions);
-                for (index, (partition, records)) in groups.order.iter().enumerate() {
-                    let count = index % 3 + 1;
-                    assert_eq!(*partition, i32::try_from(partitions - index).unwrap());
-                    assert!(records.is_empty());
-                    if checked < completed {
-                        assert_eq!(groups.slots.get(partition), Some(&index));
-                        assert!(records.capacity() >= count);
-                    } else {
-                        assert_eq!(groups.slots.get(partition), Some(&count));
-                        assert_eq!(records.capacity(), 0);
-                    }
-                    checked += 1;
-                }
-            }
-            assert_eq!(checked, total);
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reserving_many_small_produce_topics_yields_by_partition() {
-        let partitions = vec![1; 2 * PRODUCE_GROUP_WALK_CHUNK + 3];
-        check_grouped_reservation_chunks(&partitions).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reserving_a_wide_produce_topic_yields_by_partition() {
-        check_grouped_reservation_chunks(&[2, 2 * PRODUCE_GROUP_WALK_CHUNK + 1]).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn shelling_many_produce_partitions_does_not_hold_the_caller() {
-        let mut scratch = ProduceGroupScratch::default();
-        for index in 0..2_000_000 {
-            scratch.partition_order.push(index);
-            let _ = scratch.partition_slots.insert(index, 1usize);
-        }
-        let topic: Arc<str> = Arc::from("orders");
-        let groups = take_group_shell(&mut scratch);
-        let elapsed = {
-            let mut work = std::pin::pin!(shell_one_topic_groups(&topic, &mut scratch, groups));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "shelling produce partitions held the caller for {elapsed:?}",
-        );
-        let mut sample = ProduceGroupScratch {
-            partition_order: vec![3, 1],
-            ..ProduceGroupScratch::default()
-        };
-        let _ = sample.partition_slots.insert(3, 2usize);
-        let _ = sample.partition_slots.insert(1, 1usize);
-        let opened = shell_one_topic_groups(&topic, &mut sample, Vec::new()).await;
-        assert_eq!(opened.first().map(|(_, partition, _)| *partition), Some(3));
-        assert_eq!(opened.get(1).map(|(_, partition, _)| *partition), Some(1));
-        assert!(opened
-            .first()
-            .is_some_and(|(_, _, records)| records.capacity() >= 2));
-        assert!(opened
-            .get(1)
-            .is_some_and(|(_, _, records)| records.capacity() >= 1));
-        assert_eq!(sample.partition_slots.get(&3).copied(), Some(0));
-        assert_eq!(sample.partition_slots.get(&1).copied(), Some(1));
-        assert!(opened
-            .first()
-            .is_some_and(|(name, _, _)| Arc::ptr_eq(name, &topic)));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn assembling_many_produce_topics_does_not_hold_the_caller() {
-        // 200_000 topics: draining each group held the caller 119ms.
-        let mut scratch = ProduceGroupScratch::default();
-        let mut order = Vec::with_capacity(200_000);
-        for index in 0..200_000 {
-            let topic: Arc<str> = Arc::from(format!("topic-{index}"));
-            order.push(Arc::clone(&topic));
-            let mut pending = queued("orders", Some(0));
-            pending.rec.topic = Arc::clone(&topic);
-            let mut slots = HashMap::new();
-            let _ = slots.insert(0i32, 0usize);
-            let _ = scratch.buckets.insert(
-                topic,
-                PendingParts {
-                    order: vec![(0, vec![pending])],
-                    slots,
-                },
-            );
-        }
-        let elapsed = {
-            let mut work = std::pin::pin!(assemble_mixed_groups(&mut scratch, order));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "assembling produce topics held the caller for {elapsed:?}"
-        );
-        let orders: Arc<str> = Arc::from("orders");
-        let payments: Arc<str> = Arc::from("payments");
-        let mut scratch = ProduceGroupScratch::default();
-        let mut order_slots = HashMap::new();
-        let _ = order_slots.insert(3i32, 0usize);
-        let _ = order_slots.insert(1i32, 1usize);
-        let mut pay_slots = HashMap::new();
-        let _ = pay_slots.insert(2i32, 0usize);
-        let mut first = queued("orders", Some(3));
-        first.rec.topic = Arc::clone(&orders);
-        let _ = scratch.buckets.insert(
-            Arc::clone(&orders),
-            PendingParts {
-                order: vec![(3, vec![first]), (1, Vec::new())],
-                slots: order_slots,
-            },
-        );
-        let _ = scratch.buckets.insert(
-            Arc::clone(&payments),
-            PendingParts {
-                order: vec![(2, Vec::new())],
-                slots: pay_slots,
-            },
-        );
-        let grouped = assemble_mixed_groups(
-            &mut scratch,
-            vec![Arc::clone(&orders), Arc::clone(&payments)],
-        )
-        .await;
-        assert_eq!(grouped.len(), 3);
-        assert_eq!(
-            grouped.first().map(|(topic, partition, records)| (
-                topic.as_ref(),
-                *partition,
-                records.len()
-            )),
-            Some(("orders", 3, 1))
-        );
-        assert!(grouped
-            .first()
-            .is_some_and(|(topic, _, _)| Arc::ptr_eq(topic, &orders)));
-        assert_eq!(
-            grouped.get(1).map(|(topic, partition, records)| (
-                topic.as_ref(),
-                *partition,
-                records.len()
-            )),
-            Some(("orders", 1, 0))
-        );
-        assert_eq!(
-            grouped
-                .get(2)
-                .map(|(topic, partition, _)| (topic.as_ref(), *partition)),
-            Some(("payments", 2))
-        );
-        assert!(scratch.buckets.is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_produce_records_does_not_hold_the_caller() {
-        // 2_000_000 records: grouping held the caller 1.18s.
-        let topic: Arc<str> = Arc::from("orders");
-        let mut batch = Vec::with_capacity(2_000_000);
-        for index in 0..2_000_000 {
-            let mut pending = queued("orders", Some(index % 2));
-            pending.rec.topic = Arc::clone(&topic);
-            batch.push(pending);
-        }
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut scratch = ProduceGroupScratch::default();
-            group_pending(batch, &mut scratch).await
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping produce records held the caller for {elapsed:?}"
-        );
+        assert_eq!(take_count_in(&same_base, 10, usize::MAX, &mut bases), 2);
     }
 
     #[test]
@@ -18060,10 +15130,10 @@ mod tests {
             (Arc::<str>::from("zero"), [0; 16]),
         ];
         let mut by_name = HashMap::new();
-        fill_topic_ids(&ids, &mut by_name).await;
+        fill_topic_ids(&ids, &mut by_name);
         let name_capacity = by_name.capacity();
         assert!(name_capacity > 0);
-        fill_topic_ids(&ids, &mut by_name).await;
+        fill_topic_ids(&ids, &mut by_name);
         assert!(by_name.capacity() >= name_capacity);
         assert_eq!(
             topic_id_for(&ids, Some(&by_name), &orders).copied(),
@@ -18083,10 +15153,10 @@ mod tests {
         assert_eq!(topic_id_for(&only_zero, None, &payments), None);
 
         let mut by_uuid = HashMap::new();
-        fill_ids_by_uuid(&ids, &mut by_uuid).await;
+        fill_ids_by_uuid(&ids, &mut by_uuid);
         let uuid_capacity = by_uuid.capacity();
         assert!(uuid_capacity > 0);
-        fill_ids_by_uuid(&ids, &mut by_uuid).await;
+        fill_ids_by_uuid(&ids, &mut by_uuid);
         assert!(by_uuid.capacity() >= uuid_capacity);
         assert_eq!(
             name_for_topic_id(&ids, Some(&by_uuid), [2; 16]),
@@ -18108,7 +15178,7 @@ mod tests {
             (Arc::clone(&payments), [7; 16]),
         ];
         let mut shared = HashMap::new();
-        fill_ids_by_uuid(&shared_id, &mut shared).await;
+        fill_ids_by_uuid(&shared_id, &mut shared);
         assert_eq!(
             name_for_topic_id(&shared_id, Some(&shared), [7; 16]),
             Some("orders")
@@ -18140,7 +15210,7 @@ mod tests {
             (Arc::clone(&payments), 0, Vec::new()),
         ];
         let mut requested = HashMap::new();
-        fill_ack_topics(&groups, None, &mut requested).await;
+        fill_ack_topics(&groups, None, &mut requested);
         let orders_capacity = requested
             .get(orders.as_ref())
             .map(HashSet::capacity)
@@ -18150,7 +15220,7 @@ mod tests {
             (Arc::clone(&orders), 0, Vec::new()),
             (Arc::clone(&orders), 1, Vec::new()),
         ];
-        fill_ack_topics(&only_orders, Some(&orders), &mut requested).await;
+        fill_ack_topics(&only_orders, Some(&orders), &mut requested);
         let parts = requested.get(orders.as_ref()).unwrap();
         assert!(parts.capacity() >= orders_capacity);
         assert!(parts.contains(&0) && parts.contains(&1));

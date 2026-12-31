@@ -121,12 +121,10 @@ impl Admin {
             if !ids.insert(id) {
                 return Err(Error::protocol("duplicate named offset group"));
             }
-            let topics = match spec.partitions.as_deref() {
-                Some(parts) => {
-                    Some(crate::group::group_offset_fetch_topics_cooperative(parts).await)
-                }
-                None => None,
-            };
+            let topics = spec
+                .partitions
+                .as_deref()
+                .map(crate::group::group_offset_fetch_topics);
             if let Some(topics) = &topics {
                 for topic in topics {
                     let _inserted = names.insert(topic.topic.clone());
@@ -227,7 +225,7 @@ impl Admin {
         deadline: Deadline,
     ) -> Result<()> {
         let limits = crate::protocol::group::OffsetLimits::default();
-        let topics = crate::group::group_offset_topics_cooperative(offsets).await;
+        let topics = crate::group::group_offset_topics(offsets);
         let mut request = OffsetCommitRequestData {
             group_id: group_id.to_owned(),
             topics: topics

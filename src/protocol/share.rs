@@ -941,72 +941,6 @@ pub fn encode_share_group_heartbeat_request(
     Ok(())
 }
 
-/// Encode a flexible ShareGroupHeartbeat request (v0–v1), yielding while topic names are still being written.
-///
-/// Encoding 2,000,000 topics held the caller for 261ms. A topic name is still written.
-pub(crate) async fn encode_share_group_heartbeat_request_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    req: &ShareGroupHeartbeatRequest,
-) -> crate::error::Result<()> {
-    let flexible = share_group_heartbeat_flexible(version)?;
-    let body_start = buf.len();
-    let planned = share_group_heartbeat_request_len_cooperative(req).await?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    buf::put_string(buf, flexible, Some(&req.group_id))?;
-    buf::put_string(buf, flexible, Some(&req.member_id))?;
-    buf.put_i32(req.member_epoch);
-    buf::put_string(buf, flexible, req.rack_id.as_deref())?;
-    match &req.subscribed_topic_names {
-        None => buf::put_array_len(buf, flexible, None)?,
-        Some(names) => {
-            buf::put_array_len(buf, flexible, Some(names.len()))?;
-            let mut walked = 0usize;
-            for name in names {
-                buf::put_string(buf, flexible, Some(name))?;
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-async fn share_group_heartbeat_request_len_cooperative(
-    req: &ShareGroupHeartbeatRequest,
-) -> Result<usize> {
-    let mut total = share_string_len(&req.group_id)?;
-    total = add_share_len(total, share_string_len(&req.member_id)?)?;
-    total = add_share_len(total, 4)?;
-    total = add_share_len(total, share_nullable_string_len(req.rack_id.as_deref())?)?;
-    match &req.subscribed_topic_names {
-        None => total = add_share_len(total, buf::unsigned_varint_size(0))?,
-        Some(names) => {
-            total = add_share_len(total, share_array_len(names.len())?)?;
-            let mut walked = 0usize;
-            for name in names {
-                total = add_share_len(total, share_string_len(name)?)?;
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
-}
-
 fn share_group_heartbeat_request_len(req: &ShareGroupHeartbeatRequest) -> Result<usize> {
     let mut total = share_string_len(&req.group_id)?;
     total = add_share_len(total, share_string_len(&req.member_id)?)?;
@@ -1208,75 +1142,6 @@ pub fn decode_share_group_heartbeat_response<B: Buf>(
     })
 }
 
-/// [`decode_share_group_heartbeat_response`], yielding while assignments are still being read.
-///
-/// Decoding 1,000,000 topics held the caller for 343ms.
-pub async fn decode_share_group_heartbeat_response_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-) -> Result<ShareGroupHeartbeatResponse> {
-    let flexible = share_group_heartbeat_flexible(version)?;
-    let throttle_time_ms = buf::get_i32(buf)?;
-    let error_code = buf::get_i16(buf)?;
-    let error_message = buf::get_string(buf, flexible)?;
-    let member_id = buf::get_string(buf, flexible)?;
-    let member_epoch = buf::get_i32(buf)?;
-    let heartbeat_interval_ms = buf::get_i32(buf)?;
-    let present = buf::get_i8(buf)?;
-    let assignment = if present < 0 {
-        None
-    } else if present != 1 {
-        return Err(Error::protocol(format!(
-            "invalid ShareGroupHeartbeat Assignment marker {present}"
-        )));
-    } else {
-        let n = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        let mut parts = Vec::with_capacity(n);
-        let mut walked = 0usize;
-        for _ in 0..n {
-            let topic_id = buf::get_uuid(buf)?;
-            let pn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-            let mut partitions = Vec::with_capacity(pn);
-            for _ in 0..pn {
-                partitions.push(buf::get_i32(buf)?);
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            if flexible {
-                buf::skip_tagged_fields(buf)?;
-            }
-            parts.push(ShareTopicPartitions {
-                topic_id,
-                partitions,
-            });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        Some(parts)
-    };
-    if flexible {
-        buf::skip_tagged_fields(buf)?;
-    }
-    Ok(ShareGroupHeartbeatResponse {
-        throttle_time_ms,
-        error_code,
-        error_message,
-        member_id,
-        member_epoch,
-        heartbeat_interval_ms,
-        assignment,
-    })
-}
-
 fn share_fetch_flexible(version: i16) -> Result<bool> {
     check_share_fetch_version(version).map(|_| true)
 }
@@ -1299,23 +1164,6 @@ fn encode_ack_batches(
     buf::put_array_len(buf, true, Some(batches.len()))?;
     for batch in batches {
         encode_one_ack_batch(buf, batch)?;
-    }
-    Ok(())
-}
-
-async fn encode_ack_batches_cooperative(
-    buf: &mut BytesMut,
-    batches: &[AcknowledgementBatch],
-) -> Result<()> {
-    buf::put_array_len(buf, true, Some(batches.len()))?;
-    let mut walked = 0usize;
-    for batch in batches {
-        encode_one_ack_batch(buf, batch)?;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(())
 }
@@ -1557,35 +1405,6 @@ fn ack_batches_len(batches: &[AcknowledgementBatch]) -> Result<usize> {
     Ok(total)
 }
 
-async fn ack_batches_len_cooperative(batches: &[AcknowledgementBatch]) -> Result<usize> {
-    let mut total = share_array_len(batches.len())?;
-    let mut walked = 0usize;
-    for batch in batches {
-        total = add_share_len(total, one_ack_batch_len(batch)?)?;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(total)
-}
-
-async fn batches_include_renew(batches: &[AcknowledgementBatch]) -> bool {
-    let mut walked = 0usize;
-    for batch in batches {
-        if batch.types.contains(&ACK_RENEW) {
-            return true;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    false
-}
-
 fn share_fetch_request_len(
     version: i16,
     group_id: &str,
@@ -1713,189 +1532,6 @@ fn encode_share_fetch_request_fields(
     }
     debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
-}
-
-async fn share_fetch_contains_renew(topics: &[ShareFetchTopic]) -> bool {
-    let mut walked = 0usize;
-    for topic in topics {
-        for partition in &topic.partitions {
-            for batch in &partition.acknowledgements {
-                if batch.types.contains(&ACK_RENEW) {
-                    return true;
-                }
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    false
-}
-
-/// Encode ShareFetch, yielding while topics are still being written.
-///
-/// Encoding 2,000,000 topics held the caller for 868ms. A topic id and a partition are still written.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "ShareFetch fields form one wire request"
-)]
-pub async fn encode_share_fetch_request_with_options_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    member_id: &str,
-    share_session_epoch: i32,
-    max_wait_ms: i32,
-    min_bytes: i32,
-    max_bytes: i32,
-    max_records: i32,
-    topics: &[ShareFetchTopic],
-    forgotten: &[ShareForgottenTopic],
-    batch_size: i32,
-    options: ShareFetchRequestOptions,
-) -> crate::error::Result<()> {
-    let flexible = share_fetch_flexible(version)?;
-    let is_renew_ack = options.is_renew_ack || share_fetch_contains_renew(topics).await;
-    check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let planned =
-        share_fetch_request_len_cooperative(version, group_id, member_id, topics, forgotten)
-            .await?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    buf::put_string(buf, flexible, Some(group_id))?;
-    buf::put_string(buf, flexible, Some(member_id))?;
-    buf.put_i32(share_session_epoch);
-    buf.put_i32(max_wait_ms);
-    buf.put_i32(min_bytes);
-    buf.put_i32(max_bytes);
-    if version >= 1 {
-        buf.put_i32(max_records);
-        buf.put_i32(batch_size);
-    }
-    if version >= 2 {
-        buf.put_i8(options.acquire_mode);
-        buf.put_u8(u8::from(is_renew_ack));
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        buf.extend_from_slice(&topic.topic_id);
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for partition in &topic.partitions {
-            buf.put_i32(partition.partition);
-            if version == 0 {
-                buf.put_i32(partition.partition_max_bytes);
-            }
-            encode_ack_batches(buf, &partition.acknowledgements)?;
-            if flexible {
-                buf::put_empty_tagged_fields(buf);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    buf::put_array_len(buf, flexible, Some(forgotten.len()))?;
-    for topic in forgotten {
-        buf.extend_from_slice(&topic.topic_id);
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for partition in &topic.partitions {
-            buf.put_i32(*partition);
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-async fn share_fetch_request_len_cooperative(
-    version: i16,
-    group_id: &str,
-    member_id: &str,
-    topics: &[ShareFetchTopic],
-    forgotten: &[ShareForgottenTopic],
-) -> Result<usize> {
-    let mut total = share_string_len(group_id)?;
-    total = add_share_len(total, share_string_len(member_id)?)?;
-    total = add_share_len(total, 16)?;
-    if version >= 1 {
-        total = add_share_len(total, 8)?;
-    }
-    if version >= 2 {
-        total = add_share_len(total, 2)?;
-    }
-    total = add_share_len(total, share_array_len(topics.len())?)?;
-    let mut walked = 0usize;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for partition in &topic.partitions {
-            total = add_share_len(total, if version == 0 { 8 } else { 4 })?;
-            total = add_share_len(total, ack_batches_len(&partition.acknowledgements)?)?;
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    total = add_share_len(total, share_array_len(forgotten.len())?)?;
-    for topic in forgotten {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        total = add_share_len(
-            total,
-            topic
-                .partitions
-                .len()
-                .checked_mul(4)
-                .ok_or_else(|| Error::protocol("share fetch request size overflow"))?,
-        )?;
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
 }
 
 /// Decode a ShareFetch request (`version` 0–2):
@@ -2360,9 +1996,6 @@ fn share_endpoints_len(endpoints: &[NodeEndpoint]) -> Result<usize> {
     Ok(total)
 }
 
-/// ShareFetch response partitions measured or written before the caller is paused.
-const SHARE_FETCH_PARTITION_ENCODE_CHUNK: usize = 8 * 1024;
-
 fn plan_share_fetch_partition(
     mut total: usize,
     compressed: bool,
@@ -2406,137 +2039,6 @@ fn plan_share_fetch_partition(
     )?;
     total = add_share_len(total, buf::unsigned_varint_size(0))?;
     Ok(total)
-}
-
-async fn share_response_has_compressed_batch_cooperative(
-    topics: &[ShareFetchedTopic],
-) -> Result<bool> {
-    let mut walked = 0usize;
-    for topic in topics {
-        for part in &topic.partitions {
-            if share_records_are_compressed(&part.records)? {
-                return Ok(true);
-            }
-            walked = walked.saturating_add(1);
-            if walked == SHARE_FETCH_PARTITION_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    Ok(false)
-}
-
-async fn share_fetch_response_plan_cooperative(
-    version: i16,
-    topics: &[ShareFetchedTopic],
-    endpoints: &[NodeEndpoint],
-    error_message: Option<&str>,
-) -> Result<ShareFetchResponsePlan> {
-    let compressed = share_response_has_compressed_batch_cooperative(topics).await?;
-    let mut staged = Vec::new();
-    let mut total = 6usize;
-    total = add_share_len(total, share_nullable_string_len(error_message)?)?;
-    if version >= 1 {
-        total = add_share_len(total, 4)?;
-    }
-    total = add_share_len(total, share_array_len(topics.len())?)?;
-    let mut walked = 0usize;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for part in &topic.partitions {
-            total = plan_share_fetch_partition(total, compressed, part, &mut staged)?;
-            walked = walked.saturating_add(1);
-            if walked == SHARE_FETCH_PARTITION_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    total = add_share_len(total, share_endpoints_len(endpoints)?)?;
-    total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    Ok(ShareFetchResponsePlan { len: total, staged })
-}
-
-/// [`encode_share_fetch_response`], yielding while partitions are still being measured and written.
-///
-/// Encoding 300,000 partitions held the caller for 214ms. A partition row is still written.
-pub async fn encode_share_fetch_response_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[ShareFetchedTopic],
-) -> crate::error::Result<()> {
-    let flexible = share_fetch_flexible(version)?;
-    let body_start = buf.len();
-    let plan = share_fetch_response_plan_cooperative(version, topics, &[], None).await?;
-    reserve_share_body(buf, plan.len);
-    let mut staged = plan.staged.into_iter();
-    buf.put_i32(0);
-    buf.put_i16(0);
-    buf::put_string(buf, flexible, None)?;
-    if version >= 1 {
-        buf.put_i32(15_000);
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        buf.extend_from_slice(&topic.topic_id);
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for partition in &topic.partitions {
-            buf.put_i32(partition.partition);
-            buf.put_i16(partition.error_code);
-            buf::put_string(buf, flexible, partition.error_message.as_deref())?;
-            buf.put_i16(partition.acknowledge_error_code);
-            buf::put_string(
-                buf,
-                flexible,
-                partition.acknowledge_error_message.as_deref(),
-            )?;
-            encode_leader(
-                buf,
-                partition.current_leader_id,
-                partition.current_leader_epoch,
-            );
-            let ready = staged.next().flatten();
-            let records_len = match ready.as_ref() {
-                Some(ready) => ready.len(),
-                None => share_uncompressed_records_len(&partition.records)?,
-            };
-            let mark = buf.len();
-            if let Err(error) = write_share_records(buf, &partition.records, records_len, ready) {
-                buf.truncate(mark);
-                return Err(error);
-            }
-            buf::put_array_len(buf, flexible, Some(partition.acquired.len()))?;
-            for acquired in &partition.acquired {
-                buf.put_i64(acquired.first_offset);
-                buf.put_i64(acquired.last_offset);
-                buf.put_i16(acquired.delivery_count);
-                if flexible {
-                    buf::put_empty_tagged_fields(buf);
-                }
-            }
-            if flexible {
-                buf::put_empty_tagged_fields(buf);
-            }
-            walked = walked.saturating_add(1);
-            if walked == SHARE_FETCH_PARTITION_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    super::api::put_compact_node_endpoints(buf, &[])?;
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), plan.len);
-    Ok(())
 }
 
 fn share_fetch_response_plan(
@@ -2685,113 +2187,7 @@ pub(crate) fn decode_share_fetch_response_reusing<B: Buf>(
     buf: &mut B,
     version: i16,
     max_decode_bytes: usize,
-    topics: Vec<ShareFetchedTopic>,
-) -> Result<(ShareFetchDecoded, usize, Vec<ShareFetchedTopic>)> {
-    decode_share_fetch_response_reusing_inner(buf, version, max_decode_bytes, topics, None)
-}
-
-/// [`decode_share_fetch_response_reusing`], yielding while partitions and record sets are decoded.
-///
-/// Decoding 200,000 topics held the caller for 216ms. Decoding 2,000,000
-/// endpoints on an empty topic list held the caller for 1062ms. A broker host
-/// is still read. One record-set slice is
-/// at most 64 KiB of framed batches. A single batch larger than that slice is
-/// still decoded whole; the next slice waits so a caller can run.
-pub(crate) async fn decode_share_fetch_response_reusing_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-    max_decode_bytes: usize,
-    topics: Vec<ShareFetchedTopic>,
-) -> Result<(ShareFetchDecoded, usize, Vec<ShareFetchedTopic>)> {
-    let mut deferred = Vec::new();
-    let budget = max_decode_bytes.min(records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES);
-    let (
-        (mut topics, endpoints, throttle_time_ms, error_message, lock_timeout, error_code),
-        used,
-        spare,
-    ) = decode_share_fetch_response_reusing_inner_cooperative(
-        buf,
-        version,
-        max_decode_bytes,
-        topics,
-        Some(&mut deferred),
-    )
-    .await?;
-    let mut remaining = budget.saturating_sub(used);
-    for pending in deferred {
-        let mut records = {
-            let Some(part) = topics
-                .get_mut(pending.topic_index)
-                .and_then(|topic| topic.partitions.get_mut(pending.part_index))
-            else {
-                return Err(Error::protocol("ShareFetch record set missing"));
-            };
-            std::mem::take(&mut part.records)
-        };
-        let mut rec_buf = pending.bytes;
-        let mut used_batches = 0usize;
-        reserve_small_share_batch_list(&rec_buf, &mut records, remaining)?;
-        loop {
-            if !rec_buf.has_remaining() {
-                break;
-            }
-            if share_batch_wider_than(&rec_buf, 64 * 1024)? {
-                take_one_large_share_batch(
-                    &mut rec_buf,
-                    &mut remaining,
-                    &mut records,
-                    &mut used_batches,
-                )
-                .await?;
-            } else {
-                let more = consume_share_batches(
-                    &mut rec_buf,
-                    &mut remaining,
-                    &mut records,
-                    &mut used_batches,
-                    64 * 1024,
-                )?;
-                if !more {
-                    break;
-                }
-            }
-            tokio::task::yield_now().await;
-        }
-        records.truncate(used_batches);
-        let Some(part) = topics
-            .get_mut(pending.topic_index)
-            .and_then(|topic| topic.partitions.get_mut(pending.part_index))
-        else {
-            return Err(Error::protocol("ShareFetch record set missing"));
-        };
-        part.records = records;
-    }
-    Ok((
-        (
-            topics,
-            endpoints,
-            throttle_time_ms,
-            error_message,
-            lock_timeout,
-            error_code,
-        ),
-        budget.saturating_sub(remaining),
-        spare,
-    ))
-}
-
-struct DeferredShareRecords {
-    topic_index: usize,
-    part_index: usize,
-    bytes: Bytes,
-}
-
-fn decode_share_fetch_response_reusing_inner<B: Buf>(
-    buf: &mut B,
-    version: i16,
-    max_decode_bytes: usize,
     mut topics: Vec<ShareFetchedTopic>,
-    mut deferred: Option<&mut Vec<DeferredShareRecords>>,
 ) -> Result<(ShareFetchDecoded, usize, Vec<ShareFetchedTopic>)> {
     let mut remaining_decode_bytes =
         max_decode_bytes.min(records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES);
@@ -2887,31 +2283,16 @@ fn decode_share_fetch_response_reusing_inner<B: Buf>(
             };
             let mut used_batches = 0usize;
             if !rec_bytes.is_empty() {
-                if let Some(pending) = deferred.as_mut() {
-                    // Keep the reused batch shells. The cooperative decode fills them.
-                    pending.push(DeferredShareRecords {
-                        topic_index,
-                        part_index,
-                        bytes: rec_bytes,
-                    });
-                } else {
-                    let mut rec_buf = rec_bytes;
-                    reserve_small_share_batch_list(&rec_buf, &mut records, remaining_decode_bytes)?;
-                    let more = consume_share_batches(
-                        &mut rec_buf,
-                        &mut remaining_decode_bytes,
-                        &mut records,
-                        &mut used_batches,
-                        usize::MAX,
-                    )?;
-                    if more {
-                        return Err(Error::protocol("truncated ShareFetch record batch"));
-                    }
-                    records.truncate(used_batches);
-                }
-            } else {
-                records.truncate(used_batches);
+                let mut rec_buf = rec_bytes;
+                reserve_small_share_batch_list(&rec_buf, &mut records, remaining_decode_bytes)?;
+                consume_share_batches(
+                    &mut rec_buf,
+                    &mut remaining_decode_bytes,
+                    &mut records,
+                    &mut used_batches,
+                )?;
             }
+            records.truncate(used_batches);
             let an = buf::get_array_len(buf, flexible)?.unwrap_or(0);
             charge_share_storage(
                 &mut remaining_decode_bytes,
@@ -2988,389 +2369,14 @@ fn decode_share_fetch_response_reusing_inner<B: Buf>(
     ))
 }
 
-/// Compact NodeEndpoints on an empty ShareFetch topic list.
-///
-/// Decoding 2,000,000 endpoints held the caller for 1062ms. A broker host is still read.
-async fn decode_share_fetch_endpoints_cooperative<B: Buf>(
-    buf: &mut B,
-) -> Result<Vec<NodeEndpoint>> {
-    let count = buf::get_array_len(buf, true)?.unwrap_or(0);
-    let mut endpoints = Vec::with_capacity(count.min(1024));
-    let mut walked = 0usize;
-    for index in 0..count {
-        let node_id = buf::get_i32(buf)?;
-        let host = buf::get_string(buf, true)?.unwrap_or_default();
-        let port = buf::get_i32(buf)?;
-        let rack = buf::get_string(buf, true)?;
-        buf::skip_tagged_fields(buf)?;
-        if endpoints.len() == endpoints.capacity() {
-            endpoints.reserve(count.saturating_sub(index).min(1024));
-        }
-        endpoints.push(NodeEndpoint {
-            node_id,
-            host,
-            port,
-            rack,
-        });
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(endpoints)
-}
-
-/// [`decode_share_fetch_response_reusing_inner`], yielding while partitions are still being read.
-async fn decode_share_fetch_response_reusing_inner_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-    max_decode_bytes: usize,
-    mut topics: Vec<ShareFetchedTopic>,
-    mut deferred: Option<&mut Vec<DeferredShareRecords>>,
-) -> Result<(ShareFetchDecoded, usize, Vec<ShareFetchedTopic>)> {
-    let mut remaining_decode_bytes =
-        max_decode_bytes.min(records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES);
-    let flexible = share_fetch_flexible(version)?;
-    let throttle_time_ms = buf::get_i32(buf)?;
-    let error_code = buf::get_i16(buf)?;
-    let error_message = buf::get_string(buf, flexible)?;
-    let acquisition_lock_timeout_ms = if version >= 1 { buf::get_i32(buf)? } else { 0 };
-    let n = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    charge_share_storage(
-        &mut remaining_decode_bytes,
-        n,
-        std::mem::size_of::<ShareFetchedTopic>(),
-    )?;
-    let used = max_decode_bytes.min(records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES)
-        - remaining_decode_bytes;
-    if n == 0 {
-        let endpoints = decode_share_fetch_endpoints_cooperative(buf).await?;
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        return Ok((
-            (
-                Vec::new(),
-                endpoints,
-                throttle_time_ms,
-                error_message,
-                acquisition_lock_timeout_ms,
-                error_code,
-            ),
-            used,
-            topics,
-        ));
-    }
-    if topics.len() > n {
-        topics.truncate(n);
-    }
-    reserve_share_slots(&mut topics, n)?;
-    let mut walked = 0usize;
-    for topic_index in 0..n {
-        let topic_id = buf::get_uuid(buf)?;
-        let pn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        charge_share_storage(
-            &mut remaining_decode_bytes,
-            pn,
-            std::mem::size_of::<ShareFetchedPartition>(),
-        )?;
-        let mut partitions = if topic_index < topics.len() {
-            topics
-                .get_mut(topic_index)
-                .map(|topic| std::mem::take(&mut topic.partitions))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        if partitions.len() > pn {
-            partitions.truncate(pn);
-        }
-        reserve_share_slots(&mut partitions, pn)?;
-        for part_index in 0..pn {
-            let (mut records, mut acquired) = if part_index < partitions.len() {
-                partitions.get_mut(part_index).map_or_else(
-                    || (Vec::new(), Vec::new()),
-                    |part| {
-                        (
-                            std::mem::take(&mut part.records),
-                            std::mem::take(&mut part.acquired),
-                        )
-                    },
-                )
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            acquired.clear();
-            let partition = buf::get_i32(buf)?;
-            let error_code = buf::get_i16(buf)?;
-            let error_message = buf::get_string(buf, flexible)?;
-            let acknowledge_error_code = buf::get_i16(buf)?;
-            let acknowledge_error_message = buf::get_string(buf, flexible)?;
-            let (current_leader_id, current_leader_epoch) = decode_leader(buf)?;
-            let rec_opt = if flexible {
-                buf::take_compact_bytes(buf)?
-            } else {
-                buf::take_classic_bytes(buf)?
-            };
-            let rec_bytes = match rec_opt {
-                Some(b) => b,
-                None if version == 0 => Bytes::new(),
-                None => {
-                    return Err(Error::protocol(
-                        "non-nullable field records was serialized as null",
-                    ));
-                }
-            };
-            let mut used_batches = 0usize;
-            if !rec_bytes.is_empty() {
-                if let Some(pending) = deferred.as_mut() {
-                    pending.push(DeferredShareRecords {
-                        topic_index,
-                        part_index,
-                        bytes: rec_bytes,
-                    });
-                } else {
-                    let mut rec_buf = rec_bytes;
-                    reserve_small_share_batch_list(&rec_buf, &mut records, remaining_decode_bytes)?;
-                    let more = consume_share_batches(
-                        &mut rec_buf,
-                        &mut remaining_decode_bytes,
-                        &mut records,
-                        &mut used_batches,
-                        usize::MAX,
-                    )?;
-                    if more {
-                        return Err(Error::protocol("truncated ShareFetch record batch"));
-                    }
-                    records.truncate(used_batches);
-                }
-            } else {
-                records.truncate(used_batches);
-            }
-            let an = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-            charge_share_storage(
-                &mut remaining_decode_bytes,
-                an,
-                std::mem::size_of::<AcquiredRange>(),
-            )?;
-            reserve_share_slots(&mut acquired, an)?;
-            for _ in 0..an {
-                let first_offset = buf::get_i64(buf)?;
-                let last_offset = buf::get_i64(buf)?;
-                let delivery_count = buf::get_i16(buf)?;
-                if flexible {
-                    buf::skip_tagged_fields(buf)?;
-                }
-                acquired.push(AcquiredRange {
-                    first_offset,
-                    last_offset,
-                    delivery_count,
-                });
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            if flexible {
-                buf::skip_tagged_fields(buf)?;
-            }
-            let built = ShareFetchedPartition {
-                partition,
-                error_code,
-                error_message,
-                acknowledge_error_code,
-                acknowledge_error_message,
-                current_leader_id,
-                current_leader_epoch,
-                records,
-                acquired,
-            };
-            if part_index < partitions.len() {
-                if let Some(slot) = partitions.get_mut(part_index) {
-                    *slot = built;
-                }
-            } else {
-                partitions.push(built);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        if topic_index < topics.len() {
-            if let Some(slot) = topics.get_mut(topic_index) {
-                slot.topic_id = topic_id;
-                slot.partitions = partitions;
-            }
-        } else {
-            topics.push(ShareFetchedTopic {
-                topic_id,
-                partitions,
-            });
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let en = buf::get_array_len(buf, true)?.unwrap_or(0);
-    let mut endpoints = Vec::with_capacity(en);
-    for _ in 0..en {
-        let node_id = buf::get_i32(buf)?;
-        let host = buf::get_string(buf, true)?.unwrap_or_default();
-        let port = buf::get_i32(buf)?;
-        let rack = buf::get_string(buf, true)?;
-        buf::skip_tagged_fields(buf)?;
-        endpoints.push(NodeEndpoint {
-            node_id,
-            host,
-            port,
-            rack,
-        });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if flexible {
-        buf::skip_tagged_fields(buf)?;
-    }
-    Ok((
-        (
-            topics,
-            endpoints,
-            throttle_time_ms,
-            error_message,
-            acquisition_lock_timeout_ms,
-            error_code,
-        ),
-        max_decode_bytes.min(records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES)
-            - remaining_decode_bytes,
-        Vec::new(),
-    ))
-}
-
-fn share_batch_wider_than(buf: &Bytes, limit: usize) -> Result<bool> {
-    if buf.remaining() < 12 {
-        return Ok(false);
-    }
-    let len_bytes = buf
-        .get(8..12)
-        .ok_or_else(|| Error::protocol("short batch length"))?;
-    let batch_len = i32::from_be_bytes(
-        len_bytes
-            .try_into()
-            .map_err(|_| Error::protocol("short batch length"))?,
-    );
-    if batch_len < 0 {
-        return Err(Error::protocol("negative record batch length"));
-    }
-    let need = 12usize.saturating_add(usize::try_from(batch_len).unwrap_or(usize::MAX));
-    Ok(buf.remaining() >= need && need > limit)
-}
-
-async fn take_one_large_share_batch(
-    rec_buf: &mut Bytes,
-    remaining_decode_bytes: &mut usize,
-    records: &mut Vec<RecordBatch>,
-    used_batches: &mut usize,
-) -> Result<()> {
-    let count_bytes = rec_buf
-        .get(57..61)
-        .ok_or_else(|| Error::protocol("truncated ShareFetch record batch"))?;
-    let count = i32::from_be_bytes(
-        count_bytes
-            .try_into()
-            .map_err(|_| Error::protocol("short record count"))?,
-    );
-    let count = usize::try_from(count).map_err(|_| Error::protocol("negative record count"))?;
-    if count > *remaining_decode_bytes / std::mem::size_of::<records::Record>().max(1) {
-        return Err(Error::protocol("ShareFetch decoded-record budget exceeded"));
-    }
-    let spare_records = if *used_batches < records.len() {
-        records
-            .get_mut(*used_batches)
-            .map(|batch| std::mem::take(&mut batch.records))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let batch = records::decode_record_batch_reusing_cooperative(
-        rec_buf,
-        *remaining_decode_bytes,
-        spare_records,
-    )
-    .await?;
-    let mut logical_bytes = 61usize;
-    let mut index = 0usize;
-    while index < batch.records.len() {
-        let end = index.saturating_add(8 * 1024).min(batch.records.len());
-        let Some(slice) = batch.records.get(index..end) else {
-            break;
-        };
-        for record in slice {
-            let offset_delta = i32::try_from(record.offset.saturating_sub(batch.base_offset))
-                .map_err(|_| Error::protocol("ShareFetch record offset delta exceeds int32"))?;
-            let encoded = usize::try_from(record.size_in_bytes(
-                offset_delta,
-                record.timestamp.saturating_sub(batch.base_timestamp),
-            )?)
-            .map_err(|_| Error::protocol("negative decoded record size"))?;
-            let header_storage = record
-                .headers
-                .len()
-                .saturating_mul(std::mem::size_of::<records::Header>());
-            logical_bytes = logical_bytes.saturating_add(
-                encoded
-                    .max(std::mem::size_of::<records::Record>())
-                    .saturating_add(header_storage),
-            );
-        }
-        index = end;
-        if index < batch.records.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    *remaining_decode_bytes = remaining_decode_bytes
-        .checked_sub(logical_bytes)
-        .ok_or_else(|| Error::protocol("ShareFetch decoded-record budget exceeded"))?;
-    if *used_batches < records.len() {
-        if let Some(slot) = records.get_mut(*used_batches) {
-            *slot = batch;
-        }
-    } else {
-        records.push(batch);
-    }
-    *used_batches = used_batches.saturating_add(1);
-    Ok(())
-}
-
 /// Decode framed batches until `budget` input bytes have been consumed.
-///
-/// Returns whether complete batches remain. The first batch is always decoded
-/// so a slice larger than `budget` still makes progress.
 fn consume_share_batches(
     rec_buf: &mut Bytes,
     remaining_decode_bytes: &mut usize,
     records: &mut Vec<RecordBatch>,
     used_batches: &mut usize,
-    budget: usize,
-) -> Result<bool> {
-    let mut consumed = 0usize;
-    let mut progressed = false;
+) -> Result<()> {
     while rec_buf.has_remaining() {
-        if progressed && consumed >= budget {
-            return Ok(true);
-        }
-        let before = rec_buf.remaining();
         let count_bytes = rec_buf
             .get(57..61)
             .ok_or_else(|| Error::protocol("truncated ShareFetch record batch"))?;
@@ -3423,10 +2429,8 @@ fn consume_share_batches(
             records.push(batch);
         }
         *used_batches = used_batches.saturating_add(1);
-        consumed = consumed.saturating_add(before.saturating_sub(rec_buf.remaining()));
-        progressed = true;
     }
-    Ok(false)
+    Ok(())
 }
 
 fn reserve_small_share_batch_list(
@@ -3741,7 +2745,6 @@ pub fn encode_share_acknowledge_topics_with_renew(
 ///
 /// The bytes match [`encode_share_acknowledge_topics`] for a single topic and
 /// partition. The caller can retry from the same batches.
-#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "one ShareAcknowledge partition is encoded from the caller's existing batches"
@@ -3784,157 +2787,6 @@ pub(crate) fn encode_one_share_acknowledge(
     if flexible {
         buf::put_empty_tagged_fields(buf);
         buf::put_empty_tagged_fields(buf);
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-/// Encode one ShareAcknowledge partition, pausing while batches are still being written.
-///
-/// The bytes match [`encode_share_acknowledge_topics`] for a single topic and partition.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one ShareAcknowledge partition is encoded from the caller's existing batches"
-)]
-pub(crate) async fn encode_one_share_acknowledge_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    member_id: &str,
-    share_session_epoch: i32,
-    topic_id: &[u8; 16],
-    partition: i32,
-    batches: &[AcknowledgementBatch],
-) -> crate::error::Result<()> {
-    let flexible = share_acknowledge_flexible(version)?;
-    let is_renew_ack = batches_include_renew(batches).await;
-    check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let mut planned = share_acknowledge_header_len(version, group_id, member_id)?;
-    planned = add_share_len(planned, share_array_len(1)?)?;
-    planned = add_share_len(planned, 16)?;
-    planned = add_share_len(planned, share_array_len(1)?)?;
-    planned = add_share_len(planned, 4)?;
-    planned = add_share_len(planned, ack_batches_len_cooperative(batches).await?)?;
-    if flexible {
-        planned = add_share_len(planned, buf::unsigned_varint_size(0).saturating_mul(3))?;
-    }
-    reserve_share_body(buf, planned);
-    buf::put_string(buf, flexible, Some(group_id))?;
-    buf::put_string(buf, flexible, Some(member_id))?;
-    buf.put_i32(share_session_epoch);
-    if version >= 2 {
-        buf.put_u8(u8::from(is_renew_ack));
-    }
-    buf::put_array_len(buf, flexible, Some(1))?;
-    buf.extend_from_slice(topic_id);
-    buf::put_array_len(buf, flexible, Some(1))?;
-    buf.put_i32(partition);
-    encode_ack_batches_cooperative(buf, batches).await?;
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-        buf::put_empty_tagged_fields(buf);
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
-}
-
-async fn topics_include_renew(topics: &[ShareAckTopic]) -> bool {
-    let mut walked = 0usize;
-    for topic in topics {
-        for (_, batches) in &topic.partitions {
-            for batch in batches {
-                if batch.types.contains(&ACK_RENEW) {
-                    return true;
-                }
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    false
-}
-
-async fn share_acknowledge_topics_len_cooperative(topics: &[ShareAckTopic]) -> Result<usize> {
-    let mut total = share_array_len(topics.len())?;
-    let mut walked = 0usize;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for (_, batches) in &topic.partitions {
-            total = add_share_len(total, 4)?;
-            total = add_share_len(total, ack_batches_len_cooperative(batches).await?)?;
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    add_share_len(total, buf::unsigned_varint_size(0))
-}
-
-/// Encode several ShareAcknowledge topics, pausing while topics are still being written.
-///
-/// Encoding 2,000,000 topics held the caller for 991ms. A topic id and a partition are still written.
-/// The bytes match [`encode_share_acknowledge_topics`].
-pub(crate) async fn encode_share_acknowledge_topics_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    member_id: &str,
-    share_session_epoch: i32,
-    topics: &[ShareAckTopic],
-) -> crate::error::Result<()> {
-    let flexible = share_acknowledge_flexible(version)?;
-    let is_renew_ack = topics_include_renew(topics).await;
-    check_renew_version(version, is_renew_ack)?;
-    let body_start = buf.len();
-    let planned = add_share_len(
-        share_acknowledge_header_len(version, group_id, member_id)?,
-        share_acknowledge_topics_len_cooperative(topics).await?,
-    )?;
-    reserve_share_body(buf, planned);
-    buf::put_string(buf, flexible, Some(group_id))?;
-    buf::put_string(buf, flexible, Some(member_id))?;
-    buf.put_i32(share_session_epoch);
-    if version >= 2 {
-        buf.put_u8(u8::from(is_renew_ack));
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        buf.extend_from_slice(&topic.topic_id);
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for (partition, batches) in &topic.partitions {
-            buf.put_i32(*partition);
-            encode_ack_batches_cooperative(buf, batches).await?;
-            if flexible {
-                buf::put_empty_tagged_fields(buf);
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if flexible {
         buf::put_empty_tagged_fields(buf);
     }
     debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
@@ -4293,9 +3145,6 @@ fn share_acknowledge_response_len(
     Ok(total)
 }
 
-/// ShareAcknowledge response partitions measured or written before the caller is paused.
-const SHARE_ACK_PARTITION_ENCODE_CHUNK: usize = 8 * 1024;
-
 fn share_ack_partition_len(
     flexible: bool,
     part: &ShareAcknowledgeResponsePartition,
@@ -4324,87 +3173,6 @@ fn write_share_ack_partition(
     if flexible {
         buf::put_empty_tagged_fields(buf);
     }
-    Ok(())
-}
-
-async fn share_acknowledge_response_len_cooperative(
-    version: i16,
-    flexible: bool,
-    topics: &[ShareAcknowledgeResponseTopic],
-    endpoints: &[NodeEndpoint],
-    error_message: Option<&str>,
-) -> Result<usize> {
-    let mut total = 6usize;
-    total = add_share_len(total, share_nullable_string_len(error_message)?)?;
-    if version >= 2 {
-        total = add_share_len(total, 4)?;
-    }
-    total = add_share_len(total, share_array_len(topics.len())?)?;
-    let mut walked = 0usize;
-    for topic in topics {
-        total = add_share_len(total, 16)?;
-        total = add_share_len(total, share_array_len(topic.partitions.len())?)?;
-        for part in &topic.partitions {
-            total = add_share_len(total, share_ack_partition_len(flexible, part)?)?;
-            walked = walked.saturating_add(1);
-            if walked == SHARE_ACK_PARTITION_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            total = add_share_len(total, buf::unsigned_varint_size(0))?;
-        }
-    }
-    total = add_share_len(total, share_endpoints_len(endpoints)?)?;
-    if flexible {
-        total = add_share_len(total, buf::unsigned_varint_size(0))?;
-    }
-    Ok(total)
-}
-
-/// [`encode_share_acknowledge_topics_response`], yielding while partitions are still being measured and written.
-///
-/// Encoding 600,000 partitions held the caller for 209ms. A partition row is still written.
-pub async fn encode_share_acknowledge_topics_response_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    error_code: i16,
-    topics: &[ShareAcknowledgeResponseTopic],
-) -> crate::error::Result<()> {
-    let flexible = share_acknowledge_flexible(version)?;
-    let body_start = buf.len();
-    let planned =
-        share_acknowledge_response_len_cooperative(version, flexible, topics, &[], None).await?;
-    reserve_share_body(buf, planned);
-    buf.put_i32(0);
-    buf.put_i16(error_code);
-    buf::put_string(buf, flexible, None)?;
-    if version >= 2 {
-        buf.put_i32(0);
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for topic in topics {
-        buf.extend_from_slice(&topic.topic_id);
-        buf::put_array_len(buf, flexible, Some(topic.partitions.len()))?;
-        for part in &topic.partitions {
-            write_share_ack_partition(buf, flexible, part)?;
-            walked = walked.saturating_add(1);
-            if walked == SHARE_ACK_PARTITION_ENCODE_CHUNK {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    super::api::put_compact_node_endpoints(buf, &[])?;
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
     Ok(())
 }
 
@@ -4512,389 +3280,12 @@ pub fn decode_share_acknowledge_topics_response_with_lock_timeout<B: Buf>(
     ))
 }
 
-/// [`decode_share_acknowledge_topics_response_with_lock_timeout`], yielding while partitions are still being read.
-///
-/// Decoding 500,000 topics held the caller for 369ms.
-pub async fn decode_share_acknowledge_topics_response_with_lock_timeout_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-) -> Result<(
-    i16,
-    Vec<ShareAcknowledgeResponseTopic>,
-    Vec<NodeEndpoint>,
-    i32,
-    Option<String>,
-    i32,
-)> {
-    let flexible = share_acknowledge_flexible(version)?;
-    let throttle_time_ms = buf::get_i32(buf)?;
-    let error_code = buf::get_i16(buf)?;
-    let error_message = buf::get_string(buf, flexible)?;
-    let acquisition_lock_timeout_ms = if version >= 2 { buf::get_i32(buf)? } else { 0 };
-    let n = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    let mut topics = Vec::with_capacity(n);
-    let mut walked = 0usize;
-    for _ in 0..n {
-        let topic_id = buf::get_uuid(buf)?;
-        let pn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        let mut partitions = Vec::with_capacity(pn);
-        for _ in 0..pn {
-            let partition = buf::get_i32(buf)?;
-            let part_error = buf::get_i16(buf)?;
-            let error_message = buf::get_string(buf, flexible)?;
-            let (current_leader_id, current_leader_epoch) = decode_leader(buf)?;
-            if flexible {
-                buf::skip_tagged_fields(buf)?;
-            }
-            partitions.push(ShareAcknowledgeResponsePartition {
-                partition,
-                error_code: part_error,
-                error_message,
-                current_leader_id,
-                current_leader_epoch,
-            });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?;
-        }
-        topics.push(ShareAcknowledgeResponseTopic {
-            topic_id,
-            partitions,
-        });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let en = buf::get_array_len(buf, true)?.unwrap_or(0);
-    let mut endpoints = Vec::with_capacity(en);
-    for _ in 0..en {
-        let node_id = buf::get_i32(buf)?;
-        let host = buf::get_string(buf, true)?.unwrap_or_default();
-        let port = buf::get_i32(buf)?;
-        let rack = buf::get_string(buf, true)?;
-        buf::skip_tagged_fields(buf)?;
-        endpoints.push(NodeEndpoint {
-            node_id,
-            host,
-            port,
-            rack,
-        });
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if flexible {
-        buf::skip_tagged_fields(buf)?;
-    }
-    Ok((
-        error_code,
-        topics,
-        endpoints,
-        throttle_time_ms,
-        error_message,
-        acquisition_lock_timeout_ms,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::records::Record;
     use bytes::{Buf, Bytes};
     use std::collections::HashMap;
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_ack_partitions_does_not_hold_the_caller() {
-        let topics = [ShareAcknowledgeResponseTopic {
-            topic_id: [1; 16],
-            partitions: (0..600_000i32)
-                .map(|index| ShareAcknowledgeResponsePartition::partition_response(index, 0))
-                .collect(),
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_share_acknowledge_topics_response_cooperative(&mut body, 0, 0, &topics)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding share acknowledge partitions held the caller for {elapsed:?}"
-        );
-        let mut named = ShareAcknowledgeResponsePartition::partition_response(2, 3);
-        named.error_message = Some("no".into());
-        named.current_leader_id = 7;
-        named.current_leader_epoch = 1;
-        let sample = [ShareAcknowledgeResponseTopic {
-            topic_id: [9; 16],
-            partitions: vec![
-                ShareAcknowledgeResponsePartition::partition_response(1, 0),
-                named,
-            ],
-        }];
-        for version in [0i16, 2] {
-            let mut once = BytesMut::new();
-            let mut paced = BytesMut::new();
-            encode_share_acknowledge_topics_response(&mut once, version, 4, &sample)
-                .unwrap_or_else(|error| panic!("{error}"));
-            encode_share_acknowledge_topics_response_cooperative(&mut paced, version, 4, &sample)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(once, paced, "version {version}");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_fetch_partitions_does_not_hold_the_caller() {
-        let topics = [ShareFetchedTopic {
-            topic_id: [1; 16],
-            partitions: (0..300_000i32)
-                .map(|index| ShareFetchedPartition::partition_response(index, 0))
-                .collect(),
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut body = BytesMut::new();
-                encode_share_fetch_response_cooperative(&mut body, 0, &topics)
-                    .await
-                    .unwrap_or_else(|error| panic!("{error}"));
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding share fetch partitions held the caller for {elapsed:?}"
-        );
-        let mut acknowledged = ShareFetchedPartition::partition_response(2, 3);
-        acknowledged.error_message = Some("no".into());
-        acknowledged.acknowledge_error_code = 4;
-        acknowledged.acknowledge_error_message = Some("later".into());
-        acknowledged.current_leader_id = 7;
-        acknowledged.current_leader_epoch = 1;
-        acknowledged.acquired = vec![AcquiredRange {
-            first_offset: 1,
-            last_offset: 2,
-            delivery_count: 1,
-        }];
-        let sample = [ShareFetchedTopic {
-            topic_id: [9; 16],
-            partitions: vec![
-                ShareFetchedPartition::partition_response(1, 0),
-                acknowledged,
-            ],
-        }];
-        for version in [0i16, 1] {
-            let mut once = BytesMut::new();
-            let mut paced = BytesMut::new();
-            encode_share_fetch_response(&mut once, version, &sample)
-                .unwrap_or_else(|error| panic!("{error}"));
-            encode_share_fetch_response_cooperative(&mut paced, version, &sample)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(once, paced, "version {version}");
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_share_fetch_endpoints_does_not_hold_the_caller() {
-        let endpoints: Vec<NodeEndpoint> = (0..2_000_000)
-            .map(|index| NodeEndpoint::new(index, "h", 9092, None))
-            .collect();
-        let mut body = BytesMut::new();
-        body.put_i32(0);
-        body.put_i16(0);
-        buf::put_string(&mut body, true, None).unwrap();
-        body.put_i32(0);
-        buf::put_array_len(&mut body, true, Some(0)).unwrap();
-        buf::put_array_len(&mut body, true, Some(endpoints.len())).unwrap();
-        for endpoint in &endpoints {
-            body.put_i32(endpoint.node_id);
-            buf::put_string(&mut body, true, Some(endpoint.host.as_str())).unwrap();
-            body.put_i32(endpoint.port);
-            buf::put_string(&mut body, true, endpoint.rack.as_deref()).unwrap();
-            buf::put_empty_tagged_fields(&mut body);
-        }
-        buf::put_empty_tagged_fields(&mut body);
-        let started = std::time::Instant::now();
-        {
-            let decoding = decode_share_fetch_response_reusing_cooperative(
-                &mut body,
-                1,
-                records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES,
-                Vec::new(),
-            );
-            tokio::pin!(decoding);
-            tokio::select! {
-                _ = &mut decoding => {}
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_millis(80),
-                "decoding share-fetch endpoints held the caller for {:?}",
-                started.elapsed()
-            );
-        }
-        let mut sample = BytesMut::new();
-        sample.put_i32(0);
-        sample.put_i16(0);
-        buf::put_string(&mut sample, true, None).unwrap();
-        sample.put_i32(15_000);
-        buf::put_array_len(&mut sample, true, Some(0)).unwrap();
-        buf::put_array_len(&mut sample, true, Some(1)).unwrap();
-        sample.put_i32(2);
-        buf::put_string(&mut sample, true, Some("broker-2")).unwrap();
-        sample.put_i32(9092);
-        buf::put_string(&mut sample, true, None).unwrap();
-        buf::put_empty_tagged_fields(&mut sample);
-        buf::put_empty_tagged_fields(&mut sample);
-        let (decoded, ..) = decode_share_fetch_response_reusing_cooperative(
-            &mut sample,
-            1,
-            records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
-        let endpoint = decoded.1.first().expect("endpoint");
-        assert_eq!(endpoint.node_id, 2);
-        assert_eq!(endpoint.host, "broker-2");
-        assert_eq!(endpoint.port, 9092);
-        assert_eq!(decoded.4, 15_000);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_fetches_does_not_hold_the_caller() {
-        let topics: Vec<ShareFetchTopic> = (0..2_000_000)
-            .map(|index| ShareFetchTopic {
-                topic_id: u128::try_from(index)
-                    .expect("nonnegative test index")
-                    .to_le_bytes(),
-                partitions: vec![ShareFetchPartition {
-                    partition: 0,
-                    partition_max_bytes: 0,
-                    acknowledgements: Vec::new(),
-                }],
-            })
-            .collect();
-        let options = ShareFetchRequestOptions {
-            acquire_mode: 0,
-            is_renew_ack: false,
-        };
-        let mut body = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_share_fetch_request_with_options_cooperative(
-                &mut body, 1, "group", "member", 0, 100, 1, 1_048_576, 0, &topics, &[], 0, options,
-            ) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "encoding share fetches held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [ShareFetchTopic {
-            topic_id: [1; 16],
-            partitions: vec![ShareFetchPartition {
-                partition: 0,
-                partition_max_bytes: 0,
-                acknowledgements: Vec::new(),
-            }],
-        }];
-        let mut once = bytes::BytesMut::new();
-        let mut paced = bytes::BytesMut::new();
-        encode_share_fetch_request_with_options(
-            &mut once,
-            1,
-            "group",
-            "member",
-            0,
-            100,
-            1,
-            1_048_576,
-            0,
-            &sample,
-            &[],
-            0,
-            options,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        encode_share_fetch_request_with_options_cooperative(
-            &mut paced,
-            1,
-            "group",
-            "member",
-            0,
-            100,
-            1,
-            1_048_576,
-            0,
-            &sample,
-            &[],
-            0,
-            options,
-        )
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_ack_topics_does_not_hold_the_caller() {
-        let topics: Vec<ShareAckTopic> = (0..2_000_000)
-            .map(|index| ShareAckTopic {
-                topic_id: u128::try_from(index)
-                    .expect("nonnegative test index")
-                    .to_le_bytes(),
-                partitions: vec![(0, Vec::new())],
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_share_acknowledge_topics_cooperative(
-                &mut body, 1, "group", "member", 1, &topics,
-            ) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "encoding share ack topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [ShareAckTopic {
-            topic_id: [1; 16],
-            partitions: vec![(0, Vec::new())],
-        }];
-        let mut once = bytes::BytesMut::new();
-        let mut paced = bytes::BytesMut::new();
-        encode_share_acknowledge_topics(&mut once, 1, "group", "member", 1, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_share_acknowledge_topics_cooperative(&mut paced, 1, "group", "member", 1, &sample)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
 
     #[test]
     fn a_share_group_heartbeat_response_sizes_its_body_once() {
@@ -4926,48 +3317,6 @@ mod tests {
             assert_eq!(buf.len(), len);
             assert_eq!(buf.capacity(), capacity);
         }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_heartbeat_topics_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let req = ShareGroupHeartbeatRequest {
-            group_id: "g".into(),
-            member_id: "m".into(),
-            member_epoch: 0,
-            rack_id: None,
-            subscribed_topic_names: Some(names),
-        };
-        let mut body = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            encoded = encode_share_group_heartbeat_request_cooperative(&mut body, 1, &req) => {
-                encoded.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding share heartbeat topics held the caller for {elapsed:?}"
-        );
-        let sample = ShareGroupHeartbeatRequest {
-            group_id: "share-group".into(),
-            member_id: "member-1".into(),
-            member_epoch: 4,
-            rack_id: Some("rack-a".into()),
-            subscribed_topic_names: Some(vec!["orders".into()]),
-        };
-        let mut once = bytes::BytesMut::new();
-        let mut paced = bytes::BytesMut::new();
-        encode_share_group_heartbeat_request(&mut once, 1, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_share_group_heartbeat_request_cooperative(&mut paced, 1, &sample)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
     }
 
     #[test]
@@ -5360,115 +3709,6 @@ mod tests {
         }
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_long_share_batch_run_does_not_hold_the_caller() {
-        let rec = Record {
-            offset: 0,
-            timestamp: 1,
-            key: None,
-            value: Some(Bytes::from_static(b"s")),
-            headers: vec![],
-        };
-        let topics = vec![ShareFetchedTopic {
-            topic_id: [9u8; 16],
-            partitions: vec![ShareFetchedPartition {
-                partition: 7,
-                error_code: 0,
-                error_message: None,
-                acknowledge_error_code: 0,
-                acknowledge_error_message: None,
-                current_leader_id: 3,
-                current_leader_epoch: 4,
-                records: vec![RecordBatch::from_records(vec![rec])],
-                acquired: vec![],
-            }],
-        }];
-        let mut encoded = BytesMut::new();
-        encode_share_fetch_response(&mut encoded, 1, &topics).unwrap();
-        let at = encoded.iter().position(|byte| *byte == 0x46).unwrap();
-        let records_len = 69usize;
-        let prefix = encoded[..at].to_vec();
-        let suffix = encoded[at + 1 + records_len..].to_vec();
-        let mut body = BytesMut::from(prefix.as_slice());
-        let flooded = 48 * 1024 * 1024;
-        buf::put_unsigned_varint(&mut body, u32::try_from(flooded + 1).unwrap());
-        body.resize(body.len() + flooded, 0);
-        body.extend_from_slice(&suffix);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async { let _unused_result = decode_share_fetch_response(&mut body, 1); } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "counting share batches held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_valid_share_batches_does_not_hold_the_caller() {
-        let rec = Record {
-            offset: 0,
-            timestamp: 1,
-            key: None,
-            value: Some(Bytes::from_static(b"s")),
-            headers: vec![],
-        };
-        let topics = vec![ShareFetchedTopic {
-            topic_id: [9u8; 16],
-            partitions: vec![ShareFetchedPartition {
-                partition: 7,
-                error_code: 0,
-                error_message: None,
-                acknowledge_error_code: 0,
-                acknowledge_error_message: None,
-                current_leader_id: 3,
-                current_leader_epoch: 4,
-                records: vec![RecordBatch::from_records(vec![rec])],
-                acquired: vec![],
-            }],
-        }];
-        let mut encoded = BytesMut::new();
-        encode_share_fetch_response(&mut encoded, 1, &topics).unwrap();
-        let at = encoded.iter().position(|byte| *byte == 0x46).unwrap();
-        let records_len = 69usize;
-        let prefix = encoded[..at].to_vec();
-        let suffix = encoded[at + 1 + records_len..].to_vec();
-        let mut frame = [0u8; 61];
-        frame[8..12].copy_from_slice(&49i32.to_be_bytes());
-        frame[16] = 2;
-        let crc = crc32c::crc32c(&frame[21..]);
-        frame[17..21].copy_from_slice(&crc.to_be_bytes());
-        let batches = 300_000usize;
-        let mut records = Vec::with_capacity(batches.saturating_mul(frame.len()));
-        for _ in 0..batches {
-            records.extend_from_slice(&frame);
-        }
-        let mut body = BytesMut::from(prefix.as_slice());
-        buf::put_unsigned_varint(
-            &mut body,
-            u32::try_from(records.len().saturating_add(1)).unwrap(),
-        );
-        body.extend_from_slice(&records);
-        body.extend_from_slice(&suffix);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = decode_share_fetch_response_reusing_cooperative(
-                &mut body,
-                1,
-                usize::MAX,
-                Vec::new(),
-            ) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding share batches held the caller for {elapsed:?}"
-        );
-    }
-
     #[test]
     fn share_fetch_and_acknowledge_roundtrip() {
         let rec = Record {
@@ -5506,17 +3746,8 @@ mod tests {
                 .as_deref(),
             Some(&b"s"[..])
         );
-        let ((cooperative, ..), _, _) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(decode_share_fetch_response_reusing_cooperative(
-                &mut &buf[..],
-                1,
-                usize::MAX,
-                Vec::new(),
-            ))
-            .unwrap();
+        let ((cooperative, ..), _, _) =
+            decode_share_fetch_response_reusing(&mut &buf[..], 1, usize::MAX, Vec::new()).unwrap();
         assert_eq!(
             cooperative[0].partitions[0].records[0].records[0]
                 .value
@@ -7008,15 +5239,8 @@ mod tests {
                 let mut cursor = encoded.clone();
                 let mut remaining = records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES;
                 let mut used = 0;
-                let more = consume_share_batches(
-                    &mut cursor,
-                    &mut remaining,
-                    &mut batches,
-                    &mut used,
-                    usize::MAX,
-                )
-                .unwrap();
-                assert!(!more);
+                consume_share_batches(&mut cursor, &mut remaining, &mut batches, &mut used)
+                    .unwrap();
                 assert_eq!(used, 5);
                 assert_eq!(batches.len(), 5);
                 assert_eq!(batches.as_ptr(), pointer);
@@ -7064,14 +5288,8 @@ mod tests {
         let mut cursor = malformed;
         let mut remaining = records::DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES;
         let mut used = 0;
-        let actual = consume_share_batches(
-            &mut cursor,
-            &mut remaining,
-            &mut batches,
-            &mut used,
-            usize::MAX,
-        )
-        .unwrap_err();
+        let actual = consume_share_batches(&mut cursor, &mut remaining, &mut batches, &mut used)
+            .unwrap_err();
         assert_eq!(actual.to_string(), expected.to_string());
         assert!(actual
             .to_string()
@@ -8140,31 +6358,6 @@ mod tests {
     }
 
     #[test]
-    fn grouping_many_share_acks_does_not_hold_the_caller() {
-        // 20_000 topic ids: finding each id held the caller 704ms.
-        let body = ShareAcknowledgeResponsePartition::partition_response(0, 0);
-        let entries: Vec<_> = (0..20_000u32)
-            .map(|index| {
-                let mut id = [0u8; 16];
-                id[..4].copy_from_slice(&index.to_be_bytes());
-                (
-                    id,
-                    i32::try_from(index).expect("test index fits i32"),
-                    body.clone(),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let grouped = ShareAcknowledgeResponse::to_message(&entries);
-        let elapsed = started.elapsed();
-        assert_eq!(grouped.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping share acknowledgements held the caller for {elapsed:?}"
-        );
-    }
-
-    #[test]
     fn share_acknowledge_response_to_message_matches_java() {
         // Java ShareAcknowledgeResponse.toMessage: LinkedHashMap by
         // topicId, first-seen order, setPartitionIndex from the key.
@@ -8274,7 +6467,7 @@ mod tests {
                 1,
                 &batches,
             );
-            let coop_result = encode_one_share_acknowledge_cooperative(
+            let coop_result = encode_one_share_acknowledge(
                 &mut coop_buf,
                 version,
                 "group",
@@ -8283,8 +6476,7 @@ mod tests {
                 &[4; 16],
                 1,
                 &batches,
-            )
-            .await;
+            );
             assert_eq!(sync_result.is_ok(), coop_result.is_ok());
             assert_eq!(sync_buf, coop_buf);
             let topics = vec![ShareAckTopic {
@@ -8301,15 +6493,14 @@ mod tests {
                 3,
                 &topics,
             );
-            let coop_topics = encode_share_acknowledge_topics_cooperative(
+            let coop_topics = encode_share_acknowledge_topics(
                 &mut coop_buf,
                 version,
                 "group",
                 "member",
                 3,
                 &topics,
-            )
-            .await;
+            );
             assert_eq!(sync_topics.is_ok(), coop_topics.is_ok());
             assert_eq!(sync_buf, coop_buf);
             sync_buf.clear();
@@ -8324,7 +6515,7 @@ mod tests {
                 1,
                 &renew,
             );
-            let coop_renew = encode_one_share_acknowledge_cooperative(
+            let coop_renew = encode_one_share_acknowledge(
                 &mut coop_buf,
                 version,
                 "group",
@@ -8333,48 +6524,10 @@ mod tests {
                 &[4; 16],
                 1,
                 &renew,
-            )
-            .await;
+            );
             assert_eq!(sync_renew.is_ok(), coop_renew.is_ok());
             assert_eq!(sync_buf, coop_buf);
         }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_share_acks_does_not_hold_the_caller() {
-        // 2_000_000 batches: encoding acknowledgements held the caller 549ms.
-        let batches: Vec<_> = (0..2_000_000)
-            .map(|offset| AcknowledgementBatch {
-                first_offset: offset * 2,
-                last_offset: offset * 2,
-                types: vec![ACK_ACCEPT],
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = async {
-                let mut buf = BytesMut::new();
-                encode_one_share_acknowledge_cooperative(
-                    &mut buf,
-                    2,
-                    "g",
-                    "m",
-                    1,
-                    &[7; 16],
-                    0,
-                    &batches,
-                )
-                .await
-            } => {
-                assert!(result.is_ok());
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding share acknowledgements held the caller for {elapsed:?}"
-        );
     }
 
     #[test]
@@ -9596,31 +7749,6 @@ mod tests {
             !cur.has_remaining(),
             "ShareFetch v{version} shareFetchData {empty}leftover-empty; leftover {} bytes",
             cur.remaining()
-        );
-    }
-
-    #[test]
-    fn grouping_many_share_fetches_does_not_hold_the_caller() {
-        // 20_000 topic ids: finding each id held the caller 793ms.
-        let body = ShareFetchedPartition::partition_response(0, 0);
-        let entries: Vec<_> = (0..20_000u32)
-            .map(|index| {
-                let mut id = [0u8; 16];
-                id[..4].copy_from_slice(&index.to_be_bytes());
-                (
-                    id,
-                    i32::try_from(index).expect("test index fits i32"),
-                    body.clone(),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let grouped = ShareFetchResponse::to_message(&entries);
-        let elapsed = started.elapsed();
-        assert_eq!(grouped.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping share fetches held the caller for {elapsed:?}"
         );
     }
 

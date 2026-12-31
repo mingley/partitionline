@@ -141,15 +141,6 @@ impl<'a> SeenTopics<'a> {
     }
 }
 
-/// One Metadata topic on the caller. Applying 2,000,000 topics held the caller for 4748ms.
-async fn pause_topic_apply(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
-}
-
 /// Snapshot of brokers and partition leaders from Metadata.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Cluster {
@@ -175,34 +166,22 @@ impl Cluster {
     /// Merge a Metadata response into this snapshot.
     ///
     /// `version` is the negotiated Metadata api version. Leader epochs are
-    /// retained only when [`MetadataResponse::has_reliable_leader_epochs`].
-    /// A reliable response does not replace a cached leader with an older
-    /// epoch from a current-leader update.
-    /// Applying 2,000,000 brokers held the caller for 2789ms. A broker host is still stored.
-    /// Applying 2,000,000 topics held the caller for 4748ms. A topic name is still stored.
-    pub(crate) async fn apply_image(&mut self, md: &MetadataResponse, version: i16) {
+    /// retained only when [`MetadataResponse::has_reliable_leader_epochs`]. A
+    /// reliable response does not replace a cached leader with an older epoch
+    /// from a current-leader update. A broker host is still stored. A topic name
+    /// is still stored.
+    pub(crate) fn apply_image(&mut self, md: &MetadataResponse, version: i16) {
         self.controller_id = (md.controller_id >= 0).then_some(md.controller_id);
-        let mut walked = 0usize;
         for b in &md.brokers {
             if self
                 .brokers
                 .get(&b.node_id)
                 .is_some_and(|current| stored_address_matches(current, &b.host, b.port))
             {
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
                 continue;
             }
             if let Some(address) = usable_broker_address(b.node_id, &b.host, b.port) {
                 let _prev = self.brokers.insert(b.node_id, address);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         let retain_epochs = MetadataResponse::has_reliable_leader_epochs(version);
@@ -211,10 +190,8 @@ impl Cluster {
         // cannot repeat, so that response skips the set.
         let lone_topic = md.topics.len() <= 1;
         let mut seen_topics = SeenTopics::new(md.topics.len());
-        let mut topics_walked = 0usize;
         for t in &md.topics {
             let Some(name) = t.name.as_ref() else {
-                pause_topic_apply(&mut topics_walked).await;
                 continue;
             };
             if t.error_code != 0 {
@@ -228,7 +205,6 @@ impl Cluster {
                 {
                     self.invalidate_topic(name);
                 }
-                pause_topic_apply(&mut topics_walked).await;
                 continue;
             }
             // A refresh that names the same leaders, epochs, and topic id
@@ -247,7 +223,6 @@ impl Cluster {
                 if !lone_topic {
                     seen_topics.insert(name);
                 }
-                pause_topic_apply(&mut topics_walked).await;
                 continue;
             }
             // A new topic id is a deleted-and-recreated topic. Its epochs
@@ -278,17 +253,11 @@ impl Cluster {
                 let _ = self.topic_ids.remove(name.as_str());
             }
             let mut max_idx = -1i32;
-            let mut walked = 0usize;
             for p in &t.partitions {
                 if (0..MAX_CACHED_PARTITIONS).contains(&p.partition_index)
                     && p.partition_index > max_idx
                 {
                     max_idx = p.partition_index;
-                }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
             if max_idx < 0 {
@@ -300,13 +269,11 @@ impl Cluster {
                     let _removed = self.leader_epochs.remove(name.as_str());
                     let _removed = self.topic_fetched_at.remove(name.as_str());
                 }
-                pause_topic_apply(&mut topics_walked).await;
                 continue;
             }
             let new_len = match usize::try_from(max_idx.saturating_add(1)) {
                 Ok(n) => n,
                 Err(_) => {
-                    pause_topic_apply(&mut topics_walked).await;
                     continue;
                 }
             };
@@ -345,7 +312,6 @@ impl Cluster {
                     *slot = true;
                 }
             }
-            walked = 0;
             for p in &t.partitions {
                 let Ok(idx) = usize::try_from(p.partition_index) else {
                     continue;
@@ -431,13 +397,7 @@ impl Cluster {
                 if let Some(slot) = decided.get_mut(idx) {
                     *slot = true;
                 }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
-            walked = 0;
             for idx in 0..len {
                 if decided.get(idx).copied().unwrap_or(false) {
                     continue;
@@ -447,11 +407,6 @@ impl Cluster {
                 }
                 if let Some(slot) = epochs.get_mut(idx) {
                     *slot = RecordBatch::NO_PARTITION_LEADER_EPOCH;
-                }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
             if let Some(slot) = self.leaders.get_mut(name.as_str()) {
@@ -476,18 +431,13 @@ impl Cluster {
                 seen_topics.insert(name);
             }
             self.decided_scratch = decided;
-            pause_topic_apply(&mut topics_walked).await;
         }
     }
 
     /// [`Self::apply_image`] for tests that are not already on a runtime.
     #[cfg(test)]
     pub(crate) fn apply(&mut self, md: &MetadataResponse, version: i16) {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("cluster apply runtime")
-            .block_on(self.apply_image(md, version));
+        self.apply_image(md, version);
     }
 
     /// True when applying `topic` would leave leaders, epochs, and the topic
@@ -568,29 +518,13 @@ impl Cluster {
         let _removed = self.topic_fetched_at.remove(topic);
     }
 
-    fn invalidate_topic_chunk() -> usize {
-        1024
-    }
-
     /// Drop cached metadata for each topic.
-    ///
-    /// The walk pauses every 8,192 topics. Without that pause, dropping
-    /// 2,000,000 cached topics held the caller for 2.24 seconds.
     ///
     /// A cached leader list is still removed. A topic that is not cached is
     /// left unchanged.
-    pub(crate) async fn invalidate_topics_cooperative<'a>(
-        &mut self,
-        topics: impl IntoIterator<Item = &'a str>,
-    ) {
-        let mut walked = 0usize;
+    pub(crate) fn invalidate_topics<'a>(&mut self, topics: impl IntoIterator<Item = &'a str>) {
         for topic in topics {
             self.invalidate_topic(topic);
-            walked = walked.saturating_add(1);
-            if walked == Self::invalidate_topic_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -677,24 +611,6 @@ impl Cluster {
         }
         for endpoint in endpoints {
             self.apply_one_endpoint(endpoint);
-        }
-    }
-
-    /// [`Self::apply_node_endpoints`], yielding while hosts are stored.
-    ///
-    /// Applying 2,000,000 endpoints held the caller for 2155ms. A broker host is still stored.
-    pub(crate) async fn apply_node_endpoints_cooperative(&mut self, endpoints: &[NodeEndpoint]) {
-        if endpoints.is_empty() {
-            return;
-        }
-        let mut walked = 0usize;
-        for endpoint in endpoints {
-            self.apply_one_endpoint(endpoint);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -906,236 +822,6 @@ mod tests {
     use super::*;
     use crate::error;
     use crate::protocol::api::{Broker, MetadataResponse};
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_endpoints_does_not_hold_the_caller() {
-        use crate::protocol::api::NodeEndpoint;
-        let endpoints: Vec<NodeEndpoint> = (0..2_000_000i32)
-            .map(|index| NodeEndpoint::new(index, "h", 9092, None))
-            .collect();
-        let mut cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = cluster.apply_node_endpoints_cooperative(&endpoints) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "applying node endpoints held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            NodeEndpoint::new(4, "127.0.0.1", 9092, None),
-            NodeEndpoint::new(5, "10.0.0.8", 9093, None),
-            NodeEndpoint::new(4, "127.0.0.1", 9092, None),
-        ];
-        let mut paced = Cluster::default();
-        paced.apply_node_endpoints_cooperative(&sample).await;
-        assert_eq!(
-            paced.brokers.get(&4).map(String::as_str),
-            Some("127.0.0.1:9092")
-        );
-        assert_eq!(
-            paced.brokers.get(&5).map(String::as_str),
-            Some("10.0.0.8:9093")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_brokers_does_not_hold_the_caller() {
-        let mut md = MetadataResponse::blank();
-        md.controller_id = 1;
-        md.brokers = (0..2_000_000)
-            .map(|index| Broker::new(index, format!("host-{index}"), 9092, None))
-            .collect();
-        let mut cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = cluster.apply_image(&md, 1) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "applying metadata brokers held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = MetadataResponse::blank();
-        sample.controller_id = 4;
-        sample.brokers = vec![
-            Broker::new(4, "127.0.0.1", 9092, None),
-            Broker::new(5, "10.0.0.8", 9093, None),
-        ];
-        let mut paced = Cluster::default();
-        paced.apply_image(&sample, 1).await;
-        assert_eq!(paced.controller_id, Some(4));
-        assert_eq!(
-            paced.brokers.get(&4).map(String::as_str),
-            Some("127.0.0.1:9092")
-        );
-        assert_eq!(
-            paced.brokers.get(&5).map(String::as_str),
-            Some("10.0.0.8:9093")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_topics_does_not_hold_the_caller() {
-        use crate::protocol::api::TopicMetadata;
-        let topics: Vec<TopicMetadata> = (0..2_000_000)
-            .map(|index| {
-                let mut topic_id = [0u8; 16];
-                topic_id[..4].copy_from_slice(&u32::try_from(index).unwrap_or(0).to_le_bytes());
-                TopicMetadata {
-                    error_code: 0,
-                    name: Some(format!("topic-{index}")),
-                    topic_id,
-                    is_internal: false,
-                    partitions: Vec::new(),
-                    topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-                }
-            })
-            .collect();
-        let mut md = MetadataResponse::blank();
-        md.topics = topics;
-        let mut cluster = Cluster::default();
-        let elapsed = {
-            let mut work = std::pin::pin!(cluster.apply_image(&md, 12));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "applying metadata topics held the caller for {elapsed:?}",
-        );
-        use crate::protocol::api::PartitionMetadata;
-        let mut topic_id = [0u8; 16];
-        topic_id[0] = 9;
-        let mut sample = MetadataResponse::blank();
-        sample.topics = vec![
-            TopicMetadata {
-                error_code: 0,
-                name: Some("orders".into()),
-                topic_id: [0; 16],
-                is_internal: false,
-                partitions: vec![PartitionMetadata {
-                    error_code: 0,
-                    partition_index: 0,
-                    leader_id: 4,
-                    leader_epoch: 1,
-                    replica_nodes: Vec::new(),
-                    isr_nodes: Vec::new(),
-                    offline_replicas: Vec::new(),
-                }],
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            },
-            TopicMetadata {
-                error_code: 0,
-                name: Some("empty".into()),
-                topic_id,
-                is_internal: false,
-                partitions: Vec::new(),
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            },
-        ];
-        let mut paced = Cluster::default();
-        paced.apply_image(&sample, 12).await;
-        assert_eq!(
-            paced
-                .leaders
-                .get("orders")
-                .and_then(|slots| slots.first().copied()),
-            Some(4)
-        );
-        assert!(!paced.leaders.contains_key("empty"));
-        assert_eq!(paced.topic_ids.get("empty").copied(), Some(topic_id));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn invalidating_many_topics_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let mut cluster = Cluster::default();
-        for name in &names {
-            let _stored = cluster.leaders.insert(Arc::from(name.as_str()), vec![1]);
-        }
-        let elapsed = {
-            let mut work = std::pin::pin!(
-                cluster.invalidate_topics_cooperative(names.iter().map(String::as_str))
-            );
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "invalidating topics held the caller for {elapsed:?}",
-        );
-        let _orders = cluster.leaders.insert(Arc::from("orders"), vec![4]);
-        let _payments = cluster.leaders.insert(Arc::from("payments"), vec![5]);
-        cluster
-            .invalidate_topics_cooperative(std::iter::once("orders"))
-            .await;
-        assert!(!cluster.leaders.contains_key("orders"));
-        assert_eq!(
-            cluster.leaders.get("payments").map(Vec::as_slice),
-            Some(&[5][..])
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_partitions_does_not_hold_the_caller() {
-        use crate::protocol::api::{PartitionMetadata, TopicMetadata};
-        // 2_000_000 partitions: applying the image held the caller 128ms.
-        let partitions: Vec<PartitionMetadata> = (0..2_000_000)
-            .map(|index| PartitionMetadata {
-                error_code: 0,
-                partition_index: index,
-                leader_id: 1,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let md = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers: vec![Broker {
-                node_id: 1,
-                host: "127.0.0.1".into(),
-                port: 9092,
-                rack: None,
-            }],
-            cluster_id: None,
-            controller_id: 1,
-            topics: vec![TopicMetadata {
-                error_code: 0,
-                name: Some("orders".into()),
-                topic_id: [1; 16],
-                is_internal: false,
-                partitions,
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            }],
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let mut cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = cluster.apply_image(&md, 13) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "applying partition leaders held the caller for {elapsed:?}"
-        );
-    }
 
     #[test]
     fn a_cached_topic_is_one_allocation() {

@@ -24,19 +24,16 @@ use crate::protocol::api_keys::{
     OFFSET_COMMIT, OFFSET_FETCH, SHARE_GROUP_HEARTBEAT, SYNC_GROUP,
 };
 use crate::protocol::cgheartbeat::{
-    decode_consumer_group_heartbeat_response_cooperative, encode_consumer_group_heartbeat_request,
-    encode_consumer_group_heartbeat_request_cooperative, ConsumerGroupHeartbeatRequest,
-    TopicPartitions,
+    decode_consumer_group_heartbeat_response, encode_consumer_group_heartbeat_request,
+    ConsumerGroupHeartbeatRequest, TopicPartitions,
 };
 use crate::protocol::group::{
-    decode_assignment_cooperative, decode_find_coordinator_response, decode_heartbeat_response,
-    decode_join_group_response_cooperative, decode_leave_group_response_version_cooperative,
-    decode_offset_commit_response, decode_offset_commit_response_cooperative,
-    decode_offset_fetch_response, decode_offset_fetch_response_cooperative,
-    decode_sync_group_response, encode_find_coordinator_request_typed, encode_heartbeat_request,
+    decode_assignment, decode_find_coordinator_response, decode_heartbeat_response,
+    decode_join_group_response, decode_leave_group_response_version, decode_offset_commit_response,
+    decode_offset_fetch_response, decode_sync_group_response,
+    encode_find_coordinator_request_typed, encode_heartbeat_request,
     encode_join_group_protocols_request, encode_leave_group_request_members,
-    encode_sync_group_request, encode_sync_group_request_cooperative,
-    encode_tp_assignment_cooperative, BorrowedOffsetPartition, BorrowedOffsetTopic,
+    encode_sync_group_request, encode_tp_assignment, BorrowedOffsetPartition, BorrowedOffsetTopic,
     ConsumerProtocol, ConsumerProtocolSubscription, FetchedOffset, FetchedOffsetTopic,
     JoinGroupProtocol, JoinGroupProtocolsRequest, JoinGroupRequest, JoinGroupResponse,
     LeaveGroupMember, OffsetCommitRequestData, OffsetFetchRequestData, OffsetFetchTopic,
@@ -180,11 +177,6 @@ fn assign_sticky_from<'a>(
     out
 }
 
-/// How many sticky members to prepare before yielding.
-fn sticky_member_chunk() -> usize {
-    1024
-}
-
 fn rebalance_counts<T: Clone>(out: &mut HashMap<String, Vec<T>>) {
     let mut load: BTreeSet<(usize, String)> = out
         .iter()
@@ -215,50 +207,6 @@ fn rebalance_counts<T: Clone>(out: &mut HashMap<String, Vec<T>>) {
         let _ = load.remove(&(min_n, min_id.clone()));
         let _ = load.insert((max_n.saturating_sub(1), max_id));
         let _ = load.insert((min_n.saturating_add(1), min_id));
-    }
-}
-
-async fn rebalance_counts_cooperative<T: Clone>(out: &mut HashMap<String, Vec<T>>) {
-    let mut load: BTreeSet<(usize, String)> = BTreeSet::new();
-    let mut walked = 0usize;
-    for (member, parts) in out.iter() {
-        let _ = load.insert((parts.len(), member.clone()));
-        walked = walked.saturating_add(1);
-        if walked == sticky_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    while let Some((max_n, max_id)) = load
-        .iter()
-        .next_back()
-        .map(|(count, member)| (*count, member.clone()))
-    {
-        let Some((min_n, min_id)) = load
-            .iter()
-            .next()
-            .map(|(count, member)| (*count, member.clone()))
-        else {
-            break;
-        };
-        if max_id == min_id || max_n <= min_n.saturating_add(1) {
-            break;
-        }
-        let Some(moved) = out.get_mut(&max_id).and_then(Vec::pop) else {
-            break;
-        };
-        if let Some(slot) = out.get_mut(&min_id) {
-            slot.push(moved);
-        }
-        let _ = load.remove(&(max_n, max_id.clone()));
-        let _ = load.remove(&(min_n, min_id.clone()));
-        let _ = load.insert((max_n.saturating_sub(1), max_id));
-        let _ = load.insert((min_n.saturating_add(1), min_id));
-        walked = walked.saturating_add(1);
-        if walked == sticky_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -368,248 +316,6 @@ pub fn assign_range_subscribed(
                 for p in ps {
                     slot.push((topic.clone(), p));
                 }
-            }
-        }
-    }
-    out
-}
-
-/// [`assign_range_subscribed`], yielding while a long partition list is assigned.
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-pub fn assign_range_subscribed_cooperative<'a>(
-    member_subs: &'a [(String, Vec<String>)],
-    topics: &'a [(String, Vec<i32>)],
-) -> impl std::future::Future<Output = HashMap<String, Vec<(String, i32)>>> + Send + 'a {
-    async move {
-        let mut out = open_assignment_members(member_subs).await;
-        let members_by_topic = members_by_topic_cooperative(member_subs).await;
-        for (topic, parts) in topics {
-            let members = members_by_topic
-                .get(topic.as_str())
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let assigned = assign_range_names_cooperative(members, parts).await;
-            copy_topic_assignment(&mut out, topic, assigned).await;
-        }
-        out
-    }
-}
-
-/// Copy one topic's assignment into each member's list.
-///
-/// Copying 350,000 members with one partition each held the caller for 212
-/// milliseconds. The pause counted partitions inside one member, so a member
-/// with one partition never paused. It now pauses every 8,192 partitions
-/// across members. Each topic name is still copied. A member that is not in
-/// the assignment is still skipped.
-async fn copy_topic_assignment(
-    out: &mut HashMap<String, Vec<(String, i32)>>,
-    topic: &str,
-    assigned: HashMap<String, Vec<i32>>,
-) {
-    let mut walked = 0usize;
-    for (member, partitions) in assigned {
-        let Some(slot) = out.get_mut(&member) else {
-            walked = walked.saturating_add(1);
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-            continue;
-        };
-        for partition in partitions {
-            slot.push((topic.to_owned(), partition));
-            walked = walked.saturating_add(1);
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-}
-
-fn range_member_chunk() -> usize {
-    1024
-}
-
-async fn sort_member_names_cooperative(names: &mut Vec<&str>) {
-    let chunk = range_member_chunk();
-    if names.len() <= 1 {
-        return;
-    }
-    let mut start = 0usize;
-    while start < names.len() {
-        let end = start.saturating_add(chunk).min(names.len());
-        if let Some(part) = names.get_mut(start..end) {
-            part.sort_unstable();
-        }
-        start = end;
-        if start < names.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    let mut width = chunk;
-    while width < names.len() {
-        let mut merged = Vec::with_capacity(names.len());
-        let mut start = 0usize;
-        let mut written = 0usize;
-        while start < names.len() {
-            let mid = start.saturating_add(width).min(names.len());
-            let end = mid.saturating_add(width).min(names.len());
-            let mut left = start;
-            let mut right = mid;
-            while left < mid && right < end {
-                let take_right = names
-                    .get(right)
-                    .zip(names.get(left))
-                    .is_some_and(|(right_name, left_name)| right_name < left_name);
-                if take_right {
-                    if let Some(name) = names.get(right).copied() {
-                        merged.push(name);
-                    }
-                    right = right.saturating_add(1);
-                } else if let Some(name) = names.get(left).copied() {
-                    merged.push(name);
-                    left = left.saturating_add(1);
-                } else {
-                    break;
-                }
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            while left < mid {
-                if let Some(name) = names.get(left).copied() {
-                    merged.push(name);
-                }
-                left = left.saturating_add(1);
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            while right < end {
-                if let Some(name) = names.get(right).copied() {
-                    merged.push(name);
-                }
-                right = right.saturating_add(1);
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            start = end;
-        }
-        *names = merged;
-        width = width.saturating_mul(2);
-        if width < names.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
-async fn dedup_member_names_cooperative(order: &mut Vec<&str>) {
-    if order.len() <= 1 {
-        return;
-    }
-    let mut write = 1usize;
-    let mut read = 1usize;
-    let mut walked = 0usize;
-    while read < order.len() {
-        let same = order.get(read) == order.get(write.saturating_sub(1));
-        if !same {
-            if let (Some(name), Some(slot)) = (order.get(read).copied(), order.get_mut(write)) {
-                *slot = name;
-            }
-            write = write.saturating_add(1);
-        }
-        read = read.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == range_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    order.truncate(write);
-}
-
-/// Sort range members, drop duplicate names, and assign partitions.
-///
-/// The walk pauses every 8,192 members. Without that pause, ordering
-/// 2,000,000 members held the caller for 3.42 seconds.
-///
-/// Each member id is still copied. Duplicate names are still dropped.
-async fn assign_range_names_cooperative(
-    members: &[&str],
-    partitions: &[i32],
-) -> HashMap<String, Vec<i32>> {
-    let mut order = Vec::with_capacity(members.len());
-    let mut walked = 0usize;
-    for member in members {
-        order.push(*member);
-        walked = walked.saturating_add(1);
-        if walked == range_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    sort_member_names_cooperative(&mut order).await;
-    dedup_member_names_cooperative(&mut order).await;
-    let mut sorted = Vec::new();
-    let mut walked = 0usize;
-    for partition in partitions
-        .iter()
-        .copied()
-        .filter(|partition| *partition >= 0)
-    {
-        sorted.push(partition);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    sorted.sort_unstable();
-    sorted.dedup();
-    let mut out: HashMap<String, Vec<i32>> = HashMap::new();
-    walked = 0;
-    for member in &order {
-        let _ = out.insert((*member).to_owned(), Vec::new());
-        walked = walked.saturating_add(1);
-        if walked == range_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let n = order.len();
-    if n == 0 {
-        return out;
-    }
-    let np = sorted.len();
-    let base = np / n;
-    let extra = np % n;
-    let mut idx = 0usize;
-    walked = 0;
-    for (i, member) in order.iter().enumerate() {
-        let take = base + usize::from(i < extra);
-        for _ in 0..take {
-            if let Some(partition) = sorted.get(idx) {
-                if let Some(slot) = out.get_mut(*member) {
-                    slot.push(*partition);
-                }
-            }
-            idx = idx.saturating_add(1);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -760,82 +466,6 @@ pub fn resolve_sticky_owned_partitions(
         .collect()
 }
 
-/// [`resolve_sticky_owned_partitions`], yielding while a long claim list is resolved.
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-pub fn resolve_sticky_owned_partitions_cooperative(
-    claims: &[StickyOwnedClaim],
-) -> impl std::future::Future<Output = HashMap<String, Vec<(String, i32)>>> + Send + '_ {
-    async move {
-        let mut out: HashMap<String, OwnedParts> = HashMap::new();
-        for (member, _, _) in claims {
-            if !out.contains_key(member.as_str()) {
-                let _ = out.insert(member.clone(), OwnedParts::new());
-            }
-        }
-        let mut owner: HashMap<&str, HashMap<i32, StickyOwner<'_>>> = HashMap::new();
-        let mut walked = 0usize;
-        for (member, owned, generation) in claims {
-            for (topic, partition) in owned {
-                let current = owner
-                    .get(topic.as_str())
-                    .and_then(|parts| parts.get(partition))
-                    .copied();
-                let claim = StickyOwner {
-                    member: member.as_str(),
-                    generation: *generation,
-                };
-                match current {
-                    None => {
-                        if let Some(slot) = out.get_mut(member.as_str()) {
-                            slot.push(topic, *partition);
-                        }
-                        remember_sticky_owner(&mut owner, topic.as_str(), *partition, claim);
-                    }
-                    Some(StickyOwner {
-                        member: other,
-                        generation: other_generation,
-                    }) => match generation.cmp(&other_generation) {
-                        std::cmp::Ordering::Equal => {
-                            if other != member.as_str() {
-                                if let Some(other_slot) = out.get_mut(other) {
-                                    other_slot.revoke(topic, *partition);
-                                }
-                                remember_sticky_owner(
-                                    &mut owner,
-                                    topic.as_str(),
-                                    *partition,
-                                    claim,
-                                );
-                            }
-                        }
-                        std::cmp::Ordering::Greater => {
-                            if let Some(other_slot) = out.get_mut(other) {
-                                other_slot.revoke(topic, *partition);
-                            }
-                            if let Some(slot) = out.get_mut(member.as_str()) {
-                                slot.push(topic, *partition);
-                            }
-                            remember_sticky_owner(&mut owner, topic.as_str(), *partition, claim);
-                        }
-                        std::cmp::Ordering::Less => {}
-                    },
-                }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-        out.into_iter()
-            .map(|(member, parts)| (member, parts.into_vec()))
-            .collect()
-    }
-}
-
 /// Sticky-assign eligible partitions using each member's total across all topics.
 pub fn assign_sticky_subscribed(
     member_subs: &[(String, Vec<String>)],
@@ -843,7 +473,7 @@ pub fn assign_sticky_subscribed(
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
     if topics.len() > 1 {
-        return sticky::inline(member_subs, topics, prev).assignment;
+        return sticky::assign(member_subs, topics, prev).assignment;
     }
     let mut out: HashMap<String, Vec<(String, i32)>> = HashMap::new();
     for (m, _) in member_subs {
@@ -868,205 +498,13 @@ pub fn assign_sticky_subscribed(
     out
 }
 
-/// [`assign_sticky_subscribed`], yielding while a long partition list is assigned.
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-pub fn assign_sticky_subscribed_cooperative<'a>(
-    member_subs: &'a [(String, Vec<String>)],
-    topics: &'a [(String, Vec<i32>)],
-    prev: &'a HashMap<String, Vec<(String, i32)>>,
-) -> impl std::future::Future<Output = HashMap<String, Vec<(String, i32)>>> + Send + 'a {
-    async move {
-        if topics.len() > 1 {
-            return sticky::assign::<true>(member_subs, topics, prev)
-                .await
-                .assignment;
-        }
-        let mut out = open_assignment_members(member_subs).await;
-        let members_by_topic = members_by_topic_cooperative(member_subs).await;
-        let previous = previous_partitions_by_topic_cooperative(prev).await;
-        for (topic, parts) in topics {
-            let members = members_by_topic
-                .get(topic.as_str())
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let prev_for_topic = sticky_previous(previous.get(topic.as_str()));
-            let assigned = assign_sticky_from_cooperative(members, parts, prev_for_topic).await;
-            copy_topic_assignment(&mut out, topic, assigned).await;
-        }
-        out
-    }
-}
-
-/// Assign partitions with the sticky assignor.
-///
-/// Member setup pauses every 8,192 members. Without that pause, preparing
-/// 2,000,000 members held the caller for 10.91 seconds.
-///
-/// Each member id is still copied. A member is stored once.
-async fn assign_sticky_from_cooperative<'a>(
-    members: &[&str],
-    partitions: &[i32],
-    prev: impl IntoIterator<Item = (&'a str, &'a [i32])>,
-) -> HashMap<String, Vec<i32>> {
-    let mut member_set = std::collections::HashSet::new();
-    let mut walked = 0usize;
-    for member in members {
-        let _ = member_set.insert(*member);
-        walked = walked.saturating_add(1);
-        if walked == sticky_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let mut part_set: std::collections::HashSet<i32> = std::collections::HashSet::new();
-    walked = 0;
-    for partition in partitions
-        .iter()
-        .copied()
-        .filter(|partition| *partition >= 0)
-    {
-        let _ = part_set.insert(partition);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let mut out: HashMap<String, Vec<i32>> = HashMap::new();
-    walked = 0;
-    for member in members {
-        let _ = out.insert((*member).to_owned(), Vec::new());
-        walked = walked.saturating_add(1);
-        if walked == sticky_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let mut used = std::collections::HashSet::new();
-    walked = 0;
-    for (member, parts) in prev {
-        if !member_set.contains(member) {
-            continue;
-        }
-        for partition in parts {
-            if part_set.contains(partition) && used.insert(*partition) {
-                if let Some(slot) = out.get_mut(member) {
-                    slot.push(*partition);
-                }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    let mut remaining = Vec::new();
-    walked = 0;
-    for partition in &part_set {
-        if !used.contains(partition) {
-            remaining.push(*partition);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    remaining.sort();
-    let mut load: BTreeSet<(usize, &str)> = BTreeSet::new();
-    walked = 0;
-    for member in members {
-        let member = *member;
-        let _ = load.insert((out.get(member).map(Vec::len).unwrap_or(0), member));
-        walked = walked.saturating_add(1);
-        if walked == sticky_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    walked = 0;
-    for partition in remaining {
-        let Some(&(count, member)) = load.iter().next() else {
-            break;
-        };
-        let _ = load.remove(&(count, member));
-        if let Some(slot) = out.get_mut(member) {
-            slot.push(partition);
-        }
-        let _ = load.insert((count.saturating_add(1), member));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    rebalance_counts_cooperative(&mut out).await;
-    out
-}
-
 /// Cooperative-sticky across several topics (KIP-429).
 pub fn assign_cooperative_sticky_subscribed(
     member_subs: &[(String, Vec<String>)],
     topics: &[(String, Vec<i32>)],
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<String, Vec<(String, i32)>> {
-    sticky::inline(member_subs, topics, prev).cooperative(prev)
-}
-
-/// [`assign_cooperative_sticky_subscribed`], yielding while partitions are assigned.
-pub async fn assign_cooperative_sticky_subscribed_cooperative(
-    member_subs: &[(String, Vec<String>)],
-    topics: &[(String, Vec<i32>)],
-    prev: &HashMap<String, Vec<(String, i32)>>,
-) -> HashMap<String, Vec<(String, i32)>> {
-    sticky::assign::<true>(member_subs, topics, prev)
-        .await
-        .cooperative_async(prev)
-        .await
-}
-
-async fn cooperative_filter_cooperative<T: Eq + std::hash::Hash>(
-    computed: HashMap<String, Vec<T>>,
-    prev: &HashMap<String, Vec<T>>,
-) -> HashMap<String, Vec<T>> {
-    let mut owner: HashMap<&T, Option<&str>> = HashMap::new();
-    let mut walked = 0usize;
-    for (member, partitions) in prev {
-        for partition in partitions {
-            let claimant = owner.entry(partition).or_insert(Some(member.as_str()));
-            if *claimant != Some(member.as_str()) {
-                *claimant = None;
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    let mut out: HashMap<String, Vec<T>> = HashMap::new();
-    for (member, owned) in computed {
-        let mut kept = Vec::with_capacity(owned.len());
-        for partition in owned {
-            let revoked = owner
-                .get(&partition)
-                .is_some_and(|current| *current != Some(member.as_str()));
-            if !revoked {
-                kept.push(partition);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        let _ = out.insert(member, kept);
-    }
-    out
+    sticky::assign(member_subs, topics, prev).cooperative(prev)
 }
 
 fn members_by_topic(member_subs: &[(String, Vec<String>)]) -> HashMap<&str, Vec<&str>> {
@@ -1087,74 +525,6 @@ fn members_by_topic(member_subs: &[(String, Vec<String>)]) -> HashMap<&str, Vec<
     out
 }
 
-fn subscription_index_chunk() -> usize {
-    1024
-}
-
-fn assignment_member_chunk() -> usize {
-    1024
-}
-
-/// Open one empty assignment list per member.
-///
-/// The walk pauses every 8,192 members. Without that pause, opening
-/// 2,000,000 members held the caller for 2.32 seconds.
-///
-/// Each member id is still copied.
-async fn open_assignment_members(
-    member_subs: &[(String, Vec<String>)],
-) -> HashMap<String, Vec<(String, i32)>> {
-    let mut out = HashMap::new();
-    let mut walked = 0usize;
-    for (member, _) in member_subs {
-        let _ = out.insert(member.clone(), Vec::new());
-        walked = walked.saturating_add(1);
-        if walked == assignment_member_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    out
-}
-
-/// Index each subscribed topic to the members that named it.
-///
-/// The walk pauses every 8,192 subscriptions. Without that pause, indexing
-/// one member's 2,000,000 subscriptions held the caller for 4.43 seconds.
-///
-/// A repeated topic on the same member is stored once. The first member that
-/// names a topic stays first in that topic's list.
-async fn members_by_topic_cooperative(
-    member_subs: &[(String, Vec<String>)],
-) -> HashMap<&str, Vec<&str>> {
-    let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
-    let mut members_walked = 0usize;
-    for (id, subs) in member_subs {
-        let mut seen = HashSet::new();
-        let mut walked = 0usize;
-        for topic in subs {
-            walked = walked.saturating_add(1);
-            if seen.insert(topic.as_str()) {
-                if let Some(members) = out.get_mut(topic.as_str()) {
-                    members.push(id.as_str());
-                } else {
-                    let _ = out.insert(topic.as_str(), vec![id.as_str()]);
-                }
-            }
-            if walked == subscription_index_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        members_walked = members_walked.saturating_add(1);
-        if members_walked == assignment_member_chunk() {
-            members_walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    out
-}
-
 fn previous_partitions_by_topic(
     prev: &HashMap<String, Vec<(String, i32)>>,
 ) -> HashMap<&str, HashMap<&str, Vec<i32>>> {
@@ -1167,49 +537,6 @@ fn previous_partitions_by_topic(
                 let mut owners = HashMap::new();
                 let _ = owners.insert(member.as_str(), vec![*partition]);
                 let _ = out.insert(topic.as_str(), owners);
-            }
-        }
-    }
-    out
-}
-
-fn previous_index_chunk() -> usize {
-    1024
-}
-
-/// Index previously owned partitions by topic and member.
-///
-/// The walk pauses every 8,192 partitions. Without that pause, indexing
-/// 2,000,000 partitions held the caller for 4.49 seconds. Indexing 160,000
-/// members that each owned one partition held the caller for 208 milliseconds,
-/// because the pause restarted on every member.
-///
-/// Every partition stays under the member that owned it.
-async fn previous_partitions_by_topic_cooperative(
-    prev: &HashMap<String, Vec<(String, i32)>>,
-) -> HashMap<&str, HashMap<&str, Vec<i32>>> {
-    let mut out: HashMap<&str, HashMap<&str, Vec<i32>>> = HashMap::new();
-    let mut walked = 0usize;
-    for (member, owned) in prev {
-        if owned.is_empty() {
-            walked = walked.saturating_add(1);
-            if walked == previous_index_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        for (topic, partition) in owned {
-            if let Some(owners) = out.get_mut(topic.as_str()) {
-                owners.entry(member.as_str()).or_default().push(*partition);
-            } else {
-                let mut owners = HashMap::new();
-                let _ = owners.insert(member.as_str(), vec![*partition]);
-                let _ = out.insert(topic.as_str(), owners);
-            }
-            walked = walked.saturating_add(1);
-            if walked == previous_index_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -1941,10 +1268,9 @@ impl ConsumerGroup {
         self.consumer.assignment()
     }
 
-    /// [`Self::assignment`], pausing every 8,192 partitions.
+    /// Same as [`Self::assignment`].
     ///
-    /// Copying 2,000,000 assignment partitions held the caller for 156
-    /// milliseconds. Each name is copied. Order stays the same.
+    /// Each name is copied. Order stays the same.
     #[must_use]
     pub async fn assignment_async(&self) -> Vec<TopicPartition> {
         self.consumer.assignment_async().await
@@ -1967,10 +1293,9 @@ impl ConsumerGroup {
         self.consumer.positions()
     }
 
-    /// [`Self::positions`], pausing every 8,192 partitions.
+    /// Same as [`Self::positions`].
     ///
-    /// Reading 2,000,000 positions held the caller for 223 milliseconds. A
-    /// negative position is still omitted. Order stays the same.
+    /// A negative position is still omitted. Order stays the same.
     #[must_use]
     pub async fn positions_async(&self) -> Vec<(TopicPartition, i64)> {
         self.consumer.positions_async().await
@@ -2026,9 +1351,7 @@ impl ConsumerGroup {
         self.consumer.pause(partitions);
     }
 
-    /// [`Self::pause`], pausing every 8,192 partitions.
-    ///
-    /// Pausing 2,000,000 partitions held the caller for 1.258 seconds.
+    /// Same as [`Self::pause`].
     pub async fn pause_async(
         &mut self,
         partitions: impl IntoIterator<Item = impl Into<TopicPartition>>,
@@ -2041,9 +1364,7 @@ impl ConsumerGroup {
         self.consumer.resume(partitions);
     }
 
-    /// [`Self::resume`], pausing every 8,192 partitions.
-    ///
-    /// Resuming 2,000,000 partitions held the caller for 993 milliseconds.
+    /// Same as [`Self::resume`].
     pub async fn resume_async(
         &mut self,
         partitions: impl IntoIterator<Item = impl Into<TopicPartition>>,
@@ -2056,11 +1377,10 @@ impl ConsumerGroup {
         self.consumer.paused()
     }
 
-    /// [`Self::paused`], pausing every 8,192 assigned partitions.
+    /// Same as [`Self::paused`].
     ///
-    /// Listing 2,000,000 paused partitions held the caller for 1.004 seconds.
-    /// A partition that is not paused is still omitted. Order stays the assignment
-    /// order.
+    /// A partition that is not paused is still omitted. Order stays the
+    /// assignment order.
     #[must_use]
     pub async fn paused_async(&self) -> Vec<TopicPartition> {
         self.consumer.paused_async().await
@@ -2178,7 +1498,7 @@ impl ConsumerGroup {
     /// Partitions with no committed offset return offset `-1`.
     /// Waits up to [`ConsumerConfig::request_timeout`].
     pub async fn committed(&mut self) -> Result<Vec<(TopicPartition, OffsetAndMetadata)>> {
-        let assigned = self.consumer.assignment_cooperative().await;
+        let assigned = self.consumer.assignment();
         self.committed_for(assigned).await
     }
 
@@ -2187,7 +1507,7 @@ impl ConsumerGroup {
         &mut self,
         timeout: Duration,
     ) -> Result<Vec<(TopicPartition, OffsetAndMetadata)>> {
-        let assigned = self.consumer.assignment_cooperative().await;
+        let assigned = self.consumer.assignment();
         self.committed_for_timeout(assigned, timeout).await
     }
 
@@ -2220,16 +1540,15 @@ impl ConsumerGroup {
             return Ok(Vec::new());
         }
         let mut topics = std::mem::take(&mut self.classic_fetch_topics);
-        refill_topic_partitions_cooperative(&mut topics, &partitions).await;
+        refill_topic_partitions(&mut topics, &partitions);
         let fetched = self
             .offset_fetch(&topics, timeout.saturating_sub(started.elapsed()))
             .await;
         self.classic_fetch_topics = topics;
         let fetched = fetched?;
         check_fetched_offsets(&fetched)?;
-        let index = index_fetched_offsets_cooperative(&fetched).await;
+        let index = index_fetched_offsets(&fetched);
         let mut listed = Vec::with_capacity(partitions.len());
-        let mut walked = 0usize;
         for tp in partitions {
             let md = index
                 .get(&(tp.topic.as_str(), tp.partition))
@@ -2237,11 +1556,6 @@ impl ConsumerGroup {
                 .map(offset_and_metadata_from)
                 .unwrap_or_else(|| OffsetAndMetadata::new(-1));
             listed.push((tp, md));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         Ok(listed)
     }
@@ -2281,8 +1595,7 @@ impl ConsumerGroup {
             timeout,
         )
         .await?;
-        decode_offset_fetch_response_cooperative(&mut body.clone(), version)
-            .await
+        decode_offset_fetch_response(&mut body.clone(), version)
             .map_err(|e| group_decode_context(e, "OffsetFetch", version, body.len()))
     }
 
@@ -2355,12 +1668,12 @@ impl ConsumerGroup {
             && self.cfg.auto_commit_interval.is_zero()
         {
             if let Err(error) = self.commit().await {
-                self.consumer.restore_fetched(recs).await;
+                self.consumer.restore_fetched(recs);
                 return Err(error);
             }
         }
         if !recs.is_empty() {
-            self.snapshot_delivered_positions_cooperative().await;
+            self.snapshot_delivered_positions();
         }
         Ok(self.consumer.deliver_consumed(recs))
     }
@@ -2633,9 +1946,8 @@ impl ConsumerGroup {
             self.check_kip848_membership().await?;
             self.apply_pending_assignment().await?;
         }
-        let mut offsets = crate::offsets::collect_bounded_commits(
-            self.consumer.delivered_commit_offsets_cooperative().await,
-        )?;
+        let mut offsets =
+            crate::offsets::collect_bounded_commits(self.consumer.delivered_commit_offsets())?;
         if self.coord.offset_commit_version < 6 {
             for (_, md) in &mut offsets {
                 md.leader_epoch = None;
@@ -2643,7 +1955,7 @@ impl ConsumerGroup {
         }
         self.commit_prepared_offsets(&offsets, timeout.saturating_sub(started.elapsed()))
             .await?;
-        self.snapshot_delivered_positions_cooperative().await;
+        self.snapshot_delivered_positions();
         self.last_auto_commit = Instant::now();
         Ok(())
     }
@@ -2743,10 +2055,9 @@ impl ConsumerGroup {
             self.commit_shared_v10(positions, timeout).await
         } else {
             let mut topics = std::mem::take(&mut self.classic_commit_topics);
-            refill_shared_offset_topics_cooperative(&mut topics, positions, |topic, partition| {
+            refill_shared_offset_topics(&mut topics, positions, |topic, partition| {
                 self.auto_commit_epoch(topic, partition)
-            })
-            .await;
+            });
             if topics.is_empty() {
                 self.classic_commit_topics = topics;
                 return Ok(());
@@ -2771,7 +2082,7 @@ impl ConsumerGroup {
             self.commit_offsets_v10(offsets, timeout, None).await
         } else {
             let mut topics = std::mem::take(&mut self.classic_commit_topics);
-            refill_offset_topics_cooperative(&mut topics, offsets).await;
+            refill_offset_topics(&mut topics, offsets);
             let committed = self.commit_classic(offsets, &topics, timeout).await;
             self.classic_commit_topics = topics;
             committed
@@ -2818,7 +2129,7 @@ impl ConsumerGroup {
             timeout,
         )
         .await?;
-        let err = decode_offset_commit_response_cooperative(&mut body.clone(), version).await?;
+        let err = decode_offset_commit_response(&mut body.clone(), version)?;
         if err != 0 {
             return Err(Error::broker(err, "OffsetCommit"));
         }
@@ -2834,11 +2145,9 @@ impl ConsumerGroup {
     /// or [`Self::unsubscribe`]. Does not spawn a task. Failures are not returned from
     /// poll; use [`Self::commit_async_with`] for a callback.
     ///
-    /// Reading 2,000,000 delivered positions held the caller for 282 milliseconds,
-    /// so that snapshot pauses every 8,192 partitions. The RPC is still queued,
-    /// not waited for.
+    /// The RPC is still queued, not waited for.
     pub async fn commit_async(&mut self) {
-        let offsets = self.consumer.delivered_commit_offsets_cooperative().await;
+        let offsets = self.consumer.delivered_commit_offsets();
         self.queue_async_commit(offsets, None);
     }
 
@@ -2847,13 +2156,12 @@ impl ConsumerGroup {
     /// `callback` runs on the next poll / leave with the snapshotted delivered
     /// positions or the OffsetCommit error. Poll still returns the fetch result.
     ///
-    /// The delivered-position snapshot pauses every 8,192 partitions. The RPC
-    /// is still queued, not waited for.
+    /// The RPC is still queued, not waited for.
     pub async fn commit_async_with<F>(&mut self, callback: F)
     where
         F: FnOnce(Result<Vec<(TopicPartition, OffsetAndMetadata)>>) + Send + 'static,
     {
-        let offsets = self.consumer.delivered_commit_offsets_cooperative().await;
+        let offsets = self.consumer.delivered_commit_offsets();
         self.queue_async_commit(offsets, Some(Box::new(callback)));
     }
 
@@ -2945,7 +2253,7 @@ impl ConsumerGroup {
         let Some(positions) = self.last_delivered_positions.as_deref() else {
             return self.consumer.fetch_for_group(wait).await;
         };
-        let mut to_commit = clone_delivered_positions(positions).await;
+        let mut to_commit = clone_delivered_positions(positions);
         retain_interval_commits(
             &mut to_commit,
             &self.last_delivered_topic_ids,
@@ -2963,10 +2271,9 @@ impl ConsumerGroup {
         }
         let timeout = self.cfg.request_timeout;
         let mut topics = std::mem::take(&mut self.classic_commit_topics);
-        refill_shared_offset_topics_cooperative(&mut topics, &to_commit, |topic, partition| {
+        refill_shared_offset_topics(&mut topics, &to_commit, |topic, partition| {
             self.auto_commit_epoch(topic, partition)
-        })
-        .await;
+        });
         if topics.is_empty() {
             self.classic_commit_topics = topics;
             return self.consumer.fetch_for_group(wait).await;
@@ -3009,17 +2316,16 @@ impl ConsumerGroup {
             Ok(committed) => committed,
             Err(error) => {
                 if let Ok(recs) = fetched {
-                    self.consumer.restore_fetched(recs).await;
+                    self.consumer.restore_fetched(recs);
                 }
                 return Err(error);
             }
         };
-        let err = match decode_offset_commit_response_cooperative(&mut body.clone(), version).await
-        {
+        let err = match decode_offset_commit_response(&mut body.clone(), version) {
             Ok(err) => err,
             Err(error) => {
                 if let Ok(recs) = fetched {
-                    self.consumer.restore_fetched(recs).await;
+                    self.consumer.restore_fetched(recs);
                 }
                 return Err(error);
             }
@@ -3027,7 +2333,7 @@ impl ConsumerGroup {
         self.note_commit(err == 0);
         if err != 0 {
             if let Ok(recs) = fetched {
-                self.consumer.restore_fetched(recs).await;
+                self.consumer.restore_fetched(recs);
             }
             return Err(Error::broker(err, "OffsetCommit"));
         }
@@ -3044,18 +2350,12 @@ impl ConsumerGroup {
             return self.commit_shared_positions(positions, timeout).await;
         }
         let mut owned = Vec::with_capacity(positions.len());
-        let mut walked = 0usize;
         for (topic, partition, offset) in positions {
             let epoch = self.auto_commit_epoch(topic, *partition);
             owned.push((
                 TopicPartition::new(topic.as_ref(), *partition),
                 OffsetAndMetadata::from_wire(*offset, epoch, String::new()),
             ));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         self.commit_with_metadata_timeout(owned, timeout).await
     }
@@ -3094,7 +2394,7 @@ impl ConsumerGroup {
             self.topics.clear();
             self.publish_hb_topics().await;
             self.topic_match = None;
-            self.consumer.clear_assignment_cooperative().await;
+            self.consumer.clear_assignment();
             if let Some(heartbeat) = heartbeat {
                 finish_heartbeat_task(heartbeat, deadline).await;
             }
@@ -3112,7 +2412,7 @@ impl ConsumerGroup {
             let hb_deadline = Instant::now() + (remaining / 4).min(Duration::from_millis(250));
             finish_heartbeat_task(heartbeat, hb_deadline).await;
         }
-        let revoked = self.consumer.assignment_cooperative().await;
+        let revoked = self.consumer.assignment();
         if self.kip848 {
             self.adopt_kip848_member_id();
         }
@@ -3145,7 +2445,7 @@ impl ConsumerGroup {
         if !revoked.is_empty() {
             self.cfg.rebalance.call(&revoked, &[]);
         }
-        self.consumer.clear_assignment_cooperative().await;
+        self.consumer.clear_assignment();
         self.topics.clear();
         self.publish_hb_topics().await;
         self.topic_match = None;
@@ -3215,7 +2515,7 @@ impl ConsumerGroup {
         let rejoining = !self.member_id.is_empty();
         if rejoining {
             if self.cfg.enable_auto_commit {
-                let to_commit = self.consumer.delivered_commit_offsets_cooperative().await;
+                let to_commit = self.consumer.delivered_commit_offsets();
                 if !to_commit.is_empty() {
                     let timeout = deadline.saturating_duration_since(Instant::now());
                     if timeout.is_zero() {
@@ -3225,8 +2525,7 @@ impl ConsumerGroup {
                     let stale = !crate::consumer::topics_metadata_fresh(
                         topics.iter().map(String::as_str),
                         |topic| consumer.topic_metadata_fresh(topic),
-                    )
-                    .await;
+                    );
                     if stale {
                         self.commit_offsets_while_refreshing(&to_commit, &topics, timeout)
                             .await?;
@@ -3235,8 +2534,8 @@ impl ConsumerGroup {
                     }
                 }
             }
-            let revoked = self.consumer.assignment_cooperative().await;
-            self.consumer.clear_assignment_cooperative().await;
+            let revoked = self.consumer.assignment();
+            self.consumer.clear_assignment();
             if !revoked.is_empty() {
                 self.cfg.rebalance.call(&revoked, &[]);
             }
@@ -3267,20 +2566,17 @@ impl ConsumerGroup {
 
     async fn matching_topic_names_within(&mut self, deadline: Instant) -> Result<Vec<String>> {
         let Some(pred) = self.topic_match.clone() else {
-            return Ok(clone_names(&self.topics).await);
+            return Ok(clone_names(&self.topics));
         };
         let timeout = deadline.saturating_duration_since(Instant::now());
         if timeout.is_zero() {
             return Err(Error::Timeout);
         }
         let infos = self.consumer.list_topics_timeout(timeout).await?;
-        Ok(
-            filter_matching_topics_cooperative(
-                infos.into_iter().map(|info| info.topic),
-                move |n| pred(n),
-            )
-            .await,
-        )
+        Ok(filter_matching_topics(
+            infos.into_iter().map(|info| info.topic),
+            move |n| pred(n),
+        ))
     }
 
     async fn maybe_refresh_matching(&mut self) -> Result<()> {
@@ -3440,8 +2736,7 @@ impl ConsumerGroup {
             let prepared = negotiated_coord_version(coord, CONSUMER_GROUP_HEARTBEAT).ok();
             let mut encoded = bytes::BytesMut::new();
             if let Some(version) = prepared {
-                encode_consumer_group_heartbeat_request_cooperative(&mut encoded, version, &req)
-                    .await?;
+                encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
             let (version, body) = coord_roundtrip_with_bootstrap(
                 coord,
@@ -3463,9 +2758,7 @@ impl ConsumerGroup {
                 timeout,
             )
             .await?;
-            let resp =
-                decode_consumer_group_heartbeat_response_cooperative(&mut body.clone(), version)
-                    .await?;
+            let resp = decode_consumer_group_heartbeat_response(&mut body.clone(), version)?;
             if resp.error_code != 0 {
                 return Err(Error::broker(
                     resp.error_code,
@@ -3492,8 +2785,7 @@ impl ConsumerGroup {
             timeout,
         )
         .await?;
-        let (err, results, ..) =
-            decode_leave_group_response_version_cooperative(&mut body.clone(), version).await?;
+        let (err, results, ..) = decode_leave_group_response_version(&mut body.clone(), version)?;
         if err != 0 {
             return Err(Error::broker(err, "LeaveGroup"));
         }
@@ -3528,14 +2820,13 @@ impl ConsumerGroup {
     }
 
     async fn join_subscription(&mut self) -> Result<Vec<u8>> {
-        let owned = self.consumer.assignment_pairs_cooperative().await;
-        ConsumerProtocol::serialize_subscription_cooperative(&ConsumerProtocolSubscription {
-            topics: clone_names(&self.topics).await,
+        let owned = self.consumer.assignment_pairs();
+        ConsumerProtocol::serialize_subscription(&ConsumerProtocolSubscription {
+            topics: clone_names(&self.topics),
             owned_partitions: owned,
             generation_id: self.generation_id,
             rack_id: self.cfg.rack.clone(),
         })
-        .await
     }
 
     fn rejoin_once(
@@ -3575,8 +2866,7 @@ impl ConsumerGroup {
                     && !crate::consumer::topics_metadata_fresh(
                         self.topics.iter().map(String::as_str),
                         |topic| consumer.topic_metadata_fresh(topic),
-                    )
-                    .await;
+                    );
                 let (version, body) = if prefetch {
                     let bootstrap_keys = self.consumer.copy_api_keys();
                     let address_keys = self.consumer.copy_learned_broker_keys();
@@ -3652,8 +2942,7 @@ impl ConsumerGroup {
                     )
                     .await?
                 };
-                let decoded = decode_join_group_response_cooperative(&mut body.clone(), version)
-                    .await
+                let decoded = decode_join_group_response(&mut body.clone(), version)
                     .map_err(|e| group_decode_context(e, "JoinGroup", version, body.len()))?;
                 if decoded.0 == error::MEMBER_ID_REQUIRED
                     && self.member_id == JoinGroupRequest::UNKNOWN_MEMBER_ID
@@ -3697,27 +2986,25 @@ impl ConsumerGroup {
 
             let mut member_subs: Vec<(String, Vec<String>)> = Vec::with_capacity(members.len());
             let mut owned_claims: Vec<StickyOwnedClaim> = Vec::with_capacity(members.len());
-            let mut topic_set = clone_names(&self.topics).await;
+            let mut topic_set = clone_names(&self.topics);
             let mut seen_topics = HashSet::new();
-            remember_existing_topics(&mut seen_topics, &topic_set).await;
+            remember_existing_topics(&mut seen_topics, &topic_set);
             for m in &members {
-                let sub = match ConsumerProtocol::deserialize_subscription_cooperative(&m.metadata)
-                    .await
-                {
+                let sub = match ConsumerProtocol::deserialize_subscription(&m.metadata) {
                     Ok(s) if !s.topics.is_empty() => s,
                     Ok(s) => ConsumerProtocolSubscription {
-                        topics: clone_names(&self.topics).await,
+                        topics: clone_names(&self.topics),
                         owned_partitions: s.owned_partitions,
                         generation_id: s.generation_id,
                         rack_id: s.rack_id,
                     },
-                    Err(_) => ConsumerProtocolSubscription::new(clone_names(&self.topics).await),
+                    Err(_) => ConsumerProtocolSubscription::new(clone_names(&self.topics)),
                 };
-                extend_unique_topics(&mut topic_set, &mut seen_topics, &sub.topics).await;
+                extend_unique_topics(&mut topic_set, &mut seen_topics, &sub.topics);
                 member_subs.push((m.member_id.clone(), sub.topics));
                 owned_claims.push((m.member_id.clone(), sub.owned_partitions, sub.generation_id));
             }
-            let owned_prev = resolve_sticky_owned_partitions_cooperative(&owned_claims).await;
+            let owned_prev = resolve_sticky_owned_partitions(&owned_claims);
             let timeout = deadline.saturating_duration_since(Instant::now());
             if timeout.is_zero() {
                 return Err(Error::Timeout);
@@ -3730,10 +3017,9 @@ impl ConsumerGroup {
             let mut loaded = crate::consumer::topics_metadata_fresh(
                 topic_set.iter().map(String::as_str),
                 |topic| consumer.topic_metadata_fresh(topic),
-            )
-            .await;
+            );
             if loaded {
-                match self.consumer.partition_ids_all(&topic_set).await {
+                match self.consumer.partition_ids_all(&topic_set) {
                     Ok(lists) => {
                         for (topic, ids) in topic_set.iter().zip(lists) {
                             by_topic.push((topic.clone(), ids));
@@ -3747,7 +3033,7 @@ impl ConsumerGroup {
                     .refresh_metadata_timeout(Some(&topic_set), timeout)
                     .await?;
                 by_topic.clear();
-                let lists = self.consumer.partition_ids_all(&topic_set).await?;
+                let lists = self.consumer.partition_ids_all(&topic_set)?;
                 for (topic, ids) in topic_set.iter().zip(lists) {
                     by_topic.push((topic.clone(), ids));
                 }
@@ -3757,23 +3043,15 @@ impl ConsumerGroup {
             let assignments = if assigning {
                 let map = match self.protocol.as_str() {
                     "cooperative-sticky" => {
-                        assign_cooperative_sticky_subscribed_cooperative(
-                            &member_subs,
-                            &by_topic,
-                            &owned_prev,
-                        )
-                        .await
+                        assign_cooperative_sticky_subscribed(&member_subs, &by_topic, &owned_prev)
                     }
-                    "sticky" => {
-                        assign_sticky_subscribed_cooperative(&member_subs, &by_topic, &owned_prev)
-                            .await
-                    }
-                    _ => assign_range_subscribed_cooperative(&member_subs, &by_topic).await,
+                    "sticky" => assign_sticky_subscribed(&member_subs, &by_topic, &owned_prev),
+                    _ => assign_range_subscribed(&member_subs, &by_topic),
                 };
                 self.prev_assignment = map.clone();
                 let mut assignments = Vec::with_capacity(map.len());
                 for (id, tps) in map {
-                    assignments.push((id, encode_tp_assignment_cooperative(&tps).await?));
+                    assignments.push((id, encode_tp_assignment(&tps)?));
                 }
                 assignments
             } else {
@@ -3791,8 +3069,7 @@ impl ConsumerGroup {
                         parts,
                         &mut leaders,
                         &mut seen_leaders,
-                    )
-                    .await;
+                    );
                 }
             }
             let timeout = deadline.saturating_duration_since(Instant::now());
@@ -3818,7 +3095,7 @@ impl ConsumerGroup {
             };
             let mut payload = BytesMut::new();
             if let Some(version) = prepared_version {
-                encode_sync_group_request_cooperative(&mut payload, version, &sync_request).await?;
+                encode_sync_group_request(&mut payload, version, &sync_request)?;
             }
             let sync_fut = coord_roundtrip_with_bootstrap(
                 &mut self.coord,
@@ -3884,7 +3161,7 @@ impl ConsumerGroup {
                 }
                 return Err(Error::broker(err, "SyncGroup"));
             }
-            let assigned = match decode_assignment_cooperative(&assignment).await {
+            let assigned = match decode_assignment(&assignment) {
                 Ok(assigned) => assigned,
                 Err(error) => {
                     if let Some(flight) = flight {
@@ -3903,7 +3180,7 @@ impl ConsumerGroup {
                     done.store(&mut self.consumer);
                 }
             }
-            let wanted = expand_topic_partitions_cooperative(assigned).await;
+            let wanted = expand_topic_partitions(assigned);
             let revoked = self
                 .assign_committed(&wanted, deadline, false, flight)
                 .await?;
@@ -3943,7 +3220,7 @@ impl ConsumerGroup {
             } else {
                 duration_millis_i32(self.cfg.max_poll_interval)
             },
-            subscribed_topic_names: Some(clone_names(&self.topics).await),
+            subscribed_topic_names: Some(clone_names(&self.topics)),
             subscribed_topic_regex: None,
             server_assignor: self.server_assignor.clone(),
             // Broker rejects null TopicPartitions on join ("must be empty when
@@ -3957,8 +3234,7 @@ impl ConsumerGroup {
         let stale = !crate::consumer::topics_metadata_fresh(
             self.topics.iter().map(String::as_str),
             |topic| consumer.topic_metadata_fresh(topic),
-        )
-        .await;
+        );
         let mut metadata_refresh = None;
         let (version, body) = if stale {
             let bootstrap_keys = self.consumer.copy_api_keys();
@@ -3973,8 +3249,7 @@ impl ConsumerGroup {
             let prepared = negotiated_coord_version(coord, CONSUMER_GROUP_HEARTBEAT).ok();
             let mut encoded = bytes::BytesMut::new();
             if let Some(version) = prepared {
-                encode_consumer_group_heartbeat_request_cooperative(&mut encoded, version, &req)
-                    .await?;
+                encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
             let rpc = coord_roundtrip_with_bootstrap(
                 coord,
@@ -4008,8 +3283,7 @@ impl ConsumerGroup {
             let prepared = negotiated_coord_version(&self.coord, CONSUMER_GROUP_HEARTBEAT).ok();
             let mut encoded = bytes::BytesMut::new();
             if let Some(version) = prepared {
-                encode_consumer_group_heartbeat_request_cooperative(&mut encoded, version, &req)
-                    .await?;
+                encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
             coord_roundtrip_with_bootstrap(
                 &mut self.coord,
@@ -4032,8 +3306,7 @@ impl ConsumerGroup {
             )
             .await?
         };
-        let resp = decode_consumer_group_heartbeat_response_cooperative(&mut body.clone(), version)
-            .await?;
+        let resp = decode_consumer_group_heartbeat_response(&mut body.clone(), version)?;
         if resp.error_code != 0 {
             return Err(Error::broker(resp.error_code, "ConsumerGroupHeartbeat"));
         }
@@ -4066,7 +3339,7 @@ impl ConsumerGroup {
         }
         let assignment = resp.assignment.unwrap_or_default();
         if metadata_refresh.is_none()
-            && assignment_has_unknown_topic_id(&assignment, self.consumer.topic_id_names()).await
+            && assignment_has_unknown_topic_id(&assignment, self.consumer.topic_id_names())
         {
             let timeout = deadline.saturating_duration_since(Instant::now());
             if timeout.is_zero() {
@@ -4078,13 +3351,13 @@ impl ConsumerGroup {
         }
         let names = self.consumer.topic_id_names();
         if (self.coord.offset_commit_version == 10 || self.coord.offset_fetch_version == 10)
-            && assignment_has_unknown_topic_id(&assignment, names).await
+            && assignment_has_unknown_topic_id(&assignment, names)
         {
             return Err(Error::protocol(
                 "group assignment contains an unknown topic UUID",
             ));
         }
-        let wanted = wanted_from_kip848(&self.topics, names, &assignment).await;
+        let wanted = wanted_from_kip848(&self.topics, names, &assignment);
         let _ = self
             .assign_committed(&wanted, deadline, false, None)
             .await?;
@@ -4096,7 +3369,7 @@ impl ConsumerGroup {
     }
 
     async fn publish_hb_topics(&self) {
-        *self.hb_topics.lock() = clone_names(&self.topics).await;
+        *self.hb_topics.lock() = clone_names(&self.topics);
     }
 
     fn reject_unsupported_heartbeat(&self) -> Result<()> {
@@ -4154,13 +3427,12 @@ impl ConsumerGroup {
         };
         let deadline = Instant::now() + self.cfg.request_timeout;
         let missing_topic =
-            assignment_has_unknown_topic_id(&assignment, self.consumer.topic_id_names()).await;
+            assignment_has_unknown_topic_id(&assignment, self.consumer.topic_id_names());
         let consumer = &self.consumer;
         let stale = !crate::consumer::topics_metadata_fresh(
             self.topics.iter().map(String::as_str),
             |topic| consumer.topic_metadata_fresh(topic),
-        )
-        .await;
+        );
         // Topic ids have to be known before the assignment can be named.
         // A stale image can reload while OffsetFetch runs.
         let overlap_metadata = stale && !missing_topic;
@@ -4175,13 +3447,13 @@ impl ConsumerGroup {
         }
         let names = self.consumer.topic_id_names();
         if (self.coord.offset_commit_version == 10 || self.coord.offset_fetch_version == 10)
-            && assignment_has_unknown_topic_id(&assignment, names).await
+            && assignment_has_unknown_topic_id(&assignment, names)
         {
             return Err(Error::protocol(
                 "group assignment contains an unknown topic UUID",
             ));
         }
-        let wanted = wanted_from_kip848(&self.topics, names, &assignment).await;
+        let wanted = wanted_from_kip848(&self.topics, names, &assignment);
         if !kip848_assignment_can_apply(&wanted, &assignment) {
             return Ok(());
         }
@@ -4211,10 +3483,9 @@ impl ConsumerGroup {
         mut pre_flight: Option<LeaderDialFlight>,
     ) -> impl std::future::Future<Output = Result<Vec<(String, i32)>>> + Send + 'a {
         Box::pin(async move {
-            let identities = clone_topic_ids(self.consumer.topic_name_ids()).await;
+            let identities = clone_topic_ids(self.consumer.topic_name_ids());
             let all_current = self.consumer.assigned_offsets().to_vec();
             let mut current: HashMap<String, HashMap<i32, i64>> = HashMap::new();
-            let mut walked = 0usize;
             for (topic, partition, offset) in &all_current {
                 if self.consumer.assigned_topic_id(topic.as_ref(), *partition)
                     == identities
@@ -4224,29 +3495,18 @@ impl ConsumerGroup {
                 {
                     remember_i64(&mut current, topic.as_ref(), *partition, *offset);
                 }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             let mut prev: HashMap<String, HashSet<i32>> = HashMap::new();
-            remember_current_partitions(&mut prev, &all_current).await;
+            remember_current_partitions(&mut prev, &all_current);
             let mut next: HashMap<String, HashSet<i32>> = HashMap::new();
-            remember_wanted_partitions(&mut next, wanted).await;
+            remember_wanted_partitions(&mut next, wanted);
             let mut revoked = Vec::new();
-            walked = 0;
             for (topic, parts) in &prev {
                 for partition in parts {
                     let still_wanted = next.get(topic).is_some_and(|kept| kept.contains(partition));
                     let same_identity = nested_i64(&current, topic, *partition).is_some();
                     if !still_wanted || !same_identity {
                         revoked.push((topic.clone(), *partition));
-                    }
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
                     }
                 }
             }
@@ -4261,8 +3521,8 @@ impl ConsumerGroup {
                 // Membership uses the names `revoked` already owns. A
                 // `(String, i32)` set would copy each name again on insert and
                 // once more for every position that asks.
-                let revoked_parts = index_revoked(&revoked).await;
-                let positions = self.consumer.positions_cooperative().await;
+                let revoked_parts = index_revoked(&revoked);
+                let positions = self.consumer.positions();
                 let to_commit = revoked_commits(
                     positions,
                     |topic, partition| self.auto_commit_epoch(topic, partition),
@@ -4270,8 +3530,7 @@ impl ConsumerGroup {
                         position_is_committable(offset)
                             && revoked_contains(&revoked_parts, &tp.topic, tp.partition)
                     },
-                )
-                .await;
+                );
                 if !to_commit.is_empty() {
                     let timeout = deadline.saturating_duration_since(Instant::now());
                     if timeout.is_zero() {
@@ -4289,7 +3548,6 @@ impl ConsumerGroup {
                 }
             }
             let mut kept_epochs: HashMap<String, HashMap<i32, i32>> = HashMap::new();
-            walked = 0;
             for (topic, partition) in wanted {
                 if nested_i64(&current, topic, *partition).is_some() {
                     remember_i32(
@@ -4299,22 +3557,11 @@ impl ConsumerGroup {
                         self.consumer.last_fetched_epoch(topic, *partition),
                     );
                 }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             let mut added = Vec::new();
-            walked = 0;
             for (topic, partition) in wanted {
                 if nested_i64(&current, topic, *partition).is_none() {
                     added.push((topic.clone(), *partition));
-                }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
             let reset = self.cfg.auto_offset_reset;
@@ -4350,7 +3597,7 @@ impl ConsumerGroup {
                 Vec::new()
             } else {
                 let mut topics = std::mem::take(&mut self.classic_fetch_topics);
-                refill_offset_fetch_topics_cooperative(&mut topics, &added).await;
+                refill_offset_fetch_topics(&mut topics, &added);
                 let timeout = deadline.saturating_duration_since(Instant::now());
                 if timeout.is_zero() {
                     self.classic_fetch_topics = topics;
@@ -4390,8 +3637,7 @@ impl ConsumerGroup {
                             &added,
                             &mut leaders,
                             &mut seen_leaders,
-                        )
-                        .await;
+                        );
                         self.consumer.start_leader_dials(&leaders, deadline).await
                     };
                     let require_stable = self.cfg.isolation_level == IsolationLevel::ReadCommitted;
@@ -4461,11 +3707,7 @@ impl ConsumerGroup {
                                 return Err(error);
                             }
                         };
-                        let fetched = match decode_offset_fetch_response_cooperative(
-                            &mut body.clone(),
-                            version,
-                        )
-                        .await
+                        let fetched = match decode_offset_fetch_response(&mut body.clone(), version)
                         {
                             Ok(fetched) => fetched,
                             Err(error) => {
@@ -4484,9 +3726,8 @@ impl ConsumerGroup {
                             self.keep_leader_flight(dials, deadline).await;
                             return Err(error);
                         }
-                        let committed = index_fetched_offsets_cooperative(&fetched).await;
+                        let committed = index_fetched_offsets(&fetched);
                         let mut needs_reset = false;
-                        let mut walked = 0usize;
                         for (topic, partition) in &added {
                             let offset = committed
                                 .get(&(topic.as_str(), *partition))
@@ -4496,11 +3737,6 @@ impl ConsumerGroup {
                             if offset < 0 {
                                 needs_reset = true;
                                 break;
-                            }
-                            walked = walked.saturating_add(1);
-                            if walked == 1024 {
-                                walked = 0;
-                                tokio::task::yield_now().await;
                             }
                         }
                         if needs_reset && !warm_leaders {
@@ -4522,8 +3758,7 @@ impl ConsumerGroup {
                             &added,
                             &mut leaders,
                             &mut seen_leaders,
-                        )
-                        .await;
+                        );
                         self.consumer.start_leader_dials(&leaders, deadline).await
                     };
                     let require_stable = self.cfg.isolation_level == IsolationLevel::ReadCommitted;
@@ -4580,11 +3815,7 @@ impl ConsumerGroup {
                                 return Err(error);
                             }
                         };
-                        let fetched = match decode_offset_fetch_response_cooperative(
-                            &mut body.clone(),
-                            version,
-                        )
-                        .await
+                        let fetched = match decode_offset_fetch_response(&mut body.clone(), version)
                         {
                             Ok(fetched) => fetched,
                             Err(error) => {
@@ -4598,9 +3829,8 @@ impl ConsumerGroup {
                                 ));
                             }
                         };
-                        let committed = index_fetched_offsets_cooperative(&fetched).await;
+                        let committed = index_fetched_offsets(&fetched);
                         let mut needs_reset = false;
-                        let mut walked = 0usize;
                         for (topic, partition) in &added {
                             let offset = committed
                                 .get(&(topic.as_str(), *partition))
@@ -4610,11 +3840,6 @@ impl ConsumerGroup {
                             if offset < 0 {
                                 needs_reset = true;
                                 break;
-                            }
-                            walked = walked.saturating_add(1);
-                            if walked == 1024 {
-                                walked = 0;
-                                tokio::task::yield_now().await;
                             }
                         }
                         if needs_reset && !warm_leaders {
@@ -4628,10 +3853,9 @@ impl ConsumerGroup {
                 }
             };
             check_fetched_offsets(&fetched)?;
-            let committed = index_fetched_offsets_cooperative(&fetched).await;
+            let committed = index_fetched_offsets(&fetched);
             let mut starts: Vec<Option<(String, i32, i64)>> = Vec::with_capacity(wanted.len());
             let mut reset_slots = Vec::new();
-            let mut walked_commits = 0usize;
             for (topic, part) in wanted {
                 if let Some(offset) = nested_i64(&current, topic, *part) {
                     starts.push(Some((topic.clone(), *part, offset)));
@@ -4652,11 +3876,6 @@ impl ConsumerGroup {
                         starts.push(None);
                     }
                 }
-                walked_commits = walked_commits.saturating_add(1);
-                if walked_commits == 8 * 1024 {
-                    walked_commits = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             if !reset_slots.is_empty() {
                 let timeout = deadline.saturating_duration_since(Instant::now());
@@ -4664,17 +3883,11 @@ impl ConsumerGroup {
                     return Err(Error::Timeout);
                 }
                 let mut partitions = Vec::with_capacity(reset_slots.len());
-                let mut walked_names = 0usize;
                 for index in &reset_slots {
                     let Some((topic, part)) = wanted.get(*index) else {
                         return Err(Error::protocol("ListOffsets returned no reset offset"));
                     };
                     partitions.push(TopicPartition::new(topic.as_str(), *part));
-                    walked_names = walked_names.saturating_add(1);
-                    if walked_names == 8 * 1024 {
-                        walked_names = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
                 let listed = match reset {
                     AutoOffsetReset::Earliest => {
@@ -4694,9 +3907,9 @@ impl ConsumerGroup {
                 if listed.len() != reset_slots.len() {
                     return Err(Error::protocol("ListOffsets returned no reset offset"));
                 }
-                apply_reset_offsets(&mut starts, &reset_slots, listed).await?;
+                apply_reset_offsets(&mut starts, &reset_slots, listed)?;
             }
-            let starts = flatten_reset_starts(starts).await;
+            let starts = flatten_reset_starts(starts);
             let verify_uuid =
                 self.coord.offset_fetch_version == 10 || self.coord.offset_commit_version == 10;
             self.consumer
@@ -4706,15 +3919,12 @@ impl ConsumerGroup {
                 wanted,
                 |topic, partition| self.consumer.assigned_topic_id(topic, partition),
                 &identities,
-            )
-            .await
-            {
-                self.consumer.clear_assignment_cooperative().await;
+            ) {
+                self.consumer.clear_assignment();
                 return Err(Error::protocol(
                     "topic identity changed while assigning committed offsets",
                 ));
             }
-            let mut walked_epochs = 0usize;
             for (topic, part) in wanted {
                 if let Some(epoch) = nested_i32(&kept_epochs, topic, *part) {
                     self.consumer.set_last_fetched_epoch(topic, *part, epoch);
@@ -4722,29 +3932,18 @@ impl ConsumerGroup {
                     self.consumer
                         .set_last_fetched_epoch(topic, *part, found.leader_epoch);
                 }
-                walked_epochs = walked_epochs.saturating_add(1);
-                if walked_epochs == 8 * 1024 {
-                    walked_epochs = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             let mut added_tps = Vec::new();
-            let mut walked_added = 0usize;
             for (topic, parts) in &next {
                 for partition in parts {
                     if nested_i64(&current, topic, *partition).is_none() {
                         added_tps.push((topic.clone(), *partition));
                     }
-                    walked_added = walked_added.saturating_add(1);
-                    if walked_added == 8 * 1024 {
-                        walked_added = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
             }
             if !revoked.is_empty() || !added_tps.is_empty() {
-                let revoked_parts = TopicPartition::list_from_cooperative(&revoked).await;
-                let added_parts = TopicPartition::list_from_cooperative(&added_tps).await;
+                let revoked_parts = TopicPartition::list_from(&revoked);
+                let added_parts = TopicPartition::list_from(&added_tps);
                 self.cfg.rebalance.call(&revoked_parts, &added_parts);
             }
             Ok(revoked)
@@ -4941,8 +4140,7 @@ impl ConsumerGroup {
                 heartbeat.rebalance_timeout_ms = rebalance_timeout_ms;
                 if joining {
                     heartbeat.server_assignor.clone_from(&server_assignor);
-                    reuse_topic_names_locked(&mut heartbeat.subscribed_topic_names, &hb_topics)
-                        .await;
+                    reuse_topic_names_locked(&mut heartbeat.subscribed_topic_names, &hb_topics);
                     if heartbeat
                         .topic_partitions
                         .as_ref()
@@ -4953,16 +4151,11 @@ impl ConsumerGroup {
                 } else {
                     heartbeat.server_assignor = None;
                     heartbeat.subscribed_topic_names = None;
-                    reuse_topic_partitions_locked(&mut heartbeat.topic_partitions, &hb_ack).await;
+                    reuse_topic_partitions_locked(&mut heartbeat.topic_partitions, &hb_ack);
                 }
                 let mut encoded = bytes::BytesMut::new();
-                if encode_consumer_group_heartbeat_request_cooperative(
-                    &mut encoded,
-                    version,
-                    &heartbeat,
-                )
-                .await
-                .is_err()
+                if encode_consumer_group_heartbeat_request(&mut encoded, version, &heartbeat)
+                    .is_err()
                 {
                     let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));
                     next_hb_deadline = Instant::now() + retry_delay;
@@ -4986,11 +4179,8 @@ impl ConsumerGroup {
                     .await;
                 match res {
                     Ok(body) => {
-                        if let Ok(resp) = decode_consumer_group_heartbeat_response_cooperative(
-                            &mut body.clone(),
-                            version,
-                        )
-                        .await
+                        if let Ok(resp) =
+                            decode_consumer_group_heartbeat_response(&mut body.clone(), version)
                         {
                             if error::coordinator_retriable(resp.error_code) {
                                 // A loading coordinator is still the correct broker and
@@ -5343,11 +4533,8 @@ fn reused_name_chunk() -> usize {
 
 /// Copy subscribed topic names into the heartbeat when they changed.
 ///
-/// The copy pauses every 8,192 names. Without that pause, copying 4,000,000
-/// names held the caller for 404 milliseconds.
-///
 /// An unchanged list keeps its buffer. Each changed name is still copied.
-pub(crate) async fn reuse_topic_names_locked(
+pub(crate) fn reuse_topic_names_locked(
     dest: &mut Option<Vec<String>>,
     topics: &parking_lot::Mutex<Vec<String>>,
 ) {
@@ -5355,24 +4542,24 @@ pub(crate) async fn reuse_topic_names_locked(
         let mut guard = topics.lock();
         std::mem::take(&mut *guard)
     };
-    reuse_topic_names_from(dest, &snapshot).await;
+    reuse_topic_names_from(dest, &snapshot);
     let mut guard = topics.lock();
     if guard.is_empty() {
         *guard = snapshot;
     }
 }
 
-pub(crate) async fn reuse_topic_names_from(dest: &mut Option<Vec<String>>, topics: &[String]) {
+pub(crate) fn reuse_topic_names_from(dest: &mut Option<Vec<String>>, topics: &[String]) {
     let unchanged = match dest.as_ref() {
-        Some(names) => names_match(names, topics).await,
+        Some(names) => names_match(names, topics),
         None => false,
     };
     if !unchanged {
-        *dest = Some(copy_reused_names(topics).await);
+        *dest = Some(copy_reused_names(topics));
     }
 }
 
-async fn names_match(left: &[String], right: &[String]) -> bool {
+fn names_match(left: &[String], right: &[String]) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -5383,23 +4570,14 @@ async fn names_match(left: &[String], right: &[String]) -> bool {
             return false;
         }
         index = end;
-        if index < left.len() {
-            tokio::task::yield_now().await;
-        }
     }
     true
 }
 
-async fn copy_reused_names(topics: &[String]) -> Vec<String> {
+fn copy_reused_names(topics: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for name in topics {
         out.push(name.clone());
-        walked = walked.saturating_add(1);
-        if walked == reused_name_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
@@ -5420,12 +4598,9 @@ fn reused_partition_chunk() -> usize {
 
 /// Copy the heartbeat assignment when it changed.
 ///
-/// The copy pauses every 8,192 topics. Without that pause, copying
-/// 2,000,000 topics held the caller for 276 milliseconds.
-///
 /// An unchanged assignment keeps its buffer. Each changed topic is still
 /// copied.
-async fn reuse_topic_partitions_locked(
+fn reuse_topic_partitions_locked(
     dest: &mut Option<Vec<TopicPartitions>>,
     next: &parking_lot::Mutex<Option<Vec<TopicPartitions>>>,
 ) {
@@ -5434,12 +4609,12 @@ async fn reuse_topic_partitions_locked(
         std::mem::take(&mut *guard)
     };
     let unchanged = match (dest.as_ref(), snapshot.as_ref()) {
-        (Some(current), Some(next)) => topic_partitions_match(current, next).await,
+        (Some(current), Some(next)) => topic_partitions_match(current, next),
         (None, None) => true,
         _ => false,
     };
     if !unchanged {
-        *dest = copy_topic_partitions(&snapshot).await;
+        *dest = copy_topic_partitions(&snapshot);
     }
     let mut guard = next.lock();
     if guard.is_none() {
@@ -5447,7 +4622,7 @@ async fn reuse_topic_partitions_locked(
     }
 }
 
-async fn topic_partitions_match(left: &[TopicPartitions], right: &[TopicPartitions]) -> bool {
+fn topic_partitions_match(left: &[TopicPartitions], right: &[TopicPartitions]) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -5460,28 +4635,17 @@ async fn topic_partitions_match(left: &[TopicPartitions], right: &[TopicPartitio
             return false;
         }
         index = end;
-        if index < left.len() {
-            tokio::task::yield_now().await;
-        }
     }
     true
 }
 
-async fn copy_topic_partitions(
-    next: &Option<Vec<TopicPartitions>>,
-) -> Option<Vec<TopicPartitions>> {
+fn copy_topic_partitions(next: &Option<Vec<TopicPartitions>>) -> Option<Vec<TopicPartitions>> {
     let Some(next) = next else {
         return None;
     };
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for item in next {
         out.push(item.clone());
-        walked = walked.saturating_add(1);
-        if walked == reused_partition_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Some(out)
 }
@@ -5643,10 +4807,7 @@ async fn leave_if_max_poll(
                     topic_partitions: None,
                 };
                 let mut encoded = bytes::BytesMut::new();
-                if encode_consumer_group_heartbeat_request_cooperative(&mut encoded, version, &req)
-                    .await
-                    .is_ok()
-                {
+                if encode_consumer_group_heartbeat_request(&mut encoded, version, &req).is_ok() {
                     drop(
                         c.roundtrip(
                             CONSUMER_GROUP_HEARTBEAT,
@@ -5797,16 +4958,12 @@ fn new_kip848_member_id() -> Result<String> {
 
 /// True when an assigned topic id no longer matches the snapshot.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, comparing
-/// 2,000,000 assigned topic ids held the caller for 2.21 seconds.
-///
 /// The first changed id stops the walk. A zero snapshot id is ignored.
-async fn assignment_topic_ids_changed(
+fn assignment_topic_ids_changed(
     wanted: &[(String, i32)],
     mut assigned_id: impl FnMut(&str, i32) -> Option<[u8; 16]>,
     identities: &HashMap<Arc<str>, [u8; 16]>,
 ) -> bool {
-    let mut walked = 0usize;
     for (topic, partition) in wanted {
         if assigned_id(topic, *partition)
             != identities
@@ -5816,57 +4973,34 @@ async fn assignment_topic_ids_changed(
         {
             return true;
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     false
 }
 
 /// Snapshot of topic name to id.
 ///
-/// The walk pauses every 8,192 topics. Without that pause, cloning
-/// 2,000,000 topic ids held the caller for 480 milliseconds.
-///
 /// Each cached name stays on its existing allocation.
-async fn clone_topic_ids(ids: &HashMap<Arc<str>, [u8; 16]>) -> HashMap<Arc<str>, [u8; 16]> {
+fn clone_topic_ids(ids: &HashMap<Arc<str>, [u8; 16]>) -> HashMap<Arc<str>, [u8; 16]> {
     let mut out = HashMap::with_capacity(ids.len().min(4096));
-    let mut walked = 0usize;
     for (name, id) in ids {
         if out.len() == out.capacity() {
             out.reserve(ids.len().saturating_sub(out.len()).min(4096));
         }
         let _stored = out.insert(Arc::clone(name), *id);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
 /// True when a KIP-848 assignment names a topic id metadata has not indexed.
 ///
-/// The walk pauses every 8,192 topics. Without that pause, scanning
-/// 2,000,000 assignment topic ids held the caller for 697 milliseconds.
-///
 /// The first unknown id stops the walk.
-async fn assignment_has_unknown_topic_id<V>(
+fn assignment_has_unknown_topic_id<V>(
     assignment: &[TopicPartitions],
     names: &HashMap<[u8; 16], V>,
 ) -> bool {
-    let mut walked = 0usize;
     for topic in assignment {
         if !names.contains_key(&topic.topic_id) {
             return true;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     false
@@ -5874,21 +5008,17 @@ async fn assignment_has_unknown_topic_id<V>(
 
 /// Topic partitions named by a KIP-848 assignment.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, opening
-/// 2,000,000 assigned partitions held the caller for 1.13 seconds.
-///
 /// Each topic name is copied. A negative partition is skipped. A repeated
 /// partition is stored once. One subscription can name an id metadata has not
 /// indexed yet. A zero id is not attached to the first name when several
 /// topics are subscribed.
-async fn wanted_from_kip848<I: AsRef<str>>(
+fn wanted_from_kip848<I: AsRef<str>>(
     subscribed: &[String],
     id_to_name: &HashMap<[u8; 16], I>,
     assignment: &[TopicPartitions],
 ) -> Vec<(String, i32)> {
     let mut out = Vec::new();
     let mut seen: HashMap<&str, HashSet<i32>> = HashMap::new();
-    let mut walked = 0usize;
     for tp in assignment {
         let name = id_to_name
             .get(&tp.topic_id)
@@ -5910,11 +5040,6 @@ async fn wanted_from_kip848<I: AsRef<str>>(
             let fresh = *p >= 0 && seen.get_mut(name).is_some_and(|parts| parts.insert(*p));
             if fresh {
                 out.push((name.to_owned(), *p));
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -5978,44 +5103,20 @@ pub(crate) fn collect_topics(
 
 /// Copy subscribed topic names.
 ///
-/// The walk pauses every 8,192 names. Without that pause, copying 2,000,000
-/// names held the caller for 150 milliseconds.
-///
 /// Each topic name is still copied.
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-pub(crate) fn clone_names(
-    names: &[String],
-) -> impl std::future::Future<Output = Vec<String>> + Send + '_ {
-    async move {
-        let mut out = Vec::with_capacity(names.len());
-        let mut walked = 0usize;
-        for name in names {
-            out.push(name.clone());
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        out
+pub(crate) fn clone_names(names: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        out.push(name.clone());
     }
-}
-
-fn matching_topic_chunk() -> usize {
-    1024
+    out
 }
 
 /// Keep topic names that match a subscription, then sort them.
 ///
-/// The walk pauses every 8,192 names. Without that pause, filtering
-/// 2,000,000 names held the caller for 2.87 seconds.
-///
 /// Each kept name is still stored. Empty names and internal topics are
 /// still skipped.
-pub(crate) async fn filter_matching_topics_cooperative<I, T, F>(topics: I, pred: F) -> Vec<String>
+pub(crate) fn filter_matching_topics<I, T, F>(topics: I, pred: F) -> Vec<String>
 where
     I: IntoIterator<Item = T> + Send,
     I::IntoIter: Send,
@@ -6023,8 +5124,6 @@ where
     F: Fn(&str) -> bool + Send,
 {
     let mut names = HashSet::new();
-    let mut walked = 0usize;
-    let chunk = matching_topic_chunk();
     for topic in topics {
         let topic = topic.as_ref();
         if !(topic.is_empty() || topic.starts_with("__") || Topic::validate(topic).is_err())
@@ -6032,109 +5131,9 @@ where
         {
             let _ = names.insert(topic.to_string());
         }
-        walked = walked.saturating_add(1);
-        if walked == chunk {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     let mut names: Vec<String> = names.into_iter().collect();
-    sort_names_cooperative(&mut names).await;
-    names
-}
-
-async fn sort_names_cooperative(names: &mut Vec<String>) {
-    let chunk = matching_topic_chunk();
-    if names.len() <= 1 {
-        return;
-    }
-    let mut start = 0usize;
-    while start < names.len() {
-        let end = start.saturating_add(chunk).min(names.len());
-        if let Some(part) = names.get_mut(start..end) {
-            part.sort();
-        }
-        start = end;
-        if start < names.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-    let mut width = chunk;
-    while width < names.len() {
-        let mut merged = Vec::with_capacity(names.len());
-        let mut start = 0usize;
-        let mut written = 0usize;
-        while start < names.len() {
-            let mid = start.saturating_add(width).min(names.len());
-            let end = mid.saturating_add(width).min(names.len());
-            let mut left = start;
-            let mut right = mid;
-            while left < mid && right < end {
-                let take_right = names
-                    .get(right)
-                    .zip(names.get(left))
-                    .is_some_and(|(right_name, left_name)| right_name < left_name);
-                if take_right {
-                    merged.push(names.get_mut(right).map(std::mem::take).unwrap_or_default());
-                    right = right.saturating_add(1);
-                } else {
-                    merged.push(names.get_mut(left).map(std::mem::take).unwrap_or_default());
-                    left = left.saturating_add(1);
-                }
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            while left < mid {
-                merged.push(names.get_mut(left).map(std::mem::take).unwrap_or_default());
-                left = left.saturating_add(1);
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            while right < end {
-                merged.push(names.get_mut(right).map(std::mem::take).unwrap_or_default());
-                right = right.saturating_add(1);
-                written = written.saturating_add(1);
-                if written == chunk {
-                    written = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            start = end;
-        }
-        *names = merged;
-        width = width.saturating_mul(2);
-        if width < names.len() {
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn filter_matching_topics(
-    topics: impl IntoIterator<Item = impl AsRef<str>>,
-    pred: impl Fn(&str) -> bool,
-) -> Vec<String> {
-    let mut names = HashSet::new();
-    for topic in topics {
-        let topic = topic.as_ref();
-        // Pattern subscription only keeps names this client can assign.
-        // Empty names and internal topics are already excluded; `.`, `..`,
-        // and other illegal names are excluded here too.
-        if topic.is_empty() || topic.starts_with("__") || Topic::validate(topic).is_err() {
-            continue;
-        }
-        if pred(topic) {
-            let _ = names.insert(topic.to_string());
-        }
-    }
-    let mut names: Vec<String> = names.into_iter().collect();
-    names.sort();
+    names.sort_unstable();
     names
 }
 
@@ -6149,17 +5148,13 @@ fn collect_commit_offsets(
 
 /// Write each ListOffsets reset into its assignment slot.
 ///
-/// The walk pauses every 8,192 offsets. Without that pause, applying
-/// 4,000,000 reset offsets held the caller for 342 milliseconds.
-///
 /// A negative broker offset is still an error. Each reset stays in the slot
 /// it was reserved for.
-async fn apply_reset_offsets(
+fn apply_reset_offsets(
     starts: &mut [Option<(String, i32, i64)>],
     reset_slots: &[usize],
     listed: Vec<(TopicPartition, i64)>,
 ) -> Result<()> {
-    let mut walked = 0usize;
     for (slot, (tp, offset)) in reset_slots.iter().copied().zip(listed) {
         let start = crate::consumer::reset_position(offset).ok_or_else(|| {
             Error::protocol(format!(
@@ -6174,33 +5169,17 @@ async fn apply_reset_offsets(
             )));
         };
         *entry = Some((tp.topic, tp.partition, start));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(())
 }
 
 /// Drop assignment slots that are still waiting for a reset.
 ///
-/// The walk pauses every 8,192 slots. Without that pause, flattening
-/// 4,000,000 reset slots held the caller for 263 milliseconds.
-///
 /// Finished resets stay in order. A slot that is still empty is dropped.
-async fn flatten_reset_starts(starts: Vec<Option<(String, i32, i64)>>) -> Vec<(String, i32, i64)> {
+fn flatten_reset_starts(starts: Vec<Option<(String, i32, i64)>>) -> Vec<(String, i32, i64)> {
     let mut out = Vec::with_capacity(starts.len());
-    let mut walked = 0usize;
-    for start in starts {
-        if let Some(start) = start {
-            out.push(start);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
+    for start in starts.into_iter().flatten() {
+        out.push(start);
     }
     out
 }
@@ -6210,17 +5189,13 @@ async fn flatten_reset_starts(starts: Vec<Option<(String, i32, i64)>>) -> Vec<(S
 ///
 /// Commits for positions that `include` still wants.
 ///
-/// The walk pauses every 8,192 positions. Without that pause, collecting
-/// 2,000,000 revoked commits held the caller for 338 milliseconds.
-///
 /// A position that is not included is dropped. Kept positions stay in order.
-async fn revoked_commits(
+fn revoked_commits(
     positions: Vec<(TopicPartition, i64)>,
     mut epoch_of: impl FnMut(&str, i32) -> i32,
     mut include: impl FnMut(&TopicPartition, i64) -> bool,
 ) -> Vec<(TopicPartition, OffsetAndMetadata)> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for (tp, offset) in positions {
         if include(&tp, offset) {
             let epoch = epoch_of(&tp.topic, tp.partition);
@@ -6228,11 +5203,6 @@ async fn revoked_commits(
                 tp,
                 OffsetAndMetadata::from_wire(offset, epoch, String::new()),
             ));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     out
@@ -6244,30 +5214,16 @@ fn position_is_committable(offset: i64) -> bool {
 
 /// Copy delivered positions before an interval commit.
 ///
-/// The walk pauses every 8,192 positions. Without that pause, copying
-/// 5,000,000 delivered positions held the caller for 256 milliseconds.
-///
 /// Each topic name stays on its existing allocation. Order stays the same.
-async fn clone_delivered_positions(
-    positions: &[(Arc<str>, i32, i64)],
-) -> Vec<(Arc<str>, i32, i64)> {
+fn clone_delivered_positions(positions: &[(Arc<str>, i32, i64)]) -> Vec<(Arc<str>, i32, i64)> {
     let mut out = Vec::with_capacity(positions.len());
-    let mut walked = 0usize;
     for (topic, partition, offset) in positions {
         out.push((Arc::clone(topic), *partition, *offset));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
 /// Keep positions that are still assigned and still name the same topic id.
-///
-/// The walk pauses every 8,192 positions. Without that pause, keeping
-/// 2,000,000 interval commits held the caller for 2,074 milliseconds.
 ///
 /// A negative offset is dropped. A position that is no longer assigned, or
 /// whose topic id changed, is dropped. Positions that stay keep their order.
@@ -6279,7 +5235,6 @@ async fn retain_interval_commits(
 ) {
     let mut write = 0usize;
     let len = positions.len();
-    let mut walked = 0usize;
     for read in 0..len {
         let keep = if let Some((topic, partition, offset)) = positions.get(read) {
             let stored = ids
@@ -6297,11 +5252,6 @@ async fn retain_interval_commits(
                 positions.swap(write, read);
             }
             write = write.saturating_add(1);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     while positions.len() > write {
@@ -6323,7 +5273,6 @@ fn group_shared_offset_topics(
     topics
 }
 
-#[cfg(test)]
 fn refill_shared_offset_topics(
     topics: &mut Vec<OffsetTopic>,
     items: &[(Arc<str>, i32, i64)],
@@ -6331,46 +5280,6 @@ fn refill_shared_offset_topics(
 ) {
     let mut used = 0usize;
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    for (topic, partition, offset) in items {
-        let part = OffsetPartition {
-            partition: *partition,
-            offset: *offset,
-            leader_epoch: epoch_of(topic.as_ref(), *partition),
-            metadata: String::new(),
-        };
-        if let Some(&index) = slots.get(topic.as_ref()) {
-            if let Some(slot) = topics.get_mut(index) {
-                slot.partitions.push(part);
-            }
-            continue;
-        }
-        if let Some(slot) = topics.get_mut(used) {
-            if slot.topic != topic.as_ref() {
-                slot.topic.clear();
-                slot.topic.push_str(topic.as_ref());
-            }
-            slot.partitions.clear();
-            slot.partitions.push(part);
-        } else {
-            topics.push(OffsetTopic {
-                topic: topic.as_ref().to_owned(),
-                partitions: vec![part],
-            });
-        }
-        let _ = slots.insert(topic.as_ref(), used);
-        used = used.saturating_add(1);
-    }
-    topics.truncate(used);
-}
-
-async fn refill_shared_offset_topics_cooperative(
-    topics: &mut Vec<OffsetTopic>,
-    items: &[(Arc<str>, i32, i64)],
-    epoch_of: impl Fn(&str, i32) -> i32,
-) {
-    let mut used = 0usize;
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for (topic, partition, offset) in items {
         let part = OffsetPartition {
             partition: *partition,
@@ -6399,29 +5308,15 @@ async fn refill_shared_offset_topics_cooperative(
             let _ = slots.insert(topic.as_ref(), used);
             used = used.saturating_add(1);
         }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     topics.truncate(used);
 }
 
-#[cfg(test)]
 pub(crate) fn group_offset_topics(
     items: &[(TopicPartition, OffsetAndMetadata)],
 ) -> Vec<OffsetTopic> {
     let mut topics = Vec::new();
     refill_offset_topics(&mut topics, items);
-    topics
-}
-
-pub(crate) async fn group_offset_topics_cooperative(
-    items: &[(TopicPartition, OffsetAndMetadata)],
-) -> Vec<OffsetTopic> {
-    let mut topics = Vec::new();
-    refill_offset_topics_cooperative(&mut topics, items).await;
     topics
 }
 
@@ -6456,7 +5351,6 @@ fn place_borrowed_offset<'a>(
     });
 }
 
-#[cfg(test)]
 pub(crate) fn group_borrowed_offset_topics(
     items: &[(TopicPartition, OffsetAndMetadata)],
 ) -> Vec<BorrowedOffsetTopic<'_>> {
@@ -6476,35 +5370,6 @@ pub(crate) fn group_borrowed_offset_topics(
                 metadata: md.metadata.as_str(),
             },
         );
-    }
-    groups
-}
-
-pub(crate) async fn group_borrowed_offset_topics_cooperative(
-    items: &[(TopicPartition, OffsetAndMetadata)],
-) -> Vec<BorrowedOffsetTopic<'_>> {
-    let mut groups = Vec::new();
-    let mut seen = Vec::new();
-    let mut slots = HashMap::new();
-    let mut walked = 0usize;
-    for (tp, md) in items {
-        place_borrowed_offset(
-            &mut groups,
-            &mut seen,
-            &mut slots,
-            tp.topic.as_str(),
-            BorrowedOffsetPartition {
-                partition: tp.partition,
-                offset: md.offset,
-                leader_epoch: md.wire_epoch(),
-                metadata: md.metadata.as_str(),
-            },
-        );
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
@@ -6556,7 +5421,6 @@ fn place_offset_partition<'a>(
     *used = used.saturating_add(1);
 }
 
-#[cfg(test)]
 fn refill_offset_topics(
     topics: &mut Vec<OffsetTopic>,
     items: &[(TopicPartition, OffsetAndMetadata)],
@@ -6580,46 +5444,6 @@ fn refill_offset_topics(
         );
     }
     topics.truncate(used);
-}
-
-async fn refill_offset_topics_cooperative(
-    topics: &mut Vec<OffsetTopic>,
-    items: &[(TopicPartition, OffsetAndMetadata)],
-) {
-    let mut used = 0usize;
-    let mut seen = Vec::new();
-    let mut slots = HashMap::new();
-    let mut walked = 0usize;
-    for (tp, md) in items {
-        place_offset_partition(
-            topics,
-            &mut seen,
-            &mut slots,
-            &mut used,
-            tp.topic.as_str(),
-            OffsetPartition {
-                partition: tp.partition,
-                offset: md.offset,
-                leader_epoch: md.wire_epoch(),
-                metadata: md.metadata.clone(),
-            },
-        );
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    topics.truncate(used);
-}
-
-#[cfg(test)]
-pub(crate) fn group_offset_fetch_topics<'a>(
-    wanted: impl IntoIterator<Item = (&'a str, i32)>,
-) -> Vec<OffsetFetchTopic> {
-    let mut topics = Vec::new();
-    refill_offset_fetch_topics(&mut topics, wanted);
-    topics
 }
 
 fn place_borrowed_fetch_topic<'a>(
@@ -6647,26 +5471,12 @@ fn place_borrowed_fetch_topic<'a>(
     groups.push((topic, vec![part]));
 }
 
-#[cfg(test)]
-pub(crate) fn group_borrowed_offset_fetch_topics<'a>(
-    wanted: impl IntoIterator<Item = (&'a str, i32)>,
-) -> Vec<(&'a str, Vec<i32>)> {
-    let mut groups = Vec::new();
-    let mut slots = HashMap::new();
-    let mut seen = Vec::new();
-    for (topic, part) in wanted {
-        place_borrowed_fetch_topic(&mut groups, &mut slots, &mut seen, topic, part);
-    }
-    groups
-}
-
-pub(crate) async fn group_borrowed_offset_fetch_topics_cooperative(
+pub(crate) fn group_borrowed_offset_fetch_topics(
     wanted: &[TopicPartition],
 ) -> Vec<(&str, Vec<i32>)> {
     let mut groups = Vec::new();
     let mut slots = HashMap::new();
     let mut seen = Vec::new();
-    let mut walked = 0usize;
     for tp in wanted {
         place_borrowed_fetch_topic(
             &mut groups,
@@ -6675,11 +5485,6 @@ pub(crate) async fn group_borrowed_offset_fetch_topics_cooperative(
             tp.topic.as_str(),
             tp.partition,
         );
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
@@ -6730,53 +5535,23 @@ fn place_fetched_partition<'a>(
     *used = used.saturating_add(1);
 }
 
-#[cfg(test)]
 fn refill_offset_fetch_topics<'a>(
-    topics: &mut Vec<OffsetFetchTopic>,
-    wanted: impl IntoIterator<Item = (&'a str, i32)>,
+    topics: &'a mut Vec<OffsetFetchTopic>,
+    wanted: &'a [(String, i32)],
 ) {
     let mut used = 0usize;
     let mut seen = Vec::new();
     let mut slots = HashMap::new();
     for (topic, part) in wanted {
-        place_fetched_partition(topics, &mut seen, &mut slots, &mut used, topic, part);
+        place_fetched_partition(topics, &mut seen, &mut slots, &mut used, topic, *part);
     }
     topics.truncate(used);
 }
 
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-fn refill_offset_fetch_topics_cooperative<'a>(
-    topics: &'a mut Vec<OffsetFetchTopic>,
-    wanted: &'a [(String, i32)],
-) -> impl std::future::Future<Output = ()> + Send + 'a {
-    async move {
-        let mut used = 0usize;
-        let mut seen = Vec::new();
-        let mut slots = HashMap::new();
-        let mut walked = 0usize;
-        for (topic, part) in wanted {
-            place_fetched_partition(topics, &mut seen, &mut slots, &mut used, topic, *part);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        topics.truncate(used);
-    }
-}
-
-async fn refill_topic_partitions_cooperative(
-    topics: &mut Vec<OffsetFetchTopic>,
-    wanted: &[TopicPartition],
-) {
+fn refill_topic_partitions(topics: &mut Vec<OffsetFetchTopic>, wanted: &[TopicPartition]) {
     let mut used = 0usize;
     let mut seen = Vec::new();
     let mut slots = HashMap::new();
-    let mut walked = 0usize;
     for tp in wanted {
         place_fetched_partition(
             topics,
@@ -6786,27 +5561,19 @@ async fn refill_topic_partitions_cooperative(
             tp.topic.as_str(),
             tp.partition,
         );
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     topics.truncate(used);
 }
 
-pub(crate) async fn group_offset_fetch_topics_cooperative(
-    wanted: &[TopicPartition],
-) -> Vec<OffsetFetchTopic> {
+pub(crate) fn group_offset_fetch_topics(wanted: &[TopicPartition]) -> Vec<OffsetFetchTopic> {
     let mut topics = Vec::new();
-    refill_topic_partitions_cooperative(&mut topics, wanted).await;
+    refill_topic_partitions(&mut topics, wanted);
     topics
 }
 
-async fn index_revoked(revoked: &[(String, i32)]) -> HashMap<&str, HashSet<i32>> {
+fn index_revoked(revoked: &[(String, i32)]) -> HashMap<&str, HashSet<i32>> {
     let mut parts: HashMap<&str, HashSet<i32>> = HashMap::new();
     let mut index = 0usize;
-    let mut walked = 0usize;
     while index < revoked.len() {
         let Some((topic, partition)) = revoked.get(index) else {
             break;
@@ -6819,11 +5586,6 @@ async fn index_revoked(revoked: &[(String, i32)]) -> HashMap<&str, HashSet<i32>>
             let _ = parts.insert(topic.as_str(), slot);
         }
         index = index.saturating_add(1);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     parts
 }
@@ -6834,33 +5596,18 @@ fn revoked_contains(index: &HashMap<&str, HashSet<i32>>, topic: &str, partition:
         .is_some_and(|parts| parts.contains(&partition))
 }
 
-async fn remember_current_partitions(
+fn remember_current_partitions(
     map: &mut HashMap<String, HashSet<i32>>,
     parts: &[(Arc<str>, i32, i64)],
 ) {
-    let mut walked = 0usize;
     for (topic, partition, _) in parts {
         remember_partition(map, topic.as_ref(), *partition);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
-async fn remember_wanted_partitions(
-    map: &mut HashMap<String, HashSet<i32>>,
-    parts: &[(String, i32)],
-) {
-    let mut walked = 0usize;
+fn remember_wanted_partitions(map: &mut HashMap<String, HashSet<i32>>, parts: &[(String, i32)]) {
     for (topic, partition) in parts {
         remember_partition(map, topic, *partition);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -6876,29 +5623,16 @@ fn remember_partition(map: &mut HashMap<String, HashSet<i32>>, topic: &str, part
 
 /// Dial targets for an assignment. A missing leader is skipped.
 ///
-/// Remembering 2,000,000 assignment leaders held the caller for 200ms.
 /// A known leader is still stored once.
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
 fn remember_partition_leaders<'a, T: AsRef<str> + Sync>(
     cluster: &'a crate::cluster::Cluster,
     parts: &'a [(T, i32)],
     leaders: &'a mut Vec<i32>,
     seen: &'a mut HashSet<i32>,
-) -> impl std::future::Future<Output = ()> + Send + 'a {
-    async move {
-        let mut walked = 0usize;
-        for (topic, partition) in parts {
-            if let Ok(node) = cluster.leader_id(topic.as_ref(), *partition) {
-                crate::consumer::Consumer::remember_node(leaders, seen, node);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
+) {
+    for (topic, partition) in parts {
+        if let Ok(node) = cluster.leader_id(topic.as_ref(), *partition) {
+            crate::consumer::Consumer::remember_node(leaders, seen, node);
         }
     }
 }
@@ -6982,72 +5716,6 @@ fn refresh_delivered_topic_ids(
     ids.retain(|_, parts| !parts.is_empty());
 }
 
-/// Replace stored topic ids with the ids for `positions`.
-///
-/// The walk pauses every 8,192 partitions. Without that pause, refreshing
-/// 2,000,000 delivered topic ids held the caller for 1,983 milliseconds.
-///
-/// Empty topic maps are dropped. A position with no assigned id is skipped.
-async fn refresh_delivered_topic_ids_cooperative(
-    ids: &mut DeliveredTopicIds,
-    positions: &[(Arc<str>, i32, i64)],
-    mut topic_id: impl FnMut(&str, i32) -> Option<[u8; 16]>,
-) {
-    clear_delivered_topic_ids_cooperative(ids).await;
-    let mut walked = 0usize;
-    for (topic, partition, _) in positions {
-        if let Some(id) = topic_id(topic, *partition) {
-            remember_shared_topic_id(ids, topic, *partition, id);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    drop_empty_delivered_topic_ids(ids).await;
-}
-
-async fn clear_delivered_topic_ids_cooperative(map: &mut DeliveredTopicIds) {
-    let pending = std::mem::take(map);
-    let mut walked = 0usize;
-    for (topic, mut parts) in pending {
-        if parts.len() > 8 * 1024 {
-            let taken = std::mem::take(&mut parts);
-            for _entry in taken {
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        } else {
-            parts.clear();
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        let _ = map.insert(topic, parts);
-    }
-}
-
-async fn drop_empty_delivered_topic_ids(ids: &mut DeliveredTopicIds) {
-    let pending = std::mem::take(ids);
-    let mut walked = 0usize;
-    for (topic, parts) in pending {
-        if !parts.is_empty() {
-            let _ = ids.insert(topic, parts);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
 fn remember_shared_topic_id(
     map: &mut DeliveredTopicIds,
     topic: &Arc<str>,
@@ -7085,11 +5753,10 @@ pub(crate) fn check_fetched_offsets(fetched: &[FetchedOffsetTopic]) -> Result<()
 ///
 /// A later copy of the same topic replaces an earlier partition, matching the
 /// map used by [`committed_offset_map`].
-pub(crate) async fn index_fetched_offsets_cooperative(
+pub(crate) fn index_fetched_offsets(
     fetched: &[FetchedOffsetTopic],
 ) -> HashMap<(&str, i32), &FetchedOffset> {
     let mut index = HashMap::new();
-    let mut walked = 0usize;
     for topic in fetched {
         // A later topic with the same name replaces earlier hits. Within one
         // topic, the first partition wins, matching `fetched_committed`.
@@ -7097,11 +5764,6 @@ pub(crate) async fn index_fetched_offsets_cooperative(
         for partition in &topic.partitions {
             if seen_here.insert(partition.partition) {
                 let _ = index.insert((topic.topic.as_str(), partition.partition), partition);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -7134,43 +5796,15 @@ pub(crate) fn offset_and_metadata_from(part: &FetchedOffset) -> OffsetAndMetadat
     OffsetAndMetadata::from_wire(part.offset, part.leader_epoch, part.metadata.clone())
 }
 
-#[cfg(test)]
-fn insert_committed(
-    parts: &mut HashMap<i32, OffsetAndMetadata>,
-    topic: &FetchedOffsetTopic,
-) -> Result<()> {
-    for partition in &topic.partitions {
-        if partition.has_error() {
-            return Err(Error::broker(
-                partition.error_code,
-                format!("OffsetFetch {}-{}", topic.topic, partition.partition),
-            ));
-        }
-        let _ = parts.insert(
-            partition.partition,
-            OffsetAndMetadata::from_wire(
-                partition.offset,
-                partition.leader_epoch,
-                partition.metadata.clone(),
-            ),
-        );
-    }
-    Ok(())
-}
-
 type CommittedOffsetIndex<'a> = HashMap<&'a str, HashMap<i32, &'a mut FetchedOffset>>;
 
 /// Index validated rows in the decoded OffsetFetch reply. The final occurrence
 /// of a partition wins, including when a broker repeats a topic section.
-pub(crate) async fn committed_offset_map_cooperative(
+pub(crate) fn committed_offset_map(
     fetched: &mut [FetchedOffsetTopic],
 ) -> Result<CommittedOffsetIndex<'_>> {
     let mut map = CommittedOffsetIndex::new();
-    let mut walked = 0;
-    for (topic_index, topic) in fetched.iter_mut().enumerate() {
-        if topic_index > 0 && topic_index.is_multiple_of(1024) {
-            tokio::task::yield_now().await;
-        }
+    for topic in fetched.iter_mut() {
         if topic.partitions.is_empty() {
             continue;
         }
@@ -7183,40 +5817,9 @@ pub(crate) async fn committed_offset_map_cooperative(
                 ));
             }
             let _previous = parts.insert(partition.partition, partition);
-            walked += 1;
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     Ok(map)
-}
-
-#[cfg(test)]
-pub(crate) fn committed_offset_map(
-    fetched: &[FetchedOffsetTopic],
-) -> Result<HashMap<String, HashMap<i32, OffsetAndMetadata>>> {
-    let mut map: HashMap<String, HashMap<i32, OffsetAndMetadata>> = HashMap::new();
-    for topic in fetched {
-        if let Some(parts) = map.get_mut(topic.topic.as_str()) {
-            insert_committed(parts, topic)?;
-            continue;
-        }
-        let mut parts = HashMap::new();
-        insert_committed(&mut parts, topic)?;
-        let _ = map.insert(topic.topic.clone(), parts);
-    }
-    Ok(map)
-}
-
-#[cfg(test)]
-pub(crate) fn committed_offset<'a>(
-    map: &'a HashMap<String, HashMap<i32, OffsetAndMetadata>>,
-    topic: &str,
-    partition: i32,
-) -> Option<&'a OffsetAndMetadata> {
-    map.get(topic)?.get(&partition)
 }
 
 #[cfg(test)]
@@ -7227,55 +5830,26 @@ fn remember_unique_topic(topics: &mut Vec<String>, topic: &str) {
     topics.push(topic.to_owned());
 }
 
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-fn remember_existing_topics<'a>(
-    seen: &'a mut HashSet<String>,
-    topics: &'a [String],
-) -> impl std::future::Future<Output = ()> + Send + 'a {
-    async move {
-        let mut walked = 0usize;
-        for name in topics {
-            let _ = seen.insert(name.clone());
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
+fn remember_existing_topics<'a>(seen: &'a mut HashSet<String>, topics: &'a [String]) {
+    for name in topics {
+        let _ = seen.insert(name.clone());
     }
 }
 
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
 fn extend_unique_topics<'a>(
     topics: &'a mut Vec<String>,
     seen: &'a mut HashSet<String>,
     incoming: &'a [String],
-) -> impl std::future::Future<Output = ()> + Send + 'a {
-    async move {
-        let mut walked = 0usize;
-        for name in incoming {
-            if !seen.contains(name.as_str()) {
-                let owned = name.clone();
-                let _ = seen.insert(owned.clone());
-                topics.push(owned);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
+) {
+    for name in incoming {
+        if !seen.contains(name.as_str()) {
+            let owned = name.clone();
+            let _ = seen.insert(owned.clone());
+            topics.push(owned);
         }
     }
 }
 
-/// One owned topic becomes one name per partition. The last partition keeps it.
-#[cfg(test)]
 fn expand_topic_partitions(topics: Vec<(String, Vec<i32>)>) -> Vec<(String, i32)> {
     let mut out = Vec::new();
     for (mut topic, partitions) in topics {
@@ -7292,54 +5866,10 @@ fn expand_topic_partitions(topics: Vec<(String, Vec<i32>)>) -> Vec<(String, i32)
     out
 }
 
-async fn expand_topic_partitions_cooperative(
-    topics: Vec<(String, Vec<i32>)>,
-) -> Vec<(String, i32)> {
-    let mut out = Vec::new();
-    let mut walked = 0usize;
-    for (mut topic, partitions) in topics {
-        let count = partitions.len();
-        for (index, partition) in partitions.into_iter().enumerate() {
-            let name = if index.saturating_add(1) == count {
-                std::mem::take(&mut topic)
-            } else {
-                topic.clone()
-            };
-            out.push((name, partition));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-    out
-}
-
-#[cfg(test)]
 pub(crate) fn committed_offset_pairs(
-    map: HashMap<String, HashMap<i32, OffsetAndMetadata>>,
-) -> Vec<(TopicPartition, OffsetAndMetadata)> {
-    let mut out = Vec::new();
-    for (mut topic, parts) in map {
-        let count = parts.len();
-        for (index, (partition, md)) in parts.into_iter().enumerate() {
-            let name = if index.saturating_add(1) == count {
-                std::mem::take(&mut topic)
-            } else {
-                topic.clone()
-            };
-            out.push((TopicPartition::new(name, partition), md));
-        }
-    }
-    out
-}
-
-pub(crate) async fn committed_offset_pairs_cooperative(
     map: CommittedOffsetIndex<'_>,
 ) -> Vec<(TopicPartition, OffsetAndMetadata)> {
     let mut out = Vec::new();
-    let mut walked = 0;
     for (topic, parts) in map {
         for (partition, row) in parts {
             let metadata = OffsetAndMetadata::from_wire(
@@ -7348,11 +5878,6 @@ pub(crate) async fn committed_offset_pairs_cooperative(
                 std::mem::take(&mut row.metadata),
             );
             out.push((TopicPartition::new(topic, partition), metadata));
-            walked += 1;
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     out
@@ -8877,9 +7402,9 @@ async fn finish_coord_roundtrip(
     deadline: crate::net::Deadline,
 ) -> Result<(i16, Bytes)> {
     let coordinator = if api_key == OFFSET_FETCH {
-        offset_fetch_error(version, &body).await
+        offset_fetch_error(version, &body)
     } else if api_key == OFFSET_COMMIT {
-        offset_commit_error(version, &body).await
+        offset_commit_error(version, &body)
     } else {
         coordinator_error(api_key, version, &body)
     };
@@ -8934,16 +7459,16 @@ pub(crate) fn negotiated_coord_version(coord: &BrokerConn, api_key: i16) -> Resu
 /// OffsetCommit / OffsetFetch put coordinator errors on each partition (and
 /// OffsetFetch also at the tail). Bytes 4–5 are the topic-array length, so a
 /// throttle-then-i16 peek misses 14/15/16 and treats a recoverable code as fatal.
-async fn offset_commit_error(version: i16, body: &[u8]) -> Option<i16> {
-    match decode_offset_commit_response_cooperative(&mut { body }, version).await {
+fn offset_commit_error(version: i16, body: &[u8]) -> Option<i16> {
+    match decode_offset_commit_response(&mut { body }, version) {
         Ok(0) => None,
         Ok(code) => Some(code),
         Err(_) => None,
     }
 }
 
-async fn offset_fetch_error(version: i16, body: &[u8]) -> Option<i16> {
-    match decode_offset_fetch_response_cooperative(&mut { body }, version).await {
+fn offset_fetch_error(version: i16, body: &[u8]) -> Option<i16> {
+    match decode_offset_fetch_response(&mut { body }, version) {
         Err(Error::Broker { code, .. }) => Some(code),
         Ok(topics) => topics
             .iter()
@@ -9003,229 +7528,6 @@ mod tests {
         assert_send(consumer);
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_assignment_leaders_does_not_hold_the_caller() {
-        let parts: Vec<(&str, i32)> = (0..2_000_000).map(|index| ("orders", index)).collect();
-        let cluster = crate::cluster::Cluster::default();
-        let mut leaders = Vec::new();
-        let mut seen = HashSet::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = remember_partition_leaders(&cluster, &parts, &mut leaders, &mut seen) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "remembering assignment leaders held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut known = crate::cluster::Cluster::default();
-        let mut image = crate::protocol::api::MetadataResponse::blank();
-        image.brokers = vec![
-            crate::protocol::api::Broker::new(4, "127.0.0.1", 9092, None),
-            crate::protocol::api::Broker::new(5, "10.0.0.8", 9093, None),
-        ];
-        image.topics = vec![
-            crate::protocol::api::TopicMetadata::new(
-                0,
-                "orders",
-                false,
-                vec![crate::protocol::api::PartitionMetadata {
-                    error_code: 0,
-                    partition_index: 0,
-                    leader_id: 4,
-                    leader_epoch: 1,
-                    replica_nodes: Vec::new(),
-                    isr_nodes: Vec::new(),
-                    offline_replicas: Vec::new(),
-                }],
-            ),
-            crate::protocol::api::TopicMetadata::new(
-                0,
-                "payments",
-                false,
-                vec![crate::protocol::api::PartitionMetadata {
-                    error_code: 0,
-                    partition_index: 0,
-                    leader_id: 5,
-                    leader_epoch: 1,
-                    replica_nodes: Vec::new(),
-                    isr_nodes: Vec::new(),
-                    offline_replicas: Vec::new(),
-                }],
-            ),
-        ];
-        known.apply_image(&image, 1).await;
-        let sample = [
-            ("orders", 0),
-            ("orders", 0),
-            ("payments", 0),
-            ("missing", 0),
-        ];
-        let mut found = Vec::new();
-        let mut found_seen = HashSet::new();
-        remember_partition_leaders(&known, &sample, &mut found, &mut found_seen).await;
-        assert_eq!(found, vec![4, 5]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_join_members_does_not_hold_the_caller() {
-        let members: Vec<crate::protocol::group::JoinMember> = (0..200_000)
-            .map(|index| crate::protocol::group::JoinMember {
-                member_id: format!("member-{index}"),
-                group_instance_id: Some(format!("instance-{index}")),
-                metadata: b"sub".to_vec(),
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::group::encode_join_group_response(
-            &mut body, 6, 0, 1, "range", "member-0", "member-0", &members,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_join_group_response_cooperative(&mut body, 6) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.0, 0);
-                assert_eq!(decoded.6.len(), 200_000);
-                assert_eq!(decoded.6.first().map(|item| item.member_id.as_str()), Some("member-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding join members held the caller for {elapsed:?}"
-        );
-        let sample = [crate::protocol::group::JoinMember {
-            member_id: "member-a".to_string(),
-            group_instance_id: Some("instance-a".to_string()),
-            metadata: b"sub".to_vec(),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::group::encode_join_group_response(
-            &mut encoded,
-            6,
-            7,
-            3,
-            "range",
-            "leader",
-            "member-a",
-            &sample,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::group::decode_join_group_response(&mut once, 6)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_join_group_response_cooperative(&mut paced, 6)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(sync.2, coop.2);
-        assert_eq!(sync.3, coop.3);
-        assert_eq!(sync.4, coop.4);
-        assert_eq!(sync.5, coop.5);
-        assert_eq!(sync.7, coop.7);
-        assert_eq!(sync.8, coop.8);
-        assert_eq!(sync.6.len(), coop.6.len());
-        assert_eq!(
-            coop.6.first().map(|item| item.member_id.as_str()),
-            Some("member-a")
-        );
-        assert_eq!(
-            coop.6
-                .first()
-                .and_then(|item| item.group_instance_id.as_deref()),
-            Some("instance-a")
-        );
-        assert_eq!(
-            coop.6.first().map(|item| item.metadata.as_slice()),
-            Some(&b"sub"[..])
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_heartbeat_assignments_does_not_hold_the_caller() {
-        let assignment: Vec<crate::protocol::cgheartbeat::TopicPartitions> = (0..1_000_000)
-            .map(|index: usize| {
-                let mut topic_id = [0u8; 16];
-                topic_id[..8].copy_from_slice(&index.to_le_bytes());
-                crate::protocol::cgheartbeat::TopicPartitions {
-                    topic_id,
-                    partitions: vec![i32::try_from(index).expect("test index fits i32")],
-                }
-            })
-            .collect();
-        let resp = crate::protocol::cgheartbeat::ConsumerGroupHeartbeatResponse {
-            throttle_time_ms: 0,
-            error_code: 0,
-            error_message: None,
-            member_id: Some("member-0".to_string()),
-            member_epoch: 1,
-            heartbeat_interval_ms: 1000,
-            assignment: Some(assignment),
-        };
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::cgheartbeat::encode_consumer_group_heartbeat_response(&mut body, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_consumer_group_heartbeat_response_cooperative(&mut body, 1) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.assignment.as_ref().map(Vec::len), Some(1_000_000));
-                assert_eq!(
-                    decoded.assignment.as_ref().and_then(|items| items.first()).and_then(|item| item.partitions.first()).copied(),
-                    Some(0)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding heartbeat assignments held the caller for {elapsed:?}"
-        );
-        let sample = crate::protocol::cgheartbeat::ConsumerGroupHeartbeatResponse {
-            throttle_time_ms: 4,
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-            member_id: Some("member-a".to_string()),
-            member_epoch: 2,
-            heartbeat_interval_ms: 500,
-            assignment: Some(vec![crate::protocol::cgheartbeat::TopicPartitions {
-                topic_id: [0x11; 16],
-                partitions: vec![9],
-            }]),
-        };
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::cgheartbeat::encode_consumer_group_heartbeat_response(
-            &mut encoded,
-            1,
-            &sample,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync =
-            crate::protocol::cgheartbeat::decode_consumer_group_heartbeat_response(&mut once, 1)
-                .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_consumer_group_heartbeat_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.assignment
-                .as_ref()
-                .and_then(|items| items.first())
-                .map(|item| item.topic_id),
-            Some([0x11; 16])
-        );
-    }
-
     fn fetched_orders(count: i32) -> crate::protocol::group::FetchedOffsetTopic {
         use crate::protocol::group::{FetchedOffset, FetchedOffsetTopic};
         FetchedOffsetTopic {
@@ -9240,46 +7542,6 @@ mod tests {
                 })
                 .collect(),
         }
-    }
-
-    fn commit_items(count: i32) -> Vec<(TopicPartition, OffsetAndMetadata)> {
-        (0..count)
-            .map(|index| {
-                (
-                    TopicPartition::new("orders", index),
-                    OffsetAndMetadata::new(i64::from(index)),
-                )
-            })
-            .collect()
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_fetched_offsets_does_not_hold_the_caller() {
-        // 20_000 repeated scans held the caller 497ms. Indexing 500_000
-        // offsets still has to pause.
-        use crate::protocol::group::{FetchedOffset, FetchedOffsetTopic};
-        let fetched = [FetchedOffsetTopic {
-            topic: "orders".into(),
-            partitions: (0..500_000)
-                .map(|index| FetchedOffset {
-                    partition: index,
-                    offset: i64::from(index),
-                    leader_epoch: -1,
-                    metadata: String::new(),
-                    error_code: 0,
-                })
-                .collect(),
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = index_fetched_offsets_cooperative(&fetched) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing fetched offsets held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -9304,7 +7566,7 @@ mod tests {
                 },
             ],
         }];
-        let index = index_fetched_offsets_cooperative(&fetched).await;
+        let index = index_fetched_offsets(&fetched);
         assert_eq!(
             index.get(&("orders", 0)).copied().map(|part| part.offset),
             fetched_committed(&fetched, "orders", 0).map(|part| part.offset)
@@ -9313,393 +7575,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_borrowed_offset_fetches_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning the growing list held the caller 725ms.
-        // A longer walk still has to pause after membership is a set.
-        let wanted: Vec<TopicPartition> = (0..500_000)
-            .map(|index| TopicPartition::new("orders", index))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = group_borrowed_offset_fetch_topics_cooperative(&wanted) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping borrowed offset fetches held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_borrowed_offset_fetch_matches_one_shot() {
-        let wanted = vec![
-            TopicPartition::new("orders", 0),
-            TopicPartition::new("orders", 0),
-            TopicPartition::new("orders", 1),
-            TopicPartition::new("payments", 4),
-        ];
-        let one = group_borrowed_offset_fetch_topics(
-            wanted.iter().map(|tp| (tp.topic.as_str(), tp.partition)),
-        );
-        let two = group_borrowed_offset_fetch_topics_cooperative(&wanted).await;
-        assert_eq!(one.len(), two.len());
-        assert_eq!(one[0].1, two[0].1);
-        assert_eq!(one[1].0, two[1].0);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refilling_many_shared_offsets_does_not_hold_the_caller() {
-        // 1_500_000 partitions: placing them held the caller 130ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let items: Vec<(Arc<str>, i32, i64)> = (0..1_500_000)
-            .map(|index| (Arc::clone(&topic), index, 1))
-            .collect();
-        let mut topics = Vec::new();
-        let elapsed = {
-            let mut work = std::pin::pin!(refill_shared_offset_topics_cooperative(
-                &mut topics,
-                &items,
-                |_, _| 0
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "refilling shared offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_shared_offset_refill_matches_one_shot() {
-        let topic: Arc<str> = Arc::from("orders");
-        let items = vec![
-            (Arc::clone(&topic), 1, 4),
-            (Arc::clone(&topic), 0, 2),
-            (Arc::from("payments"), 3, 9),
-        ];
-        let mut one = Vec::new();
-        refill_shared_offset_topics(&mut one, &items, |_, _| 7);
-        let mut two = Vec::new();
-        refill_shared_offset_topics_cooperative(&mut two, &items, |_, _| 7).await;
-        assert_eq!(one.len(), two.len());
-        assert_eq!(one[0].partitions.len(), two[0].partitions.len());
-        assert_eq!(one[0].partitions[0].offset, two[0].partitions[0].offset);
-        assert_eq!(one[0].partitions[0].leader_epoch, 7);
-        assert_eq!(one[1].topic, two[1].topic);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refilling_many_offset_topics_does_not_hold_the_caller() {
-        // 8_192 topics: scanning earlier names held the caller 407ms.
-        let items: Vec<(TopicPartition, OffsetAndMetadata)> = (0..8_192)
-            .map(|index| {
-                (
-                    TopicPartition::new(format!("t{index}"), 0),
-                    OffsetAndMetadata::new(1),
-                )
-            })
-            .collect();
-        let mut topics = Vec::new();
-        let finished = {
-            let mut work = std::pin::pin!(refill_offset_topics_cooperative(&mut topics, &items));
-            let started = std::time::Instant::now();
-            let (done, elapsed) = tokio::select! {
-                () = &mut work => (true, started.elapsed()),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => (false, started.elapsed()),
-            };
-            assert!(
-                elapsed < std::time::Duration::from_millis(80),
-                "refilling offset topics held the caller for {elapsed:?}"
-            );
-            done
-        };
-        if !finished {
-            topics.clear();
-            refill_offset_topics_cooperative(&mut topics, &items).await;
-        }
-        assert_eq!(topics.len(), 8_192);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refilling_many_offset_commit_partitions_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning the growing list held the caller 559ms.
-        // A longer walk still has to pause after membership is a set.
-        let items = commit_items(500_000);
-        let mut topics = Vec::new();
-        let elapsed = {
-            let mut work = std::pin::pin!(refill_offset_topics_cooperative(&mut topics, &items));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "refilling offset-commit partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_offset_commit_refill_matches_one_shot() {
-        let items = vec![
-            (TopicPartition::new("orders", 0), OffsetAndMetadata::new(1)),
-            (TopicPartition::new("orders", 0), OffsetAndMetadata::new(8)),
-            (TopicPartition::new("orders", 1), OffsetAndMetadata::new(2)),
-            (
-                TopicPartition::new("payments", 4),
-                OffsetAndMetadata::new(3),
-            ),
-        ];
-        let one = group_offset_topics(&items);
-        let two = group_offset_topics_cooperative(&items).await;
-        assert_eq!(one.len(), two.len());
-        assert_eq!(one[0].partitions.len(), 2);
-        assert_eq!(one[0].partitions[0].offset, two[0].partitions[0].offset);
-        assert_eq!(
-            one[0].partitions[1].partition,
-            two[0].partitions[1].partition
-        );
-        assert_eq!(one[1].topic, two[1].topic);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refilling_many_offset_fetch_partitions_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning the growing list held the caller 691ms.
-        // 1_500_000 hash inserts of the same shape held it for 777ms, so the
-        // long walk also pauses.
-        let wanted: Vec<(String, i32)> = (0..1_500_000)
-            .map(|index| ("orders".into(), index))
-            .collect();
-        let mut topics = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = refill_offset_fetch_topics_cooperative(&mut topics, &wanted) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "refilling offset-fetch partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_offset_fetch_refill_matches_one_shot() {
-        let wanted = vec![
-            ("orders".to_string(), 0),
-            ("orders".to_string(), 0),
-            ("orders".to_string(), 1),
-            ("payments".to_string(), 4),
-        ];
-        let mut one = Vec::new();
-        refill_offset_fetch_topics(
-            &mut one,
-            wanted
-                .iter()
-                .map(|(topic, partition)| (topic.as_str(), *partition)),
-        );
-        let mut two = Vec::new();
-        refill_offset_fetch_topics_cooperative(&mut two, &wanted).await;
-        assert_eq!(one.len(), two.len());
-        assert_eq!(one[0].topic, two[0].topic);
-        assert_eq!(one[0].partitions, two[0].partitions);
-        assert_eq!(one[1].partitions, two[1].partitions);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn building_a_large_offset_map_does_not_hold_the_caller() {
-        // 1_500_000 offsets: inserting them held the caller 792ms.
-        let mut fetched = [fetched_orders(1_500_000)];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = committed_offset_map_cooperative(&mut fetched) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "building a committed offset map held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn building_many_offset_topics_does_not_hold_the_caller() {
-        use crate::protocol::group::{FetchedOffset, FetchedOffsetTopic};
-        let mut fetched: Vec<FetchedOffsetTopic> = (0..2_000_000)
-            .map(|index| FetchedOffsetTopic {
-                topic: format!("topic-{index}"),
-                partitions: vec![FetchedOffset {
-                    partition: 0,
-                    offset: 1,
-                    leader_epoch: -1,
-                    metadata: String::new(),
-                    error_code: 0,
-                }],
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = committed_offset_map_cooperative(&mut fetched) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "building committed offsets for many topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = [
-            FetchedOffsetTopic {
-                topic: "orders".into(),
-                partitions: vec![FetchedOffset {
-                    partition: 0,
-                    offset: 4,
-                    leader_epoch: -1,
-                    metadata: String::new(),
-                    error_code: 0,
-                }],
-            },
-            FetchedOffsetTopic {
-                topic: "orders".into(),
-                partitions: vec![FetchedOffset {
-                    partition: 1,
-                    offset: 8,
-                    leader_epoch: -1,
-                    metadata: String::new(),
-                    error_code: 0,
-                }],
-            },
-            FetchedOffsetTopic {
-                topic: "payments".into(),
-                partitions: vec![FetchedOffset {
-                    partition: 2,
-                    offset: 3,
-                    leader_epoch: -1,
-                    metadata: String::new(),
-                    error_code: 0,
-                }],
-            },
-        ];
-        let map = committed_offset_map_cooperative(&mut sample).await.unwrap();
-        assert_eq!(
-            map.get("orders")
-                .and_then(|parts| parts.get(&0))
-                .map(|md| md.offset),
-            Some(4)
-        );
-        assert_eq!(
-            map.get("orders")
-                .and_then(|parts| parts.get(&1))
-                .map(|md| md.offset),
-            Some(8)
-        );
-        assert_eq!(
-            map.get("payments")
-                .and_then(|parts| parts.get(&2))
-                .map(|md| md.offset),
-            Some(3)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_wanted_partitions_does_not_hold_the_caller() {
-        // 1_500_000 partitions: inserting them held the caller 748ms.
-        let wanted: Vec<(String, i32)> = (0..1_500_000)
-            .map(|index| ("orders".to_string(), index))
-            .collect();
-        let mut next = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = remember_wanted_partitions(&mut next, &wanted) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing wanted partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_offset_map_matches_one_shot() {
-        let mut fetched = [fetched_orders(3)];
-        let one = committed_offset_map(&fetched).unwrap();
-        let two = committed_offset_map_cooperative(&mut fetched)
-            .await
-            .unwrap();
-        assert_eq!(
-            one.get("orders")
-                .and_then(|parts| parts.get(&1))
-                .map(|md| md.offset),
-            Some(1)
-        );
-        assert_eq!(
-            two.get("orders")
-                .and_then(|parts| parts.get(&2))
-                .map(|md| md.offset),
-            Some(2)
-        );
-        assert_eq!(
-            one.get("orders").map(HashMap::len),
-            two.get("orders").map(HashMap::len)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn expanding_many_assigned_partitions_does_not_hold_the_caller() {
-        // 1_500_000 partitions: cloning the topic name held the caller 115ms.
-        let topics = vec![("orders".to_string(), (0..1_500_000).collect::<Vec<i32>>())];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = expand_topic_partitions_cooperative(topics) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "expanding assigned partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn pairing_many_committed_offsets_does_not_hold_the_caller() {
-        // 1_500_000 offsets: cloning the topic name held the caller 241ms.
-        let mut fetched = [fetched_orders(1_500_000)];
-        let map = committed_offset_map_cooperative(&mut fetched)
-            .await
-            .unwrap();
-        let elapsed = {
-            let mut work = std::pin::pin!(committed_offset_pairs_cooperative(map));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "pairing committed offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_partition_expansion_matches_one_shot() {
-        let topics = vec![
-            ("orders".to_string(), vec![1, 0, 2]),
-            ("payments".to_string(), vec![4]),
-        ];
-        let one = expand_topic_partitions(topics.clone());
-        let two = expand_topic_partitions_cooperative(topics).await;
-        assert_eq!(one, two);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_committed_pairs_match_one_shot() {
+    async fn committed_pairs_keep_the_last_copy_and_move_its_metadata() {
         let mut fetched = [
             fetched_orders(3),
             FetchedOffsetTopic {
@@ -9715,205 +7591,20 @@ mod tests {
             },
         ];
         let metadata_ptr = fetched[2].partitions[1].metadata.as_ptr();
-        let mut expected = committed_offset_pairs(committed_offset_map(&fetched).unwrap());
-        let index = committed_offset_map_cooperative(&mut fetched)
-            .await
-            .unwrap();
-        let mut actual = committed_offset_pairs_cooperative(index).await;
-        expected.sort_by_key(|(tp, _)| tp.partition);
+        let index = committed_offset_map(&mut fetched).unwrap();
+        let mut actual = committed_offset_pairs(index);
         actual.sort_by_key(|(tp, _)| tp.partition);
-        assert_eq!(expected, actual);
+        let offsets: Vec<_> = actual
+            .iter()
+            .map(|(tp, md)| (tp.partition, md.offset))
+            .collect();
+        assert_eq!(offsets, vec![(0, 0), (1, 22), (2, 2)]);
         assert_eq!(actual[1].1.metadata.as_ptr(), metadata_ptr);
 
         // An error on an earlier occurrence still fails the whole listing.
         fetched[0].partitions[1].error_code = 3;
-        let error = committed_offset_map_cooperative(&mut fetched)
-            .await
-            .unwrap_err();
+        let error = committed_offset_map(&mut fetched).unwrap_err();
         assert_eq!(error.broker_code(), Some(3));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn assigning_many_cooperative_sticky_partitions_does_not_hold_the_caller() {
-        let parts: Vec<i32> = (0..1_000_000).collect();
-        let subs = vec![("member".to_string(), vec!["orders".to_string()])];
-        let topics = vec![("orders".to_string(), parts)];
-        let prev = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_cooperative_sticky_subscribed_cooperative(&subs, &topics, &prev) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "assigning cooperative-sticky partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_assigned_members_does_not_hold_the_caller() {
-        // 350_000 members: copying one partition each held the caller 212ms.
-        let count = 350_000i32;
-        let mut out = HashMap::new();
-        let mut assigned = HashMap::new();
-        for index in 0..count {
-            let member = format!("m{index}");
-            let _ = out.insert(member.clone(), Vec::new());
-            let _ = assigned.insert(member, vec![index]);
-        }
-        let elapsed = {
-            let mut work = std::pin::pin!(copy_topic_assignment(&mut out, "orders", assigned));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying assigned members held the caller for {elapsed:?}"
-        );
-        let mut out = HashMap::new();
-        let _ = out.insert("a".to_string(), Vec::new());
-        let _ = out.insert("b".to_string(), Vec::new());
-        let mut assigned = HashMap::new();
-        let _ = assigned.insert("a".to_string(), vec![1, 2]);
-        let _ = assigned.insert("b".to_string(), vec![4]);
-        let _ = assigned.insert("c".to_string(), vec![9]);
-        copy_topic_assignment(&mut out, "orders", assigned).await;
-        assert_eq!(
-            out.get("a").map(Vec::as_slice),
-            Some(&[("orders".to_string(), 1), ("orders".to_string(), 2)][..])
-        );
-        assert_eq!(
-            out.get("b").map(Vec::as_slice),
-            Some(&[("orders".to_string(), 4)][..])
-        );
-        assert_eq!(out.get("c"), None);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn assigning_many_range_partitions_does_not_hold_the_caller() {
-        let parts: Vec<i32> = (0..1_000_000).collect();
-        let subs = vec![("member".to_string(), vec!["orders".to_string()])];
-        let topics = vec![("orders".to_string(), parts)];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_range_subscribed_cooperative(&subs, &topics) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "assigning range partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn rebalancing_many_sticky_members_does_not_hold_the_caller() {
-        // 2_048 members and 8_192 partitions already owned by one member:
-        // scanning every member for each move held the caller 1.66s.
-        let members: Vec<String> = (0..2_048).map(|index| format!("m{index:04}")).collect();
-        let member_refs: Vec<&str> = members.iter().map(String::as_str).collect();
-        let partitions: Vec<i32> = (0..8_192).collect();
-        let prev = [("m0000", partitions.as_slice())];
-        let elapsed = {
-            let mut work = std::pin::pin!(assign_sticky_from_cooperative(
-                &member_refs,
-                &partitions,
-                prev
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "rebalancing sticky members held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn balancing_many_sticky_members_does_not_hold_the_caller() {
-        // 2_048 members and 8_192 partitions: scanning every member for each
-        // partition held the caller 401ms.
-        let members: Vec<String> = (0..2_048).map(|index| format!("m{index:04}")).collect();
-        let member_refs: Vec<&str> = members.iter().map(String::as_str).collect();
-        let partitions: Vec<i32> = (0..8_192).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_sticky_from_cooperative(&member_refs, &partitions, std::iter::empty()) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "balancing sticky members held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn assigning_many_sticky_partitions_does_not_hold_the_caller() {
-        let parts: Vec<i32> = (0..1_000_000).collect();
-        let subs = vec![("member".to_string(), vec!["orders".to_string()])];
-        let topics = vec![("orders".to_string(), parts)];
-        let prev = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_sticky_subscribed_cooperative(&subs, &topics, &prev) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "assigning sticky partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn revoking_many_owned_partitions_does_not_hold_the_caller() {
-        // 8_192 partitions: scanning one member's claims for each revoke held the caller 685ms.
-        let owned: Vec<(String, i32)> = (0..8_192)
-            .map(|index| ("orders".to_string(), index))
-            .collect();
-        let claims = vec![
-            ("a".to_string(), owned.clone(), 1),
-            ("b".to_string(), owned, 1),
-        ];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = resolve_sticky_owned_partitions_cooperative(&claims) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "revoking owned partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn resolving_many_owned_partitions_does_not_hold_the_caller() {
-        let mut owned = Vec::with_capacity(1_000_000);
-        for index in 0..1_000_000 {
-            owned.push(("orders".to_string(), index));
-        }
-        let claims = vec![("member".to_string(), owned, 1)];
-        let elapsed = {
-            let mut work = std::pin::pin!(resolve_sticky_owned_partitions_cooperative(&claims));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "resolving owned partitions held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -10349,32 +8040,10 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn extending_many_joined_topics_does_not_hold_the_caller() {
-        // Scanning the joined topic list is the same scan that held assignment
-        // grouping for 1.2s. Extending 1_000_000 names without a pause held the
-        // caller 1.1s.
-        let incoming: Vec<String> = (0..1_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let mut topics = Vec::new();
-        let mut seen = HashSet::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = extend_unique_topics(&mut topics, &mut seen, &incoming) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "extending joined topics held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn joined_topics_keep_the_first_name() {
         let mut topics = vec!["orders".to_string()];
         let mut seen = HashSet::new();
-        remember_existing_topics(&mut seen, &topics).await;
+        remember_existing_topics(&mut seen, &topics);
         extend_unique_topics(
             &mut topics,
             &mut seen,
@@ -10383,31 +8052,10 @@ mod tests {
                 "payments".to_string(),
                 "orders".to_string(),
             ],
-        )
-        .await;
+        );
         assert_eq!(
             topics.iter().map(String::as_str).collect::<Vec<_>>(),
             vec!["orders", "payments"]
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_revoked_partitions_does_not_hold_the_caller() {
-        // 2_000_000 partitions: indexing the revoked set held the caller 1.30s.
-        let revoked: Vec<(String, i32)> = (0..2_000_000)
-            .map(|index| ("orders".to_owned(), index))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            index = index_revoked(&revoked) => {
-                assert_eq!(index.get("orders").map(HashSet::len), Some(2_000_000));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing revoked partitions held the caller for {elapsed:?}"
         );
     }
 
@@ -10419,7 +8067,7 @@ mod tests {
             ("payments".to_owned(), 1),
             ("orders".to_owned(), 0),
         ];
-        let index = index_revoked(&revoked).await;
+        let index = index_revoked(&revoked);
         assert!(revoked_contains(&index, "orders", 0));
         assert!(revoked_contains(&index, "orders", 2));
         assert!(revoked_contains(&index, "payments", 1));
@@ -10427,25 +8075,6 @@ mod tests {
         assert!(!revoked_contains(&index, "payments", 0));
         assert!(!revoked_contains(&index, "other", 0));
         assert_eq!(index.get("orders").map(HashSet::len), Some(2));
-    }
-
-    #[test]
-    fn committed_offsets_keep_the_topic_allocation() {
-        let orders = "orders-topic-name-is-long".to_string();
-        let orders_ptr = orders.as_ptr();
-        let mut parts = HashMap::new();
-        let _ = parts.insert(0, OffsetAndMetadata::new(1));
-        let _ = parts.insert(2, OffsetAndMetadata::new(4));
-        let mut map = HashMap::new();
-        let _ = map.insert(orders, parts);
-        let pairs = committed_offset_pairs(map);
-        assert_eq!(pairs.len(), 2);
-        assert!(pairs.iter().any(|(tp, _)| tp.topic.as_ptr() == orders_ptr));
-        assert!(pairs.iter().all(|(tp, md)| {
-            tp.topic == "orders-topic-name-is-long" && (md.offset == 1 || md.offset == 4)
-        }));
-        let payments = TopicPartition::new("payments", 1);
-        assert_ne!(payments.topic.as_ptr(), orders_ptr);
     }
 
     #[test]
@@ -10578,12 +8207,6 @@ mod tests {
             ("b".into(), vec![("t".into(), 0), ("t".into(), 2)], 3),
         ];
         let got = resolve_sticky_owned_partitions(&claims);
-        let cooperative = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(resolve_sticky_owned_partitions_cooperative(&claims));
-        assert_eq!(cooperative, got);
         assert_eq!(
             got.get("a").cloned().unwrap_or_default(),
             vec![("t".into(), 1)]
@@ -10794,14 +8417,15 @@ mod tests {
         refill_offset_topics(&mut topics, &repeated);
         assert_eq!(topics[0].topic.as_ptr(), name);
         assert_eq!(topics[0].partitions[0].offset, 1);
-        let borrowed_fetch = group_borrowed_offset_fetch_topics([("t", 0), ("t", 0), ("t", 1)]);
+        let wanted = [("t", 0), ("t", 0), ("t", 1)].map(|(t, p)| TopicPartition::new(t, p));
+        let borrowed_fetch = group_borrowed_offset_fetch_topics(&wanted);
         assert_eq!(borrowed_fetch.len(), 1);
         assert_eq!(borrowed_fetch[0].0, "t");
         assert_eq!(borrowed_fetch[0].1, vec![0, 1]);
-        let mut fetched = group_offset_fetch_topics([("t", 0), ("t", 0), ("t", 1)]);
+        let mut fetched = group_offset_fetch_topics(&wanted);
         assert_eq!(fetched[0].partitions, vec![0, 1]);
         let fetch_name = fetched[0].topic.as_ptr();
-        refill_offset_fetch_topics(&mut fetched, [("t", 0), ("t", 0), ("t", 1)]);
+        refill_topic_partitions(&mut fetched, &wanted);
         assert_eq!(fetched[0].topic.as_ptr(), fetch_name);
         assert_eq!(fetched[0].partitions, vec![0, 1]);
     }
@@ -10943,8 +8567,7 @@ mod tests {
                 &["orders".into()],
                 &HashMap::<[u8; 16], String>::new(),
                 &assignment,
-            )
-            .await,
+            ),
             vec![("orders".into(), 1), ("orders".into(), 3)]
         );
         let mut ids: HashMap<[u8; 16], String> = HashMap::new();
@@ -10960,7 +8583,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &multi).await,
+            wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &multi),
             vec![("payments".into(), 0)]
         );
         let messy = vec![TopicPartitions {
@@ -10968,7 +8591,7 @@ mod tests {
             partitions: vec![0, -1, 0, 2],
         }];
         assert_eq!(
-            wanted_from_kip848(&["payments".into()], &ids, &messy).await,
+            wanted_from_kip848(&["payments".into()], &ids, &messy),
             vec![("payments".into(), 0), ("payments".into(), 2)]
         );
         let repeated = vec![
@@ -10982,7 +8605,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            wanted_from_kip848(&["payments".into()], &ids, &repeated).await,
+            wanted_from_kip848(&["payments".into()], &ids, &repeated),
             vec![
                 ("payments".into(), 0),
                 ("payments".into(), 2),
@@ -10993,8 +8616,7 @@ mod tests {
             topic_id: [9u8; 16],
             partitions: vec![1],
         }];
-        let unresolved =
-            wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &unknown).await;
+        let unresolved = wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &unknown);
         assert!(unresolved.is_empty());
         assert!(!kip848_assignment_can_apply(&unresolved, &unknown));
         assert!(kip848_assignment_can_apply(&[], &[]));
@@ -11002,18 +8624,13 @@ mod tests {
             topic_id: [0u8; 16],
             partitions: vec![0, 1],
         }];
-        assert!(
-            wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &zero)
-                .await
-                .is_empty()
-        );
+        assert!(wanted_from_kip848(&["orders".into(), "payments".into()], &ids, &zero).is_empty());
         assert_eq!(
             wanted_from_kip848(
                 &["orders".into()],
                 &HashMap::<[u8; 16], String>::new(),
                 &zero,
-            )
-            .await,
+            ),
             vec![("orders".into(), 0), ("orders".into(), 1)]
         );
     }
@@ -11048,12 +8665,6 @@ mod tests {
         let mut prev = HashMap::new();
         let _ = prev.insert("a".into(), vec![("orders".into(), 1)]);
         let map = assign_sticky_subscribed(&subs, &topics, &prev);
-        let cooperative = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(assign_sticky_subscribed_cooperative(&subs, &topics, &prev));
-        assert_eq!(cooperative, map);
         let mut a = map.get("a").cloned().unwrap_or_default();
         let mut b = map.get("b").cloned().unwrap_or_default();
         a.sort();
@@ -11085,7 +8696,7 @@ mod tests {
 
     #[test]
     fn committed_offsets_reuse_a_repeated_topic() {
-        let fetched = [
+        let mut fetched = [
             FetchedOffsetTopic {
                 topic: "orders".into(),
                 partitions: vec![FetchedOffset::new(0, 4, 0)],
@@ -11095,14 +8706,18 @@ mod tests {
                 partitions: vec![FetchedOffset::new(1, 9, 0), FetchedOffset::new(0, 8, 0)],
             },
         ];
-        let map = committed_offset_map(&fetched).unwrap();
+        let map = committed_offset_map(&mut fetched).unwrap();
         assert_eq!(map.len(), 1);
         assert_eq!(
-            committed_offset(&map, "orders", 1).map(|md| md.offset),
+            map.get("orders")
+                .and_then(|parts| parts.get(&1))
+                .map(|row| row.offset),
             Some(9)
         );
         assert_eq!(
-            committed_offset(&map, "orders", 0).map(|md| md.offset),
+            map.get("orders")
+                .and_then(|parts| parts.get(&0))
+                .map(|row| row.offset),
             Some(8)
         );
         assert_eq!(
@@ -11113,12 +8728,12 @@ mod tests {
             fetched_committed(&fetched, "orders", 1).map(|part| part.offset),
             Some(9)
         );
-        let failed = [FetchedOffsetTopic {
+        let mut failed = [FetchedOffsetTopic {
             topic: "orders".into(),
             partitions: vec![FetchedOffset::new(0, 4, 1)],
         }];
         assert!(check_fetched_offsets(&failed).is_err());
-        assert!(committed_offset_map(&failed).is_err());
+        assert!(committed_offset_map(&mut failed).is_err());
     }
 
     #[test]
@@ -11137,697 +8752,11 @@ mod tests {
         assert!(committed_starts(&wanted, &fetched, AutoOffsetReset::Latest).is_err());
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn cloning_many_delivered_positions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let positions: Vec<(Arc<str>, i32, i64)> = (0..5_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = clone_delivered_positions(&positions) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "cloning delivered positions held the caller for {elapsed:?}"
-        );
-        let copied = clone_delivered_positions(&[(Arc::clone(&topic), 3, 9)]).await;
-        assert_eq!(copied, vec![(topic, 3, 9)]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn retaining_many_interval_commits_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let positions: Vec<(Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let mut stored_parts = HashMap::new();
-        let mut assigned_parts = HashMap::new();
-        for partition in 0..2_000_000 {
-            let _ = stored_parts.insert(partition, [1u8; 16]);
-            let _ = assigned_parts.insert(
-                partition,
-                usize::try_from(partition).expect("nonnegative test partition"),
-            );
-        }
-        let mut ids = HashMap::new();
-        let _ = ids.insert(Arc::clone(&topic), stored_parts);
-        let mut to_commit = positions;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = retain_interval_commits(
-                &mut to_commit,
-                &ids,
-                |_name, partition| assigned_parts.contains_key(&partition),
-                |name, partition| ids.get(name).and_then(|parts| parts.get(&partition)).copied(),
-            ) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "retaining interval commits held the caller for {elapsed:?}"
-        );
-        let topic: Arc<str> = Arc::from("orders");
-        let other: Arc<str> = Arc::from("payments");
-        let mut sample = vec![
-            (Arc::clone(&topic), 1, 4),
-            (Arc::clone(&topic), 2, -1),
-            (Arc::clone(&other), 3, 8),
-            (Arc::clone(&topic), 1, 9),
-        ];
-        let mut sample_ids = HashMap::new();
-        let mut sample_parts = HashMap::new();
-        let _ = sample_parts.insert(1, [7u8; 16]);
-        let _ = sample_ids.insert(Arc::clone(&topic), sample_parts);
-        retain_interval_commits(
-            &mut sample,
-            &sample_ids,
-            |name, partition| name == "orders" && partition == 1,
-            |name, partition| {
-                sample_ids
-                    .get(name)
-                    .and_then(|parts| parts.get(&partition))
-                    .copied()
-            },
-        )
-        .await;
-        assert_eq!(
-            sample,
-            vec![(Arc::clone(&topic), 1, 4), (Arc::clone(&topic), 1, 9),]
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refreshing_many_delivered_topic_ids_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let mut stored_parts = HashMap::new();
-        for partition in 0..2_000_000 {
-            let _ = stored_parts.insert(partition, [1u8; 16]);
-        }
-        let mut stored = HashMap::new();
-        let _ = stored.insert(Arc::clone(&topic), stored_parts);
-        let positions: Vec<(Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let mut ids = stored.clone();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = refresh_delivered_topic_ids_cooperative(
-                &mut ids,
-                &positions,
-                |name, partition| {
-                    stored
-                        .get(name)
-                        .and_then(|parts| parts.get(&partition))
-                        .copied()
-                },
-            ) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "refreshing delivered topic ids held the caller for {elapsed:?}"
-        );
-        let topic: Arc<str> = Arc::from("orders");
-        let mut sample = HashMap::new();
-        refresh_delivered_topic_ids_cooperative(
-            &mut sample,
-            &[(Arc::clone(&topic), 3, 9), (Arc::clone(&topic), 4, 1)],
-            |_, partition| (partition == 3).then_some([2u8; 16]),
-        )
-        .await;
-        assert_eq!(
-            sample
-                .get("orders")
-                .and_then(|parts| parts.get(&3))
-                .copied(),
-            Some([2u8; 16])
-        );
-        assert!(sample
-            .get("orders")
-            .and_then(|parts| parts.get(&4))
-            .is_none());
-    }
-
     #[test]
     fn collect_topics_keeps_the_first_copy() {
         let topics = collect_topics(["orders", "payments", "orders"]).unwrap();
         assert_eq!(topics, vec!["orders".to_string(), "payments".to_string()]);
         assert!(collect_topics(Vec::<String>::new()).is_err());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_reset_offsets_does_not_hold_the_caller() {
-        let listed: Vec<(TopicPartition, i64)> = (0..4_000_000)
-            .map(|partition| (TopicPartition::new("orders", partition), 4))
-            .collect();
-        let reset_slots: Vec<usize> = (0..4_000_000).collect();
-        let starts: Vec<Option<(String, i32, i64)>> = vec![None; 4_000_000];
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut starts = starts;
-            let _applied = apply_reset_offsets(&mut starts, &reset_slots, listed).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "applying reset offsets held the caller for {elapsed:?}"
-        );
-        let mut sample = vec![None, None];
-        apply_reset_offsets(
-            &mut sample,
-            &[1],
-            vec![(TopicPartition::new("orders", 3), 9)],
-        )
-        .await
-        .expect("reset");
-        let flat = flatten_reset_starts(sample).await;
-        assert_eq!(flat, vec![("orders".to_string(), 3, 9)]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn flattening_many_reset_starts_does_not_hold_the_caller() {
-        let starts: Vec<Option<(String, i32, i64)>> = (0..4_000_000)
-            .map(|partition| Some(("orders".to_string(), partition, 4)))
-            .collect();
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let _flat = flatten_reset_starts(starts).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "flattening reset starts held the caller for {elapsed:?}"
-        );
-        let flat = flatten_reset_starts(vec![None, Some(("orders".to_string(), 3, 9))]).await;
-        assert_eq!(flat, vec![("orders".to_string(), 3, 9)]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_revoked_commits_does_not_hold_the_caller() {
-        let positions: Vec<(TopicPartition, i64)> = (0..2_000_000)
-            .map(|partition| (TopicPartition::new("orders", partition), 1))
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(revoked_commits(
-                positions,
-                |_topic, _partition| 4,
-                |_tp, offset| offset >= 0,
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting revoked commits held the caller for {elapsed:?}"
-        );
-        let sample = vec![
-            (TopicPartition::new("orders", 0), 3),
-            (TopicPartition::new("orders", 1), -1),
-        ];
-        let commits =
-            revoked_commits(sample, |_topic, _partition| 7, |_tp, offset| offset >= 0).await;
-        assert_eq!(commits.len(), 1);
-        assert_eq!(
-            commits
-                .first()
-                .map(|(tp, offset)| (tp.partition, offset.offset)),
-            Some((0, 3))
-        );
-        assert_eq!(
-            commits.first().map(|(_, offset)| offset.leader_epoch),
-            Some(Some(7))
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn comparing_many_assigned_topic_ids_does_not_hold_the_caller() {
-        let mut assigned_ids: HashMap<Arc<str>, HashMap<i32, [u8; 16]>> = HashMap::new();
-        let mut identities: HashMap<Arc<str>, [u8; 16]> = HashMap::new();
-        let mut wanted = Vec::with_capacity(2_000_000);
-        for index in 0..2_000_000 {
-            let name: Arc<str> = Arc::from(format!("topic-{index}"));
-            let mut parts = HashMap::new();
-            let _stored = parts.insert(0, [1u8; 16]);
-            let _stored = assigned_ids.insert(Arc::clone(&name), parts);
-            let _stored = identities.insert(Arc::clone(&name), [1u8; 16]);
-            wanted.push((name.to_string(), 0));
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assignment_topic_ids_changed(
-                &wanted,
-                |topic, partition| {
-                    assigned_ids
-                        .get(topic)
-                        .and_then(|parts| parts.get(&partition))
-                        .copied()
-                },
-                &identities,
-            ) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "comparing assigned topic ids held the caller for {elapsed:?}"
-        );
-        let identities = HashMap::from([
-            (Arc::<str>::from("orders"), [1u8; 16]),
-            (Arc::<str>::from("payments"), [1u8; 16]),
-        ]);
-        let wanted = [("orders".to_string(), 0), ("payments".to_string(), 1)];
-        let mut calls = 0usize;
-        let changed = assignment_topic_ids_changed(
-            &wanted,
-            |topic, _partition| {
-                calls = calls.saturating_add(1);
-                if topic == "orders" {
-                    Some([2u8; 16])
-                } else {
-                    Some([1u8; 16])
-                }
-            },
-            &identities,
-        )
-        .await;
-        assert!(changed);
-        assert_eq!(calls, 1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cloning_many_topic_ids_does_not_hold_the_caller() {
-        let identities: HashMap<Arc<str>, [u8; 16]> = (0..2_000_000)
-            .map(|index| {
-                let mut id = [0u8; 16];
-                id[..8].copy_from_slice(
-                    &u64::try_from(index)
-                        .expect("nonnegative test index")
-                        .to_le_bytes(),
-                );
-                (Arc::from(format!("topic-{index}")), id)
-            })
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(clone_topic_ids(&identities));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "cloning topic ids held the caller for {elapsed:?}"
-        );
-        let name: Arc<str> = Arc::from("orders-topic-name-longer-than-inline");
-        let one = HashMap::from([(Arc::clone(&name), [1u8; 16])]);
-        let cloned = clone_topic_ids(&one).await;
-        assert_eq!(cloned.get(name.as_ref()).copied(), Some([1u8; 16]));
-        assert_eq!(
-            cloned
-                .get_key_value(name.as_ref())
-                .map(|(key, _)| Arc::as_ptr(key)),
-            Some(Arc::as_ptr(&name))
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn scanning_many_assignment_topic_ids_does_not_hold_the_caller() {
-        let mut names = HashMap::new();
-        let assignment: Vec<TopicPartitions> = (0..2_000_000)
-            .map(|index| {
-                let mut topic_id = [0u8; 16];
-                topic_id[..8].copy_from_slice(
-                    &u64::try_from(index)
-                        .expect("nonnegative test index")
-                        .to_le_bytes(),
-                );
-                let _stored = names.insert(topic_id, ());
-                TopicPartitions {
-                    topic_id,
-                    partitions: Vec::new(),
-                }
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assignment_has_unknown_topic_id(&assignment, &names) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "scanning assignment topic ids held the caller for {elapsed:?}"
-        );
-        let known = HashMap::from([([1u8; 16], ())]);
-        assert!(
-            !assignment_has_unknown_topic_id(
-                &[TopicPartitions {
-                    topic_id: [1u8; 16],
-                    partitions: vec![0],
-                }],
-                &known,
-            )
-            .await
-        );
-        assert!(
-            assignment_has_unknown_topic_id(
-                &[TopicPartitions {
-                    topic_id: [2u8; 16],
-                    partitions: vec![0],
-                }],
-                &known,
-            )
-            .await
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn opening_many_kip848_partitions_does_not_hold_the_caller() {
-        let mut topic_id = [0u8; 16];
-        topic_id[0] = 1;
-        let ids = HashMap::from([(topic_id, "orders".to_string())]);
-        let assignment = vec![TopicPartitions {
-            topic_id,
-            partitions: (0..2_000_000).collect(),
-        }];
-        let subscribed = vec!["orders".to_string()];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = wanted_from_kip848(&subscribed, &ids, &assignment) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "opening a group assignment held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_subscribed_members_does_not_hold_the_caller() {
-        let topics: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let members = [("member-1".to_string(), topics)];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = members_by_topic_cooperative(&members) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "indexing subscribed members held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            (
-                "m1".to_string(),
-                vec![
-                    "orders".to_string(),
-                    "orders".to_string(),
-                    "payments".to_string(),
-                ],
-            ),
-            ("m2".to_string(), vec!["orders".to_string()]),
-        ];
-        assert_eq!(
-            members_by_topic_cooperative(&sample).await,
-            members_by_topic(&sample)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_previous_members_does_not_hold_the_caller() {
-        // 160_000 members: indexing one partition each held the caller 208ms.
-        let mut prev = HashMap::new();
-        for index in 0..160_000 {
-            let _ = prev.insert(format!("m{index}"), vec![(format!("topic-{index}"), index)]);
-        }
-        let elapsed = {
-            let mut work = std::pin::pin!(previous_partitions_by_topic_cooperative(&prev));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing previous members held the caller for {elapsed:?}"
-        );
-        let mut sample = HashMap::new();
-        let _ = sample.insert("m1".to_string(), vec![("orders".to_string(), 1)]);
-        let _ = sample.insert("m2".to_string(), vec![("orders".to_string(), 2)]);
-        let indexed = previous_partitions_by_topic_cooperative(&sample).await;
-        let orders = indexed.get("orders");
-        assert_eq!(
-            orders
-                .and_then(|owners| owners.get("m1"))
-                .map(Vec::as_slice),
-            Some(&[1][..])
-        );
-        assert_eq!(
-            orders
-                .and_then(|owners| owners.get("m2"))
-                .map(Vec::as_slice),
-            Some(&[2][..])
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_previous_partitions_does_not_hold_the_caller() {
-        let owned: Vec<(String, i32)> = (0..2_000_000)
-            .map(|index| (format!("topic-{index}"), index))
-            .collect();
-        let mut prev = HashMap::new();
-        let _ = prev.insert("member-1".to_string(), owned);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = previous_partitions_by_topic_cooperative(&prev) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "indexing previous partitions held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = HashMap::new();
-        let _ = sample.insert(
-            "m1".to_string(),
-            vec![
-                ("orders".to_string(), 0),
-                ("orders".to_string(), 1),
-                ("payments".to_string(), 4),
-            ],
-        );
-        let _ = sample.insert("m2".to_string(), vec![("orders".to_string(), 2)]);
-        assert_eq!(
-            previous_partitions_by_topic_cooperative(&sample).await,
-            previous_partitions_by_topic(&sample)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn opening_many_assignment_members_does_not_hold_the_caller() {
-        let members: Vec<(String, Vec<String>)> = (0..2_000_000)
-            .map(|index| (format!("member-{index}"), Vec::new()))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_range_subscribed_cooperative(&members, &[]) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "opening assignment members held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            ("m1".to_string(), Vec::new()),
-            ("m2".to_string(), Vec::new()),
-        ];
-        let assigned = assign_range_subscribed_cooperative(&sample, &[]).await;
-        assert_eq!(assigned.len(), 2);
-        assert_eq!(assigned.get("m1").map(Vec::len), Some(0));
-        assert_eq!(assigned.get("m2").map(Vec::len), Some(0));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn preparing_many_sticky_members_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("member-{index}"))
-            .collect();
-        let members: Vec<&str> = names.iter().map(String::as_str).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_sticky_from_cooperative(&members, &[], std::iter::empty()) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "preparing sticky members held the caller for {:?}",
-            started.elapsed()
-        );
-        let members = ["b", "a"];
-        let partitions = [2, 0, 1, -1];
-        let prev = [("b", &[0i32][..])];
-        assert_eq!(
-            assign_sticky_from_cooperative(&members, &partitions, prev).await,
-            assign_sticky_from(&members, &partitions, prev)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn ordering_many_range_members_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("member-{index}"))
-            .collect();
-        let members: Vec<&str> = names.iter().map(String::as_str).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assign_range_names_cooperative(&members, &[]) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "ordering range members held the caller for {:?}",
-            started.elapsed()
-        );
-        let members = ["b", "a", "b", "a"];
-        let partitions = [2, 0, 1, -1, 0];
-        assert_eq!(
-            assign_range_names_cooperative(&members, &partitions).await,
-            assign_range_names(&members, &partitions)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reusing_many_topic_partitions_does_not_hold_the_caller() {
-        let owned: Vec<TopicPartitions> = (0..2_000_000)
-            .map(|index| {
-                let mut topic_id = [0u8; 16];
-                topic_id[..8].copy_from_slice(
-                    &u64::try_from(index)
-                        .expect("nonnegative test index")
-                        .to_le_bytes(),
-                );
-                TopicPartitions {
-                    topic_id,
-                    partitions: vec![index],
-                }
-            })
-            .collect();
-        let stored = parking_lot::Mutex::new(Some(owned));
-        let mut dest = None;
-        let started = std::time::Instant::now();
-        let task = tokio::spawn(async move {
-            reuse_topic_partitions_locked(&mut dest, &stored).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        task.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reusing topic partitions held the caller for {elapsed:?}"
-        );
-        let sample = parking_lot::Mutex::new(Some(vec![TopicPartitions {
-            topic_id: [1; 16],
-            partitions: vec![0, 1],
-        }]));
-        let mut kept = Some(vec![TopicPartitions {
-            topic_id: [1; 16],
-            partitions: vec![0, 1],
-        }]);
-        let ptr = kept.as_ref().map(Vec::as_ptr);
-        reuse_topic_partitions_locked(&mut kept, &sample).await;
-        assert_eq!(kept.as_ref().map(Vec::as_ptr), ptr);
-        *sample.lock() = None;
-        reuse_topic_partitions_locked(&mut kept, &sample).await;
-        assert!(kept.is_none());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reusing_many_topic_names_does_not_hold_the_caller() {
-        let topics: Vec<String> = (0..4_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let stored = parking_lot::Mutex::new(topics);
-        let mut names = None;
-        let started = std::time::Instant::now();
-        let task = tokio::spawn(async move {
-            reuse_topic_names_locked(&mut names, &stored).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        task.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reusing topic names held the caller for {elapsed:?}"
-        );
-        let sample = parking_lot::Mutex::new(vec!["orders".to_string()]);
-        let mut kept = Some(vec!["orders".to_string()]);
-        let ptr = kept.as_ref().map(Vec::as_ptr);
-        reuse_topic_names_locked(&mut kept, &sample).await;
-        assert_eq!(kept.as_ref().map(Vec::as_ptr), ptr);
-        *sample.lock() = vec!["payments".to_string()];
-        reuse_topic_names_locked(&mut kept, &sample).await;
-        assert_eq!(kept.as_deref(), Some(["payments".to_string()].as_slice()));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cloning_many_subscribed_topics_does_not_hold_the_caller() {
-        let topics: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = clone_names(&topics) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "cloning subscribed topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            "orders".to_string(),
-            "payments".to_string(),
-            "orders".to_string(),
-        ];
-        assert_eq!(clone_names(&sample).await, sample);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn filtering_many_matching_topics_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = filter_matching_topics_cooperative(names.iter(), |_| true) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "filtering matching topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = ["b", "a", "b", "__hidden", "", "a"];
-        let matched = filter_matching_topics_cooperative(sample, |_| true).await;
-        assert_eq!(matched, filter_matching_topics(sample, |_| true));
     }
 
     #[test]

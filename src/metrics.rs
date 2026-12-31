@@ -708,132 +708,24 @@ impl FetchTopicTracker {
     }
 }
 
-pub(crate) fn snapshot_produce_topics(
-    map: &HashMap<Arc<str>, Arc<ProduceTopicTracker>>,
-) -> Vec<TopicProduceMetrics> {
-    let mut topics: Vec<TopicProduceMetrics> = map
-        .iter()
-        .map(|(name, t)| t.snapshot(name.to_string()))
-        .collect();
-    topics.sort_by(|a, b| a.topic.cmp(&b.topic));
-    topics
-}
-
-struct ProduceTopicRestore<'a> {
-    map: &'a parking_lot::Mutex<HashMap<Arc<str>, Arc<ProduceTopicTracker>>>,
-    taken: HashMap<Arc<str>, Arc<ProduceTopicTracker>>,
-}
-
-impl Drop for ProduceTopicRestore<'_> {
-    fn drop(&mut self) {
-        let mut live = self.map.lock();
-        if live.is_empty() {
-            *live = std::mem::take(&mut self.taken);
-            return;
-        }
-        for (name, tracker) in std::mem::take(&mut self.taken) {
-            let _stored = live.entry(name).or_insert(tracker);
-        }
-    }
-}
-
-async fn merge_sorted_runs<T, K>(left: Vec<T>, right: Vec<T>, key: &impl Fn(&T) -> &K) -> Vec<T>
-where
-    K: Ord + ?Sized,
-{
-    let total = left.len().saturating_add(right.len());
-    let mut merged = Vec::with_capacity(total.min(4096));
-    let mut lhs = left.into_iter().peekable();
-    let mut rhs = right.into_iter().peekable();
-    let mut walked = 0usize;
-    loop {
-        let take_left = match (lhs.peek(), rhs.peek()) {
-            (Some(l), Some(r)) => key(l) <= key(r),
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (None, None) => break,
-        };
-        if merged.len() == merged.capacity() {
-            merged.reserve(total.saturating_sub(merged.len()).min(4096));
-        }
-        if take_left {
-            if let Some(item) = lhs.next() {
-                merged.push(item);
-            }
-        } else if let Some(item) = rhs.next() {
-            merged.push(item);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    merged
-}
-
-async fn sort_by_key_cooperative<T, K>(mut items: Vec<T>, key: impl Fn(&T) -> &K) -> Vec<T>
-where
-    K: Ord + ?Sized,
-{
-    if items.len() <= 1024 {
-        items.sort_by(|a, b| key(a).cmp(key(b)));
-        return items;
-    }
-    let mut runs: std::collections::VecDeque<Vec<T>> = std::collections::VecDeque::new();
-    let mut drain = items.into_iter();
-    loop {
-        let mut chunk: Vec<T> = drain.by_ref().take(1024).collect();
-        if chunk.is_empty() {
-            break;
-        }
-        chunk.sort_by(|a, b| key(a).cmp(key(b)));
-        runs.push_back(chunk);
-        tokio::task::yield_now().await;
-    }
-    while runs.len() > 1 {
-        let Some(left) = runs.pop_front() else {
-            break;
-        };
-        let Some(right) = runs.pop_front() else {
-            runs.push_back(left);
-            break;
-        };
-        let merged = merge_sorted_runs(left, right, &key).await;
-        runs.push_back(merged);
-    }
-    runs.pop_front().unwrap_or_default()
-}
-
-/// Topic rows for a produce snapshot, pausing every 1,024 topics.
+/// Topic rows for a produce snapshot, sorted by topic name.
 ///
-/// Snapshotting 200,000 produce topics held the caller for 223 milliseconds.
-/// The topic map is put back if this snapshot is cancelled. Rows stay sorted
-/// by topic name.
-pub(crate) async fn snapshot_produce_topics_cooperative(
+/// The live map stays in place, so an ack that lands during the snapshot
+/// still finds its tracker. The lock covers only the reference copies.
+pub(crate) fn snapshot_produce_topics(
     map: &parking_lot::Mutex<HashMap<Arc<str>, Arc<ProduceTopicTracker>>>,
 ) -> Vec<TopicProduceMetrics> {
-    let restore = ProduceTopicRestore {
-        map,
-        taken: std::mem::take(&mut *map.lock()),
-    };
-    let total = restore.taken.len();
-    let mut topics = Vec::with_capacity(total.min(4096));
-    let mut walked = 0usize;
-    for (name, tracker) in &restore.taken {
-        if topics.len() == topics.capacity() {
-            topics.reserve(total.saturating_sub(topics.len()).min(4096));
-        }
-        topics.push(tracker.snapshot(name.to_string()));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    let sorted = sort_by_key_cooperative(topics, |t| t.topic.as_str()).await;
-    drop(restore);
-    sorted
+    let trackers: Vec<_> = map
+        .lock()
+        .iter()
+        .map(|(name, tracker)| (Arc::clone(name), Arc::clone(tracker)))
+        .collect();
+    let mut topics: Vec<TopicProduceMetrics> = trackers
+        .iter()
+        .map(|(name, tracker)| tracker.snapshot(name.to_string()))
+        .collect();
+    topics.sort_unstable_by(|a, b| a.topic.cmp(&b.topic));
+    topics
 }
 
 pub(crate) fn snapshot_fetch_topics<K>(
@@ -846,35 +738,8 @@ where
         .iter()
         .map(|(name, t)| t.snapshot(name.as_ref().to_owned()))
         .collect();
-    topics.sort_by(|a, b| a.topic.cmp(&b.topic));
+    topics.sort_unstable_by(|a, b| a.topic.cmp(&b.topic));
     topics
-}
-
-/// Topic rows for a fetch snapshot, pausing every 1,024 topics.
-///
-/// Snapshotting 200,000 fetch topics held the caller for 247 milliseconds.
-/// Rows stay sorted by topic name.
-pub(crate) async fn snapshot_fetch_topics_cooperative<K>(
-    map: &HashMap<K, FetchTopicTracker>,
-) -> Vec<TopicFetchMetrics>
-where
-    K: AsRef<str>,
-{
-    let total = map.len();
-    let mut topics = Vec::with_capacity(total.min(4096));
-    let mut walked = 0usize;
-    for (name, tracker) in map {
-        if topics.len() == topics.capacity() {
-            topics.reserve(total.saturating_sub(topics.len()).min(4096));
-        }
-        topics.push(tracker.snapshot(name.as_ref().to_owned()));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    sort_by_key_cooperative(topics, |t| t.topic.as_str()).await
 }
 
 #[cfg(test)]
@@ -1045,60 +910,6 @@ mod tests {
         assert_eq!(percentile_index(3, 99), 2);
         assert_eq!(percentile_index(100, 50), 49);
         assert_eq!(percentile_index(100, 99), 98);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn snapshotting_many_fetch_topics_does_not_hold_the_caller() {
-        let mut map: HashMap<String, FetchTopicTracker> = HashMap::new();
-        for index in 0..200_000 {
-            let _ = map.insert(format!("topic-{index}"), FetchTopicTracker::new());
-        }
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { snapshot_fetch_topics_cooperative(&map).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "snapshotting fetch topics held the caller for {elapsed:?}"
-        );
-        let mut few: HashMap<String, FetchTopicTracker> = HashMap::new();
-        let _ = few.insert("c".to_string(), FetchTopicTracker::new());
-        let _ = few.insert("a".to_string(), FetchTopicTracker::new());
-        let _ = few.insert("b".to_string(), FetchTopicTracker::new());
-        assert_eq!(
-            snapshot_fetch_topics_cooperative(&few).await,
-            snapshot_fetch_topics(&few)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn snapshotting_many_produce_topics_does_not_hold_the_caller() {
-        let map = parking_lot::Mutex::new(HashMap::new());
-        for index in 0..200_000 {
-            let _ = map.lock().insert(
-                Arc::from(format!("topic-{index}")),
-                Arc::new(ProduceTopicTracker::new()),
-            );
-        }
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { snapshot_produce_topics_cooperative(&map).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "snapshotting produce topics held the caller for {elapsed:?}"
-        );
-        let few = parking_lot::Mutex::new(HashMap::new());
-        for name in ["c", "a", "b"] {
-            let _ = few
-                .lock()
-                .insert(Arc::from(name), Arc::new(ProduceTopicTracker::new()));
-        }
-        let rows = snapshot_produce_topics_cooperative(&few).await;
-        assert_eq!(rows, snapshot_produce_topics(&few.lock()));
-        assert_eq!(few.lock().len(), 3);
     }
 
     #[test]

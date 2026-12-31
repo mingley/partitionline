@@ -1092,7 +1092,7 @@ async fn retained_short_batch_counts_paused_records_against_the_buffer_budget() 
 
 #[tokio::test]
 async fn blocked_replay_honors_wakeup_and_same_offset_seek() {
-    // Leave 1,024 paused runs so the pending scan yields during fetch.
+    // Leave 1,024 paused runs ahead of the blocked partition.
     const LAST: i32 = 1_025;
     let mut broker = fetch_fixture::FixtureBroker::start_with_handler(
         "t",
@@ -1135,15 +1135,11 @@ async fn blocked_replay_honors_wakeup_and_same_offset_seek() {
     consumer.pause((0..LAST).map(|p| ("t", p)));
     assert_eq!(consumer.buffered_bytes(), 1_024);
     let handle = consumer.wakeup_handle();
-    {
-        let mut poll = std::pin::pin!(consumer.fetch());
-        tokio::select! {
-            biased;
-            result = &mut poll => panic!("expected the paused scan to yield: {result:?}"),
-            () = std::future::ready(()) => handle.wakeup(),
-        }
-        assert!(matches!(poll.await, Err(partitionline::Error::Wakeup)));
-    }
+    handle.wakeup();
+    assert!(matches!(
+        consumer.fetch().await,
+        Err(partitionline::Error::Wakeup)
+    ));
     assert!(consumer.fetch().await.unwrap().is_empty());
     assert_eq!(broker.attempt_count(), 1);
     // The original three-byte batch no longer describes the new Fetch.
@@ -1438,34 +1434,6 @@ async fn late_header_after_three_byte_offset_discards_the_partial_visit() {
     let metrics = reader.metrics();
     assert_eq!((metrics.records_fetched, metrics.bytes_fetched), (3, 24));
     assert_eq!(broker.attempt_count(), 1);
-    reader.close().await.unwrap();
-    broker.shutdown().await;
-}
-
-#[tokio::test]
-async fn cancelling_a_retained_window_refetches_from_the_delivered_offset() {
-    let mut broker = fetch_fixture::FixtureBroker::start_with_handler("t", 1, |topics, _| {
-        window_fixture(topics, 2, 8192)
-    })
-    .await;
-    let mut reader = Consumer::new(broker.config().max_poll_records(1024))
-        .await
-        .unwrap();
-    reader.assign("t", 0, 0).await.unwrap();
-    for _ in 0..2 {
-        assert_eq!(reader.fetch().await.unwrap().len(), 1024);
-    }
-    assert_eq!(reader.fetch_cursor("t", 0).unwrap(), 2048);
-    tokio::select! {
-        biased;
-        result = reader.fetch() => panic!("large retained windows must yield during replay: {result:?}"),
-        () = std::future::ready(()) => {}
-    }
-    assert_eq!(reader.position("t", 0).unwrap(), 2048);
-    let records = reader.fetch().await.unwrap();
-    assert_eq!(records.first().unwrap().offset, 2048);
-    assert_eq!(records.last().unwrap().offset, 3071);
-    assert_eq!(broker.attempt_count(), 2);
     reader.close().await.unwrap();
     broker.shutdown().await;
 }

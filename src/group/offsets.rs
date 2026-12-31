@@ -31,7 +31,7 @@ impl ConsumerGroup {
                 .await;
         }
         let mut commit_topics = std::mem::take(&mut self.classic_commit_topics);
-        super::refill_offset_topics_cooperative(&mut commit_topics, offsets).await;
+        super::refill_offset_topics(&mut commit_topics, offsets);
         let group_id = self.group_id.as_str();
         let member_id = self.member_id.as_str();
         let generation_id = self.generation_id;
@@ -70,8 +70,7 @@ impl ConsumerGroup {
                 return Err(error);
             }
         };
-        let err = match decode_offset_commit_response_cooperative(&mut body.clone(), version).await
-        {
+        let err = match decode_offset_commit_response(&mut body.clone(), version) {
             Ok(err) => err,
             Err(error) => {
                 self.note_commit(false);
@@ -158,20 +157,6 @@ impl ConsumerGroup {
         super::refresh_delivered_topic_ids(&mut ids, &positions, |topic, partition| {
             self.consumer.assigned_topic_id(topic, partition)
         });
-        self.last_delivered_topic_ids = ids;
-        self.last_delivered_positions = Some(positions);
-    }
-
-    pub(super) async fn snapshot_delivered_positions_cooperative(&mut self) {
-        let mut positions = self.last_delivered_positions.take().unwrap_or_default();
-        self.consumer
-            .fill_delivered_positions_shared_cooperative(&mut positions)
-            .await;
-        let mut ids = std::mem::take(&mut self.last_delivered_topic_ids);
-        super::refresh_delivered_topic_ids_cooperative(&mut ids, &positions, |topic, partition| {
-            self.consumer.assigned_topic_id(topic, partition)
-        })
-        .await;
         self.last_delivered_topic_ids = ids;
         self.last_delivered_positions = Some(positions);
     }
@@ -824,9 +809,9 @@ pub(super) async fn coord_offsets_legacy(
         Err(err) => return Err(err),
     };
     let mut coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        super::offset_fetch_error(version, &body).await
+        super::offset_fetch_error(version, &body)
     } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-        super::offset_commit_error(version, &body).await
+        super::offset_commit_error(version, &body)
     } else {
         super::coordinator_error(api, version, &body)
     };
@@ -838,9 +823,9 @@ pub(super) async fn coord_offsets_legacy(
             Ok(retried) => {
                 body = retried;
                 coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-                    super::offset_fetch_error(version, &body).await
+                    super::offset_fetch_error(version, &body)
                 } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-                    super::offset_commit_error(version, &body).await
+                    super::offset_commit_error(version, &body)
                 } else {
                     super::coordinator_error(api, version, &body)
                 };
@@ -895,7 +880,7 @@ fn name_based_offset_version(range: Option<(i16, i16)>, minimum: i16) -> Result<
 }
 
 /// Check old-version field compatibility without a long uninterrupted scan.
-async fn require_commit_fields_cooperative(
+fn require_commit_fields(
     version: i16,
     instance: Option<&str>,
     topics: &[OffsetTopic],
@@ -906,7 +891,6 @@ async fn require_commit_fields_cooperative(
         ));
     }
     if version < 6 {
-        let mut walked = 0usize;
         for topic in topics {
             for partition in &topic.partitions {
                 if partition.leader_epoch != -1 {
@@ -914,16 +898,6 @@ async fn require_commit_fields_cooperative(
                         "OffsetCommit version cannot carry leader epochs".into(),
                     ));
                 }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -986,8 +960,8 @@ impl LegacyOffsetRequest<'_> {
                 instance,
                 topics,
             } => {
-                require_commit_fields_cooperative(version, *instance, topics).await?;
-                encode_offset_commit_request_cooperative(
+                require_commit_fields(version, *instance, topics)?;
+                encode_offset_commit_request(
                     &mut body,
                     version,
                     group_id,
@@ -996,8 +970,7 @@ impl LegacyOffsetRequest<'_> {
                     *instance,
                     DEFAULT_RETENTION_TIME,
                     topics,
-                )
-                .await?;
+                )?;
             }
             Self::Fetch {
                 group_id,
@@ -1007,7 +980,7 @@ impl LegacyOffsetRequest<'_> {
                 topics,
             } => {
                 require_fetch_fields(version, *member_id, *member_epoch, *require_stable)?;
-                encode_offset_fetch_request_cooperative(
+                encode_offset_fetch_request(
                     &mut body,
                     version,
                     group_id,
@@ -1015,8 +988,7 @@ impl LegacyOffsetRequest<'_> {
                     *member_epoch,
                     *require_stable,
                     *topics,
-                )
-                .await?;
+                )?;
             }
         }
         Ok(body)
@@ -1085,18 +1057,18 @@ pub(super) async fn coord_offsets_typed(
         Err(error) => return Err(error),
     };
     let mut coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        super::offset_fetch_error(version, &body).await
+        super::offset_fetch_error(version, &body)
     } else {
-        super::offset_commit_error(version, &body).await
+        super::offset_commit_error(version, &body)
     };
     if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
         match send_typed_offset(coord, request, version, &mut cached, deadline).await {
             Ok(retried) => {
                 body = retried;
                 coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-                    super::offset_fetch_error(version, &body).await
+                    super::offset_fetch_error(version, &body)
                 } else {
-                    super::offset_commit_error(version, &body).await
+                    super::offset_commit_error(version, &body)
                 };
                 // One live-socket load retry is enough. A different retriable
                 // coordinator error still needs rediscovery below.
@@ -1162,62 +1134,15 @@ mod tests {
             topic: "t".into(),
             partitions: vec![OffsetPartition::new(0, 1)],
         };
-        assert!(
-            super::require_commit_fields_cooperative(6, Some("static"), &[topic.clone()])
-                .await
-                .is_err()
-        );
-        assert!(
-            super::require_commit_fields_cooperative(7, Some("static"), &[topic.clone()])
-                .await
-                .is_ok()
-        );
+        assert!(super::require_commit_fields(6, Some("static"), &[topic.clone()]).is_err());
+        assert!(super::require_commit_fields(7, Some("static"), &[topic.clone()]).is_ok());
         topic.partitions[0].leader_epoch = 3;
-        assert!(
-            super::require_commit_fields_cooperative(5, None, &[topic.clone()])
-                .await
-                .is_err()
-        );
-        assert!(super::require_commit_fields_cooperative(6, None, &[topic])
-            .await
-            .is_ok());
+        assert!(super::require_commit_fields(5, None, &[topic.clone()]).is_err());
+        assert!(super::require_commit_fields(6, None, &[topic]).is_ok());
         assert!(super::require_fetch_fields(6, None, -1, true).is_err());
         assert!(super::require_fetch_fields(7, None, -1, true).is_ok());
         assert!(super::require_fetch_fields(8, Some("member"), 3, false).is_err());
         assert!(super::require_fetch_fields(9, Some("member"), 3, false).is_ok());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn large_offset_reencode_yields_before_completion() {
-        use std::future::Future;
-        use std::task::Poll;
-
-        let topics: Vec<_> = (0..20_000)
-            .map(|index| OffsetTopic {
-                topic: format!("topic-{index}"),
-                partitions: vec![OffsetPartition::new(0, 1)],
-            })
-            .collect();
-        let request = super::LegacyOffsetRequest::Commit {
-            group_id: "group",
-            generation: 1,
-            member_id: "member",
-            instance: None,
-            topics: &topics,
-        };
-        let mut encoded = Box::pin(request.encode(5));
-        let first = std::future::poll_fn(|cx| Poll::Ready(encoded.as_mut().poll(cx))).await;
-        assert!(
-            first.is_pending(),
-            "large offset validation or encoding must yield"
-        );
-        let body = encoded.await.unwrap();
-        let (group, member, decoded, _, _, generation) =
-            decode_offset_commit_request(&mut body.as_ref(), 5).unwrap();
-        assert_eq!(group, "group");
-        assert_eq!(member, "member");
-        assert_eq!(generation, 1);
-        assert_eq!(decoded.len(), topics.len());
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1363,18 +1288,13 @@ mod tests {
                 assert_eq!(version, new_version);
                 if api == OFFSET_COMMIT {
                     assert_eq!(
-                        decode_offset_commit_response_cooperative(&mut body.clone(), version)
-                            .await
-                            .unwrap(),
+                        decode_offset_commit_response(&mut body.clone(), version).unwrap(),
                         0
                     );
                 } else {
-                    assert!(
-                        decode_offset_fetch_response_cooperative(&mut body.clone(), version)
-                            .await
-                            .unwrap()
-                            .is_empty()
-                    );
+                    assert!(decode_offset_fetch_response(&mut body.clone(), version)
+                        .unwrap()
+                        .is_empty());
                 }
                 peer.await.unwrap();
             }

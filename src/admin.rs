@@ -7,9 +7,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::future::Future;
 use std::hash::BuildHasher;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -26,65 +24,51 @@ use crate::cluster::{Cluster, LeaderList};
 use crate::error::{self, Error, Result};
 use crate::net::{BrokerConn, TlsConfig};
 use crate::protocol::acl::{
-    decode_create_acls_response_cooperative, decode_delete_acls_filter_results_cooperative,
-    decode_describe_acls_response_cooperative, encode_create_acls_request_cooperative,
-    encode_delete_acls_request_cooperative, encode_describe_acls_request,
+    decode_create_acls_response, decode_delete_acls_filter_results, decode_describe_acls_response,
+    encode_create_acls_request, encode_delete_acls_request, encode_describe_acls_request,
 };
 use crate::protocol::admin::{
-    decode_allocate_producer_ids_response, decode_alter_client_quotas_response_cooperative,
-    decode_alter_configs_resource_results_cooperative,
-    decode_alter_partition_reassignments_response_data,
-    decode_alter_replica_log_dirs_response_cooperative,
-    decode_alter_share_group_offsets_response_cooperative,
-    decode_alter_user_scram_credentials_response_cooperative,
-    decode_assign_replicas_to_dirs_response, decode_consumer_group_describe_response_cooperative,
-    decode_create_delegation_token_response, decode_create_partitions_response_cooperative,
-    decode_create_topics_response_cooperative, decode_delete_groups_response_cooperative,
-    decode_delete_records_topics_response_cooperative,
-    decode_delete_share_group_offsets_response_cooperative,
-    decode_delete_topics_response_cooperative, decode_describe_client_quotas_response_cooperative,
-    decode_describe_cluster_response_cooperative, decode_describe_configs_response_cooperative,
-    decode_describe_delegation_token_response_cooperative,
-    decode_describe_groups_response_cooperative, decode_describe_log_dirs_response_cooperative,
-    decode_describe_producers_response_cooperative,
-    decode_describe_share_group_offsets_response_versioned_cooperative,
-    decode_describe_topic_partitions_response_cooperative,
-    decode_describe_transactions_response_cooperative,
-    decode_describe_user_scram_credentials_response_cooperative,
-    decode_expire_delegation_token_response,
-    decode_get_telemetry_subscriptions_response_cooperative,
-    decode_incremental_alter_configs_resource_results_cooperative,
-    decode_list_config_resources_response_cooperative, decode_list_groups_response_cooperative,
-    decode_list_partition_reassignments_response_cooperative, decode_list_transactions_response,
+    decode_allocate_producer_ids_response, decode_alter_client_quotas_response,
+    decode_alter_configs_resource_results, decode_alter_partition_reassignments_response_data,
+    decode_alter_replica_log_dirs_response, decode_alter_share_group_offsets_response,
+    decode_alter_user_scram_credentials_response, decode_assign_replicas_to_dirs_response,
+    decode_consumer_group_describe_response, decode_create_delegation_token_response,
+    decode_create_partitions_response, decode_create_topics_response,
+    decode_delete_groups_response, decode_delete_records_topics_response,
+    decode_delete_share_group_offsets_response, decode_delete_topics_response,
+    decode_describe_client_quotas_response, decode_describe_cluster_response,
+    decode_describe_configs_response, decode_describe_delegation_token_response,
+    decode_describe_groups_response, decode_describe_log_dirs_response,
+    decode_describe_producers_response, decode_describe_share_group_offsets_response_versioned,
+    decode_describe_topic_partitions_response, decode_describe_transactions_response,
+    decode_describe_user_scram_credentials_response, decode_expire_delegation_token_response,
+    decode_get_telemetry_subscriptions_response, decode_incremental_alter_configs_resource_results,
+    decode_list_config_resources_response, decode_list_groups_response,
+    decode_list_partition_reassignments_response, decode_list_transactions_response,
     decode_push_telemetry_response, decode_renew_delegation_token_response,
-    decode_share_group_describe_response_cooperative, decode_unregister_broker_response,
-    decode_update_features_response_cooperative, encode_allocate_producer_ids_request,
-    encode_alter_client_quotas_request_cooperative, encode_alter_configs_named_cooperative,
-    encode_alter_partition_reassignments_named, encode_alter_replica_log_dirs_named_cooperative,
-    encode_alter_replica_log_dirs_request_cooperative,
-    encode_alter_share_group_offsets_request_cooperative,
-    encode_alter_user_scram_credentials_named_cooperative, encode_assign_replicas_to_dirs_request,
-    encode_consumer_group_describe_ids_cooperative,
-    encode_create_delegation_token_request_cooperative, encode_create_partitions_named_cooperative,
-    encode_create_topics_named_cooperative, encode_delete_groups_ids_cooperative,
-    encode_delete_records_named_topics_cooperative, encode_delete_records_owned_topics_cooperative,
-    encode_delete_share_group_offsets_request_cooperative, encode_delete_topic_list_cooperative,
-    encode_describe_client_quotas_request_cooperative, encode_describe_cluster_request,
-    encode_describe_configs_named_cooperative,
-    encode_describe_delegation_token_request_cooperative, encode_describe_groups_ids_cooperative,
-    encode_describe_log_dirs_named, encode_describe_log_dirs_named_cooperative,
-    encode_describe_log_dirs_request, encode_describe_producers_named_topics_cooperative,
-    encode_describe_share_group_offsets_request_refs_cooperative,
-    encode_describe_topic_partitions_names_cooperative,
-    encode_describe_transactions_ids_cooperative,
-    encode_describe_user_scram_credentials_ids_cooperative, encode_expire_delegation_token_hmac,
+    decode_share_group_describe_response, decode_unregister_broker_response,
+    decode_update_features_response, encode_allocate_producer_ids_request,
+    encode_alter_client_quotas_request, encode_alter_configs_named,
+    encode_alter_partition_reassignments_named, encode_alter_replica_log_dirs_named,
+    encode_alter_replica_log_dirs_request, encode_alter_share_group_offsets_request,
+    encode_alter_user_scram_credentials_named, encode_assign_replicas_to_dirs_request,
+    encode_consumer_group_describe_ids, encode_create_delegation_token_request,
+    encode_create_partitions_named, encode_create_topics_named, encode_delete_groups_ids,
+    encode_delete_records_named_topics, encode_delete_share_group_offsets_request,
+    encode_delete_topic_list, encode_describe_client_quotas_request,
+    encode_describe_cluster_request, encode_describe_configs_named,
+    encode_describe_delegation_token_request, encode_describe_groups_ids,
+    encode_describe_log_dirs_named, encode_describe_log_dirs_request,
+    encode_describe_producers_named_topics, encode_describe_share_group_offsets_request_refs,
+    encode_describe_topic_partitions_names, encode_describe_transactions_ids,
+    encode_describe_user_scram_credentials_ids, encode_expire_delegation_token_hmac,
     encode_expire_delegation_token_request, encode_get_telemetry_subscriptions_request,
-    encode_incremental_alter_configs_named_cooperative, encode_list_config_resources_request,
-    encode_list_groups_filters_cooperative, encode_list_partition_reassignments_named_cooperative,
+    encode_incremental_alter_configs_named, encode_list_config_resources_request,
+    encode_list_groups_filters, encode_list_partition_reassignments_named,
     encode_list_transactions_states, encode_push_telemetry_metrics,
     encode_renew_delegation_token_hmac, encode_renew_delegation_token_request,
-    encode_share_group_describe_ids_cooperative, encode_unregister_broker_request,
-    encode_update_features_named_cooperative, AlterConfigsResource, BorrowedAlterConfig,
+    encode_share_group_describe_ids, encode_unregister_broker_request,
+    encode_update_features_named, AlterConfigsResource, BorrowedAlterConfig,
     BorrowedAlterConfigsResource, BorrowedAlterReplicaLogDir, BorrowedAlterReplicaLogDirTopic,
     BorrowedAlterableResource, BorrowedCreatableTopic, BorrowedCreatePartitionsTopic,
     BorrowedDeleteTopic, BorrowedDescribeConfigsResource, BorrowedFeatureUpdate,
@@ -94,11 +78,10 @@ use crate::protocol::admin::{
     RESOURCE_CLIENT_METRICS, RESOURCE_GROUP, RESOURCE_TOPIC,
 };
 use crate::protocol::api::{
-    decode_api_versions_response, decode_metadata_response,
-    decode_metadata_response_into_cooperative, encode_api_versions_request,
-    encode_metadata_request_named_cooperative, encode_metadata_request_ref_cooperative,
-    encode_metadata_request_topics, encode_metadata_request_topics_cooperative, ApiVersion,
-    ApiVersionsResponse, MetadataRequestTopic, MetadataResponse,
+    decode_api_versions_response, decode_metadata_response, decode_metadata_response_into,
+    encode_api_versions_request, encode_metadata_request_named, encode_metadata_request_ref,
+    encode_metadata_request_topics, ApiVersion, ApiVersionsResponse, MetadataRequestTopic,
+    MetadataResponse,
 };
 use crate::protocol::api_keys::{
     pick_version, ALLOCATE_PRODUCER_IDS, ALTER_CLIENT_QUOTAS, ALTER_CONFIGS,
@@ -116,25 +99,24 @@ use crate::protocol::api_keys::{
     UNREGISTER_BROKER, UPDATE_FEATURES, WRITE_TXN_MARKERS,
 };
 use crate::protocol::group::{
-    decode_find_coordinator_response, decode_find_coordinator_response_coordinators_cooperative,
-    decode_leave_group_response_version_cooperative, decode_offset_commit_response_cooperative,
-    decode_offset_delete_response_cooperative, decode_offset_fetch_groups_response_cooperative,
-    decode_offset_fetch_response_cooperative, encode_find_coordinator_request_keys_cooperative,
-    encode_find_coordinator_request_typed, encode_leave_group_request_members_cooperative,
-    encode_offset_commit_named_cooperative, encode_offset_delete_named_topics_cooperative,
-    encode_offset_fetch_groups_named, encode_offset_fetch_groups_named_cooperative,
-    encode_offset_fetch_named_cooperative, BorrowedOffsetFetchRequestGroup, LeaveGroupMember,
-    COORDINATOR_GROUP, COORDINATOR_TRANSACTION, DEFAULT_RETENTION_TIME,
+    decode_find_coordinator_response, decode_find_coordinator_response_coordinators,
+    decode_leave_group_response_version, decode_offset_commit_response,
+    decode_offset_delete_response, decode_offset_fetch_groups_response,
+    decode_offset_fetch_response, encode_find_coordinator_request_keys,
+    encode_find_coordinator_request_typed, encode_leave_group_request_members,
+    encode_offset_commit_named, encode_offset_delete_named_topics,
+    encode_offset_fetch_groups_named, encode_offset_fetch_named, BorrowedOffsetFetchRequestGroup,
+    LeaveGroupMember, COORDINATOR_GROUP, COORDINATOR_TRANSACTION, DEFAULT_RETENTION_TIME,
 };
 use crate::protocol::idem::{decode_init_producer_id_response, encode_init_producer_id_request};
 use crate::protocol::offsets::{
-    decode_list_offsets_topics_response_cooperative, encode_list_offsets_named_topics_cooperative,
-    ListOffsetsPartitionRequest, ListOffsetsResponsePartition, ListOffsetsTopicRequest,
+    decode_list_offsets_topics_response, encode_list_offsets_named_topics,
+    ListOffsetsPartitionRequest, ListOffsetsResponsePartition,
 };
 use crate::protocol::sasl;
 use crate::protocol::txn::{
-    decode_write_txn_markers_response_cooperative, encode_write_txn_markers_named,
-    BorrowedTxnMarker, BorrowedTxnMarkerTopic, TransactionResult,
+    decode_write_txn_markers_response, encode_write_txn_markers_named, BorrowedTxnMarker,
+    BorrowedTxnMarkerTopic, TransactionResult,
 };
 use crate::TopicPartition;
 
@@ -3168,14 +3150,14 @@ pub(crate) async fn fetch_client_instance_id(
             timeout,
         )
         .await?;
-    let resp = decode_get_telemetry_subscriptions_response_cooperative(&mut body.clone()).await?;
+    let resp = decode_get_telemetry_subscriptions_response(&mut body.clone())?;
     if resp.error_code != 0 {
         return Err(Error::broker(resp.error_code, "GetTelemetrySubscriptions"));
     }
     Ok(resp.client_instance_id)
 }
 
-async fn borrowed_offset_fetch_groups<'a>(
+fn borrowed_offset_fetch_groups<'a>(
     jobs: &'a [(String, ListConsumerGroupOffsetsSpec)],
     idxs: &[usize],
 ) -> Result<Vec<BorrowedOffsetFetchRequestGroup<'a>>> {
@@ -3184,12 +3166,11 @@ async fn borrowed_offset_fetch_groups<'a>(
         let job = jobs
             .get(i)
             .ok_or_else(|| Error::protocol("missing group spec"))?;
-        let topics = match job.1.partitions.as_deref() {
-            Some(parts) => {
-                Some(crate::group::group_borrowed_offset_fetch_topics_cooperative(parts).await)
-            }
-            None => None,
-        };
+        let topics = job
+            .1
+            .partitions
+            .as_deref()
+            .map(|parts| crate::group::group_borrowed_offset_fetch_topics(parts));
         groups.push(BorrowedOffsetFetchRequestGroup {
             group_id: job.0.as_str(),
             member_id: None,
@@ -3206,14 +3187,13 @@ async fn listed_group_offsets(
 ) -> Result<Vec<(crate::TopicPartition, crate::OffsetAndMetadata)>> {
     match &spec.partitions {
         None => {
-            let map = crate::group::committed_offset_map_cooperative(fetched).await?;
-            Ok(crate::group::committed_offset_pairs_cooperative(map).await)
+            let map = crate::group::committed_offset_map(fetched)?;
+            Ok(crate::group::committed_offset_pairs(map))
         }
         Some(ps) => {
             crate::group::check_fetched_offsets(fetched)?;
-            let index = crate::group::index_fetched_offsets_cooperative(fetched).await;
+            let index = crate::group::index_fetched_offsets(fetched);
             let mut listed = Vec::with_capacity(ps.len());
-            let mut walked = 0usize;
             for tp in ps {
                 let md = index
                     .get(&(tp.topic.as_str(), tp.partition))
@@ -3221,18 +3201,63 @@ async fn listed_group_offsets(
                     .map(crate::group::offset_and_metadata_from)
                     .unwrap_or_else(|| crate::OffsetAndMetadata::new(-1));
                 listed.push((tp.clone(), md));
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             Ok(listed)
         }
     }
 }
 
-#[cfg(test)]
+/// Leaders in first-seen order, and the pending indexes each one owns.
+type PendingByLeader = (Vec<i32>, HashMap<i32, Vec<usize>>);
+
+/// Group each pending partition under its cached leader.
+///
+/// The first time a leader is seen, it stays first. A missing leader stops
+/// the walk and returns an error.
+fn group_pending_by_leader<'a>(
+    cluster: &Cluster,
+    parts: impl IntoIterator<Item = (usize, &'a str, i32)>,
+) -> Result<PendingByLeader> {
+    let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
+    let mut nodes = Vec::new();
+    let mut leaders = LeaderList::new();
+    for (index, topic, partition) in parts {
+        let node = leaders.node(cluster, topic, partition)?;
+        match by_node.entry(node) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                nodes.push(node);
+                let _stored = slot.insert(vec![index]);
+            }
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                slot.get_mut().push(index);
+            }
+        }
+    }
+    Ok((nodes, by_node))
+}
+
+/// List topics that do not have a cached leader.
+///
+/// A topic is kept once, the first time it is missing. A topic that already
+/// has a leader is skipped.
+fn topics_missing_leaders<'a>(
+    cluster: &Cluster,
+    parts: impl IntoIterator<Item = (&'a str, i32)>,
+) -> Vec<&'a str> {
+    let mut need = Vec::new();
+    let mut seen = HashSet::new();
+    let mut leaders = LeaderList::new();
+    for (topic, partition) in parts {
+        if leaders.node(cluster, topic, partition).is_err() && seen.insert(topic) {
+            need.push(topic);
+        }
+    }
+    need
+}
+
+/// Keep the first copy of each topic name.
+///
+/// Later copies of the same name are dropped. Order follows the first copy.
 fn unique_names<'a, I>(names: I) -> Vec<&'a str>
 where
     I: IntoIterator<Item = &'a str>,
@@ -3247,114 +3272,12 @@ where
     topics
 }
 
-fn pending_leader_chunk() -> usize {
-    1024
-}
-
-/// Group each pending partition under its cached leader.
-///
-/// The walk pauses every 1,024 partitions. Without that pause, grouping
-/// 4,000,000 partitions held the caller for 1.77 seconds.
-///
-/// The first time a leader is seen, it stays first. A missing leader stops
-/// the walk and returns an error.
-async fn group_pending_by_leader<'a>(
-    cluster: &Cluster,
-    parts: impl IntoIterator<Item = (usize, &'a str, i32)>,
-) -> Result<(Vec<i32>, HashMap<i32, Vec<usize>>)> {
-    let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
-    let mut nodes = Vec::new();
-    let mut leaders = LeaderList::new();
-    let mut walked = 0usize;
-    for (index, topic, partition) in parts {
-        walked = walked.saturating_add(1);
-        let node = leaders.node(cluster, topic, partition)?;
-        match by_node.entry(node) {
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                nodes.push(node);
-                let _stored = slot.insert(vec![index]);
-            }
-            std::collections::hash_map::Entry::Occupied(mut slot) => {
-                slot.get_mut().push(index);
-            }
-        }
-        if walked == pending_leader_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok((nodes, by_node))
-}
-
-fn missing_leader_chunk() -> usize {
-    1024
-}
-
-/// List topics that do not have a cached leader.
-///
-/// The walk pauses every 1,024 partitions. Without that pause, listing
-/// 4,000,000 partitions held the caller for 881 milliseconds.
-///
-/// A topic is kept once, the first time it is missing. A topic that already
-/// has a leader is skipped.
-async fn topics_missing_leaders<'a>(
-    cluster: &Cluster,
-    parts: impl IntoIterator<Item = (&'a str, i32)>,
-) -> Vec<&'a str> {
-    let mut need = Vec::new();
-    let mut seen = HashSet::new();
-    let mut leaders = LeaderList::new();
-    let mut walked = 0usize;
-    for (topic, partition) in parts {
-        walked = walked.saturating_add(1);
-        if leaders.node(cluster, topic, partition).is_err() && seen.insert(topic) {
-            need.push(topic);
-        }
-        if walked == missing_leader_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    need
-}
-
-fn unique_name_chunk() -> usize {
-    1024
-}
-
-/// Keep the first copy of each topic name.
-///
-/// The walk pauses every 1,024 names. Without that pause, collecting
-/// 2,000,000 names held the caller for 1.55 seconds.
-///
-/// Later copies of the same name are dropped. Order follows the first copy.
-async fn unique_names_cooperative<'a, I>(names: I) -> Vec<&'a str>
-where
-    I: IntoIterator<Item = &'a str>,
-{
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut topics = Vec::new();
-    let mut walked = 0usize;
-    for name in names {
-        walked = walked.saturating_add(1);
-        if seen.insert(name) {
-            topics.push(name);
-        }
-        if walked == unique_name_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    topics
-}
-
-async fn delete_records_topics<'a>(
+fn delete_records_topics<'a>(
     records: &'a [(crate::TopicPartition, i64)],
     idxs: &[usize],
 ) -> Vec<(&'a str, Vec<DeleteRecordsPartition>)> {
     let mut groups: Vec<(&str, Vec<DeleteRecordsPartition>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for &i in idxs {
         if let Some((tp, offset)) = records.get(i) {
             let part = DeleteRecordsPartition {
@@ -3372,22 +3295,16 @@ async fn delete_records_topics<'a>(
                 groups.push((topic, vec![part]));
             }
         }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
 
-async fn describe_producers_topics<'a>(
+fn describe_producers_topics<'a>(
     partitions: &'a [crate::TopicPartition],
     idxs: &[usize],
 ) -> Vec<(&'a str, Vec<i32>)> {
     let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for &i in idxs {
         if let Some(tp) = partitions.get(i) {
             let topic = tp.topic.as_str();
@@ -3401,25 +3318,16 @@ async fn describe_producers_topics<'a>(
                 groups.push((topic, vec![tp.partition]));
             }
         }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
 
 type DescribeProducersNodeOutcome = (Vec<(usize, DescribeProducersPartition)>, Vec<usize>);
 
-type LeaderEncode = Pin<Box<dyn Future<Output = Result<Bytes>> + Send>>;
-
 struct LeaderFrame {
     api_key: i16,
     version: i16,
     body: Bytes,
-    /// Encoded on the leader task so a large body can yield between partitions.
-    deferred: Option<LeaderEncode>,
 }
 
 impl LeaderFrame {
@@ -3428,16 +3336,6 @@ impl LeaderFrame {
             api_key,
             version,
             body,
-            deferred: None,
-        }
-    }
-
-    fn deferred(api_key: i16, version: i16, encode: LeaderEncode) -> Self {
-        Self {
-            api_key,
-            version,
-            body: Bytes::new(),
-            deferred: Some(encode),
         }
     }
 }
@@ -3574,32 +3472,25 @@ fn borrowed_ids<'a, T: AsRef<str>>(ids: &'a [T], idxs: &[usize]) -> Vec<&'a str>
 
 type CoordinatorSlot = (i16, i32, String, i32);
 
-async fn take_coordinator_slots(
+fn take_coordinator_slots(
     by_key: &mut HashMap<String, CoordinatorSlot>,
     keys: &[&str],
 ) -> Result<Vec<CoordinatorSlot>> {
     let mut out = Vec::with_capacity(keys.len());
-    let mut walked = 0usize;
     for key in keys {
         out.push(
             by_key
                 .remove(*key)
                 .ok_or_else(|| Error::protocol(format!("FindCoordinator missing {key}")))?,
         );
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(out)
 }
 
-async fn index_coordinators(
+fn index_coordinators(
     coords: Vec<crate::protocol::group::CoordinatorResult>,
 ) -> HashMap<String, CoordinatorSlot> {
     let mut by_key = HashMap::with_capacity(coords.len().min(65_536));
-    let mut walked = 0usize;
     for coordinator in coords {
         if by_key.len() == by_key.capacity() {
             by_key.reserve(65_536);
@@ -3613,23 +3504,17 @@ async fn index_coordinators(
                 coordinator.port,
             ),
         );
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     by_key
 }
 
-async fn group_named<T>(
+fn group_named<T>(
     items: impl IntoIterator<Item = T>,
     name: impl Fn(&T) -> &str,
 ) -> HashMap<String, VecDeque<T>> {
     let iter = items.into_iter();
     let mut grouped: HashMap<String, VecDeque<T>> =
         HashMap::with_capacity(iter.size_hint().0.min(65_536));
-    let mut walked = 0usize;
     for item in iter {
         let key = name(&item);
         if let Some(queue) = grouped.get_mut(key) {
@@ -3643,30 +3528,19 @@ async fn group_named<T>(
             queue.push_back(item);
             let _ = grouped.insert(owned, queue);
         }
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     grouped
 }
 
-async fn first_name_index<'a, I>(names: I) -> HashMap<&'a str, usize>
+fn first_name_index<'a, I>(names: I) -> HashMap<&'a str, usize>
 where
     I: IntoIterator<Item = &'a str>,
     I::IntoIter: Send,
 {
     let mut slots = HashMap::new();
-    let mut walked = 0usize;
     for (index, name) in names.into_iter().enumerate() {
         if let std::collections::hash_map::Entry::Vacant(slot) = slots.entry(name) {
             let _ = slot.insert(index);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     slots
@@ -4367,8 +4241,8 @@ impl Admin {
     ) -> Result<ElectLeadersResponse> {
         let mut selection = ElectionSelection::default();
         let (mut order, mut pending) = if let Some(partitions) = options.partitions {
-            let (order, kept) = record_election_partitions(&mut selection, partitions).await;
-            (order, Some(kept))
+            let order = record_election_partitions(&mut selection, partitions);
+            (order.clone(), Some(order))
         } else {
             (Vec::new(), None)
         };
@@ -4404,14 +4278,13 @@ impl Admin {
             let election_type = options.election_type.wire();
             let timeout_ms = crate::consumer::duration_millis_i32(remaining);
             let mut payload = BytesMut::new();
-            crate::protocol::admin::encode_elect_leaders_named_cooperative(
+            crate::protocol::admin::encode_elect_leaders_named(
                 &mut payload,
                 version,
                 election_type,
                 topics.as_deref(),
                 timeout_ms,
-            )
-            .await?;
+            )?;
             let body = self
                 .roundtrip_known_node(
                     node,
@@ -4435,11 +4308,8 @@ impl Admin {
                 }
                 Err(err) => return Err(err),
             };
-            let mut response = crate::protocol::admin::decode_elect_leaders_response_cooperative(
-                &mut body.clone(),
-                version,
-            )
-            .await?;
+            let mut response =
+                crate::protocol::admin::decode_elect_leaders_response(&mut body.clone(), version)?;
             throttle_time_ms = throttle_time_ms.max(response.throttle_time_ms);
             if response.error_code == error::NOT_CONTROLLER {
                 self.drop_node_conn(node).await;
@@ -5250,7 +5120,7 @@ impl Admin {
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
         let mut pending: Vec<usize> = (0..topics.len()).collect();
-        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str())).await;
+        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str()));
         let mut finished: Vec<Option<TopicResult>> = Vec::new();
         finished.resize_with(topics.len(), || None);
         let version = self.create_version;
@@ -5259,14 +5129,7 @@ impl Admin {
         loop {
             let encoded = creatable_from_new(pending.iter().filter_map(|&index| topics.get(index)));
             let mut payload = BytesMut::new();
-            encode_create_topics_named_cooperative(
-                &mut payload,
-                version,
-                &encoded,
-                timeout_ms,
-                validate_only,
-            )
-            .await?;
+            encode_create_topics_named(&mut payload, version, &encoded, timeout_ms, validate_only)?;
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
             }
@@ -5294,8 +5157,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_create_topics_response_cooperative(&mut body.clone(), version).await?;
+            let (results, ..) = decode_create_topics_response(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -5311,8 +5173,7 @@ impl Admin {
                 pending
                     .iter()
                     .filter_map(|&index| topics.get(index).map(|topic| topic.name.as_str())),
-            )
-            .await;
+            );
             let mut next_pending = Vec::new();
             for r in results {
                 if retry_on_quota_violation && r.error_code == error::THROTTLING_QUOTA_EXCEEDED {
@@ -5634,8 +5495,7 @@ impl Admin {
                 .filter_map(|&index| original.get(index))
                 .collect();
             let mut payload = BytesMut::new();
-            encode_delete_topic_list_cooperative(&mut payload, version, &requested, timeout_ms)
-                .await?;
+            encode_delete_topic_list(&mut payload, version, &requested, timeout_ms)?;
             let body = self
                 .roundtrip_known_node(
                     node,
@@ -5659,8 +5519,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_delete_topics_response_cooperative(&mut body.clone(), version).await?;
+            let (results, ..) = decode_delete_topics_response(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -6007,7 +5866,7 @@ impl Admin {
         let topics = MetadataRequestTopic::convert_from_ids(ids.iter().copied());
         self.fetch_metadata_request_with(Some(&topics), include_authorized_operations, timeout)
             .await?;
-        Ok(topic_descriptions_including_unnamed(&self.metadata_image).await)
+        Ok(topic_descriptions_including_unnamed(&self.metadata_image))
     }
 
     /// Java `describeTopics(TopicCollection)`.
@@ -6154,14 +6013,13 @@ impl Admin {
             Error::Unsupported("broker does not support DescribeConfigs v0-4".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_describe_configs_named_cooperative(
+        encode_describe_configs_named(
             &mut payload,
             version,
             &req,
             include_synonyms,
             include_documentation,
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_bootstrap(
                 DESCRIBE_CONFIGS,
@@ -6173,8 +6031,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let (results, ..) =
-            decode_describe_configs_response_cooperative(&mut body.clone(), version).await?;
+        let (results, ..) = decode_describe_configs_response(&mut body.clone(), version)?;
         Ok(results)
     }
 
@@ -6272,7 +6129,7 @@ impl Admin {
         retry_on_quota_violation: bool,
     ) -> Result<Vec<TopicResult>> {
         let mut pending: Vec<usize> = (0..topics.len()).collect();
-        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str())).await;
+        let original = first_name_index(topics.iter().map(|topic| topic.name.as_str()));
         let mut finished: Vec<Option<TopicResult>> = Vec::new();
         finished.resize_with(topics.len(), || None);
         let version = self.partitions_version.ok_or_else(|| {
@@ -6284,14 +6141,13 @@ impl Admin {
             let encoded =
                 partitions_from_new(pending.iter().filter_map(|&index| topics.get(index)));
             let mut payload = BytesMut::new();
-            encode_create_partitions_named_cooperative(
+            encode_create_partitions_named(
                 &mut payload,
                 version,
                 &encoded,
                 timeout_ms,
                 validate_only,
-            )
-            .await?;
+            )?;
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
             }
@@ -6319,8 +6175,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_create_partitions_response_cooperative(&mut body.clone(), version).await?;
+            let (results, ..) = decode_create_partitions_response(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -6336,8 +6191,7 @@ impl Admin {
                 pending
                     .iter()
                     .filter_map(|&index| topics.get(index).map(|topic| topic.name.as_str())),
-            )
-            .await;
+            );
             let mut next_pending = Vec::new();
             for r in results {
                 if retry_on_quota_violation && r.error_code == error::THROTTLING_QUOTA_EXCEEDED {
@@ -6467,13 +6321,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_incremental_alter_configs_named_cooperative(
-            &mut encoded,
-            version,
-            &resources,
-            validate_only,
-        )
-        .await?;
+        encode_incremental_alter_configs_named(&mut encoded, version, &resources, validate_only)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -6503,11 +6351,8 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) = decode_incremental_alter_configs_resource_results_cooperative(
-                &mut body.clone(),
-                version,
-            )
-            .await?;
+            let (results, ..) =
+                decode_incremental_alter_configs_resource_results(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -6558,7 +6403,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_create_acls_request_cooperative(&mut encoded, version, acls).await?;
+        encode_create_acls_request(&mut encoded, version, acls)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -6588,8 +6433,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_create_acls_response_cooperative(&mut body.clone(), version).await?;
+            let (results, ..) = decode_create_acls_response(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -6792,7 +6636,7 @@ impl Admin {
                 if response.error_code != 0 {
                     return Err(Error::broker(response.error_code, "AlterPartitionReassignments"));
                 }
-                Ok(flatten_reassignment_results(&response.results).await)
+                Ok(flatten_reassignment_results(&response.results))
             }.await;
             match result {
                 Err(error)
@@ -6892,20 +6736,12 @@ impl Admin {
         timeout_ms: i32,
         timeout: Duration,
     ) -> Result<Vec<OngoingReassignment>> {
-        let topics = match partitions {
-            Some(partitions) => Some(group_list_reassignments(partitions).await),
-            None => None,
-        };
+        let topics = partitions.map(|partitions| group_list_reassignments(partitions));
         let version = self.list_reassign_version.ok_or_else(|| {
             Error::Unsupported("broker does not support ListPartitionReassignments".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_list_partition_reassignments_named_cooperative(
-            &mut payload,
-            timeout_ms,
-            topics.as_deref(),
-        )
-        .await?;
+        encode_list_partition_reassignments_named(&mut payload, timeout_ms, topics.as_deref())?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         loop {
@@ -6937,8 +6773,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let resp =
-                decode_list_partition_reassignments_response_cooperative(&mut body.clone()).await?;
+            let resp = decode_list_partition_reassignments_response(&mut body.clone())?;
             if resp.error_code == error::NOT_CONTROLLER {
                 // NOT_CONTROLLER (41): Metadata, then the new controller.
                 self.forget_controller();
@@ -6950,7 +6785,7 @@ impl Admin {
             if resp.error_code != 0 {
                 return Err(Error::broker(resp.error_code, "ListPartitionReassignments"));
             }
-            return Ok(flatten_list_reassignments(&resp.topics).await);
+            return Ok(flatten_list_reassignments(&resp.topics));
         }
     }
 
@@ -7080,14 +6915,13 @@ impl Admin {
                     .max(1),
             );
             let mut payload = BytesMut::new();
-            encode_update_features_named_cooperative(
+            encode_update_features_named(
                 &mut payload,
                 version,
                 wire_timeout_ms,
                 &keys,
                 validate_only,
-            )
-            .await?;
+            )?;
             let body = {
                 self.roundtrip_known_node(
                     node,
@@ -7112,8 +6946,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let resp =
-                decode_update_features_response_cooperative(&mut body.clone(), version).await?;
+            let resp = decode_update_features_response(&mut body.clone(), version)?;
             if resp.error_code == error::NOT_CONTROLLER {
                 // NOT_CONTROLLER (41): Metadata, then the new controller.
                 self.forget_controller();
@@ -7291,12 +7124,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_user_scram_credentials_named_cooperative(
-            &mut encoded,
-            &deletions,
-            &upsertions,
-        )
-        .await?;
+        encode_alter_user_scram_credentials_named(&mut encoded, &deletions, &upsertions)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -7326,8 +7154,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_alter_user_scram_credentials_response_cooperative(&mut body.clone()).await?;
+            let (results, ..) = decode_alter_user_scram_credentials_response(&mut body.clone())?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -7389,7 +7216,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_describe_user_scram_credentials_ids_cooperative(&mut encoded, users_wire).await?;
+        encode_describe_user_scram_credentials_ids(&mut encoded, users_wire)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -7419,9 +7246,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let resp =
-                decode_describe_user_scram_credentials_response_cooperative(&mut body.clone())
-                    .await?;
+            let resp = decode_describe_user_scram_credentials_response(&mut body.clone())?;
             if resp.error_code == error::NOT_CONTROLLER {
                 // NOT_CONTROLLER (41): Metadata, then the new controller.
                 self.forget_controller();
@@ -7575,13 +7400,7 @@ impl Admin {
             Error::Unsupported("broker does not support DescribeClientQuotas v0-1".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_describe_client_quotas_request_cooperative(
-            &mut payload,
-            version,
-            components,
-            strict,
-        )
-        .await?;
+        encode_describe_client_quotas_request(&mut payload, version, components, strict)?;
         let body = self
             .roundtrip_bootstrap(
                 DESCRIBE_CLIENT_QUOTAS,
@@ -7593,8 +7412,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let resp =
-            decode_describe_client_quotas_response_cooperative(&mut body.clone(), version).await?;
+        let resp = decode_describe_client_quotas_response(&mut body.clone(), version)?;
         if resp.error_code != 0 {
             return Err(Error::broker(resp.error_code, "DescribeClientQuotas"));
         }
@@ -7683,13 +7501,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_client_quotas_request_cooperative(
-            &mut encoded,
-            version,
-            entries,
-            validate_only,
-        )
-        .await?;
+        encode_alter_client_quotas_request(&mut encoded, version, entries, validate_only)?;
         loop {
             if self.cluster.controller().is_err() {
                 self.refresh_broker_directory(deadline).await?;
@@ -7719,8 +7531,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (results, ..) =
-                decode_alter_client_quotas_response_cooperative(&mut body.clone(), version).await?;
+            let (results, ..) = decode_alter_client_quotas_response(&mut body.clone(), version)?;
             if results
                 .iter()
                 .any(|r| r.error_code == error::NOT_CONTROLLER)
@@ -7846,7 +7657,7 @@ impl Admin {
         transactional_ids: impl IntoIterator<Item = impl Into<String>>,
         timeout: Duration,
     ) -> Result<Vec<FencedProducer>> {
-        let ids = collect_strings(transactional_ids).await;
+        let ids = collect_strings(transactional_ids);
         if ids.len() <= 1 {
             let mut out = Vec::new();
             for id in &ids {
@@ -7872,8 +7683,8 @@ impl Admin {
             .ok_or_else(|| Error::Unsupported("broker does not support InitProducerId".into()))?;
         let txn_timeout_ms = crate::consumer::duration_millis_i32(timeout);
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let mut out: Vec<Option<(i64, i16)>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<(i64, i16)>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         let mut attempt = 0u32;
         while !pending.is_empty() {
             if Instant::now() >= deadline {
@@ -8190,7 +8001,7 @@ impl Admin {
                 Err(e) => return Err(e),
             };
             let mut cursor = body.clone();
-            let resp = decode_write_txn_markers_response_cooperative(&mut cursor, version).await?;
+            let resp = decode_write_txn_markers_response(&mut cursor, version)?;
             if !cursor.is_empty() {
                 return Err(Error::protocol("WriteTxnMarkers trailing response bytes"));
             }
@@ -8292,8 +8103,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<TransactionState>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<TransactionState>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         loop {
             let by_node = self.txn_coord_nodes(ids, &pending, deadline).await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
@@ -8305,7 +8116,7 @@ impl Admin {
                     let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
                     let subset = borrowed_ids(ids, idxs);
                     let mut payload = BytesMut::new();
-                    encode_describe_transactions_ids_cooperative(&mut payload, &subset).await?;
+                    encode_describe_transactions_ids(&mut payload, &subset)?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -8330,8 +8141,7 @@ impl Admin {
                         }
                         Err(error) => return Err(error),
                         Ok(body) => {
-                            let done =
-                                Self::apply_describe_transactions_body(ids, &idxs, body).await?;
+                            let done = Self::apply_describe_transactions_body(ids, &idxs, body)?;
                             for (i, t) in done {
                                 if error::coordinator_retriable(t.error_code) {
                                     self.invalidate_txn_coord_idxs(ids, &[i], *node).await;
@@ -8709,7 +8519,7 @@ impl Admin {
                 "invalid or duplicate ListTransactions broker ID",
             ));
         }
-        self.cluster.apply_image(&metadata, version).await;
+        self.cluster.apply_image(&metadata, version);
         Ok(nodes)
     }
 
@@ -8923,8 +8733,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let (acls, ..) =
-            decode_describe_acls_response_cooperative(&mut body.clone(), version).await?;
+        let (acls, ..) = decode_describe_acls_response(&mut body.clone(), version)?;
         Ok(acls)
     }
 
@@ -9078,8 +8887,7 @@ impl Admin {
             Error::Unsupported("broker does not support AlterConfigs v0-2".into())
         })?;
         let mut encoded = BytesMut::new();
-        encode_alter_configs_named_cooperative(&mut encoded, version, &resources, validate_only)
-            .await?;
+        encode_alter_configs_named(&mut encoded, version, &resources, validate_only)?;
         let body = self
             .roundtrip_bootstrap(
                 ALTER_CONFIGS,
@@ -9091,8 +8899,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let (results, ..) =
-            decode_alter_configs_resource_results_cooperative(&mut body.clone(), version).await?;
+        let (results, ..) = decode_alter_configs_resource_results(&mut body.clone(), version)?;
         Ok(results)
     }
 
@@ -9116,14 +8923,13 @@ impl Admin {
         self.ensure_bootstrap(deadline).await?;
         let version = self.metadata_version;
         let mut encoded = BytesMut::new();
-        encode_metadata_request_topics_cooperative(
+        encode_metadata_request_topics(
             &mut encoded,
             version,
             topics,
             version < 4 && topics.is_none(),
             include_topic_authorized_operations,
-        )
-        .await?;
+        )?;
         self.exchange_prepared_metadata(
             topics.is_some(),
             include_topic_authorized_operations,
@@ -9194,13 +9000,12 @@ impl Admin {
         self.ensure_bootstrap(deadline).await?;
         let version = self.metadata_version;
         let mut encoded = BytesMut::new();
-        encode_metadata_request_ref_cooperative(
+        encode_metadata_request_ref(
             &mut encoded,
             version,
             topics,
             version < 4 && topics.is_none(),
-        )
-        .await?;
+        )?;
         self.exchange_prepared_metadata(topics.is_some(), false, deadline, version, &encoded)
             .await
     }
@@ -9229,12 +9034,9 @@ impl Admin {
                 startup_remaining(deadline)?,
             )
             .await?;
-        decode_metadata_response_into_cooperative(&mut body, version, &mut self.metadata_image)
-            .await?;
+        decode_metadata_response_into(&mut body, version, &mut self.metadata_image)?;
         self.metadata_image.check()?;
-        self.cluster
-            .apply_image(&self.metadata_image, version)
-            .await;
+        self.cluster.apply_image(&self.metadata_image, version);
         Ok(())
     }
 
@@ -9741,7 +9543,7 @@ impl Admin {
         Tp: Into<crate::TopicPartition>,
         Off: Into<i64>,
     {
-        let records = collect_topic_pairs(records).await;
+        let records = collect_topic_pairs(records);
         if records.is_empty() {
             return Ok(Vec::new());
         }
@@ -9750,8 +9552,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<(i64, i16)>> = open_result_slots(records.len()).await;
-        let mut pending = pending_indexes(records.len()).await;
+        let mut out: Vec<Option<(i64, i16)>> = open_result_slots(records.len());
+        let mut pending = pending_indexes(records.len());
         loop {
             if pending.is_empty() {
                 break;
@@ -9763,16 +9565,13 @@ impl Admin {
                         .get(i)
                         .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
                 }),
-            )
-            .await;
+            );
             if !need.is_empty() {
-                let known_nodes = self
-                    .known_leader_nodes(pending.iter().filter_map(|&i| {
-                        records
-                            .get(i)
-                            .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
-                    }))
-                    .await;
+                let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                    records
+                        .get(i)
+                        .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
+                }));
                 self.refresh_topics_while_dialing(&need, &known_nodes, deadline)
                     .await?;
             }
@@ -9784,40 +9583,27 @@ impl Admin {
                     present = present.saturating_add(1);
                     Some((i, tp.topic.as_str(), tp.partition))
                 }),
-            )
-            .await?;
+            )?;
             if present != pending.len() {
                 return Err(Error::protocol("missing DeleteRecords query"));
             }
             let mut still = Vec::new();
             if nodes.len() > 1 {
-                let mut grouped = HashMap::new();
-                for &node in &nodes {
-                    let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
-                    let topics = delete_records_topics(&records, idxs)
-                        .await
-                        .into_iter()
-                        .map(|(name, parts)| (name.to_owned(), parts))
-                        .collect::<Vec<_>>();
-                    let _ = grouped.insert(node, topics);
-                }
                 let mut finished = self
                     .exchange_leaders(&nodes, deadline, |_admin, node, _conn, _timeout| {
-                        let topics = grouped.remove(&node).unwrap_or_default();
-                        Ok(LeaderFrame::deferred(
+                        let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
+                        let topics = delete_records_topics(&records, idxs);
+                        let mut payload = BytesMut::new();
+                        encode_delete_records_named_topics(
+                            &mut payload,
+                            version,
+                            &topics,
+                            timeout_ms,
+                        )?;
+                        Ok(LeaderFrame::ready(
                             DELETE_RECORDS,
                             version,
-                            Box::pin(async move {
-                                let mut payload = BytesMut::new();
-                                encode_delete_records_owned_topics_cooperative(
-                                    &mut payload,
-                                    version,
-                                    &topics,
-                                    timeout_ms,
-                                )
-                                .await?;
-                                Ok(payload.freeze())
-                            }),
+                            payload.freeze(),
                         ))
                     })
                     .await;
@@ -9877,22 +9663,17 @@ impl Admin {
                 break;
             }
             self.wait_retry(&mut attempt, deadline).await?;
-            let known_nodes = self
-                .known_leader_nodes(pending.iter().filter_map(|&i| {
-                    records
-                        .get(i)
-                        .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
-                }))
-                .await;
-            let topics = unique_names_cooperative(
+            let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                records
+                    .get(i)
+                    .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
+            }));
+            let topics = unique_names(
                 pending
                     .iter()
                     .filter_map(|&i| records.get(i).map(|(tp, _)| tp.topic.as_str())),
-            )
-            .await;
-            self.cluster
-                .invalidate_topics_cooperative(topics.iter().copied())
-                .await;
+            );
+            self.cluster.invalidate_topics(topics.iter().copied());
             if !topics.is_empty() {
                 self.refresh_topics_while_dialing(&topics, &known_nodes, deadline)
                     .await?;
@@ -9916,14 +9697,13 @@ impl Admin {
         idxs: &[usize],
         deadline: Instant,
     ) -> Result<(Vec<(usize, i64, i16)>, Vec<usize>)> {
-        let topics = delete_records_topics(records, idxs).await;
+        let topics = delete_records_topics(records, idxs);
         let timeout = deadline.saturating_duration_since(Instant::now());
         if timeout.is_zero() {
             return Err(Error::Timeout);
         }
         let mut payload = BytesMut::new();
-        encode_delete_records_named_topics_cooperative(&mut payload, version, &topics, timeout_ms)
-            .await?;
+        encode_delete_records_named_topics(&mut payload, version, &topics, timeout_ms)?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -9949,26 +9729,18 @@ impl Admin {
         idxs: &[usize],
         body: Bytes,
     ) -> Result<(Vec<(usize, i64, i16)>, Vec<usize>)> {
-        let (resp, ..) =
-            decode_delete_records_topics_response_cooperative(&mut body.clone(), version).await?;
-        let mut by_key = index_deleted_records(resp).await;
+        let (resp, ..) = decode_delete_records_topics_response(&mut body.clone(), version)?;
+        let mut by_key = index_deleted_records(resp);
         let mut order = Vec::with_capacity(idxs.len());
-        let mut walked = 0usize;
         for &i in idxs {
             let (tp, _) = records
                 .get(i)
                 .ok_or_else(|| Error::protocol("missing DeleteRecords query"))?;
             order.push((i, tp.topic.as_str(), tp.partition));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        let popped = pop_deleted_records(&mut by_key, &order).await;
+        let popped = pop_deleted_records(&mut by_key, &order);
         let mut done = Vec::new();
         let mut retry = Vec::new();
-        let mut walked = 0usize;
         for ((i, topic, partition), part) in order.into_iter().zip(popped) {
             let (low, err) = part.ok_or_else(|| {
                 Error::protocol(format!("DeleteRecords missing {topic}-{partition}"))
@@ -9983,11 +9755,6 @@ impl Admin {
                 } else {
                     done.push((i, low, err));
                 }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         Ok((done, retry))
@@ -10096,7 +9863,7 @@ impl Admin {
         Tp: Into<crate::TopicPartition>,
         Ts: Into<i64>,
     {
-        let queries = collect_topic_pairs(queries).await;
+        let queries = collect_topic_pairs(queries);
         if queries.is_empty() {
             return Ok(Vec::new());
         }
@@ -10108,9 +9875,8 @@ impl Admin {
             .ok_or_else(|| Error::protocol("ListOffsets deadline overflow"))?;
         let mut attempt = 0u32;
         let isolation = isolation.as_i8();
-        let mut out: Vec<Option<crate::OffsetAndTimestamp>> =
-            open_result_slots(queries.len()).await;
-        let (mut pending, mut following) = list_offset_schedule(&queries).await;
+        let mut out: Vec<Option<crate::OffsetAndTimestamp>> = open_result_slots(queries.len());
+        let (mut pending, mut following) = list_offset_schedule(&queries);
         let mut deferred = Vec::new();
         loop {
             if Instant::now() >= deadline {
@@ -10126,16 +9892,13 @@ impl Admin {
                         .get(i)
                         .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
                 }),
-            )
-            .await;
+            );
             if !need.is_empty() {
-                let known_nodes = self
-                    .known_leader_nodes(pending.iter().filter_map(|&i| {
-                        queries
-                            .get(i)
-                            .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
-                    }))
-                    .await;
+                let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                    queries
+                        .get(i)
+                        .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
+                }));
                 self.refresh_topics_while_dialing(&need, &known_nodes, deadline)
                     .await?;
                 if Instant::now() >= deadline {
@@ -10150,8 +9913,7 @@ impl Admin {
                     present = present.saturating_add(1);
                     Some((i, tp.topic.as_str(), tp.partition))
                 }),
-            )
-            .await?;
+            )?;
             if present != pending.len() {
                 return Err(Error::protocol("missing ListOffsets query"));
             }
@@ -10189,9 +9951,6 @@ impl Admin {
             if !following.is_empty() {
                 for chunk in pending.chunks(topic_record_chunk()) {
                     deferred.extend(chunk.iter().filter_map(|index| following.remove(index)));
-                    if chunk.len() == topic_record_chunk() {
-                        tokio::task::yield_now().await;
-                    }
                 }
             }
             pending = still;
@@ -10204,22 +9963,17 @@ impl Admin {
                 continue;
             }
             self.wait_retry(&mut attempt, deadline).await?;
-            let known_nodes = self
-                .known_leader_nodes(pending.iter().filter_map(|&i| {
-                    queries
-                        .get(i)
-                        .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
-                }))
-                .await;
-            let topics = unique_names_cooperative(
+            let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                queries
+                    .get(i)
+                    .map(|(tp, _)| (tp.topic.as_str(), tp.partition))
+            }));
+            let topics = unique_names(
                 pending
                     .iter()
                     .filter_map(|&i| queries.get(i).map(|(tp, _)| tp.topic.as_str())),
-            )
-            .await;
-            self.cluster
-                .invalidate_topics_cooperative(topics.iter().copied())
-                .await;
+            );
+            self.cluster.invalidate_topics(topics.iter().copied());
             if !topics.is_empty() {
                 self.refresh_topics_while_dialing(&topics, &known_nodes, deadline)
                     .await?;
@@ -10234,35 +9988,19 @@ impl Admin {
             .collect()
     }
 
-    fn known_leader_chunk() -> usize {
-        1024
-    }
-
     /// Return each cached leader once.
-    ///
-    /// The walk pauses every 1,024 partitions. Without that pause, finding
-    /// leaders for 4,000,000 partitions held the caller for 246 milliseconds.
     ///
     /// A leader that is already in the result is not added again. A partition
     /// with no cached leader is skipped.
-    async fn known_leader_nodes<'a>(
-        &self,
-        parts: impl IntoIterator<Item = (&'a str, i32)>,
-    ) -> Vec<i32> {
+    fn known_leader_nodes<'a>(&self, parts: impl IntoIterator<Item = (&'a str, i32)>) -> Vec<i32> {
         let mut known_nodes = Vec::new();
         let mut seen = HashSet::new();
         let mut known = LeaderList::new();
-        let mut walked = 0usize;
         for (topic, partition) in parts {
-            walked = walked.saturating_add(1);
             if let Ok(node) = known.node(&self.cluster, topic, partition) {
                 if seen.insert(node) {
                     known_nodes.push(node);
                 }
-            }
-            if walked == Self::known_leader_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         known_nodes
@@ -10568,18 +10306,9 @@ impl Admin {
                     api_key,
                     version,
                     body: payload,
-                    deferred,
                 } = frame;
                 let _ = rpcing.spawn(async move {
                     let mut conn = conn;
-                    let payload = if let Some(deferred) = deferred {
-                        match deferred.await {
-                            Ok(body) => body,
-                            Err(error) => return (node, version, conn, Err(error)),
-                        }
-                    } else {
-                        payload
-                    };
                     let body = conn
                         .roundtrip(
                             api_key,
@@ -10671,14 +10400,7 @@ impl Admin {
         out: &mut [Option<crate::OffsetAndTimestamp>],
         still: &mut Vec<usize>,
     ) -> Result<()> {
-        let mut grouped = HashMap::new();
-        for &node in nodes {
-            let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
-            let borrowed = list_offset_topic_requests(queries, idxs, &self.cluster).await;
-            let topics = own_list_offset_topics(borrowed).await;
-            let _ = grouped.insert(node, topics);
-        }
-        let mut finished = self.exchange_leaders(nodes, deadline, |_admin, node, conn, timeout| {
+        let mut finished = self.exchange_leaders(nodes, deadline, |admin, node, conn, timeout| {
             let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
             let mut minimum = 1;
             for &index in idxs {
@@ -10694,24 +10416,17 @@ impl Admin {
                     "broker does not support requested ListOffsets selector/isolation (requires v{minimum}+)"
                 ))
             })?;
-            let topics = grouped.remove(&node).unwrap_or_default();
+            let topics = list_offset_topic_requests(queries, idxs, &admin.cluster);
             let timeout_ms = crate::consumer::duration_millis_i32(timeout);
-            Ok(LeaderFrame::deferred(
-                LIST_OFFSETS,
-                version,
-                Box::pin(async move {
-                    let mut payload = BytesMut::new();
-                    encode_list_offsets_named_topics_cooperative(
+            let mut payload = BytesMut::new();
+                    encode_list_offsets_named_topics(
                         &mut payload,
                         version,
                         isolation,
                         &topics,
                         timeout_ms,
-                    )
-                    .await?;
-                    Ok(payload.freeze())
-                }),
-            ))
+                    )?;
+Ok(LeaderFrame::ready(LIST_OFFSETS, version, payload.freeze()))
         })
         .await;
         for &node in nodes {
@@ -10751,7 +10466,7 @@ impl Admin {
         idxs: &[usize],
         deadline: Instant,
     ) -> Result<(Vec<(usize, crate::OffsetAndTimestamp)>, Vec<usize>)> {
-        let topics = list_offset_topic_requests(queries, idxs, &self.cluster).await;
+        let topics = list_offset_topic_requests(queries, idxs, &self.cluster);
         let mut minimum = 1;
         for &index in idxs {
             let (_, timestamp) = queries
@@ -10774,14 +10489,13 @@ impl Admin {
             return Err(Error::Timeout);
         }
         let mut encoded = BytesMut::new();
-        encode_list_offsets_named_topics_cooperative(
+        encode_list_offsets_named_topics(
             &mut encoded,
             version,
             isolation,
             &topics,
             crate::consumer::duration_millis_i32(timeout),
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -10808,29 +10522,21 @@ impl Admin {
         body: Bytes,
     ) -> Result<(Vec<(usize, crate::OffsetAndTimestamp)>, Vec<usize>)> {
         let mut cursor = body.as_ref();
-        let (resp, ..) =
-            decode_list_offsets_topics_response_cooperative(&mut cursor, version).await?;
+        let (resp, ..) = decode_list_offsets_topics_response(&mut cursor, version)?;
         if !cursor.is_empty() {
             return Err(Error::protocol("trailing ListOffsets response bytes"));
         }
-        let mut by_key = index_listed_offsets(resp).await;
+        let mut by_key = index_listed_offsets(resp);
         let mut order = Vec::with_capacity(idxs.len());
-        let mut walked = 0usize;
         for &i in idxs {
             let (tp, _) = queries
                 .get(i)
                 .ok_or_else(|| Error::protocol("missing ListOffsets query"))?;
             order.push((i, tp.topic.as_str(), tp.partition));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        let popped = pop_listed_offsets(&mut by_key, &order).await;
+        let popped = pop_listed_offsets(&mut by_key, &order);
         let mut done = Vec::new();
         let mut retry = Vec::new();
-        let mut walked = 0usize;
         for ((i, topic, partition), part) in order.into_iter().zip(popped) {
             let part = match part {
                 Some(ListedOffset::Unique(part)) => part,
@@ -10861,11 +10567,6 @@ impl Admin {
                 } else {
                     return Err(e);
                 }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         Ok((done, retry))
@@ -10993,7 +10694,7 @@ impl Admin {
         timeout: Duration,
         broker_id: Option<i32>,
     ) -> Result<Vec<DescribeProducersTopic>> {
-        let partitions = collect_topic_partitions(partitions).await;
+        let partitions = collect_topic_partitions(partitions);
         if partitions.is_empty() {
             return Ok(Vec::new());
         }
@@ -11002,9 +10703,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribeProducersPartition>> =
-            open_result_slots(partitions.len()).await;
-        let mut pending = pending_indexes(partitions.len()).await;
+        let mut out: Vec<Option<DescribeProducersPartition>> = open_result_slots(partitions.len());
+        let mut pending = pending_indexes(partitions.len());
         let pin_broker = broker_id.is_some();
         loop {
             if pending.is_empty() {
@@ -11018,16 +10718,13 @@ impl Admin {
                             .get(i)
                             .map(|tp| (tp.topic.as_str(), tp.partition))
                     }),
-                )
-                .await;
+                );
                 if !need.is_empty() {
-                    let known_nodes = self
-                        .known_leader_nodes(pending.iter().filter_map(|&i| {
-                            partitions
-                                .get(i)
-                                .map(|tp| (tp.topic.as_str(), tp.partition))
-                        }))
-                        .await;
+                    let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                        partitions
+                            .get(i)
+                            .map(|tp| (tp.topic.as_str(), tp.partition))
+                    }));
                     self.refresh_topics_while_dialing(&need, &known_nodes, deadline)
                         .await?;
                 }
@@ -11046,8 +10743,7 @@ impl Admin {
                         present = present.saturating_add(1);
                         Some((i, tp.topic.as_str(), tp.partition))
                     }),
-                )
-                .await?;
+                )?;
                 if present != pending.len() {
                     return Err(Error::protocol("missing DescribeProducers query"));
                 }
@@ -11057,10 +10753,9 @@ impl Admin {
                 let mut grouped = HashMap::new();
                 for &node in &nodes {
                     let idxs = by_node.get(&node).map(Vec::as_slice).unwrap_or(&[]);
-                    let topics = describe_producers_topics(&partitions, idxs).await;
+                    let topics = describe_producers_topics(&partitions, idxs);
                     let mut payload = BytesMut::new();
-                    encode_describe_producers_named_topics_cooperative(&mut payload, &topics)
-                        .await?;
+                    encode_describe_producers_named_topics(&mut payload, &topics)?;
                     let _ = grouped.insert(node, payload.freeze());
                 }
                 let mut finished = self
@@ -11083,9 +10778,12 @@ impl Admin {
                         }
                         Err(error) => return Err(error),
                         Ok(body) => {
-                            let (done, retry) = self
-                                .apply_describe_producers_body(&partitions, &idxs, body, pin_broker)
-                                .await?;
+                            let (done, retry) = self.apply_describe_producers_body(
+                                &partitions,
+                                &idxs,
+                                body,
+                                pin_broker,
+                            )?;
                             for (i, part) in done {
                                 if let Some(slot) = out.get_mut(i) {
                                     *slot = Some(part);
@@ -11133,22 +10831,17 @@ impl Admin {
             if pin_broker {
                 continue;
             }
-            let known_nodes = self
-                .known_leader_nodes(pending.iter().filter_map(|&i| {
-                    partitions
-                        .get(i)
-                        .map(|tp| (tp.topic.as_str(), tp.partition))
-                }))
-                .await;
-            let topics = unique_names_cooperative(
+            let known_nodes = self.known_leader_nodes(pending.iter().filter_map(|&i| {
+                partitions
+                    .get(i)
+                    .map(|tp| (tp.topic.as_str(), tp.partition))
+            }));
+            let topics = unique_names(
                 pending
                     .iter()
                     .filter_map(|&i| partitions.get(i).map(|tp| tp.topic.as_str())),
-            )
-            .await;
-            self.cluster
-                .invalidate_topics_cooperative(topics.iter().copied())
-                .await;
+            );
+            self.cluster.invalidate_topics(topics.iter().copied());
             if !topics.is_empty() {
                 self.refresh_topics_while_dialing(&topics, &known_nodes, deadline)
                     .await?;
@@ -11174,9 +10867,9 @@ impl Admin {
         deadline: Instant,
         pin_broker: bool,
     ) -> Result<DescribeProducersNodeOutcome> {
-        let topics = describe_producers_topics(partitions, idxs).await;
+        let topics = describe_producers_topics(partitions, idxs);
         let mut payload = BytesMut::new();
-        encode_describe_producers_named_topics_cooperative(&mut payload, &topics).await?;
+        encode_describe_producers_named_topics(&mut payload, &topics)?;
         let timeout = deadline.saturating_duration_since(Instant::now());
         if timeout.is_zero() {
             return Err(Error::Timeout);
@@ -11195,35 +10888,27 @@ impl Admin {
             )
             .await?;
         self.apply_describe_producers_body(partitions, idxs, body, pin_broker)
-            .await
     }
 
-    async fn apply_describe_producers_body(
+    fn apply_describe_producers_body(
         &mut self,
         partitions: &[crate::TopicPartition],
         idxs: &[usize],
         body: Bytes,
         pin_broker: bool,
     ) -> Result<DescribeProducersNodeOutcome> {
-        let resp = decode_describe_producers_response_cooperative(&mut body.clone()).await?;
-        let mut by_tp = index_described_producers(resp.topics).await;
+        let resp = decode_describe_producers_response(&mut body.clone())?;
+        let mut by_tp = index_described_producers(resp.topics);
         let mut order = Vec::with_capacity(idxs.len());
-        let mut walked = 0usize;
         for &i in idxs {
             let tp = partitions
                 .get(i)
                 .ok_or_else(|| Error::protocol("missing DescribeProducers query"))?;
             order.push((i, tp.topic.as_str(), tp.partition));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        let popped = pop_described_producers(&mut by_tp, &order).await;
+        let popped = pop_described_producers(&mut by_tp, &order);
         let mut done = Vec::new();
         let mut retry = Vec::new();
-        let mut walked = 0usize;
         for ((i, topic, partition), part) in order.into_iter().zip(popped) {
             let part = part.ok_or_else(|| {
                 Error::protocol(format!("DescribeProducers missing {topic}-{partition}"))
@@ -11237,11 +10922,6 @@ impl Admin {
                 } else {
                     done.push((i, part));
                 }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         Ok((done, retry))
@@ -11332,7 +11012,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        decode_describe_cluster_response_cooperative(&mut body.clone(), version).await
+        decode_describe_cluster_response(&mut body.clone(), version)
     }
 
     /// Delete ACL bindings (`DeleteAcls`) matching `resource_type`.
@@ -11397,7 +11077,7 @@ impl Admin {
             .delete_acls_version
             .ok_or_else(|| Error::Unsupported("broker does not support DeleteAcls v0-3".into()))?;
         let mut encoded = BytesMut::new();
-        encode_delete_acls_request_cooperative(&mut encoded, version, filters).await?;
+        encode_delete_acls_request(&mut encoded, version, filters)?;
         let body = self
             .roundtrip_bootstrap(
                 DELETE_ACLS,
@@ -11409,8 +11089,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let (results, ..) =
-            decode_delete_acls_filter_results_cooperative(&mut body.clone(), version).await?;
+        let (results, ..) = decode_delete_acls_filter_results(&mut body.clone(), version)?;
         Ok(results)
     }
 
@@ -11455,12 +11134,12 @@ impl Admin {
                 (tp.topic, tp.partition)
             })
             .collect();
-        let topics = offset_delete_named_topics(&partitions).await;
+        let topics = offset_delete_named_topics(&partitions);
         let version = self
             .offset_delete_version
             .ok_or_else(|| Error::Unsupported("broker does not support OffsetDelete".into()))?;
         let mut payload = BytesMut::new();
-        encode_offset_delete_named_topics_cooperative(&mut payload, group_id, &topics).await?;
+        encode_offset_delete_named_topics(&mut payload, group_id, &topics)?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         loop {
@@ -11498,8 +11177,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (top, results, ..) =
-                decode_offset_delete_response_cooperative(&mut body.clone()).await?;
+            let (top, results, ..) = decode_offset_delete_response(&mut body.clone())?;
             if error::coordinator_retriable(top) {
                 // 14/15/16: FindCoordinator, then the new group coordinator.
                 self.group_coord = None;
@@ -11603,9 +11281,8 @@ impl Admin {
             )
             .await?;
         crate::group::check_fetched_offsets(&fetched)?;
-        let index = crate::group::index_fetched_offsets_cooperative(&fetched).await;
+        let index = crate::group::index_fetched_offsets(&fetched);
         let mut listed = Vec::with_capacity(partitions.len());
-        let mut walked = 0usize;
         for tp in partitions {
             let md = index
                 .get(&(tp.topic.as_str(), tp.partition))
@@ -11613,11 +11290,6 @@ impl Admin {
                 .map(crate::group::offset_and_metadata_from)
                 .unwrap_or_else(|| crate::OffsetAndMetadata::new(-1));
             listed.push((tp, md));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         Ok(listed)
     }
@@ -11667,8 +11339,8 @@ impl Admin {
         let mut fetched = self
             .fetch_consumer_group_offsets(group_id, None, require_stable, timeout)
             .await?;
-        let map = crate::group::committed_offset_map_cooperative(&mut fetched).await?;
-        Ok(crate::group::committed_offset_pairs_cooperative(map).await)
+        let map = crate::group::committed_offset_map(&mut fetched)?;
+        Ok(crate::group::committed_offset_pairs(map))
     }
 
     /// List committed offsets for several groups (Java
@@ -11841,8 +11513,8 @@ impl Admin {
                         let mut prepared = HashMap::new();
                         for node in &nodes {
                             let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                            let _ = prepared
-                                .insert(*node, borrowed_offset_fetch_groups(&jobs, idxs).await?);
+                            let _ =
+                                prepared.insert(*node, borrowed_offset_fetch_groups(&jobs, idxs)?);
                         }
                         let mut encoded_groups = HashMap::new();
                         for node in &nodes {
@@ -11852,13 +11524,12 @@ impl Admin {
                             };
                             let groups = prepared.get(node).map(Vec::as_slice).unwrap_or(&[]);
                             let mut payload = BytesMut::new();
-                            encode_offset_fetch_groups_named_cooperative(
+                            encode_offset_fetch_groups_named(
                                 &mut payload,
                                 version,
                                 groups,
                                 require_stable,
-                            )
-                            .await?;
+                            )?;
                             let _previous =
                                 encoded_groups.insert(*node, (version, payload.freeze()));
                         }
@@ -11920,7 +11591,7 @@ impl Admin {
                     } else {
                         for node in nodes {
                             let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                            let groups = borrowed_offset_fetch_groups(&jobs, &idxs).await?;
+                            let groups = borrowed_offset_fetch_groups(&jobs, &idxs)?;
                             self.prepare_node_until(node, deadline).await?;
                             let version = self.offset_version_on(node, OFFSET_FETCH, 8, 9)?;
                             let timeout = deadline.saturating_duration_since(Instant::now());
@@ -11928,13 +11599,12 @@ impl Admin {
                                 return Err(Error::Timeout);
                             }
                             let mut encoded = BytesMut::new();
-                            encode_offset_fetch_groups_named_cooperative(
+                            encode_offset_fetch_groups_named(
                                 &mut encoded,
                                 version,
                                 &groups,
                                 require_stable,
-                            )
-                            .await?;
+                            )?;
                             let body = {
                                 self.roundtrip_known_node(
                                     node,
@@ -11960,12 +11630,10 @@ impl Admin {
                                 }
                                 Err(e) => return Err(e),
                             };
-                            let results = match decode_offset_fetch_groups_response_cooperative(
+                            let results = match decode_offset_fetch_groups_response(
                                 &mut body.clone(),
                                 version,
-                            )
-                            .await
-                            {
+                            ) {
                                 Ok((r, ..)) => r,
                                 Err(e)
                                     if e.broker_code()
@@ -12061,19 +11729,17 @@ impl Admin {
             Vec<(crate::TopicPartition, crate::OffsetAndMetadata)>,
         )],
     ) -> Result<bool> {
-        let results =
-            match decode_offset_fetch_groups_response_cooperative(&mut body.clone(), version).await
+        let results = match decode_offset_fetch_groups_response(&mut body.clone(), version) {
+            Ok((results, ..)) => results,
+            Err(error)
+                if error
+                    .broker_code()
+                    .is_some_and(error::coordinator_retriable) =>
             {
-                Ok((results, ..)) => results,
-                Err(error)
-                    if error
-                        .broker_code()
-                        .is_some_and(error::coordinator_retriable) =>
-                {
-                    return Ok(true);
-                }
-                Err(error) => return Err(error),
-            };
+                return Ok(true);
+            }
+            Err(error) => return Err(error),
+        };
         if results
             .iter()
             .any(|result| error::coordinator_retriable(result.error_code))
@@ -12125,22 +11791,13 @@ impl Admin {
         {
             let target = started.checked_add(timeout).ok_or(Error::Timeout)?;
             let deadline = crate::net::Deadline::from_std(target);
-            let topics = match partitions {
-                Some(parts) => {
-                    Some(crate::group::group_offset_fetch_topics_cooperative(parts).await)
-                }
-                None => None,
-            };
+            let topics = partitions.map(crate::group::group_offset_fetch_topics);
             return self
                 .fetch_named_offsets_v10(group_id, topics.as_deref(), require_stable, deadline)
                 .await;
         }
-        let topics = match partitions {
-            Some(parts) => {
-                Some(crate::group::group_borrowed_offset_fetch_topics_cooperative(parts).await)
-            }
-            None => None,
-        };
+        let topics =
+            partitions.map(|parts| crate::group::group_borrowed_offset_fetch_topics(parts));
         let client_min = if topics.is_none() { 2 } else { 1 };
         let _bootstrap_version = self
             .versions
@@ -12176,7 +11833,7 @@ impl Admin {
                 return Err(Error::Timeout);
             }
             let mut encoded = BytesMut::new();
-            encode_offset_fetch_named_cooperative(
+            encode_offset_fetch_named(
                 &mut encoded,
                 version,
                 group_id,
@@ -12184,8 +11841,7 @@ impl Admin {
                 -1,
                 require_stable,
                 topics.as_deref(),
-            )
-            .await?;
+            )?;
             let body = {
                 self.roundtrip_known_node(
                     node,
@@ -12210,7 +11866,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            match decode_offset_fetch_response_cooperative(&mut body.clone(), version).await {
+            match decode_offset_fetch_response(&mut body.clone(), version) {
                 Ok(t) => return Ok(t),
                 Err(e) if e.broker_code().is_some_and(error::coordinator_retriable) => {
                     self.group_coord = None;
@@ -12270,7 +11926,7 @@ impl Admin {
                 .commit_named_offsets_v10(group_id, &offsets, deadline)
                 .await;
         }
-        let topics = crate::group::group_borrowed_offset_topics_cooperative(&offsets).await;
+        let topics = crate::group::group_borrowed_offset_topics(&offsets);
         let _bootstrap_version = self
             .versions
             .get(&OFFSET_COMMIT)
@@ -12301,7 +11957,7 @@ impl Admin {
                 return Err(Error::Timeout);
             }
             let mut encoded = BytesMut::new();
-            encode_offset_commit_named_cooperative(
+            encode_offset_commit_named(
                 &mut encoded,
                 version,
                 group_id,
@@ -12310,8 +11966,7 @@ impl Admin {
                 None,
                 DEFAULT_RETENTION_TIME,
                 &topics,
-            )
-            .await?;
+            )?;
             let body = {
                 self.roundtrip_known_node(
                     node,
@@ -12336,7 +11991,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let err = decode_offset_commit_response_cooperative(&mut body.clone(), version).await?;
+            let err = decode_offset_commit_response(&mut body.clone(), version)?;
             if error::coordinator_retriable(err) {
                 self.group_coord = None;
                 self.drop_node_conn(node).await;
@@ -12404,8 +12059,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedConsumerGroup>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<DescribedConsumerGroup>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         loop {
             let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
@@ -12417,13 +12072,12 @@ impl Admin {
                     let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
                     let subset = borrowed_ids(ids, idxs);
                     let mut payload = BytesMut::new();
-                    encode_consumer_group_describe_ids_cooperative(
+                    encode_consumer_group_describe_ids(
                         &mut payload,
                         version,
                         &subset,
                         include_authorized_operations,
-                    )
-                    .await?;
+                    )?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -12453,8 +12107,7 @@ impl Admin {
                         Err(error) => return Err(error),
                         Ok(body) => {
                             let done =
-                                Self::apply_consumer_group_describe_body(spoken, ids, &idxs, body)
-                                    .await?;
+                                Self::apply_consumer_group_describe_body(spoken, ids, &idxs, body)?;
                             for (i, g) in done {
                                 if error::coordinator_retriable(g.error_code) {
                                     self.invalidate_group_coord_idxs(ids, &[i], *node).await;
@@ -12564,8 +12217,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedGroup>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<DescribedGroup>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         loop {
             let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
@@ -12577,13 +12230,12 @@ impl Admin {
                     let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
                     let subset = borrowed_ids(ids, idxs);
                     let mut payload = BytesMut::new();
-                    encode_describe_groups_ids_cooperative(
+                    encode_describe_groups_ids(
                         &mut payload,
                         version,
                         &subset,
                         include_authorized_operations,
-                    )
-                    .await?;
+                    )?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -12609,8 +12261,7 @@ impl Admin {
                         }
                         Err(error) => return Err(error),
                         Ok(body) => {
-                            let done =
-                                Self::apply_describe_groups_body(spoken, ids, &idxs, body).await?;
+                            let done = Self::apply_describe_groups_body(spoken, ids, &idxs, body)?;
                             for (i, g) in done {
                                 if error::coordinator_retriable(g.error_code) {
                                     self.invalidate_group_coord_idxs(ids, &[i], *node).await;
@@ -12737,8 +12388,7 @@ impl Admin {
             return Ok(Vec::new());
         }
         let deadline = Instant::now() + timeout;
-        let mut out: Vec<Option<ConsumerGroupDescription>> =
-            open_result_slots(group_ids.len()).await;
+        let mut out: Vec<Option<ConsumerGroupDescription>> = open_result_slots(group_ids.len());
         let mut classic_pending: Vec<usize> = Vec::new();
         if self.consumer_group_describe_version.is_some() {
             match self
@@ -12838,7 +12488,7 @@ impl Admin {
             .list_groups_version
             .ok_or_else(|| Error::Unsupported("broker does not support ListGroups v0-5".into()))?;
         let mut payload = BytesMut::new();
-        encode_list_groups_filters_cooperative(&mut payload, version, states, types).await?;
+        encode_list_groups_filters(&mut payload, version, states, types)?;
         let body = self
             .roundtrip_bootstrap(
                 LIST_GROUPS,
@@ -12850,8 +12500,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let (resp, ..) =
-            decode_list_groups_response_cooperative(&mut body.clone(), version).await?;
+        let (resp, ..) = decode_list_groups_response(&mut body.clone(), version)?;
         if resp.error_code != 0 {
             return Err(Error::broker(resp.error_code, "ListGroups"));
         }
@@ -13027,8 +12676,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<DeletableGroupResult>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<DeletableGroupResult>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         loop {
             let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
@@ -13040,7 +12689,7 @@ impl Admin {
                     let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
                     let subset = borrowed_ids(ids, idxs);
                     let mut payload = BytesMut::new();
-                    encode_delete_groups_ids_cooperative(&mut payload, version, &subset).await?;
+                    encode_delete_groups_ids(&mut payload, version, &subset)?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -13066,8 +12715,7 @@ impl Admin {
                         }
                         Err(error) => return Err(error),
                         Ok(body) => {
-                            let done =
-                                Self::apply_delete_groups_body(spoken, ids, &idxs, body).await?;
+                            let done = Self::apply_delete_groups_body(spoken, ids, &idxs, body)?;
                             for (i, g) in done {
                                 if error::coordinator_retriable(g.error_code) {
                                     self.invalidate_group_coord_idxs(ids, &[i], *node).await;
@@ -13400,8 +13048,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_leave_group_request_members_cooperative(&mut encoded, version, group_id, &members)
-            .await?;
+        encode_leave_group_request_members(&mut encoded, version, group_id, &members)?;
         loop {
             let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
             if stale {
@@ -13438,7 +13085,7 @@ impl Admin {
                 Err(e) => return Err(e),
             };
             let (err, results, ..) =
-                decode_leave_group_response_version_cooperative(&mut body.clone(), version).await?;
+                decode_leave_group_response_version(&mut body.clone(), version)?;
             if error::coordinator_retriable(err) {
                 self.group_coord = None;
                 self.drop_node_conn(node).await;
@@ -13516,8 +13163,8 @@ impl Admin {
         })?;
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
-        let mut out: Vec<Option<DescribedShareGroup>> = open_result_slots(ids.len()).await;
-        let mut pending = pending_indexes(ids.len()).await;
+        let mut out: Vec<Option<DescribedShareGroup>> = open_result_slots(ids.len());
+        let mut pending = pending_indexes(ids.len());
         loop {
             let by_node = self.group_coord_nodes(ids, &pending, deadline).await?;
             let mut nodes: Vec<i32> = by_node.keys().copied().collect();
@@ -13529,13 +13176,12 @@ impl Admin {
                     let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
                     let subset = borrowed_ids(ids, idxs);
                     let mut payload = BytesMut::new();
-                    encode_share_group_describe_ids_cooperative(
+                    encode_share_group_describe_ids(
                         &mut payload,
                         version,
                         &subset,
                         include_authorized_operations,
-                    )
-                    .await?;
+                    )?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -13561,8 +13207,7 @@ impl Admin {
                         Err(error) => return Err(error),
                         Ok(body) => {
                             let done =
-                                Self::apply_share_group_describe_body(spoken, ids, &idxs, body)
-                                    .await?;
+                                Self::apply_share_group_describe_body(spoken, ids, &idxs, body)?;
                             for (i, g) in done {
                                 if error::coordinator_retriable(g.error_code) {
                                     self.invalidate_group_coord_idxs(ids, &[i], *node).await;
@@ -13745,8 +13390,8 @@ impl Admin {
             .ok_or_else(|| Error::protocol("DescribeShareGroupOffsets deadline overflow"))?;
         let mut attempt = 0u32;
         let mut out: Vec<Option<DescribedShareGroupOffsetsWithLag>> =
-            open_result_slots(groups.len()).await;
-        let mut pending = pending_indexes(groups.len()).await;
+            open_result_slots(groups.len());
+        let mut pending = pending_indexes(groups.len());
         loop {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
@@ -13762,12 +13407,11 @@ impl Admin {
                     let subset: Vec<&DescribeShareGroupOffsetsGroup> =
                         idxs.iter().filter_map(|&i| groups.get(i)).collect();
                     let mut payload = BytesMut::new();
-                    encode_describe_share_group_offsets_request_refs_cooperative(
+                    encode_describe_share_group_offsets_request_refs(
                         &mut payload,
                         version,
                         &subset,
-                    )
-                    .await?;
+                    )?;
                     let _previous = prepared.insert(*node, payload.freeze());
                 }
                 let mut finished = self
@@ -13798,8 +13442,7 @@ impl Admin {
                         Ok(body) => {
                             let done = Self::apply_describe_share_group_offsets_body(
                                 spoken, groups, &idxs, body,
-                            )
-                            .await?;
+                            )?;
                             for (i, g) in done {
                                 if error::coordinator_retriable(g.error_code) {
                                     self.invalidate_group_coord_idxs(&ids, &[i], *node).await;
@@ -13930,8 +13573,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_share_group_offsets_request_cooperative(&mut encoded, group_id, topics)
-            .await?;
+        encode_alter_share_group_offsets_request(&mut encoded, group_id, topics)?;
         loop {
             let stale = self.group_coord.as_ref().is_none_or(|(g, _)| g != group_id);
             if stale {
@@ -13967,8 +13609,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let result =
-                decode_alter_share_group_offsets_response_cooperative(&mut body.clone()).await?;
+            let result = decode_alter_share_group_offsets_response(&mut body.clone())?;
             if error::coordinator_retriable(result.error_code) {
                 // 14/15/16: FindCoordinator, then the new group coordinator.
                 self.group_coord = None;
@@ -14040,8 +13681,7 @@ impl Admin {
                 .map(|(_, n)| *n)
                 .ok_or_else(|| Error::protocol("missing group coordinator"))?;
             let mut encoded = BytesMut::new();
-            encode_delete_share_group_offsets_request_cooperative(&mut encoded, group_id, topics)
-                .await?;
+            encode_delete_share_group_offsets_request(&mut encoded, group_id, topics)?;
             let body = {
                 self.roundtrip_known_node(
                     node,
@@ -14066,8 +13706,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let result =
-                decode_delete_share_group_offsets_response_cooperative(&mut body.clone()).await?;
+            let result = decode_delete_share_group_offsets_response(&mut body.clone())?;
             if error::coordinator_retriable(result.error_code) {
                 // 14/15/16: FindCoordinator, then the new group coordinator.
                 self.group_coord = None;
@@ -14164,13 +13803,12 @@ impl Admin {
     ) -> Result<DescribeTopicPartitionsResponse> {
         let _remaining = dtp_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_describe_topic_partitions_names_cooperative(
+        encode_describe_topic_partitions_names(
             &mut encoded,
             names,
             response_partition_limit,
             cursor,
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_bootstrap(
                 DESCRIBE_TOPIC_PARTITIONS,
@@ -14182,8 +13820,7 @@ impl Admin {
                 dtp_remaining(deadline)?,
             )
             .await?;
-        let response =
-            decode_describe_topic_partitions_response_cooperative(&mut body.clone()).await?;
+        let response = decode_describe_topic_partitions_response(&mut body.clone())?;
         let _remaining = dtp_remaining(deadline)?;
         Ok(response)
     }
@@ -14208,7 +13845,6 @@ impl Admin {
             let mut cursor_history = DtpCursorHistory::new();
             let mut out: Vec<TopicDescription> = Vec::new();
             let mut described = DescribedTopicIndex::new();
-            let mut converted_rows = 0usize;
             loop {
                 let resp = self
                     .describe_topic_partitions_until(
@@ -14236,41 +13872,30 @@ impl Admin {
                     &mut requested_names,
                     include_authorized_operations,
                     &mut page,
-                    &mut out,
                     deadline,
-                    &mut converted_rows,
                 )
                 .await?
                 {
-                    if remaining_dtp_has_unnamed(resp.topics.iter().skip(unrequested + 1)).await {
-                        return Err(
-                            reject_unnamed_described_topic(&mut page, &mut out, deadline).await,
-                        );
+                    if remaining_dtp_has_unnamed(resp.topics.iter().skip(unrequested + 1)) {
+                        return Err(reject_unnamed_described_topic(deadline));
                     }
                     return Err(reject_unrequested_described_topic(
-                        &mut page,
-                        &mut out,
                         deadline,
                         "DescribeTopicPartitions returned an unrequested topic",
-                    )
-                    .await);
+                    ));
                 }
                 let next_name = if let Some(next) = resp.next_cursor.as_ref() {
-                    let Some(name) = requested_names.canonical(next.topic_name.as_str()).await
-                    else {
+                    let Some(name) = requested_names.canonical(next.topic_name.as_str()) else {
                         return Err(reject_unrequested_described_topic(
-                            &mut page,
-                            &mut out,
                             deadline,
                             "DescribeTopicPartitions returned an unrequested cursor topic",
-                        )
-                        .await);
+                        ));
                     };
                     Some(name)
                 } else {
                     None
                 };
-                if let Err(error) = extend_described_topics(&mut out, &mut described, page).await {
+                if let Err(error) = extend_described_topics(&mut out, &mut described, page) {
                     let _remaining = dtp_remaining(deadline)?;
                     return Err(error);
                 }
@@ -14300,14 +13925,13 @@ impl Admin {
         self.ensure_bootstrap(deadline).await?;
         let version = self.metadata_version;
         let mut encoded = BytesMut::new();
-        encode_metadata_request_named_cooperative(
+        encode_metadata_request_named(
             &mut encoded,
             version,
             Some(names),
             false,
             include_authorized_operations,
-        )
-        .await?;
+        )?;
         self.exchange_prepared_metadata(
             true,
             include_authorized_operations,
@@ -14316,7 +13940,7 @@ impl Admin {
             &encoded,
         )
         .await?;
-        Ok(topic_descriptions_for_names(&self.metadata_image, names).await)
+        Ok(topic_descriptions_for_names(&self.metadata_image, names))
     }
 
     /// List configuration resources (ListConfigResources api 74,
@@ -14379,8 +14003,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let resp =
-            decode_list_config_resources_response_cooperative(&mut body.clone(), version).await?;
+        let resp = decode_list_config_resources_response(&mut body.clone(), version)?;
         if resp.error_code != 0 {
             return Err(Error::broker(resp.error_code, "ListConfigResources"));
         }
@@ -14470,8 +14093,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        let resp =
-            decode_get_telemetry_subscriptions_response_cooperative(&mut body.clone()).await?;
+        let resp = decode_get_telemetry_subscriptions_response(&mut body.clone())?;
         if resp.error_code != 0 {
             return Err(Error::broker(resp.error_code, "GetTelemetrySubscriptions"));
         }
@@ -14683,7 +14305,7 @@ impl Admin {
         })?;
         let req = AlterReplicaLogDirsRequest::new(dirs);
         let mut payload = BytesMut::new();
-        encode_alter_replica_log_dirs_request_cooperative(&mut payload, version, &req).await?;
+        encode_alter_replica_log_dirs_request(&mut payload, version, &req)?;
         let body = self
             .roundtrip_bootstrap(
                 ALTER_REPLICA_LOG_DIRS,
@@ -14695,7 +14317,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        decode_alter_replica_log_dirs_response_cooperative(&mut body.clone(), version).await
+        decode_alter_replica_log_dirs_response(&mut body.clone(), version)
     }
 
     /// Java `Admin.alterReplicaLogDirs(Map)`.
@@ -14743,7 +14365,7 @@ impl Admin {
             return Ok(Vec::new());
         }
         let mut errors: HashMap<TopicPartitionReplica, i16> = HashMap::new();
-        let grouped = group_alter_replica_log_dirs(&assignment).await;
+        let grouped = group_alter_replica_log_dirs(&assignment);
         if grouped.len() <= 1 {
             for (broker_id, dirs) in grouped {
                 let deadline = Instant::now()
@@ -14757,8 +14379,7 @@ impl Admin {
                 let resp = self
                     .alter_replica_log_dirs_on(broker_id, &dirs, remaining)
                     .await?;
-                record_alter_replica_errors_cooperative(&mut errors, &assignment, broker_id, &resp)
-                    .await;
+                record_alter_replica_errors(&mut errors, &assignment, broker_id, &resp);
             }
         } else {
             let version = self.alter_replica_log_dirs_version.ok_or_else(|| {
@@ -14774,8 +14395,7 @@ impl Admin {
             let mut prepared = HashMap::new();
             for (broker_id, dirs) in &grouped {
                 let mut payload = BytesMut::new();
-                encode_alter_replica_log_dirs_named_cooperative(&mut payload, version, dirs)
-                    .await?;
+                encode_alter_replica_log_dirs_named(&mut payload, version, dirs)?;
                 let _previous = prepared.insert(*broker_id, payload.freeze());
             }
             let mut finished = self
@@ -14798,16 +14418,9 @@ impl Admin {
                             .await?
                     }
                     Err(error) => return Err(error),
-                    Ok(body) => {
-                        decode_alter_replica_log_dirs_response_cooperative(
-                            &mut body.clone(),
-                            spoken,
-                        )
-                        .await?
-                    }
+                    Ok(body) => decode_alter_replica_log_dirs_response(&mut body.clone(), spoken)?,
                 };
-                record_alter_replica_errors_cooperative(&mut errors, &assignment, broker_id, &resp)
-                    .await;
+                record_alter_replica_errors(&mut errors, &assignment, broker_id, &resp);
             }
         }
         let mut out = Vec::with_capacity(assignment.len());
@@ -14903,10 +14516,10 @@ impl Admin {
             return Ok(Vec::new());
         }
         let mut infos: HashMap<String, HashMap<(i32, i32), ReplicaLogDirInfo>> = HashMap::new();
-        let ids = replica_broker_ids(&replicas).await;
+        let ids = replica_broker_ids(&replicas);
         if ids.len() <= 1 {
             for broker_id in ids {
-                let topics = describable_topics_for_broker_cooperative(&replicas, broker_id).await;
+                let topics = describable_topics_for_broker(&replicas, broker_id);
                 let deadline = Instant::now()
                     .checked_add(timeout)
                     .ok_or_else(|| Error::protocol("DescribeLogDirs deadline overflow"))?;
@@ -14914,12 +14527,7 @@ impl Admin {
                 let prepared = self.negotiated_on(broker_id, DESCRIBE_LOG_DIRS, 1, 5);
                 let mut encoded = BytesMut::new();
                 if let Some(version) = prepared {
-                    encode_describe_log_dirs_named_cooperative(
-                        &mut encoded,
-                        version,
-                        Some(topics.as_slice()),
-                    )
-                    .await?;
+                    encode_describe_log_dirs_named(&mut encoded, version, Some(topics.as_slice()))?;
                 }
                 let resp = self
                     .describe_log_dirs_with(Some(broker_id), timeout, |output, version| {
@@ -14931,7 +14539,7 @@ impl Admin {
                         }
                     })
                     .await?;
-                remember_replica_dirs_cooperative(&mut infos, &replicas, broker_id, &resp).await?;
+                remember_replica_dirs(&mut infos, &replicas, broker_id, &resp)?;
             }
         } else {
             let deadline = Instant::now()
@@ -14942,10 +14550,7 @@ impl Admin {
             }
             let mut topics_of: HashMap<i32, Vec<(&str, Vec<i32>)>> = HashMap::new();
             for id in &ids {
-                let _ = topics_of.insert(
-                    *id,
-                    describable_topics_for_broker_cooperative(&replicas, *id).await,
-                );
+                let _ = topics_of.insert(*id, describable_topics_for_broker(&replicas, *id));
             }
             let mut prepared = HashMap::new();
             for id in &ids {
@@ -14954,8 +14559,7 @@ impl Admin {
                 };
                 let topics = topics_of.get(id).map(Vec::as_slice).unwrap_or(&[]);
                 let mut payload = BytesMut::new();
-                encode_describe_log_dirs_named_cooperative(&mut payload, version, Some(topics))
-                    .await?;
+                encode_describe_log_dirs_named(&mut payload, version, Some(topics))?;
                 let _previous = prepared.insert(*id, (version, payload.freeze()));
             }
             let mut finished = self
@@ -14989,17 +14593,15 @@ impl Admin {
                 let resp = match body {
                     Err(error) if error.is_retriable() && !matches!(error, Error::Timeout) => {
                         self.discard_node_conn(broker_id).await;
-                        let topics =
-                            describable_topics_for_broker_cooperative(&replicas, broker_id).await;
+                        let topics = describable_topics_for_broker(&replicas, broker_id);
                         let prepared = self.negotiated_on(broker_id, DESCRIBE_LOG_DIRS, 1, 5);
                         let mut encoded = BytesMut::new();
                         if let Some(version) = prepared {
-                            encode_describe_log_dirs_named_cooperative(
+                            encode_describe_log_dirs_named(
                                 &mut encoded,
                                 version,
                                 Some(topics.as_slice()),
-                            )
-                            .await?;
+                            )?;
                         }
                         self.describe_log_dirs_with(Some(broker_id), timeout, |output, version| {
                             if prepared == Some(version) {
@@ -15018,16 +14620,14 @@ impl Admin {
                     Err(error) => return Err(error),
                     Ok(body) => {
                         let mut cursor = body.as_ref();
-                        let response =
-                            decode_describe_log_dirs_response_cooperative(&mut cursor, version)
-                                .await?;
+                        let response = decode_describe_log_dirs_response(&mut cursor, version)?;
                         if !cursor.is_empty() {
                             return Err(Error::protocol("trailing DescribeLogDirs response bytes"));
                         }
                         response
                     }
                 };
-                remember_replica_dirs_cooperative(&mut infos, &replicas, broker_id, &resp).await?;
+                remember_replica_dirs(&mut infos, &replicas, broker_id, &resp)?;
             }
         }
         let mut out = Vec::with_capacity(replicas.len());
@@ -15074,7 +14674,7 @@ impl Admin {
         timeout: Duration,
     ) -> Result<Vec<(i32, DescribeLogDirsResponse)>> {
         let broker_ids: Vec<i32> = brokers.into_iter().collect();
-        let ids = first_seen_i32(&broker_ids).await;
+        let ids = first_seen_i32(&broker_ids);
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -15121,8 +14721,7 @@ impl Admin {
                 Err(error) => return Err(error),
                 Ok(body) => {
                     let mut cursor = body.as_ref();
-                    let response =
-                        decode_describe_log_dirs_response_cooperative(&mut cursor, version).await?;
+                    let response = decode_describe_log_dirs_response(&mut cursor, version)?;
                     if !cursor.is_empty() {
                         return Err(Error::protocol("trailing DescribeLogDirs response bytes"));
                     }
@@ -15213,8 +14812,7 @@ impl Admin {
                         .await?
                 };
                 let mut cursor = body.as_ref();
-                let response =
-                    decode_describe_log_dirs_response_cooperative(&mut cursor, version).await?;
+                let response = decode_describe_log_dirs_response(&mut cursor, version)?;
                 if !cursor.is_empty() {
                     return Err(Error::protocol("trailing DescribeLogDirs response bytes"));
                 }
@@ -15245,7 +14843,7 @@ impl Admin {
         let deadline = Instant::now() + timeout;
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_alter_replica_log_dirs_named_cooperative(&mut encoded, version, dirs).await?;
+        encode_alter_replica_log_dirs_named(&mut encoded, version, dirs)?;
         loop {
             let body = {
                 self.roundtrip_known_node(
@@ -15270,8 +14868,7 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            return decode_alter_replica_log_dirs_response_cooperative(&mut body.clone(), version)
-                .await;
+            return decode_alter_replica_log_dirs_response(&mut body.clone(), version);
         }
     }
 
@@ -15336,7 +14933,7 @@ impl Admin {
             Error::Unsupported("broker does not support CreateDelegationToken".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_create_delegation_token_request_cooperative(&mut payload, version, &req).await?;
+        encode_create_delegation_token_request(&mut payload, version, &req)?;
         let body = self
             .roundtrip_bootstrap(
                 CREATE_DELEGATION_TOKEN,
@@ -15615,7 +15212,7 @@ impl Admin {
             Error::Unsupported("broker does not support DescribeDelegationToken".into())
         })?;
         let mut payload = BytesMut::new();
-        encode_describe_delegation_token_request_cooperative(&mut payload, version, &req).await?;
+        encode_describe_delegation_token_request(&mut payload, version, &req)?;
         let body = self
             .roundtrip_bootstrap(
                 DESCRIBE_DELEGATION_TOKEN,
@@ -15627,7 +15224,7 @@ impl Admin {
                 timeout,
             )
             .await?;
-        decode_describe_delegation_token_response_cooperative(&mut body.clone(), version).await
+        decode_describe_delegation_token_response(&mut body.clone(), version)
     }
 
     /// Describe visible delegation tokens (Java
@@ -15776,7 +15373,7 @@ impl Admin {
         key_type: i8,
         deadline: Instant,
     ) -> Result<HashMap<String, i32>> {
-        let uniq = unique_in_order(keys).await;
+        let uniq = unique_in_order(keys);
         if uniq.is_empty() {
             return Ok(HashMap::new());
         }
@@ -15797,8 +15394,7 @@ impl Admin {
         }
         let mut attempt = 0u32;
         let mut encoded = BytesMut::new();
-        encode_find_coordinator_request_keys_cooperative(&mut encoded, version, &uniq, key_type)
-            .await?;
+        encode_find_coordinator_request_keys(&mut encoded, version, &uniq, key_type)?;
         loop {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
@@ -15822,16 +15418,12 @@ impl Admin {
                 }
                 Err(e) => return Err(e),
             };
-            let (coords, ..) = decode_find_coordinator_response_coordinators_cooperative(
-                &mut body.clone(),
-                version,
-            )
-            .await?;
-            let mut by_key = index_coordinators(coords).await;
-            let slots = take_coordinator_slots(&mut by_key, &uniq).await?;
+            let (coords, ..) =
+                decode_find_coordinator_response_coordinators(&mut body.clone(), version)?;
+            let mut by_key = index_coordinators(coords);
+            let slots = take_coordinator_slots(&mut by_key, &uniq)?;
             let mut retry = false;
             let mut out = HashMap::new();
-            let mut walked = 0usize;
             for (k, (err, node, host, port)) in uniq.iter().zip(slots) {
                 if err == 0 {
                     self.ensure_coordinator_node(node, &host, port, deadline)
@@ -15841,11 +15433,6 @@ impl Admin {
                     retry = true;
                 } else {
                     return Err(Error::broker(err, (*k).to_owned()));
-                }
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
             if retry {
@@ -15862,10 +15449,10 @@ impl Admin {
         pending: &[usize],
         deadline: Instant,
     ) -> Result<HashMap<i32, Vec<usize>>> {
-        let need = first_seen_missing_ids_cooperative(ids, pending, &self.group_coords).await;
+        let need = first_seen_missing_ids(ids, pending, &self.group_coords);
         if !need.is_empty() {
             let (mut known_nodes, mut seen_nodes) =
-                cached_coordinator_nodes(ids, pending, &self.group_coords).await;
+                cached_coordinator_nodes(ids, pending, &self.group_coords);
             for node in self.group_coord_redial.drain(..) {
                 if seen_nodes.insert(node) {
                     known_nodes.push(node);
@@ -15885,7 +15472,7 @@ impl Admin {
             };
             self.group_coords.extend(found);
         }
-        group_ids_by_coordinator(ids, pending, &self.group_coords, "missing group id").await
+        group_ids_by_coordinator(ids, pending, &self.group_coords, "missing group id")
     }
 
     async fn invalidate_group_coord_idxs<T: AsRef<str>>(
@@ -15914,10 +15501,10 @@ impl Admin {
         pending: &[usize],
         deadline: Instant,
     ) -> Result<HashMap<i32, Vec<usize>>> {
-        let need = first_seen_missing_ids_cooperative(ids, pending, &self.txn_coords).await;
+        let need = first_seen_missing_ids(ids, pending, &self.txn_coords);
         if !need.is_empty() {
             let (mut known_nodes, mut seen_nodes) =
-                cached_coordinator_nodes(ids, pending, &self.txn_coords).await;
+                cached_coordinator_nodes(ids, pending, &self.txn_coords);
             for node in self.txn_coord_redial.drain(..) {
                 if seen_nodes.insert(node) {
                     known_nodes.push(node);
@@ -15937,7 +15524,7 @@ impl Admin {
             };
             self.txn_coords.extend(found);
         }
-        group_ids_by_coordinator(ids, pending, &self.txn_coords, "missing transactional id").await
+        group_ids_by_coordinator(ids, pending, &self.txn_coords, "missing transactional id")
     }
 
     async fn invalidate_txn_coord_idxs<T: AsRef<str>>(
@@ -15972,13 +15559,12 @@ impl Admin {
         let subset = borrowed_ids(ids, idxs);
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_describe_groups_ids_cooperative(
+        encode_describe_groups_ids(
             &mut encoded,
             version,
             &subset,
             include_authorized_operations,
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -15992,18 +15578,17 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_describe_groups_body(version, ids, idxs, body).await
+        Self::apply_describe_groups_body(version, ids, idxs, body)
     }
 
-    async fn apply_describe_groups_body<T: AsRef<str>>(
+    fn apply_describe_groups_body<T: AsRef<str>>(
         version: i16,
         ids: &[T],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, DescribedGroup)>> {
-        let (results, ..) =
-            decode_describe_groups_response_cooperative(&mut body.clone(), version).await?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str()).await;
+        let (results, ..) = decode_describe_groups_response(&mut body.clone(), version)?;
+        let mut by_id = group_named(results, |group| group.group_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = ids
@@ -16030,7 +15615,7 @@ impl Admin {
         let subset = borrowed_ids(ids, idxs);
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_delete_groups_ids_cooperative(&mut encoded, version, &subset).await?;
+        encode_delete_groups_ids(&mut encoded, version, &subset)?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -16044,18 +15629,17 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_delete_groups_body(version, ids, idxs, body).await
+        Self::apply_delete_groups_body(version, ids, idxs, body)
     }
 
-    async fn apply_delete_groups_body<T: AsRef<str>>(
+    fn apply_delete_groups_body<T: AsRef<str>>(
         version: i16,
         ids: &[T],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, DeletableGroupResult)>> {
-        let (results, ..) =
-            decode_delete_groups_response_cooperative(&mut body.clone(), version).await?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str()).await;
+        let (results, ..) = decode_delete_groups_response(&mut body.clone(), version)?;
+        let mut by_id = group_named(results, |group| group.group_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = ids
@@ -16083,13 +15667,12 @@ impl Admin {
         let subset = borrowed_ids(ids, idxs);
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_consumer_group_describe_ids_cooperative(
+        encode_consumer_group_describe_ids(
             &mut encoded,
             version,
             &subset,
             include_authorized_operations,
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -16103,18 +15686,17 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_consumer_group_describe_body(version, ids, idxs, body).await
+        Self::apply_consumer_group_describe_body(version, ids, idxs, body)
     }
 
-    async fn apply_consumer_group_describe_body<T: AsRef<str>>(
+    fn apply_consumer_group_describe_body<T: AsRef<str>>(
         version: i16,
         ids: &[T],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, DescribedConsumerGroup)>> {
-        let (results, ..) =
-            decode_consumer_group_describe_response_cooperative(&mut body.clone(), version).await?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str()).await;
+        let (results, ..) = decode_consumer_group_describe_response(&mut body.clone(), version)?;
+        let mut by_id = group_named(results, |group| group.group_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = ids
@@ -16142,13 +15724,12 @@ impl Admin {
         let subset = borrowed_ids(ids, idxs);
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_share_group_describe_ids_cooperative(
+        encode_share_group_describe_ids(
             &mut encoded,
             version,
             &subset,
             include_authorized_operations,
-        )
-        .await?;
+        )?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -16162,18 +15743,17 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_share_group_describe_body(version, ids, idxs, body).await
+        Self::apply_share_group_describe_body(version, ids, idxs, body)
     }
 
-    async fn apply_share_group_describe_body<T: AsRef<str>>(
+    fn apply_share_group_describe_body<T: AsRef<str>>(
         version: i16,
         ids: &[T],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, DescribedShareGroup)>> {
-        let (results, ..) =
-            decode_share_group_describe_response_cooperative(&mut body.clone(), version).await?;
-        let mut by_id = group_named(results, |group| group.group_id.as_str()).await;
+        let (results, ..) = decode_share_group_describe_response(&mut body.clone(), version)?;
+        let mut by_id = group_named(results, |group| group.group_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = ids
@@ -16201,12 +15781,7 @@ impl Admin {
             idxs.iter().filter_map(|&i| groups.get(i)).collect();
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_describe_share_group_offsets_request_refs_cooperative(
-            &mut encoded,
-            version,
-            &subset,
-        )
-        .await?;
+        encode_describe_share_group_offsets_request_refs(&mut encoded, version, &subset)?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -16220,27 +15795,24 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_describe_share_group_offsets_body(version, groups, idxs, body).await
+        Self::apply_describe_share_group_offsets_body(version, groups, idxs, body)
     }
 
-    async fn apply_describe_share_group_offsets_body(
+    fn apply_describe_share_group_offsets_body(
         version: i16,
         groups: &[DescribeShareGroupOffsetsGroup],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, DescribedShareGroupOffsetsWithLag)>> {
         let mut cursor = body;
-        let (results, ..) = decode_describe_share_group_offsets_response_versioned_cooperative(
-            &mut cursor,
-            version,
-        )
-        .await?;
+        let (results, ..) =
+            decode_describe_share_group_offsets_response_versioned(&mut cursor, version)?;
         if !cursor.is_empty() {
             return Err(Error::protocol(
                 "DescribeShareGroupOffsets trailing response bytes",
             ));
         }
-        let mut by_id = group_named(results, |group| group.group_id.as_str()).await;
+        let mut by_id = group_named(results, |group| group.group_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = groups
@@ -16269,7 +15841,7 @@ impl Admin {
         let subset = borrowed_ids(ids, idxs);
         let timeout = startup_remaining(deadline)?;
         let mut encoded = BytesMut::new();
-        encode_describe_transactions_ids_cooperative(&mut encoded, &subset).await?;
+        encode_describe_transactions_ids(&mut encoded, &subset)?;
         let body = self
             .roundtrip_known_node(
                 node,
@@ -16283,17 +15855,16 @@ impl Admin {
                 timeout,
             )
             .await?;
-        Self::apply_describe_transactions_body(ids, idxs, body).await
+        Self::apply_describe_transactions_body(ids, idxs, body)
     }
 
-    async fn apply_describe_transactions_body<T: AsRef<str>>(
+    fn apply_describe_transactions_body<T: AsRef<str>>(
         ids: &[T],
         idxs: &[usize],
         body: Bytes,
     ) -> Result<Vec<(usize, TransactionState)>> {
-        let (results, ..) =
-            decode_describe_transactions_response_cooperative(&mut body.clone()).await?;
-        let mut by_id = group_named(results, |txn| txn.transactional_id.as_str()).await;
+        let (results, ..) = decode_describe_transactions_response(&mut body.clone())?;
+        let mut by_id = group_named(results, |txn| txn.transactional_id.as_str());
         let mut out = Vec::new();
         for &i in idxs {
             let id = ids
@@ -16407,10 +15978,9 @@ fn group_reassignments(
     groups
 }
 
-async fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<(&str, Vec<i32>)> {
+fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<(&str, Vec<i32>)> {
     let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for tp in partitions {
         let topic = tp.topic.as_str();
         if let Some(&slot) = slots.get(topic) {
@@ -16421,11 +15991,6 @@ async fn group_list_reassignments(partitions: &[crate::TopicPartition]) -> Vec<(
             let slot = groups.len();
             let _ = slots.insert(topic, slot);
             groups.push((topic, vec![tp.partition]));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     groups
@@ -16441,39 +16006,27 @@ pub(crate) enum ListedOffset {
 
 type ListedOffsets = HashMap<String, HashMap<i32, ListedOffset>>;
 
-async fn pop_listed_offsets(
+fn pop_listed_offsets(
     indexed: &mut ListedOffsets,
     order: &[(usize, &str, i32)],
 ) -> Vec<Option<ListedOffset>> {
     let mut out = Vec::with_capacity(order.len());
-    let mut walked = 0usize;
     for (_, topic, partition) in order {
         out.push(
             indexed
                 .get_mut(*topic)
                 .and_then(|parts| parts.remove(partition)),
         );
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
-pub(crate) async fn index_listed_offsets(
+pub(crate) fn index_listed_offsets(
     topics: Vec<crate::protocol::offsets::ListOffsetsTopicResponse>,
 ) -> ListedOffsets {
     let mut by_key = ListedOffsets::new();
-    let mut walked = 0usize;
     for topic in topics {
         // Count even empty blocks towards the cooperative work budget.
-        walked += 1;
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
         if topic.partitions.is_empty() {
             continue;
         }
@@ -16485,11 +16038,6 @@ pub(crate) async fn index_listed_offsets(
                 .entry(partition.partition_index)
                 .and_modify(|value| *value = ListedOffset::Duplicate)
                 .or_insert(ListedOffset::Unique(partition));
-            walked += 1;
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     by_key
@@ -16497,12 +16045,11 @@ pub(crate) async fn index_listed_offsets(
 
 type DeletedRecordIndex = HashMap<String, HashMap<i32, VecDeque<(i64, i16)>>>;
 
-async fn pop_deleted_records(
+fn pop_deleted_records(
     indexed: &mut DeletedRecordIndex,
     order: &[(usize, &str, i32)],
 ) -> Vec<Option<(i64, i16)>> {
     let mut out = Vec::with_capacity(order.len());
-    let mut walked = 0usize;
     for (_, topic, partition) in order {
         out.push(
             indexed
@@ -16510,20 +16057,14 @@ async fn pop_deleted_records(
                 .and_then(|parts| parts.get_mut(partition))
                 .and_then(VecDeque::pop_front),
         );
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
-async fn index_deleted_records(
+fn index_deleted_records(
     topics: Vec<crate::protocol::admin::DeletedRecordsTopic>,
 ) -> DeletedRecordIndex {
     let mut by_key: DeletedRecordIndex = HashMap::new();
-    let mut walked = 0usize;
     for topic in topics {
         let parts = by_key.entry(topic.topic).or_default();
         for partition in topic.partitions {
@@ -16531,11 +16072,6 @@ async fn index_deleted_records(
                 .entry(partition.partition)
                 .or_default()
                 .push_back((partition.low_watermark, partition.error_code));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     by_key
@@ -16543,60 +16079,36 @@ async fn index_deleted_records(
 
 type DescribedProducerIndex = HashMap<String, HashMap<i32, DescribeProducersPartition>>;
 
-async fn pop_described_producers(
+fn pop_described_producers(
     indexed: &mut DescribedProducerIndex,
     order: &[(usize, &str, i32)],
 ) -> Vec<Option<DescribeProducersPartition>> {
     let mut out = Vec::with_capacity(order.len());
-    let mut walked = 0usize;
     for (_, topic, partition) in order {
         out.push(
             indexed
                 .get_mut(*topic)
                 .and_then(|parts| parts.remove(partition)),
         );
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
-#[cfg(test)]
-std::thread_local! {
-    static PRODUCER_INDEX_PROGRESS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
-}
-
-async fn index_described_producers(topics: Vec<DescribeProducersTopic>) -> DescribedProducerIndex {
+fn index_described_producers(topics: Vec<DescribeProducersTopic>) -> DescribedProducerIndex {
     let mut by_tp: DescribedProducerIndex = HashMap::new();
-    let mut walked = 0usize;
     for topic in topics {
         let parts = by_tp.entry(topic.name).or_default();
         for part in topic.partitions {
             let _ = parts.insert(part.partition_index, part);
-            #[cfg(test)]
-            PRODUCER_INDEX_PROGRESS.with(|probe| {
-                if let Some(count) = probe.get() {
-                    probe.set(Some(count.saturating_add(1)));
-                }
-            });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     by_tp
 }
 
-async fn flatten_list_reassignments(
+fn flatten_list_reassignments(
     topics: &[crate::protocol::admin::OngoingTopicReassignment],
 ) -> Vec<OngoingReassignment> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for t in topics {
         for p in &t.partitions {
             out.push(OngoingReassignment {
@@ -16606,21 +16118,15 @@ async fn flatten_list_reassignments(
                 adding_replicas: p.adding_replicas.clone(),
                 removing_replicas: p.removing_replicas.clone(),
             });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     out
 }
 
-async fn flatten_reassignment_results(
+fn flatten_reassignment_results(
     results: &[crate::protocol::admin::ReassignmentTopicResult],
 ) -> Vec<ReassignmentResult> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for t in results {
         for p in &t.partitions {
             out.push(ReassignmentResult {
@@ -16629,20 +16135,14 @@ async fn flatten_reassignment_results(
                 error_code: p.error_code,
                 error_message: p.error_message.clone(),
             });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     out
 }
 
-async fn offset_delete_named_topics(partitions: &[(String, i32)]) -> Vec<(&str, Vec<i32>)> {
+fn offset_delete_named_topics(partitions: &[(String, i32)]) -> Vec<(&str, Vec<i32>)> {
     let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for (topic, part) in partitions {
         let name = topic.as_str();
         if let Some(&slot) = slots.get(name) {
@@ -16653,11 +16153,6 @@ async fn offset_delete_named_topics(partitions: &[(String, i32)]) -> Vec<(&str, 
             let slot = groups.len();
             let _ = slots.insert(name, slot);
             groups.push((name, vec![*part]));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     groups
@@ -16681,15 +16176,15 @@ fn topic_listings_from(md: &MetadataResponse, list_internal: bool) -> Vec<TopicL
         .collect()
 }
 
-async fn topic_descriptions_including_unnamed(md: &MetadataResponse) -> Vec<TopicDescription> {
+fn topic_descriptions_including_unnamed(md: &MetadataResponse) -> Vec<TopicDescription> {
     let mut out = Vec::with_capacity(md.topics.len());
     for topic in &md.topics {
-        out.push(topic_description_from(topic).await);
+        out.push(topic_description_from(topic));
     }
     out
 }
 
-async fn topic_descriptions_for_names<T: AsRef<str>>(
+fn topic_descriptions_for_names<T: AsRef<str>>(
     md: &MetadataResponse,
     names: &[T],
 ) -> Vec<TopicDescription> {
@@ -16708,7 +16203,7 @@ async fn topic_descriptions_for_names<T: AsRef<str>>(
         let name = name.as_ref();
         out.push(
             match slots.get(name).and_then(|index| md.topics.get(*index)) {
-                Some(topic) => topic_description_from(topic).await,
+                Some(topic) => topic_description_from(topic),
                 None => TopicDescription::new(
                     name,
                     [0; 16],
@@ -16722,22 +16217,16 @@ async fn topic_descriptions_for_names<T: AsRef<str>>(
     out
 }
 
-async fn topic_description_from(t: &crate::protocol::api::TopicMetadata) -> TopicDescription {
+fn topic_description_from(t: &crate::protocol::api::TopicMetadata) -> TopicDescription {
     let name = t.name.clone().unwrap_or_default();
     let mut partitions = Vec::new();
     if t.error_code == 0 {
         partitions.reserve(t.partitions.len());
-        let mut walked = 0usize;
         for partition in &t.partitions {
             partitions.push(crate::PartitionInfo::from_partition_metadata(
                 name.as_str(),
                 partition,
             ));
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     TopicDescription {
@@ -16750,36 +16239,29 @@ async fn topic_description_from(t: &crate::protocol::api::TopicMetadata) -> Topi
     }
 }
 
-// Carry the row budget across pages so a stream of immediately ready, small
-// pages does not bypass the checkpoint. A completed 8,192nd row yields even
-// when it is the last row in a page.
 async fn convert_described_topic_page<T: AsRef<str> + Sync>(
     topics: &[DescribedTopicPartitions],
     requested_names: &mut RequestedDtpNames<'_, T>,
     include_authorized_operations: bool,
     page: &mut Vec<TopicDescription>,
-    out: &mut [TopicDescription],
     deadline: tokio::time::Instant,
-    converted_rows: &mut usize,
 ) -> Result<Option<usize>> {
     for (index, topic) in topics.iter().enumerate() {
         let Some(name) = topic.name.as_deref() else {
-            return Err(reject_unnamed_described_topic(page, out, deadline).await);
+            return Err(reject_unnamed_described_topic(deadline));
         };
         if !requested_names.contains(name).await {
             return Ok(Some(index));
         }
-        page.push(topic_description_from_dtp(topic, include_authorized_operations).await);
-        *converted_rows += 1;
-        if *converted_rows == 8 * 1024 {
-            *converted_rows = 0;
-            tokio::task::yield_now().await;
-        }
+        page.push(topic_description_from_dtp(
+            topic,
+            include_authorized_operations,
+        ));
     }
     Ok(None)
 }
 
-async fn topic_description_from_dtp(
+fn topic_description_from_dtp(
     t: &DescribedTopicPartitions,
     include_authorized_operations: bool,
 ) -> TopicDescription {
@@ -16787,7 +16269,6 @@ async fn topic_description_from_dtp(
     let mut partitions = Vec::new();
     if t.error_code == 0 {
         partitions.reserve(t.partitions.len());
-        let mut walked = 0usize;
         for partition in &t.partitions {
             partitions.push(crate::PartitionInfo {
                 topic: name.clone(),
@@ -16798,11 +16279,6 @@ async fn topic_description_from_dtp(
                 isr: partition.isr_nodes.clone(),
                 offline_replicas: partition.offline_replicas.clone(),
             });
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     TopicDescription {
@@ -16819,29 +16295,13 @@ async fn topic_description_from_dtp(
     }
 }
 
-async fn own_list_offset_topics(
-    borrowed: Vec<(&str, Vec<ListOffsetsPartitionRequest>)>,
-) -> Vec<ListOffsetsTopicRequest> {
-    let mut topics = Vec::with_capacity(borrowed.len());
-    let mut walked = 0usize;
-    for (name, partitions) in borrowed {
-        topics.push(ListOffsetsTopicRequest::new(name, partitions));
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    topics
-}
-
 /// Start with one query per partition. Link each repeated partition to
 /// its next input slot so a long series of selectors needs one linear walk.
-async fn list_offset_schedule(
+fn list_offset_schedule(
     queries: &[(crate::TopicPartition, i64)],
 ) -> (Vec<usize>, HashMap<usize, usize>) {
     if queries.len() <= 1 {
-        return (pending_indexes(queries.len()).await, HashMap::new());
+        return (pending_indexes(queries.len()), HashMap::new());
     }
     let mut first = Vec::with_capacity(queries.len());
     let mut last = HashMap::with_capacity(queries.len());
@@ -16852,14 +16312,11 @@ async fn list_offset_schedule(
         } else {
             first.push(i);
         }
-        if (i + 1).is_multiple_of(topic_record_chunk()) {
-            tokio::task::yield_now().await;
-        }
     }
     (first, following)
 }
 
-async fn list_offset_topic_requests<'a>(
+fn list_offset_topic_requests<'a>(
     queries: &'a [(crate::TopicPartition, i64)],
     idxs: &[usize],
     cluster: &Cluster,
@@ -16867,7 +16324,6 @@ async fn list_offset_topic_requests<'a>(
     let mut groups: Vec<(&str, Vec<ListOffsetsPartitionRequest>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
     let mut epochs = crate::cluster::EpochList::new();
-    let mut walked = 0usize;
     for &i in idxs {
         let Some((tp, ts)) = queries.get(i) else {
             continue;
@@ -16891,39 +16347,15 @@ async fn list_offset_topic_requests<'a>(
             let _ = slots.insert(topic, slot);
             groups.push((topic, vec![part]));
         }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
 
-async fn index_requested_dtp_names<'a, T: AsRef<str>>(
-    names: &'a [T],
-    requested: &mut HashSet<&'a str>,
-) {
-    let mut walked = 0usize;
+fn index_requested_dtp_names<'a, T: AsRef<str>>(names: &'a [T], requested: &mut HashSet<&'a str>) {
+    // Not `extend`: it reserves for the input length, and repeated names may
+    // make that far larger than the distinct set.
     for name in names {
-        let _inserted = requested.insert(name.as_ref());
-        walked += 1;
-        if walked == 8 * 1024 {
-            walked = 0;
-            #[cfg(test)]
-            DTP_REQUESTED_INDEX_PROGRESS.with(|probe| {
-                if let Some((before, after)) = probe.get() {
-                    probe.set(Some((before.saturating_add(1), after)));
-                }
-            });
-            tokio::task::yield_now().await;
-            #[cfg(test)]
-            DTP_REQUESTED_INDEX_PROGRESS.with(|probe| {
-                if let Some((before, after)) = probe.get() {
-                    probe.set(Some((before, after.saturating_add(1))));
-                }
-            });
-        }
+        let _new = requested.insert(name.as_ref());
     }
 }
 
@@ -17015,7 +16447,7 @@ impl<'a, T: AsRef<str>> RequestedDtpNames<'a, T> {
                 .any(|candidate| candidate.as_ref() == name);
         }
         let mut index = HashSet::with_capacity(self.names.len().min(32));
-        index_requested_dtp_names(self.names, &mut index).await;
+        index_requested_dtp_names(self.names, &mut index);
         let contains = index.contains(name);
         self.index = Some(index);
         contains
@@ -17023,7 +16455,7 @@ impl<'a, T: AsRef<str>> RequestedDtpNames<'a, T> {
 
     // Match with the same hint/index rules as contains while returning a name
     // borrowed from the caller's input, never from a broker response.
-    async fn canonical(&mut self, name: &str) -> Option<&'a str> {
+    fn canonical(&mut self, name: &str) -> Option<&'a str> {
         if let Some(index) = &self.index {
             return index.get(name).copied();
         }
@@ -17048,40 +16480,17 @@ impl<'a, T: AsRef<str>> RequestedDtpNames<'a, T> {
                 .find(|candidate| *candidate == name);
         }
         let mut index = HashSet::with_capacity(self.names.len().min(32));
-        index_requested_dtp_names(self.names, &mut index).await;
+        index_requested_dtp_names(self.names, &mut index);
         let matched = index.get(name).copied();
         self.index = Some(index);
         matched
     }
 }
 
-#[cfg(test)]
-std::thread_local! {
-    static DTP_REMAINING_SCAN_PROGRESS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
-    static DTP_REQUESTED_INDEX_PROGRESS: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
-}
-
-async fn remaining_dtp_has_unnamed<'a>(
-    topics: impl Iterator<Item = &'a DescribedTopicPartitions>,
+fn remaining_dtp_has_unnamed<'a>(
+    mut topics: impl Iterator<Item = &'a DescribedTopicPartitions>,
 ) -> bool {
-    let mut walked = 0usize;
-    for topic in topics {
-        #[cfg(test)]
-        DTP_REMAINING_SCAN_PROGRESS.with(|probe| {
-            if let Some(count) = probe.get() {
-                probe.set(Some(count.saturating_add(1)));
-            }
-        });
-        if topic.name.is_none() {
-            return true;
-        }
-        walked += 1;
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    false
+    topics.any(|topic| topic.name.is_none())
 }
 
 // Topic names live in the output vector. Slots stay valid when the vector
@@ -17131,34 +16540,7 @@ impl<S: BuildHasher> DescribedTopicIndex<S> {
     }
 }
 
-async fn discard_described_partitions(partitions: &mut Vec<crate::PartitionInfo>) {
-    const CHUNK: usize = 8 * 1024;
-    while partitions.len() > CHUNK {
-        partitions.truncate(partitions.len() - CHUNK);
-        tokio::task::yield_now().await;
-    }
-    partitions.clear();
-}
-
-async fn discard_described_topics(topics: &mut [TopicDescription]) {
-    let mut walked = 0usize;
-    for topic in topics {
-        discard_described_partitions(&mut topic.partitions).await;
-        walked += 1;
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
-async fn reject_unnamed_described_topic(
-    page: &mut [TopicDescription],
-    out: &mut [TopicDescription],
-    deadline: tokio::time::Instant,
-) -> Error {
-    discard_described_topics(page).await;
-    discard_described_topics(out).await;
+fn reject_unnamed_described_topic(deadline: tokio::time::Instant) -> Error {
     match dtp_remaining(deadline) {
         Ok(_) => Error::Unsupported(
             "cannot aggregate DescribeTopicPartitions without a topic name".into(),
@@ -17167,24 +16549,20 @@ async fn reject_unnamed_described_topic(
     }
 }
 
-async fn reject_unrequested_described_topic(
-    page: &mut [TopicDescription],
-    out: &mut [TopicDescription],
+fn reject_unrequested_described_topic(
     deadline: tokio::time::Instant,
     message: &'static str,
 ) -> Error {
-    discard_described_topics(page).await;
-    discard_described_topics(out).await;
     match dtp_remaining(deadline) {
         Ok(_) => Error::protocol(message),
         Err(error) => error,
     }
 }
 
-async fn place_described_topic<S: BuildHasher>(
+fn place_described_topic<S: BuildHasher>(
     out: &mut Vec<TopicDescription>,
     index: &mut DescribedTopicIndex<S>,
-    mut desc: TopicDescription,
+    desc: TopicDescription,
 ) -> Result<()> {
     let hash = index.hash(desc.name.as_str());
     let mut missing_slot = false;
@@ -17212,16 +16590,15 @@ async fn place_described_topic<S: BuildHasher>(
             ));
         };
         if existing.error_code != 0 {
-            discard_described_partitions(&mut desc.partitions).await;
-        } else if desc.error_code != 0 {
-            discard_described_partitions(&mut existing.partitions).await;
+            return Ok(());
+        }
+        if desc.error_code != 0 {
             *existing = desc;
         } else {
             if desc.topic_id != [0; 16] {
                 if entry.known_id == [0; 16] {
                     entry.known_id = desc.topic_id;
                 } else if entry.known_id != desc.topic_id {
-                    discard_described_partitions(&mut desc.partitions).await;
                     return Err(Error::protocol(
                         "DescribeTopicPartitions returned different topic IDs for the same topic",
                     ));
@@ -17237,107 +16614,35 @@ async fn place_described_topic<S: BuildHasher>(
     Ok(())
 }
 
-async fn extend_described_topics<S: BuildHasher>(
+fn extend_described_topics<S: BuildHasher>(
     out: &mut Vec<TopicDescription>,
     index: &mut DescribedTopicIndex<S>,
     incoming: Vec<TopicDescription>,
 ) -> Result<()> {
-    let mut walked = 0usize;
-    let mut incoming = incoming.into_iter();
-    let mut failure = None;
-    for desc in incoming.by_ref() {
-        if let Err(error) = place_described_topic(out, index, desc).await {
-            failure = Some(error);
-            break;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    if let Some(error) = failure {
-        // This call returns no descriptions on an identity conflict. Release
-        // nested partition allocations cooperatively before returning it.
-        for mut desc in incoming {
-            discard_described_partitions(&mut desc.partitions).await;
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        for desc in out.iter_mut() {
-            discard_described_partitions(&mut desc.partitions).await;
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        return Err(error);
+    for desc in incoming {
+        place_described_topic(out, index, desc)?;
     }
     Ok(())
 }
 
-async fn unique_in_order<'a>(keys: &[&'a str]) -> Vec<&'a str> {
+fn unique_in_order<'a>(keys: &[&'a str]) -> Vec<&'a str> {
     let mut uniq = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for key in keys {
         if seen.insert(*key) {
             uniq.push(*key);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     uniq
 }
 
-#[cfg(test)]
-fn first_seen_missing_ids<'a, T: AsRef<str>>(
-    ids: &'a [T],
-    pending: &[usize],
-    known: &HashMap<String, i32>,
-) -> Vec<&'a str> {
-    let mut need = Vec::new();
-    let mut seen = HashSet::new();
-    for &index in pending {
-        let Some(id) = ids.get(index) else {
-            continue;
-        };
-        let id = id.as_ref();
-        if known.contains_key(id) || !seen.insert(id) {
-            continue;
-        }
-        need.push(id);
-    }
-    need
-}
-
-fn owned_string_chunk() -> usize {
-    1024
-}
-
 /// Copy each id into an owned string.
 ///
-/// The walk pauses every 1,024 ids. Without that pause, copying 2,000,000
-/// ids held the caller for 181 milliseconds.
-///
 /// Each id is still copied.
-async fn collect_strings<T: Into<String>>(items: impl IntoIterator<Item = T>) -> Vec<String> {
+fn collect_strings<T: Into<String>>(items: impl IntoIterator<Item = T>) -> Vec<String> {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for item in items {
         out.push(item.into());
-        walked = walked.saturating_add(1);
-        if walked == owned_string_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
@@ -17348,30 +16653,21 @@ fn result_slot_chunk() -> usize {
 
 /// Open one empty result slot per item.
 ///
-/// The walk pauses every 1,024 slots. Without that pause, opening 2,000,000
-/// group results and their indexes held the caller for 229 milliseconds.
-///
 /// Every slot starts empty.
-async fn open_result_slots<T>(count: usize) -> Vec<Option<T>> {
+fn open_result_slots<T>(count: usize) -> Vec<Option<T>> {
     let mut out = Vec::with_capacity(count);
     let chunk = result_slot_chunk();
     while out.len() < count {
         let extra = count.saturating_sub(out.len()).min(chunk);
         out.extend(std::iter::repeat_with(|| None).take(extra));
-        if out.len() < count {
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
 /// Number each input once, in order.
 ///
-/// The walk pauses every 8,192 indexes. Without that pause, numbering
-/// 2,000,000 inputs was part of the 229 millisecond group-result hold.
-///
 /// Index 0 stays first.
-async fn pending_indexes(count: usize) -> Vec<usize> {
+fn pending_indexes(count: usize) -> Vec<usize> {
     let mut pending = Vec::with_capacity(count);
     let mut next = 0usize;
     let chunk = result_slot_chunk();
@@ -17379,9 +16675,6 @@ async fn pending_indexes(count: usize) -> Vec<usize> {
         let end = next.saturating_add(chunk).min(count);
         pending.extend(next..end);
         next = end;
-        if next < count {
-            tokio::task::yield_now().await;
-        }
     }
     pending
 }
@@ -17392,11 +16685,8 @@ fn topic_record_chunk() -> usize {
 
 /// Copy topic names and offsets into owned topic partitions.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, copying
-/// 2,000,000 names held the caller for 269 milliseconds.
-///
 /// Each topic name is still copied.
-async fn collect_topic_pairs<Tp, Off>(
+fn collect_topic_pairs<Tp, Off>(
     records: impl IntoIterator<Item = (Tp, Off)>,
 ) -> Vec<(crate::TopicPartition, i64)>
 where
@@ -17404,64 +16694,40 @@ where
     Off: Into<i64>,
 {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for (topic, offset) in records {
         out.push((topic.into(), offset.into()));
-        walked = walked.saturating_add(1);
-        if walked == topic_record_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
 /// Copy topic names into owned topic partitions.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, copying
-/// 2,000,000 names held the caller for 269 milliseconds.
-///
 /// Each topic name is still copied.
-async fn collect_topic_partitions<Tp>(
+fn collect_topic_partitions<Tp>(
     partitions: impl IntoIterator<Item = Tp>,
 ) -> Vec<crate::TopicPartition>
 where
     Tp: Into<crate::TopicPartition>,
 {
     let mut out = Vec::new();
-    let mut walked = 0usize;
     for topic in partitions {
         out.push(topic.into());
-        walked = walked.saturating_add(1);
-        if walked == topic_record_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     out
 }
 
-fn known_coord_chunk() -> usize {
-    1024
-}
-
 /// Collect coordinators that are already cached.
-///
-/// The walk pauses every 1,024 ids. Without that pause, collecting
-/// 2,000,000 cached coordinators held the caller for 1.04 seconds.
 ///
 /// A coordinator is kept once, the first time it is seen. An id without a
 /// coordinator is skipped.
-async fn cached_coordinator_nodes<T: AsRef<str>>(
+fn cached_coordinator_nodes<T: AsRef<str>>(
     ids: &[T],
     pending: &[usize],
     coords: &HashMap<String, i32>,
 ) -> (Vec<i32>, HashSet<i32>) {
     let mut known_nodes = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for &index in pending {
-        walked = walked.saturating_add(1);
         if let Some(id) = ids.get(index) {
             if let Some(&node) = coords.get(id.as_ref()) {
                 if seen.insert(node) {
@@ -17469,34 +16735,21 @@ async fn cached_coordinator_nodes<T: AsRef<str>>(
                 }
             }
         }
-        if walked == known_coord_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     (known_nodes, seen)
 }
 
-fn coordinator_group_chunk() -> usize {
-    1024
-}
-
 /// File each id under its cached coordinator.
 ///
-/// The walk pauses every 1,024 ids. Without that pause, grouping 2,000,000
-/// coordinators held the caller for 1.11 seconds.
-///
 /// A missing id or a missing coordinator stops the walk and returns an error.
-async fn group_ids_by_coordinator<T: AsRef<str>>(
+fn group_ids_by_coordinator<T: AsRef<str>>(
     ids: &[T],
     pending: &[usize],
     coords: &HashMap<String, i32>,
     missing_id: &'static str,
 ) -> Result<HashMap<i32, Vec<usize>>> {
     let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
-    let mut walked = 0usize;
     for &index in pending {
-        walked = walked.saturating_add(1);
         let id = ids
             .get(index)
             .map(AsRef::as_ref)
@@ -17505,61 +16758,38 @@ async fn group_ids_by_coordinator<T: AsRef<str>>(
             .get(id)
             .ok_or_else(|| Error::protocol(format!("missing coordinator for {id}")))?;
         by_node.entry(node).or_default().push(index);
-        if walked == coordinator_group_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(by_node)
 }
 
-fn missing_id_chunk() -> usize {
-    1024
-}
-
 /// List ids that do not have a cached coordinator.
-///
-/// The walk pauses every 1,024 ids. Without that pause, listing 2,000,000
-/// ids held the caller for 1.76 seconds.
 ///
 /// The first copy of an id is kept. A later copy, and an id that already has
 /// a coordinator, are skipped.
-async fn first_seen_missing_ids_cooperative<'a, T: AsRef<str>>(
+fn first_seen_missing_ids<'a, T: AsRef<str>>(
     ids: &'a [T],
     pending: &[usize],
     known: &HashMap<String, i32>,
 ) -> Vec<&'a str> {
     let mut need = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for &index in pending {
-        walked = walked.saturating_add(1);
         if let Some(id) = ids.get(index) {
             let id = id.as_ref();
             if !known.contains_key(id) && seen.insert(id) {
                 need.push(id);
             }
         }
-        if walked == missing_id_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     need
 }
 
-async fn first_seen_i32(values: &[i32]) -> Vec<i32> {
+fn first_seen_i32(values: &[i32]) -> Vec<i32> {
     let mut ids = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for id in values {
         if seen.insert(*id) {
             ids.push(*id);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     ids
@@ -17577,36 +16807,30 @@ fn first_seen_i32_now(values: impl IntoIterator<Item = i32>) -> Vec<i32> {
     ids
 }
 
-async fn replica_broker_ids(replicas: &[TopicPartitionReplica]) -> Vec<i32> {
+fn replica_broker_ids(replicas: &[TopicPartitionReplica]) -> Vec<i32> {
     let mut ids = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for replica in replicas {
         if seen.insert(replica.broker_id) {
             ids.push(replica.broker_id);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     ids
 }
 
-async fn group_alter_replica_log_dirs(
+fn group_alter_replica_log_dirs(
     assignment: &[(TopicPartitionReplica, String)],
 ) -> Vec<(i32, Vec<BorrowedAlterReplicaLogDir<'_>>)> {
     let broker_ids: Vec<i32> = assignment
         .iter()
         .map(|(replica, _)| replica.broker_id)
         .collect();
-    let ids = first_seen_i32(&broker_ids).await;
+    let ids = first_seen_i32(&broker_ids);
     let mut grouped = Vec::with_capacity(ids.len());
     for broker_id in ids {
         grouped.push((
             broker_id,
-            alter_replica_dirs_for_broker_cooperative(assignment, broker_id).await,
+            alter_replica_dirs_for_broker(assignment, broker_id),
         ));
     }
     grouped
@@ -17684,7 +16908,6 @@ fn place_replica_dir<'a>(
     let _ = seen.insert(key, known);
 }
 
-#[cfg(test)]
 fn alter_replica_dirs_for_broker<'a>(
     assignment: &'a [(TopicPartitionReplica, String)],
     broker_id: i32,
@@ -17693,31 +16916,6 @@ fn alter_replica_dirs_for_broker<'a>(
     let mut path_slots = HashMap::new();
     let mut topic_slots = HashMap::new();
     let mut seen = HashMap::new();
-    for (replica, path) in assignment {
-        if replica.broker_id != broker_id {
-            continue;
-        }
-        place_replica_dir(
-            &mut directories,
-            &mut path_slots,
-            &mut topic_slots,
-            &mut seen,
-            replica,
-            path.as_str(),
-        );
-    }
-    directories
-}
-
-async fn alter_replica_dirs_for_broker_cooperative<'a>(
-    assignment: &'a [(TopicPartitionReplica, String)],
-    broker_id: i32,
-) -> Vec<BorrowedAlterReplicaLogDir<'a>> {
-    let mut directories = Vec::new();
-    let mut path_slots = HashMap::new();
-    let mut topic_slots = HashMap::new();
-    let mut seen = HashMap::new();
-    let mut walked = 0usize;
     for (replica, path) in assignment {
         if replica.broker_id == broker_id {
             place_replica_dir(
@@ -17729,37 +16927,14 @@ async fn alter_replica_dirs_for_broker_cooperative<'a>(
                 path.as_str(),
             );
         }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     directories
 }
 
-#[cfg(test)]
 fn index_alter_replica_errors(
     results: &[AlterReplicaLogDirsResponseTopic],
 ) -> HashMap<(&str, i32), i16> {
     let mut index = HashMap::new();
-    for result in results {
-        for part in &result.partitions {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                index.entry((result.topic_name.as_str(), part.partition_index))
-            {
-                let _ = slot.insert(part.error_code);
-            }
-        }
-    }
-    index
-}
-
-async fn index_alter_replica_errors_cooperative(
-    results: &[AlterReplicaLogDirsResponseTopic],
-) -> HashMap<(&str, i32), i16> {
-    let mut index = HashMap::new();
-    let mut walked = 0usize;
     // The first wire row wins on duplicates. Walking backwards lets an
     // earlier success clear a later failure without storing successful rows.
     for result in results.iter().rev() {
@@ -17769,11 +16944,6 @@ async fn index_alter_replica_errors_cooperative(
                 let _ = index.insert(key, part.error_code);
             } else if !index.is_empty() {
                 let _ = index.remove(&key);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -17792,27 +16962,21 @@ fn alter_replica_partition_error(
         .unwrap_or(0)
 }
 
-async fn record_alter_replica_errors_cooperative(
+fn record_alter_replica_errors(
     errors: &mut HashMap<TopicPartitionReplica, i16>,
     assignment: &[(TopicPartitionReplica, String)],
     broker_id: i32,
     resp: &AlterReplicaLogDirsResponse,
 ) {
-    let index = index_alter_replica_errors_cooperative(&resp.results).await;
+    let index = index_alter_replica_errors(&resp.results);
     if index.is_empty() {
         return;
     }
-    let mut walked = 0usize;
     for (replica, _) in assignment {
         if replica.broker_id == broker_id {
             if let Some(&code) = index.get(&(replica.topic(), replica.partition)) {
                 let _ = errors.insert(replica.clone(), code);
             }
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -17844,7 +17008,6 @@ fn place_describable_topic<'a>(
     groups.push((topic, vec![partition]));
 }
 
-#[cfg(test)]
 fn describable_topics_for_broker(
     replicas: &[TopicPartitionReplica],
     broker_id: i32,
@@ -17852,29 +17015,6 @@ fn describable_topics_for_broker(
     let mut groups = Vec::new();
     let mut slots = HashMap::new();
     let mut seen = Vec::new();
-    for replica in replicas {
-        if replica.broker_id != broker_id {
-            continue;
-        }
-        place_describable_topic(
-            &mut groups,
-            &mut slots,
-            &mut seen,
-            replica.topic.as_str(),
-            replica.partition,
-        );
-    }
-    groups
-}
-
-async fn describable_topics_for_broker_cooperative(
-    replicas: &[TopicPartitionReplica],
-    broker_id: i32,
-) -> Vec<(&str, Vec<i32>)> {
-    let mut groups = Vec::new();
-    let mut slots = HashMap::new();
-    let mut seen = Vec::new();
-    let mut walked = 0usize;
     for replica in replicas {
         if replica.broker_id == broker_id {
             place_describable_topic(
@@ -17884,11 +17024,6 @@ async fn describable_topics_for_broker_cooperative(
                 replica.topic.as_str(),
                 replica.partition,
             );
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     groups
@@ -17908,7 +17043,6 @@ fn note_log_dir(
     }
 }
 
-#[cfg(test)]
 fn index_log_dirs(results: &[DescribeLogDirsResult]) -> HashMap<(&str, i32), ReplicaLogDirInfo> {
     let mut index = HashMap::new();
     for dir in results {
@@ -17921,32 +17055,6 @@ fn index_log_dirs(results: &[DescribeLogDirsResult]) -> HashMap<(&str, i32), Rep
                     .entry((topic.name.as_str(), part.partition_index))
                     .or_insert_with(ReplicaLogDirInfo::unknown);
                 note_log_dir(info, dir, part);
-            }
-        }
-    }
-    index
-}
-
-async fn index_log_dirs_cooperative(
-    results: &[DescribeLogDirsResult],
-) -> HashMap<(&str, i32), ReplicaLogDirInfo> {
-    let mut index = HashMap::new();
-    let mut walked = 0usize;
-    for dir in results {
-        if dir.error_code != 0 {
-            continue;
-        }
-        for topic in &dir.topics {
-            for part in &topic.partitions {
-                let info = index
-                    .entry((topic.name.as_str(), part.partition_index))
-                    .or_insert_with(ReplicaLogDirInfo::unknown);
-                note_log_dir(info, dir, part);
-                walked = walked.saturating_add(1);
-                if walked == 8 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
     }
@@ -17967,7 +17075,7 @@ fn store_replica_dir(
     let _ = infos.insert(replica.topic.clone(), parts);
 }
 
-async fn remember_replica_dirs_cooperative(
+fn remember_replica_dirs(
     infos: &mut HashMap<String, HashMap<(i32, i32), ReplicaLogDirInfo>>,
     replicas: &[TopicPartitionReplica],
     broker_id: i32,
@@ -17976,8 +17084,7 @@ async fn remember_replica_dirs_cooperative(
     if resp.error_code != 0 {
         return Err(Error::broker(resp.error_code, "DescribeLogDirs"));
     }
-    let index = index_log_dirs_cooperative(&resp.results).await;
-    let mut walked = 0usize;
+    let index = index_log_dirs(&resp.results);
     for replica in replicas {
         if replica.broker_id == broker_id {
             let info = index
@@ -17985,11 +17092,6 @@ async fn remember_replica_dirs_cooperative(
                 .cloned()
                 .unwrap_or_else(ReplicaLogDirInfo::unknown);
             store_replica_dir(infos, replica, info);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 8 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     Ok(())
@@ -18006,26 +17108,17 @@ fn replica_log_dir_info_from(
         .unwrap_or_else(ReplicaLogDirInfo::unknown)
 }
 
-async fn record_election_partitions(
+fn record_election_partitions(
     selection: &mut ElectionSelection,
     partitions: Vec<TopicPartition>,
-) -> (Vec<(usize, i32)>, Vec<(usize, i32)>) {
-    let mut order = Vec::new();
-    let mut kept = Vec::new();
-    let mut walked = 0usize;
-    for tp in partitions {
-        let partition = tp.partition;
-        if let Some(index) = selection.adopt(tp.topic, partition) {
-            order.push((index, partition));
-            kept.push((index, partition));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    (order, kept)
+) -> Vec<(usize, i32)> {
+    partitions
+        .into_iter()
+        .filter_map(|tp| {
+            let index = selection.adopt(tp.topic, tp.partition)?;
+            Some((index, tp.partition))
+        })
+        .collect()
 }
 
 /// Topic names for one election, stored once. Partitions remember the name's index.
@@ -18119,587 +17212,6 @@ mod tests {
     };
     use bytes::BytesMut;
 
-    struct ObservedWake(std::sync::atomic::AtomicUsize);
-
-    impl std::task::Wake for ObservedWake {
-        fn wake(self: std::sync::Arc<Self>) {
-            let _previous = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-
-        fn wake_by_ref(self: &std::sync::Arc<Self>) {
-            let _previous = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
-    fn observed_poll<F: std::future::Future>(
-        future: std::pin::Pin<&mut F>,
-    ) -> (std::task::Poll<F::Output>, usize) {
-        let count = std::sync::Arc::new(ObservedWake(std::sync::atomic::AtomicUsize::new(0)));
-        let waker = std::task::Waker::from(std::sync::Arc::clone(&count));
-        let mut context = std::task::Context::from_waker(&waker);
-        let result = future.poll(&mut context);
-        (result, count.0.load(std::sync::atomic::Ordering::SeqCst))
-    }
-
-    fn finish_observed<F: std::future::Future>(mut future: std::pin::Pin<&mut F>) -> F::Output {
-        for _ in 0..8 {
-            let (state, wakes) = observed_poll(future.as_mut());
-            match state {
-                std::task::Poll::Ready(value) => return value,
-                std::task::Poll::Pending => assert!(wakes > 0, "pending future did not wake"),
-            }
-        }
-        panic!("future did not complete within the poll limit")
-    }
-
-    struct ProducerIndexProgress(Option<usize>);
-
-    impl ProducerIndexProgress {
-        fn start() -> Self {
-            Self(PRODUCER_INDEX_PROGRESS.with(|probe| probe.replace(Some(0))))
-        }
-
-        fn count(&self) -> usize {
-            PRODUCER_INDEX_PROGRESS.with(|probe| match probe.get() {
-                Some(count) => count,
-                None => panic!("producer index progress probe is not active"),
-            })
-        }
-    }
-
-    impl Drop for ProducerIndexProgress {
-        fn drop(&mut self) {
-            PRODUCER_INDEX_PROGRESS.with(|probe| probe.set(self.0));
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_missing_leaders_does_not_hold_the_caller() {
-        let cluster = Cluster::default();
-        let parts: Vec<i32> = (0..4_000_000).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = topics_missing_leaders(&cluster, parts.iter().map(|part| ("orders", *part))) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "listing missing leaders held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut known = Cluster::default();
-        let _broker = known.brokers.insert(4, "127.0.0.1:9092".to_string());
-        let _leaders = known
-            .leaders
-            .insert(std::sync::Arc::from("payments"), vec![4]);
-        let need =
-            topics_missing_leaders(&known, [("orders", 0), ("orders", 1), ("payments", 0)]).await;
-        assert_eq!(need, vec!["orders"]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_transactional_ids_does_not_hold_the_caller() {
-        let names: Vec<&str> = (0..2_000_000).map(|_| "orders-transaction").collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = collect_strings(names.iter().copied()) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "collecting transactional ids held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = collect_strings(["orders", "payments"]).await;
-        assert_eq!(sample, vec!["orders".to_string(), "payments".to_string()]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn opening_many_group_result_slots_does_not_hold_the_caller() {
-        use crate::protocol::admin::DescribedConsumerGroup;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let out: Vec<Option<DescribedConsumerGroup>> = open_result_slots(2_000_000).await;
-                let pending = pending_indexes(out.len()).await;
-                let _stored = (out, pending);
-            } => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "opening group result slots held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample: Vec<Option<DescribedConsumerGroup>> = open_result_slots(3).await;
-        assert_eq!(sample.len(), 3);
-        assert!(sample.iter().all(Option::is_none));
-        assert_eq!(pending_indexes(3).await, vec![0, 1, 2]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_topic_partitions_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(collect_topic_pairs(names.iter().enumerate().map(
-                |(index, name)| { ((name.as_str(), i32::try_from(index).unwrap_or(0)), 0i64) }
-            ),));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting topic partitions held the caller for {elapsed:?}",
-        );
-        let collected = collect_topic_pairs([(("orders", 3), 9i64), (("payments", 1), 4i64)]).await;
-        assert_eq!(collected[0].0.topic(), "orders");
-        assert_eq!(collected[0].0.partition(), 3);
-        assert_eq!(collected[0].1, 9);
-        assert_eq!(collected[1].0.topic(), "payments");
-        assert_eq!(collected[1].1, 4);
-        let partitions = collect_topic_partitions([("orders", 3), ("payments", 1)]).await;
-        assert_eq!(partitions[0].topic(), "orders");
-        assert_eq!(partitions[1].partition(), 1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_missing_coordinators_does_not_hold_the_caller() {
-        let ids: Vec<String> = (0..2_000_000)
-            .map(|index| format!("group-{index}"))
-            .collect();
-        let pending: Vec<usize> = (0..ids.len()).collect();
-        let known = HashMap::<String, i32>::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = first_seen_missing_ids_cooperative(&ids, &pending, &known) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "listing missing coordinators held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            "orders".to_string(),
-            "payments".to_string(),
-            "orders".to_string(),
-        ];
-        let sample_pending = [0usize, 1, 2];
-        let mut sample_known = HashMap::new();
-        let _stored = sample_known.insert("payments".to_string(), 5);
-        assert_eq!(
-            first_seen_missing_ids_cooperative(&sample, &sample_pending, &sample_known).await,
-            first_seen_missing_ids(&sample, &sample_pending, &sample_known)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_known_coordinators_does_not_hold_the_caller() {
-        let ids: Vec<String> = (0..2_000_000)
-            .map(|index| format!("group-{index}"))
-            .collect();
-        let pending: Vec<usize> = (0..ids.len()).collect();
-        let mut known = HashMap::<String, i32>::new();
-        for (index, id) in ids.iter().enumerate() {
-            let _stored = known.insert(id.clone(), i32::try_from(index % 8).unwrap_or(0));
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = cached_coordinator_nodes(&ids, &pending, &known) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "collecting known coordinators held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            "orders".to_string(),
-            "payments".to_string(),
-            "missing".to_string(),
-        ];
-        let mut sample_known = HashMap::new();
-        let _orders = sample_known.insert("orders".to_string(), 4);
-        let _payments = sample_known.insert("payments".to_string(), 5);
-        let (nodes, _) = cached_coordinator_nodes(&sample, &[0, 1, 2, 0], &sample_known).await;
-        assert_eq!(nodes, vec![4, 5]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_coordinators_does_not_hold_the_caller() {
-        let ids: Vec<String> = (0..2_000_000)
-            .map(|index| format!("group-{index}"))
-            .collect();
-        let pending: Vec<usize> = (0..ids.len()).collect();
-        let mut known = HashMap::<String, i32>::new();
-        for (index, id) in ids.iter().enumerate() {
-            let _stored = known.insert(id.clone(), i32::try_from(index % 8).unwrap_or(0));
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = group_ids_by_coordinator(&ids, &pending, &known, "missing group id") => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "grouping coordinators held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            "orders".to_string(),
-            "payments".to_string(),
-            "orders".to_string(),
-        ];
-        let mut sample_known = HashMap::new();
-        let _orders = sample_known.insert("orders".to_string(), 4);
-        let _payments = sample_known.insert("payments".to_string(), 5);
-        let grouped =
-            group_ids_by_coordinator(&sample, &[0, 1, 2], &sample_known, "missing group id")
-                .await
-                .unwrap();
-        assert_eq!(grouped.get(&4).map(Vec::as_slice), Some(&[0, 2][..]));
-        assert_eq!(grouped.get(&5).map(Vec::as_slice), Some(&[1][..]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_pending_leaders_does_not_hold_the_caller() {
-        let mut cluster = Cluster::default();
-        let _broker = cluster.brokers.insert(4, "127.0.0.1:9092".to_string());
-        let _leaders = cluster
-            .leaders
-            .insert(std::sync::Arc::from("orders"), vec![4; 4_000_000]);
-        let parts: Vec<i32> = (0..4_000_000).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = group_pending_by_leader(
-                &cluster,
-                parts.iter().copied().enumerate().map(|(index, partition)| {
-                    (index, "orders", partition)
-                }),
-            ) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "grouping pending leaders held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = Cluster::default();
-        let _sample_broker = sample.brokers.insert(4, "127.0.0.1:9092".to_string());
-        let _other_broker = sample.brokers.insert(5, "127.0.0.1:9093".to_string());
-        let _orders = sample
-            .leaders
-            .insert(std::sync::Arc::from("orders"), vec![4, 4]);
-        let _payments = sample
-            .leaders
-            .insert(std::sync::Arc::from("payments"), vec![5]);
-        let (nodes, by_node) = group_pending_by_leader(
-            &sample,
-            [
-                (0usize, "orders", 0i32),
-                (1, "payments", 0),
-                (2, "orders", 1),
-            ],
-        )
-        .await
-        .unwrap();
-        assert_eq!(nodes, vec![4, 5]);
-        assert_eq!(by_node.get(&4).map(Vec::as_slice), Some(&[0, 2][..]));
-        assert_eq!(by_node.get(&5).map(Vec::as_slice), Some(&[1][..]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn finding_many_known_leaders_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "leaders", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut admin = Admin::test_holding(conn);
-        let parts: Vec<i32> = (0..4_000_000).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = admin.known_leader_nodes(parts.iter().map(|part| ("orders", *part))) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "finding known leaders held the caller for {:?}",
-            started.elapsed()
-        );
-        let _broker = admin
-            .cluster
-            .brokers
-            .insert(4, "127.0.0.1:9092".to_string());
-        let _leaders = admin
-            .cluster
-            .leaders
-            .insert(std::sync::Arc::from("orders"), vec![4]);
-        let found = admin
-            .known_leader_nodes([("orders", 0), ("missing", 1)])
-            .await;
-        assert_eq!(found, vec![4]);
-        accept.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_unique_topic_names_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = unique_names_cooperative(names.iter().map(String::as_str)) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "collecting unique topic names held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = ["orders", "payments", "orders"];
-        assert_eq!(unique_names_cooperative(sample).await, unique_names(sample));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn describing_one_huge_partition_page_does_not_hold_the_caller() {
-        use crate::protocol::admin::{DescribedTopicPartition, DescribedTopicPartitions};
-        // 2_000_000 partitions: copying the topic name onto each held the caller 259ms.
-        let partitions: Vec<DescribedTopicPartition> = (0..2_000_000)
-            .map(|index| {
-                let mut partition = DescribedTopicPartition::new(0);
-                partition.partition_index = index;
-                partition.leader_id = 1;
-                partition
-            })
-            .collect();
-        let mut topic = DescribedTopicPartitions::new("orders", 0);
-        topic.topic_authorized_operations = 7;
-        topic.partitions = partitions;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            described = topic_description_from_dtp(&topic, true) => {
-                assert_eq!(described.partitions.len(), 2_000_000);
-                assert_eq!(described.partitions.first().map(|info| info.topic.as_str()), Some("orders"));
-                assert_eq!(described.partitions.first().map(|info| info.partition), Some(0));
-                assert_eq!(described.partitions.first().map(|info| info.leader), Some(1));
-                assert_eq!(described.authorized_operations, 7);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "describing a partition page held the caller for {elapsed:?}"
-        );
-        let mut replica = DescribedTopicPartition::new(0);
-        replica.partition_index = 4;
-        replica.leader_id = 2;
-        replica.leader_epoch = 9;
-        replica.replica_nodes = vec![2, 3];
-        replica.isr_nodes = vec![2];
-        replica.offline_replicas = vec![3];
-        let mut stored = DescribedTopicPartitions::new("orders", 0);
-        stored.topic_authorized_operations = 7;
-        stored.partitions = vec![replica];
-        let described = topic_description_from_dtp(&stored, false).await;
-        assert_eq!(described.partitions.len(), 1);
-        assert_eq!(described.partitions[0].topic, "orders");
-        assert_eq!(described.partitions[0].replicas, vec![2, 3]);
-        assert_eq!(described.partitions[0].isr, vec![2]);
-        assert_eq!(described.partitions[0].offline_replicas, vec![3]);
-        assert_eq!(described.partitions[0].leader_epoch, 9);
-        assert_eq!(
-            described.authorized_operations,
-            AUTHORIZED_OPERATIONS_OMITTED
-        );
-        assert_eq!(stored.partitions[0].replica_nodes, vec![2, 3]);
-        let mut errored = DescribedTopicPartitions::new("orders", 5);
-        errored.partitions = stored.partitions;
-        let hidden = topic_description_from_dtp(&errored, true).await;
-        assert!(hidden.partitions.is_empty());
-        assert_eq!(hidden.error_code, 5);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn describing_one_huge_topic_does_not_hold_the_caller() {
-        // 2_000_000 partitions: copying the topic name onto each held the caller 290ms.
-        let partitions: Vec<crate::protocol::api::PartitionMetadata> = (0..2_000_000)
-            .map(|index| {
-                crate::protocol::api::PartitionMetadata::new(
-                    0,
-                    index,
-                    Some(1),
-                    Some(1),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                )
-            })
-            .collect();
-        let topic = crate::protocol::api::TopicMetadata::new(0, "orders", false, partitions);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            described = topic_description_from(&topic) => {
-                assert_eq!(described.partitions.len(), 2_000_000);
-                assert_eq!(described.partitions.first().map(|info| info.topic.as_str()), Some("orders"));
-                assert_eq!(described.partitions.first().map(|info| info.partition), Some(0));
-                assert_eq!(described.partitions.first().map(|info| info.leader), Some(1));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "describing one topic held the caller for {elapsed:?}"
-        );
-        let mut replica = crate::protocol::api::PartitionMetadata::new(
-            0,
-            4,
-            Some(2),
-            Some(9),
-            vec![2, 3],
-            vec![2],
-            vec![3],
-        );
-        replica.error_code = 0;
-        let errored =
-            crate::protocol::api::TopicMetadata::new(5, "orders", false, vec![replica.clone()]);
-        let hidden = topic_description_from(&errored).await;
-        assert!(hidden.partitions.is_empty());
-        assert_eq!(hidden.error_code, 5);
-        let stored = crate::protocol::api::TopicMetadata::new(0, "orders", false, vec![replica]);
-        let described = topic_description_from(&stored).await;
-        assert_eq!(described.partitions.len(), 1);
-        assert_eq!(described.partitions[0].topic, "orders");
-        assert_eq!(described.partitions[0].replicas, vec![2, 3]);
-        assert_eq!(described.partitions[0].isr, vec![2]);
-        assert_eq!(described.partitions[0].offline_replicas, vec![3]);
-        assert_eq!(described.partitions[0].leader_epoch, 9);
-        assert_eq!(stored.partitions[0].replica_nodes, vec![2, 3]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn describing_many_named_topics_does_not_hold_the_caller() {
-        // 20_000 names: scanning the image for each name held the caller 1.84s.
-        let mut md = MetadataResponse::blank();
-        md.topics = (0..20_000)
-            .map(|index| {
-                crate::protocol::api::TopicMetadata::new(0, format!("t{index}"), false, Vec::new())
-            })
-            .collect();
-        md.topics.push(crate::protocol::api::TopicMetadata::new(
-            5,
-            "t0",
-            false,
-            Vec::new(),
-        ));
-        let names: Vec<String> = (0..20_000).map(|index| format!("t{index}")).collect();
-        let started = std::time::Instant::now();
-        let described = topic_descriptions_for_names(&md, &names).await;
-        let elapsed = started.elapsed();
-        assert_eq!(described.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "describing named topics held the caller for {elapsed:?}"
-        );
-        assert_eq!(described.first().map(|topic| topic.error_code), Some(0));
-        let missing = topic_descriptions_for_names(&md, &["other".to_string()]).await;
-        assert_eq!(
-            missing.first().map(|topic| topic.error_code),
-            Some(error::UNKNOWN_TOPIC_OR_PARTITION)
-        );
-    }
-
-    #[test]
-    fn extending_described_topics_yields_and_completes() {
-        let lookup = |index: &DescribedTopicIndex, out: &[TopicDescription], name: &str| {
-            let hash = index.hash(name);
-            index
-                .table
-                .find(hash, |entry| {
-                    entry.hash == hash
-                        && out.get(entry.slot).is_some_and(|topic| topic.name == name)
-                })
-                .map(|entry| (entry.slot, entry.known_id))
-        };
-        let small = vec![TopicDescription::new(
-            "small",
-            [0; 16],
-            false,
-            0,
-            Vec::new(),
-        )];
-        let mut out = Vec::new();
-        let mut index = DescribedTopicIndex::new();
-        let mut short = Box::pin(extend_described_topics(&mut out, &mut index, small));
-        let (state, wakes) = observed_poll(short.as_mut());
-        assert!(matches!(state, std::task::Poll::Ready(Ok(()))));
-        assert_eq!(wakes, 0);
-        drop(short);
-        assert_eq!(out.len(), 1);
-        assert_eq!(lookup(&index, &out, "small"), Some((0, [0; 16])));
-
-        let make_topics = || -> Vec<TopicDescription> {
-            (0..20_000)
-                .map(|item| {
-                    TopicDescription::new(format!("topic-{item}"), [0; 16], false, 0, Vec::new())
-                })
-                .collect()
-        };
-        let mut previous = 0;
-        for required_polls in 1..=2 {
-            let mut partial = Vec::new();
-            let mut partial_index = DescribedTopicIndex::new();
-            let mut future = Box::pin(extend_described_topics(
-                &mut partial,
-                &mut partial_index,
-                make_topics(),
-            ));
-            for poll in 0..required_polls {
-                let (state, wakes) = observed_poll(future.as_mut());
-                assert!(state.is_pending(), "poll {poll} finished without yielding");
-                assert!(wakes > 0, "poll {poll} did not schedule another poll");
-            }
-            drop(future);
-            assert!(
-                partial.len() > previous,
-                "poll {required_polls} made no progress"
-            );
-            assert!(partial.len() < 20_000, "partial poll consumed every topic");
-            assert_eq!(partial_index.table.len(), partial.len());
-            previous = partial.len();
-        }
-
-        let incoming = make_topics();
-        let mut out = Vec::new();
-        let mut index = DescribedTopicIndex::new();
-        let mut long = Box::pin(extend_described_topics(&mut out, &mut index, incoming));
-        for poll in 0..2 {
-            let (state, wakes) = observed_poll(long.as_mut());
-            assert!(state.is_pending(), "poll {poll} finished without yielding");
-            assert!(wakes > 0, "poll {poll} did not schedule another poll");
-        }
-        finish_observed(long.as_mut()).unwrap();
-        drop(long);
-        assert_eq!(out.len(), 20_000);
-        assert_eq!(index.table.len(), 20_000);
-        assert_eq!(out.first().map(TopicDescription::name), Some("topic-0"));
-        assert_eq!(out.last().map(TopicDescription::name), Some("topic-19999"));
-        assert_eq!(lookup(&index, &out, "topic-0"), Some((0, [0; 16])));
-        assert_eq!(lookup(&index, &out, "topic-19999"), Some((19_999, [0; 16])));
-    }
-
     #[tokio::test(flavor = "current_thread")]
     async fn described_topics_keep_the_first_page() {
         let first = TopicDescription::new(
@@ -18735,9 +17247,7 @@ mod tests {
         let other = TopicDescription::new("payments", [2; 16], false, 0, Vec::new());
         let mut out = Vec::new();
         let mut index = DescribedTopicIndex::new();
-        extend_described_topics(&mut out, &mut index, vec![first, other, again])
-            .await
-            .unwrap();
+        extend_described_topics(&mut out, &mut index, vec![first, other, again]).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out.first().map(|topic| topic.name.as_str()), Some("orders"));
         assert_eq!(
@@ -18757,29 +17267,8 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_coordinator_keys_does_not_hold_the_caller() {
-        // Scanning earlier keys is the same membership scan that held share
-        // partitions for 714ms. Listing 1_000_000 keys without a pause held the
-        // caller 671ms.
-        let owned: Vec<String> = (0..1_000_000)
-            .map(|index| format!("group-{index}"))
-            .collect();
-        let keys: Vec<&str> = owned.iter().map(String::as_str).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = unique_in_order(&keys) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing coordinator keys held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn coordinator_keys_keep_the_first_seen_order() {
-        let keys = unique_in_order(&["b", "a", "b", "a", "c"]).await;
+        let keys = unique_in_order(&["b", "a", "b", "a", "c"]);
         assert_eq!(keys, vec!["b", "a", "c"]);
     }
 
@@ -19682,2699 +18171,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_coordinators_does_not_hold_the_caller() {
-        // 200_000 coordinators: reading each one held the caller 159ms.
-        let coords: Vec<crate::protocol::group::CoordinatorResult> = (0..200_000)
-            .map(|index| crate::protocol::group::CoordinatorResult {
-                key: format!("group-{index}"),
-                node_id: 1,
-                host: "127.0.0.1".to_string(),
-                port: 9092,
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::group::encode_find_coordinator_response_coordinators(
-            &mut body, 4, &coords,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_find_coordinator_response_coordinators_cooperative(&mut body, 4) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 200_000);
-                assert_eq!(decoded.first().map(|item| item.key.as_str()), Some("group-0"));
-                assert_eq!(decoded.first().map(|item| item.host.as_str()), Some("127.0.0.1"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding coordinators held the caller for {elapsed:?}"
-        );
-        let small = [
-            crate::protocol::group::CoordinatorResult {
-                key: "orders".to_string(),
-                node_id: 4,
-                host: "b".to_string(),
-                port: 2,
-                error_code: 7,
-                error_message: Some("busy".to_string()),
-            },
-            crate::protocol::group::CoordinatorResult {
-                key: "orders".to_string(),
-                node_id: 4,
-                host: "b".to_string(),
-                port: 2,
-                error_code: 0,
-                error_message: None,
-            },
-        ];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::group::encode_find_coordinator_response_coordinators(
-            &mut encoded,
-            4,
-            &small,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync =
-            crate::protocol::group::decode_find_coordinator_response_coordinators(&mut once, 4)
-                .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_find_coordinator_response_coordinators_cooperative(&mut paced, 4)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(coop.0.len(), 2);
-        assert_eq!(coop.0[1].error_message, None);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_listed_groups_does_not_hold_the_caller() {
-        let groups: Vec<ListedGroup> = (0..200_000)
-            .map(|index| ListedGroup {
-                group_id: format!("group-{index}"),
-                protocol_type: "consumer".to_string(),
-                group_state: "Stable".to_string(),
-                group_type: "Classic".to_string(),
-            })
-            .collect();
-        let resp = crate::protocol::admin::ListGroupsResponse {
-            error_code: 0,
-            groups,
-        };
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_list_groups_response(&mut body, 5, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_list_groups_response_cooperative(&mut body, 5) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.groups.len(), 200_000);
-                assert_eq!(decoded.groups.first().map(|item| item.group_id.as_str()), Some("group-0"));
-                assert_eq!(decoded.groups.first().map(|item| item.group_state.as_str()), Some("Stable"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding listed groups held the caller for {elapsed:?}"
-        );
-        let small = crate::protocol::admin::ListGroupsResponse {
-            error_code: 7,
-            groups: vec![ListedGroup {
-                group_id: "orders".to_string(),
-                protocol_type: "consumer".to_string(),
-                group_state: "Stable".to_string(),
-                group_type: "Classic".to_string(),
-            }],
-        };
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_list_groups_response(&mut encoded, 5, &small)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_list_groups_response(&mut once, 5)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_list_groups_response_cooperative(&mut paced, 5)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(coop.0.error_code, 7);
-        assert_eq!(
-            coop.0.groups.first().map(|item| item.group_type.as_str()),
-            Some("Classic")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_described_group_members_does_not_hold_the_caller() {
-        let members: Vec<DescribedGroupMember> = (0..200_000)
-            .map(|index| {
-                DescribedGroupMember::new(format!("member-{index}"), "client", "127.0.0.1")
-            })
-            .collect();
-        let mut group = DescribedGroup::new("orders", 0);
-        group.members = members;
-        let groups = [group];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_groups_response(&mut body, 5, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_groups_response_cooperative(&mut body, 5) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.first().map(|item| item.members.len()), Some(200_000));
-                assert_eq!(
-                    decoded.first().and_then(|item| item.members.first()).map(|item| item.member_id.as_str()),
-                    Some("member-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding described group members held the caller for {elapsed:?}"
-        );
-        let mut member = DescribedGroupMember::new("m", "client", "127.0.0.1");
-        member.group_instance_id = Some("static".to_string());
-        member.member_assignment = b"assign".to_vec();
-        let mut group = DescribedGroup::new("orders", 7);
-        group.error_message = Some("busy".to_string());
-        group.members = vec![member];
-        let groups = [group];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_groups_response(&mut encoded, 6, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_groups_response(&mut once, 6)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_groups_response_cooperative(&mut paced, 6)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.members.first())
-                .and_then(|item| item.group_instance_id.as_deref()),
-            Some("static")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_consumer_group_members_does_not_hold_the_caller() {
-        let members: Vec<ConsumerGroupMember> = (0..200_000)
-            .map(|index| {
-                ConsumerGroupMember::new(format!("member-{index}"), 1, "client", "127.0.0.1")
-            })
-            .collect();
-        let mut group = DescribedConsumerGroup::new("orders", 0);
-        group.members = members;
-        let groups = [group];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_consumer_group_describe_response(&mut body, 1, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = {
-            let mut work = std::pin::pin!(decode_consumer_group_describe_response_cooperative(
-                &mut body, 1
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                decoded = &mut work => {
-                    let elapsed = started.elapsed();
-                    let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                    assert_eq!(throttle, 0);
-                    assert_eq!(decoded.first().map(|item| item.members.len()), Some(200_000));
-                    assert_eq!(
-                        decoded.first().and_then(|item| item.members.first()).map(|item| item.member_id.as_str()),
-                        Some("member-0")
-                    );
-                    elapsed
-                }
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding consumer group members held the caller for {elapsed:?}"
-        );
-        let mut member = ConsumerGroupMember::new("m", 4, "client", "127.0.0.1");
-        member.instance_id = Some("static".to_string());
-        member.member_type = 1;
-        member.assignment = ConsumerGroupAssignment::new(vec![
-            crate::protocol::admin::ConsumerGroupTopicPartitions::new([1; 16], "orders", vec![7]),
-        ]);
-        let mut group = DescribedConsumerGroup::new("orders", 7);
-        group.error_message = Some("busy".to_string());
-        group.members = vec![member];
-        let groups = [group];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_consumer_group_describe_response(&mut encoded, 1, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_consumer_group_describe_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_consumer_group_describe_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.members.first())
-                .and_then(|item| item.instance_id.as_deref()),
-            Some("static")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.members.first())
-                .and_then(|item| item.assignment.topic_partitions.first())
-                .and_then(|item| item.partitions.first())
-                .copied(),
-            Some(7)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_share_group_members_does_not_hold_the_caller() {
-        let members: Vec<ShareGroupMember> = (0..200_000)
-            .map(|index| ShareGroupMember::new(format!("member-{index}"), 1, "client", "127.0.0.1"))
-            .collect();
-        let mut group = DescribedShareGroup::new("orders", 0);
-        group.members = members;
-        let groups = [group];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_share_group_describe_response(&mut body, 1, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = {
-            let mut work = std::pin::pin!(decode_share_group_describe_response_cooperative(
-                &mut body, 1
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                decoded = &mut work => {
-                    let elapsed = started.elapsed();
-                    let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                    assert_eq!(throttle, 0);
-                    assert_eq!(decoded.first().map(|item| item.members.len()), Some(200_000));
-                    assert_eq!(
-                        decoded.first().and_then(|item| item.members.first()).map(|item| item.member_id.as_str()),
-                        Some("member-0")
-                    );
-                    elapsed
-                }
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding share group members held the caller for {elapsed:?}"
-        );
-        let mut member = ShareGroupMember::new("m", 4, "client", "127.0.0.1");
-        member.rack_id = Some("rack-a".to_string());
-        member.assignment = ShareGroupAssignment::new(vec![
-            crate::protocol::admin::ShareGroupTopicPartitions::new([2; 16], "orders", vec![3]),
-        ]);
-        let mut group = DescribedShareGroup::new("orders", 7);
-        group.error_message = Some("busy".to_string());
-        group.members = vec![member];
-        let groups = [group];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_share_group_describe_response(&mut encoded, 1, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_share_group_describe_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_share_group_describe_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.members.first())
-                .and_then(|item| item.rack_id.as_deref()),
-            Some("rack-a")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.members.first())
-                .and_then(|item| item.assignment.topic_partitions.first())
-                .and_then(|item| item.partitions.first())
-                .copied(),
-            Some(3)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_transactions_does_not_hold_the_caller() {
-        let states: Vec<TransactionState> = (0..200_000)
-            .map(|index| {
-                let mut state = TransactionState::error(format!("txn-{index}"), 0);
-                state.transaction_state = "Ongoing".to_string();
-                state.producer_id = 9;
-                state.producer_epoch = 2;
-                state
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_transactions_response(&mut body, &states)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_transactions_response_cooperative(&mut body) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 200_000);
-                assert_eq!(
-                    decoded.first().map(|item| item.transactional_id.as_str()),
-                    Some("txn-0")
-                );
-                assert_eq!(
-                    decoded.first().map(|item| item.transaction_state.as_str()),
-                    Some("Ongoing")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding transactions held the caller for {elapsed:?}"
-        );
-        let mut state = TransactionState::error("orders", 7);
-        state.transaction_state = "Ongoing".to_string();
-        state.producer_id = 11;
-        state.producer_epoch = 3;
-        state.topics = vec![TransactionTopic {
-            name: "orders".to_string(),
-            partitions: vec![4],
-        }];
-        let states = [state];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_transactions_response(&mut encoded, &states)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_transactions_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_transactions_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(coop.0.first().map(|item| item.producer_epoch), Some(3));
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .copied(),
-            Some(4)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_topic_partitions_does_not_hold_the_caller() {
-        let partitions: Vec<DescribedTopicPartition> = (0..200_000)
-            .map(|index| {
-                let mut partition = DescribedTopicPartition::new(0);
-                partition.partition_index = index;
-                partition.leader_id = 1;
-                partition
-            })
-            .collect();
-        let mut topic = DescribedTopicPartitions::new("orders", 0);
-        topic.partitions = partitions;
-        let resp = DescribeTopicPartitionsResponse::new(vec![topic]);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_topic_partitions_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_topic_partitions_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.topics.first().map(|item| item.partitions.len()), Some(200_000));
-                assert_eq!(
-                    decoded.topics.first().and_then(|item| item.partitions.first()).map(|item| item.leader_id),
-                    Some(1)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding topic partitions held the caller for {elapsed:?}"
-        );
-        let mut partition = DescribedTopicPartition::new(0);
-        partition.partition_index = 4;
-        partition.leader_id = 2;
-        partition.replica_nodes = vec![2, 3];
-        partition.eligible_leader_replicas = Some(vec![2]);
-        let mut topic = DescribedTopicPartitions::new("orders", 0);
-        topic.topic_id = [9; 16];
-        topic.partitions = vec![partition];
-        let mut resp = DescribeTopicPartitionsResponse::new(vec![topic]);
-        resp.next_cursor = Some(TopicPartitionCursor::new("orders", 5));
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_topic_partitions_response(&mut encoded, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_topic_partitions_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_topic_partitions_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.replica_nodes.as_slice()),
-            Some([2, 3].as_slice())
-        );
-        assert_eq!(
-            coop.next_cursor
-                .as_ref()
-                .map(|cursor| cursor.partition_index),
-            Some(5)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_config_entries_does_not_hold_the_caller() {
-        let entries: Vec<ConfigEntry> = (0..200_000)
-            .map(|index| ConfigEntry::new(format!("key-{index}"), Some("1".to_string())))
-            .collect();
-        let mut result = DescribeConfigsResult::error(CONFIG_RESOURCE_TOPIC, "orders", 0);
-        result.entries = entries;
-        let results = [result];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_configs_response(&mut body, 4, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_configs_response_cooperative(&mut body, 4) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.first().map(|item| item.entries.len()), Some(200_000));
-                assert_eq!(
-                    decoded.first().and_then(|item| item.entries.first()).map(|item| item.name.as_str()),
-                    Some("key-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding config entries held the caller for {elapsed:?}"
-        );
-        let mut entry = ConfigEntry::new("retention.ms", Some("1000".to_string()));
-        entry.documentation = Some("keep".to_string());
-        entry.synonyms = vec![ConfigSynonym {
-            name: "log.retention.ms".to_string(),
-            value: Some("1000".to_string()),
-            source: 5,
-        }];
-        let mut result = DescribeConfigsResult::error(CONFIG_RESOURCE_TOPIC, "orders", 7);
-        result.error_message = Some("busy".to_string());
-        result.entries = vec![entry];
-        let results = [result];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_configs_response(&mut encoded, 4, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_configs_response(&mut once, 4)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_configs_response_cooperative(&mut paced, 4)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.entries.first())
-                .and_then(|item| item.documentation.as_deref()),
-            Some("keep")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.entries.first())
-                .and_then(|item| item.synonyms.first())
-                .map(|item| item.name.as_str()),
-            Some("log.retention.ms")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_fetched_offsets_does_not_hold_the_caller() {
-        let topics: Vec<crate::protocol::group::FetchedOffsetTopic> = (0..200_000)
-            .map(|index| crate::protocol::group::FetchedOffsetTopic {
-                topic: format!("topic-{index}"),
-                partitions: vec![crate::protocol::group::FetchedOffset::new(0, 1, 0)],
-            })
-            .collect();
-        let groups = [crate::protocol::group::OffsetFetchGroupResult {
-            group_id: "orders".to_string(),
-            topics,
-            error_code: 0,
-        }];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::group::encode_offset_fetch_groups_response(&mut body, 8, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = {
-            let mut work = std::pin::pin!(decode_offset_fetch_groups_response_cooperative(
-                &mut body, 8
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                decoded = &mut work => {
-                    let elapsed = started.elapsed();
-                    let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                    assert_eq!(throttle, 0);
-                    assert_eq!(decoded.first().map(|item| item.topics.len()), Some(200_000));
-                    assert_eq!(
-                        decoded.first().and_then(|item| item.topics.first()).map(|item| item.topic.as_str()),
-                        Some("topic-0")
-                    );
-                    elapsed
-                }
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding fetched offsets held the caller for {elapsed:?}"
-        );
-        let groups = [crate::protocol::group::OffsetFetchGroupResult {
-            group_id: "orders".to_string(),
-            topics: vec![crate::protocol::group::FetchedOffsetTopic {
-                topic: "orders".to_string(),
-                partitions: vec![crate::protocol::group::FetchedOffset::partition_data(
-                    4,
-                    9,
-                    Some(3),
-                    "mark",
-                    0,
-                )],
-            }],
-            error_code: 0,
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::group::encode_offset_fetch_groups_response(&mut encoded, 8, &groups)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::group::decode_offset_fetch_groups_response(&mut once, 8)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_offset_fetch_groups_response_cooperative(&mut paced, 8)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.metadata.as_str()),
-            Some("mark")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.leader_epoch),
-            Some(3)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_log_dir_partitions_does_not_hold_the_caller() {
-        let partitions: Vec<DescribeLogDirsPartition> = (0..2_000_000)
-            .map(|index| DescribeLogDirsPartition::new(index, 64, 1, false))
-            .collect();
-        let topic = DescribeLogDirsTopic::new("orders", partitions);
-        let result = DescribeLogDirsResult::new(0, "/var/lib/kafka", vec![topic], 100, 50);
-        let resp = DescribeLogDirsResponse::new(0, vec![result]);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_log_dirs_response(&mut body, 4, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_log_dirs_response_cooperative(&mut body, 4) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.results.first().and_then(|item| item.topics.first()).map(|item| item.partitions.len()),
-                    Some(2_000_000)
-                );
-                assert_eq!(
-                    decoded.results.first().and_then(|item| item.topics.first()).and_then(|item| item.partitions.first()).map(|item| item.partition_size),
-                    Some(64)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding log directory partitions held the caller for {elapsed:?}"
-        );
-        let partition = DescribeLogDirsPartition::new(4, 64, 2, true);
-        let topic = DescribeLogDirsTopic::new("orders", vec![partition]);
-        let result = DescribeLogDirsResult::new(0, "/var/lib/kafka", vec![topic], 100, 50);
-        let resp = DescribeLogDirsResponse::new(7, vec![result]);
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_log_dirs_response(&mut encoded, 4, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_log_dirs_response(&mut once, 4)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_log_dirs_response_cooperative(&mut paced, 4)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_code, 7);
-        assert_eq!(coop.results.first().map(|item| item.total_bytes), Some(100));
-        assert_eq!(
-            coop.results
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.is_future_key),
-            Some(true)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_described_producers_does_not_hold_the_caller() {
-        let partitions: Vec<DescribeProducersPartition> = (0..2_000_000)
-            .map(|index| DescribeProducersPartition::new(index, 0, None, Vec::new()))
-            .collect();
-        let topic = DescribeProducersTopic::new("orders", partitions);
-        let resp = crate::protocol::admin::DescribeProducersResponse::new(vec![topic]);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_producers_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_producers_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.topics.first().map(|item| item.partitions.len()),
-                    Some(2_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding described producers held the caller for {elapsed:?}"
-        );
-        let producer = ActiveProducer {
-            producer_id: 9,
-            producer_epoch: 2,
-            last_sequence: 4,
-            last_timestamp: 8,
-            coordinator_epoch: 1,
-            current_txn_start_offset: 3,
-        };
-        let partition =
-            DescribeProducersPartition::new(7, 5, Some("busy".to_string()), vec![producer]);
-        let topic = DescribeProducersTopic::new("orders", vec![partition]);
-        let resp = crate::protocol::admin::DescribeProducersResponse::new(vec![topic]);
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_producers_response(&mut encoded, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_producers_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_producers_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .and_then(|item| item.active_producers.first())
-                .map(|item| item.producer_id),
-            Some(9)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_acls_does_not_hold_the_caller() {
-        let acls: Vec<AclBinding> = (0..200_000)
-            .map(|index| AclBinding::allow_topic(format!("topic-{index}"), "User:alice"))
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::acl::encode_describe_acls_response(&mut body, 3, &acls)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = {
-            let mut work = std::pin::pin!(decode_describe_acls_response_cooperative(&mut body, 3));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                decoded = &mut work => {
-                    let elapsed = started.elapsed();
-                    let (decoded, throttle, message, error_code) =
-                        decoded.unwrap_or_else(|error| panic!("{error}"));
-                    assert_eq!(throttle, 0);
-                    assert_eq!(error_code, 0);
-                    assert_eq!(message, None);
-                    assert_eq!(decoded.len(), 200_000);
-                    assert_eq!(decoded.first().map(|item| item.resource_name.as_str()), Some("topic-0"));
-                    elapsed
-                }
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding acls held the caller for {elapsed:?}"
-        );
-        let mut kept = AclBinding::allow_topic("orders", "User:alice");
-        kept.host = "10.0.0.1".to_string();
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::acl::encode_describe_acls_response_with_error_message(
-            &mut encoded,
-            3,
-            &[kept],
-            Some("busy"),
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::acl::decode_describe_acls_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_acls_response_cooperative(&mut paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(sync.2.as_deref(), Some("busy"));
-        assert_eq!(coop.2.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.0.first().map(|item| item.host.as_str()),
-            Some("10.0.0.1")
-        );
-        let rejected = [AclBinding::allow_topic("orders", "User:alice")];
-        let mut failed = bytes::BytesMut::new();
-        crate::protocol::acl::encode_describe_acls_response_with_error_code(
-            &mut failed,
-            3,
-            &rejected,
-            7,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut failed_once = failed.clone();
-        let mut failed_paced = failed;
-        let sync_failed = crate::protocol::acl::decode_describe_acls_response(&mut failed_once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop_failed = decode_describe_acls_response_cooperative(&mut failed_paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert!(sync_failed.0.is_empty());
-        assert!(coop_failed.0.is_empty());
-        assert_eq!(coop_failed.3, 7);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_deleted_groups_does_not_hold_the_caller() {
-        let results: Vec<DeletableGroupResult> = (0..2_000_000)
-            .map(|index| DeletableGroupResult::new(format!("group-{index}"), 0))
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_groups_response(&mut body, 2, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_delete_groups_response_cooperative(&mut body, 2) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 2_000_000);
-                assert_eq!(decoded.first().map(|item| item.group_id.as_str()), Some("group-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding deleted groups held the caller for {elapsed:?}"
-        );
-        let small = [
-            DeletableGroupResult::new("orders", 0),
-            DeletableGroupResult::new("orders", 7),
-        ];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_groups_response(&mut encoded, 2, &small)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_delete_groups_response(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_delete_groups_response_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(coop.0.len(), 2);
-        assert_eq!(coop.0.get(1).map(|item| item.error_code), Some(7));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_share_offsets_does_not_hold_the_caller() {
-        let partitions: Vec<DescribedShareGroupOffsetsPartitionWithLag> = (0..500_000)
-            .map(|index| DescribedShareGroupOffsetsPartitionWithLag {
-                partition: DescribedShareGroupOffsetsPartition {
-                    partition_index: index,
-                    start_offset: 8,
-                    leader_epoch: 1,
-                    error_code: 0,
-                    error_message: None,
-                },
-                raw_lag: 3,
-            })
-            .collect();
-        let groups = [DescribedShareGroupOffsetsWithLag {
-            group_id: "orders".to_string(),
-            topics: vec![DescribedShareGroupOffsetsTopicWithLag {
-                topic_name: "orders".to_string(),
-                topic_id: [1; 16],
-                partitions,
-            }],
-            error_code: 0,
-            error_message: None,
-        }];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_share_group_offsets_response_versioned(
-            &mut body, 1, &groups, 0,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_share_group_offsets_response_versioned_cooperative(&mut body, 1) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(
-                    decoded.first().and_then(|item| item.topics.first()).map(|item| item.partitions.len()),
-                    Some(500_000)
-                );
-                assert_eq!(
-                    decoded.first().and_then(|item| item.topics.first()).and_then(|item| item.partitions.first()).map(|item| item.raw_lag),
-                    Some(3)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding share offsets held the caller for {elapsed:?}"
-        );
-        let groups = [DescribedShareGroupOffsetsWithLag {
-            group_id: "orders".to_string(),
-            topics: vec![DescribedShareGroupOffsetsTopicWithLag {
-                topic_name: "orders".to_string(),
-                topic_id: [4; 16],
-                partitions: vec![DescribedShareGroupOffsetsPartitionWithLag {
-                    partition: DescribedShareGroupOffsetsPartition {
-                        partition_index: 7,
-                        start_offset: 11,
-                        leader_epoch: 2,
-                        error_code: 0,
-                        error_message: Some("busy".to_string()),
-                    },
-                    raw_lag: 5,
-                }],
-            }],
-            error_code: 9,
-            error_message: Some("group".to_string()),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_share_group_offsets_response_versioned(
-            &mut encoded,
-            1,
-            &groups,
-            0,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_share_group_offsets_response_versioned(
-            &mut once, 1,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let coop =
-            decode_describe_share_group_offsets_response_versioned_cooperative(&mut paced, 1)
-                .await
-                .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("group")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.raw_lag),
-            Some(5)
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .and_then(|item| item.partition.error_message.as_deref()),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_election_results_does_not_hold_the_caller() {
-        let partitions: Vec<ElectLeadersPartitionResult> = (0..1_000_000)
-            .map(|index| ElectLeadersPartitionResult {
-                partition_id: index,
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let resp = ElectLeadersResponse::new(
-            0,
-            0,
-            vec![ElectLeadersResult {
-                topic: "orders".to_string(),
-                partitions,
-            }],
-        );
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_elect_leaders_response(&mut body, 2, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = crate::protocol::admin::decode_elect_leaders_response_cooperative(&mut body, 2) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.results.first().map(|item| item.partitions.len()),
-                    Some(1_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding election results held the caller for {elapsed:?}"
-        );
-        let resp = ElectLeadersResponse::new(
-            4,
-            7,
-            vec![ElectLeadersResult {
-                topic: "orders".to_string(),
-                partitions: vec![ElectLeadersPartitionResult {
-                    partition_id: 3,
-                    error_code: 5,
-                    error_message: Some("busy".to_string()),
-                }],
-            }],
-        );
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_elect_leaders_response(&mut encoded, 2, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_elect_leaders_response(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = crate::protocol::admin::decode_elect_leaders_response_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_code, 7);
-        assert_eq!(coop.throttle_time_ms, 4);
-        assert_eq!(
-            coop.results
-                .first()
-                .and_then(|item| item.partitions.first())
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_created_topics_does_not_hold_the_caller() {
-        let results: Vec<TopicResult> = (0..1_000_000)
-            .map(|index| {
-                let mut topic = TopicResult::new(format!("topic-{index}"), 0, None);
-                topic.topic_id = [1; 16];
-                topic.num_partitions = 3;
-                topic.replication_factor = 2;
-                topic
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_create_topics_response(&mut body, 7, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_create_topics_response_cooperative(&mut body, 7) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.name.as_str()), Some("topic-0"));
-                assert_eq!(decoded.first().map(|item| item.num_partitions), Some(3));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding created topics held the caller for {elapsed:?}"
-        );
-        let mut topic = TopicResult::new("orders", 7, Some("busy".to_string()));
-        topic.topic_id = [9; 16];
-        topic.num_partitions = 4;
-        topic.replication_factor = 3;
-        topic.configs = vec![CreatedTopicConfig {
-            name: "retention.ms".to_string(),
-            value: Some("1000".to_string()),
-            read_only: false,
-            config_source: 1,
-            is_sensitive: false,
-        }];
-        let results = [topic];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_create_topics_response(&mut encoded, 7, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_create_topics_response(&mut once, 7)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_create_topics_response_cooperative(&mut paced, 7)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.0.first().map(|item| item.topic_id), Some([9; 16]));
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.configs.first())
-                .map(|item| item.name.as_str()),
-            Some("retention.ms")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_deleted_topics_does_not_hold_the_caller() {
-        let results: Vec<TopicResult> = (0..1_000_000)
-            .map(|index| {
-                let mut topic = TopicResult::new(format!("topic-{index}"), 0, None);
-                topic.topic_id = [2; 16];
-                topic
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_topics_response(&mut body, 6, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_delete_topics_response_cooperative(&mut body, 6) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.name.as_str()), Some("topic-0"));
-                assert_eq!(decoded.first().map(|item| item.topic_id), Some([2; 16]));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding deleted topics held the caller for {elapsed:?}"
-        );
-        let mut topic = TopicResult::new("orders", 7, Some("busy".to_string()));
-        topic.topic_id = [4; 16];
-        let results = [topic];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_topics_response(&mut encoded, 6, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_delete_topics_response(&mut once, 6)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_delete_topics_response_cooperative(&mut paced, 6)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.0.first().map(|item| item.topic_id), Some([4; 16]));
-        assert_eq!(coop.0.first().map(|item| item.num_partitions), Some(-1));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_deleted_acls_does_not_hold_the_caller() {
-        let matching: Vec<AclBinding> = (0..200_000)
-            .map(|index| AclBinding::allow_topic(format!("topic-{index}"), "User:alice"))
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::acl::encode_delete_acls_response(&mut body, 3, 0, &matching)
-            .unwrap_or_else(|error| panic!("{error}"));
-        // A valid 1,025-match filter must return control before decoding its
-        // final match. Verify the actual wire cursor at the first yield.
-        let mut probe = bytes::BytesMut::new();
-        crate::protocol::acl::encode_delete_acls_response(&mut probe, 3, 0, &matching[..1025])
-            .unwrap_or_else(|error| panic!("{error}"));
-        tokio::select! {
-            biased;
-            result = decode_delete_acls_filter_results_cooperative(&mut probe, 3) => panic!("decoder completed before yielding: {result:?}"),
-            () = std::future::ready(()) => {}
-        }
-        assert!(probe
-            .windows(b"topic-1024".len())
-            .any(|bytes| bytes == b"topic-1024"));
-        assert!(!probe
-            .windows(b"topic-1023".len())
-            .any(|bytes| bytes == b"topic-1023"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_delete_acls_filter_results_cooperative(&mut body, 3) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.first().map(|item| item.matching.len()), Some(200_000));
-                assert_eq!(
-                    decoded.first().and_then(|item| item.matching.first()).map(|item| item.resource_name.as_str()),
-                    Some("topic-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding deleted acls held the caller for {elapsed:?}"
-        );
-        let filters = [
-            crate::protocol::acl::DeletedAclsFilterResult {
-                error_code: 0,
-                error_message: Some("busy".to_string()),
-                matching: vec![crate::protocol::acl::DeleteAclsMatchingAcl {
-                    error_code: 0,
-                    error_message: None,
-                    resource_type: 2,
-                    resource_name: "orders".to_string(),
-                    pattern_type: 3,
-                    principal: "User:alice".to_string(),
-                    host: "10.0.0.1".to_string(),
-                    operation: 3,
-                    permission: 3,
-                }],
-            },
-            crate::protocol::acl::DeletedAclsFilterResult {
-                error_code: 7,
-                error_message: None,
-                matching: Vec::new(),
-            },
-        ];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::acl::encode_delete_acls_filter_results(&mut encoded, 3, &filters)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::acl::decode_delete_acls_filter_results(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_delete_acls_filter_results_cooperative(&mut paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(coop.0.len(), 2);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.matching.first())
-                .map(|item| item.host.as_str()),
-            Some("10.0.0.1")
-        );
-        assert_eq!(coop.0.get(1).map(|item| item.error_code), Some(7));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_delegation_tokens_does_not_hold_the_caller() {
-        let tokens: Vec<DescribedDelegationToken> = (0..200_000)
-            .map(|index| DescribedDelegationToken {
-                principal_type: "User".to_string(),
-                principal_name: format!("user-{index}"),
-                token_requester_principal_type: "User".to_string(),
-                token_requester_principal_name: "admin".to_string(),
-                issue_timestamp: 1,
-                expiry_timestamp: 2,
-                max_timestamp: 3,
-                token_id: format!("token-{index}"),
-                hmac: vec![1, 2, 3, 4],
-                renewers: Vec::new(),
-            })
-            .collect();
-        let resp = DescribeDelegationTokenResponse::new(0, tokens);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_delegation_token_response(&mut body, 3, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut work = std::pin::pin!(decode_describe_delegation_token_response_cooperative(
-            &mut body, 3
-        ));
-        let started = std::time::Instant::now();
-        let elapsed = tokio::select! {
-            decoded = &mut work => {
-                let elapsed = started.elapsed();
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.error_code, 0);
-                assert_eq!(decoded.tokens.len(), 200_000);
-                assert_eq!(
-                    decoded.tokens.first().map(|item| item.token_id.as_str()),
-                    Some("token-0")
-                );
-                elapsed
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding delegation tokens held the caller for {elapsed:?}"
-        );
-        let token = DescribedDelegationToken {
-            principal_type: "User".to_string(),
-            principal_name: "alice".to_string(),
-            token_requester_principal_type: "User".to_string(),
-            token_requester_principal_name: "admin".to_string(),
-            issue_timestamp: 1,
-            expiry_timestamp: 2,
-            max_timestamp: 3,
-            token_id: "token-a".to_string(),
-            hmac: vec![9, 8],
-            renewers: vec![DescribedDelegationTokenRenewer {
-                principal_type: "User".to_string(),
-                principal_name: "bob".to_string(),
-            }],
-        };
-        let mut resp = DescribeDelegationTokenResponse::new(7, vec![token]);
-        resp.throttle_time_ms = 4;
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_delegation_token_response(&mut encoded, 3, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_delegation_token_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_delegation_token_response_cooperative(&mut paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_code, 7);
-        assert_eq!(coop.throttle_time_ms, 4);
-        assert_eq!(
-            coop.tokens
-                .first()
-                .and_then(|item| item.renewers.first())
-                .map(|item| item.principal_name.as_str()),
-            Some("bob")
-        );
-        assert_eq!(
-            coop.tokens.first().map(|item| item.hmac.as_slice()),
-            Some([9, 8].as_slice())
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_altered_share_offsets_does_not_hold_the_caller() {
-        let partitions: Vec<AlteredShareGroupOffsetsPartition> = (0..1_000_000)
-            .map(|index| AlteredShareGroupOffsetsPartition {
-                partition_index: index,
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let mut resp = AlteredShareGroupOffsets::new(0);
-        resp.topics = vec![AlteredShareGroupOffsetsTopic {
-            topic_name: "orders".to_string(),
-            topic_id: [1; 16],
-            partitions,
-        }];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_share_group_offsets_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_alter_share_group_offsets_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.topics.first().map(|item| item.partitions.len()),
-                    Some(1_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding altered share offsets held the caller for {elapsed:?}"
-        );
-        let mut resp = AlteredShareGroupOffsets::new(7);
-        resp.throttle_time_ms = 4;
-        resp.error_message = Some("group".to_string());
-        resp.topics = vec![AlteredShareGroupOffsetsTopic {
-            topic_name: "orders".to_string(),
-            topic_id: [3; 16],
-            partitions: vec![AlteredShareGroupOffsetsPartition {
-                partition_index: 2,
-                error_code: 5,
-                error_message: Some("busy".to_string()),
-            }],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_share_group_offsets_response(&mut encoded, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_alter_share_group_offsets_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_alter_share_group_offsets_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("group"));
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.topics.first().map(|item| item.topic_id), Some([3; 16]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_deleted_share_offsets_does_not_hold_the_caller() {
-        let topics: Vec<DeletedShareGroupOffsetsTopic> = (0..1_000_000)
-            .map(|index| DeletedShareGroupOffsetsTopic {
-                topic_name: format!("topic-{index}"),
-                topic_id: [1; 16],
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let mut resp = DeletedShareGroupOffsets::new(0);
-        resp.topics = topics;
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_share_group_offsets_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_delete_share_group_offsets_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.topics.len(), 1_000_000);
-                assert_eq!(decoded.topics.first().map(|item| item.topic_name.as_str()), Some("topic-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding deleted share offsets held the caller for {elapsed:?}"
-        );
-        let mut resp = DeletedShareGroupOffsets::new(7);
-        resp.throttle_time_ms = 4;
-        resp.error_message = Some("group".to_string());
-        resp.topics = vec![DeletedShareGroupOffsetsTopic {
-            topic_name: "orders".to_string(),
-            topic_id: [5; 16],
-            error_code: 3,
-            error_message: Some("busy".to_string()),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_share_group_offsets_response(&mut encoded, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_delete_share_group_offsets_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_delete_share_group_offsets_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("group"));
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.topics.first().map(|item| item.topic_id), Some([5; 16]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_created_partitions_does_not_hold_the_caller() {
-        let results: Vec<TopicResult> = (0..1_000_000)
-            .map(|index| TopicResult::new(format!("topic-{index}"), 0, None))
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_create_partitions_response(&mut body, 3, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_create_partitions_response_cooperative(&mut body, 3) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.name.as_str()), Some("topic-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding created partitions held the caller for {elapsed:?}"
-        );
-        let results = [TopicResult::new("orders", 7, Some("busy".to_string()))];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_create_partitions_response(&mut encoded, 3, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_create_partitions_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_create_partitions_response_cooperative(&mut paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_created_acls_does_not_hold_the_caller() {
-        let results: Vec<AclCreationResult> = (0..1_000_000)
-            .map(|_| AclCreationResult {
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::acl::encode_create_acls_response(&mut body, 3, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_create_acls_response_cooperative(&mut body, 3) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.error_code), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding created acls held the caller for {elapsed:?}"
-        );
-        let results = [AclCreationResult {
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::acl::encode_create_acls_response(&mut encoded, 3, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::acl::decode_create_acls_response(&mut once, 3)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_create_acls_response_cooperative(&mut paced, 3)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_listed_reassignments_does_not_hold_the_caller() {
-        let partitions: Vec<crate::protocol::admin::OngoingPartitionReassignment> = (0..1_000_000)
-            .map(crate::protocol::admin::OngoingPartitionReassignment::new)
-            .collect();
-        let resp = crate::protocol::admin::ListPartitionReassignmentsResponse::new(
-            0,
-            None,
-            vec![crate::protocol::admin::OngoingTopicReassignment::new(
-                "orders", partitions,
-            )],
-        );
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_list_partition_reassignments_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_list_partition_reassignments_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.topics.first().map(|item| item.partitions.len()),
-                    Some(1_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding listed reassignments held the caller for {elapsed:?}"
-        );
-        let mut partition = crate::protocol::admin::OngoingPartitionReassignment::new(4);
-        partition.replicas = vec![1, 2];
-        partition.adding_replicas = vec![3];
-        partition.removing_replicas = vec![1];
-        let resp = crate::protocol::admin::ListPartitionReassignmentsResponse::new(
-            7,
-            Some("busy".to_string()),
-            vec![crate::protocol::admin::OngoingTopicReassignment::new(
-                "orders",
-                vec![partition],
-            )],
-        );
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_list_partition_reassignments_response(&mut encoded, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_list_partition_reassignments_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_list_partition_reassignments_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.replicas.as_slice()),
-            Some([1, 2].as_slice())
-        );
-        assert_eq!(
-            coop.topics
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.adding_replicas.as_slice()),
-            Some([3].as_slice())
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_config_resources_does_not_hold_the_caller() {
-        let resources: Vec<ListedConfigResource> = (0..1_000_000)
-            .map(|index| ListedConfigResource::new(format!("resource-{index}"), 2))
-            .collect();
-        let resp = crate::protocol::admin::ListConfigResourcesResponse::new(0, resources);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_list_config_resources_response(&mut body, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_list_config_resources_response_cooperative(&mut body, 1) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.config_resources.len(), 1_000_000);
-                assert_eq!(
-                    decoded.config_resources.first().map(|item| item.resource_name.as_str()),
-                    Some("resource-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding config resources held the caller for {elapsed:?}"
-        );
-        let resp =
-            ListConfigResourcesResponse::new(7, vec![ListedConfigResource::new("orders", 2)]);
-        let mut encoded = bytes::BytesMut::new();
-        encode_list_config_resources_response(&mut encoded, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = decode_list_config_resources_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_list_config_resources_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_code, 7);
-        assert_eq!(
-            coop.config_resources.first().map(|item| item.resource_type),
-            Some(2)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_client_quotas_does_not_hold_the_caller() {
-        let entries: Vec<ClientQuotaEntry> = (0..200_000)
-            .map(|index| ClientQuotaEntry {
-                entity: vec![ClientQuotaEntity {
-                    entity_type: "client-id".to_string(),
-                    name: Some(format!("client-{index}")),
-                }],
-                values: vec![ClientQuotaValue::new("producer_byte_rate", 1.0)],
-            })
-            .collect();
-        let resp =
-            crate::protocol::admin::DescribeClientQuotasResponse::new(0, None, Some(entries));
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_client_quotas_response(&mut body, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_client_quotas_response_cooperative(&mut body, 1) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.entries.as_ref().map(Vec::len), Some(200_000));
-                assert_eq!(
-                    decoded.entries.as_ref().and_then(|items| items.first()).and_then(|item| item.entity.first()).and_then(|item| item.name.as_deref()),
-                    Some("client-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding client quotas held the caller for {elapsed:?}"
-        );
-        let mut resp = crate::protocol::admin::DescribeClientQuotasResponse::new(
-            7,
-            Some("busy".to_string()),
-            Some(vec![ClientQuotaEntry {
-                entity: vec![ClientQuotaEntity {
-                    entity_type: "user".to_string(),
-                    name: Some("alice".to_string()),
-                }],
-                values: vec![ClientQuotaValue::new("producer_byte_rate", 2.5)],
-            }]),
-        );
-        resp.throttle_time_ms = 4;
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_client_quotas_response(&mut encoded, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_client_quotas_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_client_quotas_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(coop.throttle_time_ms, 4);
-        assert_eq!(
-            coop.entries
-                .as_ref()
-                .and_then(|items| items.first())
-                .and_then(|item| item.values.first())
-                .map(|item| item.value),
-            Some(2.5)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_altered_log_dirs_does_not_hold_the_caller() {
-        let partitions: Vec<AlterReplicaLogDirsResponsePartition> = (0..1_000_000)
-            .map(|index| AlterReplicaLogDirsResponsePartition::new(index, 0))
-            .collect();
-        let resp = AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
-            "orders", partitions,
-        )]);
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_replica_log_dirs_response(&mut body, 2, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_alter_replica_log_dirs_response_cooperative(&mut body, 2) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(
-                    decoded.results.first().map(|item| item.partitions.len()),
-                    Some(1_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding altered log directories held the caller for {elapsed:?}"
-        );
-        let resp = AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
-            "orders",
-            vec![AlterReplicaLogDirsResponsePartition::new(4, 7)],
-        )]);
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_replica_log_dirs_response(&mut encoded, 2, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_alter_replica_log_dirs_response(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_alter_replica_log_dirs_response_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.results
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.error_code),
-            Some(7)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_txn_markers_does_not_hold_the_caller() {
-        let partitions: Vec<crate::protocol::txn::WritableTxnMarkerPartitionResult> = (0
-            ..1_000_000)
-            .map(
-                |index| crate::protocol::txn::WritableTxnMarkerPartitionResult {
-                    partition_index: index,
-                    error_code: 0,
-                },
-            )
-            .collect();
-        let markers = [crate::protocol::txn::WritableTxnMarkerResult {
-            producer_id: 9,
-            topics: vec![crate::protocol::txn::WritableTxnMarkerTopicResult {
-                name: "orders".to_string(),
-                partitions,
-            }],
-        }];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::txn::encode_write_txn_markers_response(&mut body, 1, &markers)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_write_txn_markers_response_cooperative(&mut body, 1) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(
-                    decoded.first().and_then(|item| item.topics.first()).map(|item| item.partitions.len()),
-                    Some(1_000_000)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding transaction markers held the caller for {elapsed:?}"
-        );
-        let markers = [crate::protocol::txn::WritableTxnMarkerResult {
-            producer_id: 11,
-            topics: vec![crate::protocol::txn::WritableTxnMarkerTopicResult {
-                name: "orders".to_string(),
-                partitions: vec![crate::protocol::txn::WritableTxnMarkerPartitionResult {
-                    partition_index: 4,
-                    error_code: 7,
-                }],
-            }],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::txn::encode_write_txn_markers_response(&mut encoded, 1, &markers)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::txn::decode_write_txn_markers_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_write_txn_markers_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.first().map(|item| item.producer_id), Some(11));
-        assert_eq!(
-            coop.first()
-                .and_then(|item| item.topics.first())
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.error_code),
-            Some(7)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_deleted_records_does_not_hold_the_caller() {
-        let partitions: Vec<crate::protocol::admin::DeletedRecordsPartition> = (0..1_000_000)
-            .map(|index| crate::protocol::admin::DeletedRecordsPartition {
-                partition: index,
-                low_watermark: 8,
-                error_code: 0,
-            })
-            .collect();
-        let topics = [crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions,
-        }];
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_records_topics_response(&mut body, 2, &topics)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_delete_records_topics_response_cooperative(&mut body, 2) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.first().map(|item| item.partitions.len()), Some(1_000_000));
-                assert_eq!(
-                    decoded.first().and_then(|item| item.partitions.first()).map(|item| item.low_watermark),
-                    Some(8)
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding deleted records held the caller for {elapsed:?}"
-        );
-        let topics = [crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions: vec![crate::protocol::admin::DeletedRecordsPartition {
-                partition: 4,
-                low_watermark: 11,
-                error_code: 7,
-            }],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_delete_records_topics_response(&mut encoded, 2, &topics)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_delete_records_topics_response(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_delete_records_topics_response_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.error_code),
-            Some(7)
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.partitions.first())
-                .map(|item| item.low_watermark),
-            Some(11)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_altered_configs_does_not_hold_the_caller() {
-        let results: Vec<AlterConfigsResourceResult> = (0..1_000_000)
-            .map(|index| AlterConfigsResourceResult {
-                error_code: 0,
-                error_message: None,
-                resource_type: 2,
-                name: format!("topic-{index}"),
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_incremental_alter_configs_resource_results(
-            &mut body, 1, &results,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_incremental_alter_configs_resource_results_cooperative(&mut body, 1) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.name.as_str()), Some("topic-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding altered configs held the caller for {elapsed:?}"
-        );
-        let results = [AlterConfigsResourceResult {
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-            resource_type: 2,
-            name: "orders".to_string(),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_incremental_alter_configs_resource_results(
-            &mut encoded,
-            1,
-            &results,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync =
-            crate::protocol::admin::decode_incremental_alter_configs_resource_results(&mut once, 1)
-                .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_incremental_alter_configs_resource_results_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.0.first().map(|item| item.resource_type), Some(2));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_replaced_configs_does_not_hold_the_caller() {
-        let results: Vec<AlterConfigsResourceResult> = (0..1_000_000)
-            .map(|index| AlterConfigsResourceResult {
-                error_code: 0,
-                error_message: None,
-                resource_type: 2,
-                name: format!("topic-{index}"),
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_configs_resource_results(&mut body, 2, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_alter_configs_resource_results_cooperative(&mut body, 2) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 1_000_000);
-                assert_eq!(decoded.first().map(|item| item.name.as_str()), Some("topic-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding replaced configs held the caller for {elapsed:?}"
-        );
-        let results = [AlterConfigsResourceResult {
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-            resource_type: 2,
-            name: "orders".to_string(),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_configs_resource_results(&mut encoded, 2, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_alter_configs_resource_results(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_alter_configs_resource_results_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync.0, coop.0);
-        assert_eq!(sync.1, coop.1);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_cluster_brokers_does_not_hold_the_caller() {
-        let brokers: Vec<DescribeClusterBroker> = (0..200_000)
-            .map(|index| {
-                DescribeClusterBroker::new(
-                    index,
-                    format!("host-{index}"),
-                    9092,
-                    Some(format!("rack-{index}")),
-                    false,
-                )
-            })
-            .collect();
-        let desc = ClusterDescription::new(
-            0,
-            None,
-            Some("cluster".to_string()),
-            1,
-            1,
-            i32::MIN,
-            brokers,
-        );
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_cluster_response(&mut body, 2, &desc)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_cluster_response_cooperative(&mut body, 2) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.brokers.len(), 200_000);
-                assert_eq!(decoded.brokers.first().map(|item| item.host.as_str()), Some("host-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding cluster brokers held the caller for {elapsed:?}"
-        );
-        let sample = ClusterDescription::new(
-            7,
-            Some("busy".to_string()),
-            Some("cluster".to_string()),
-            2,
-            1,
-            4,
-            vec![DescribeClusterBroker::new(
-                9,
-                "broker-a",
-                9092,
-                Some("rack-a".to_string()),
-                true,
-            )],
-        );
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_cluster_response(&mut encoded, 2, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_describe_cluster_response(&mut once, 2)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_cluster_response_cooperative(&mut paced, 2)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.brokers.first().map(|item| item.host.as_str()),
-            Some("broker-a")
-        );
-        assert_eq!(
-            coop.brokers.first().and_then(|item| item.rack.as_deref()),
-            Some("rack-a")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_left_members_does_not_hold_the_caller() {
-        let members: Vec<crate::protocol::group::LeaveGroupMemberResult> = (0..200_000)
-            .map(|index| crate::protocol::group::LeaveGroupMemberResult {
-                member_id: format!("member-{index}"),
-                group_instance_id: Some(format!("instance-{index}")),
-                error_code: 0,
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::group::encode_leave_group_response_version(&mut body, 4, 0, &members)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_leave_group_response_version_cooperative(&mut body, 4) => {
-                let (error_code, decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(error_code, 0);
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 200_000);
-                assert_eq!(decoded.first().map(|item| item.member_id.as_str()), Some("member-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding left members held the caller for {elapsed:?}"
-        );
-        let sample = [crate::protocol::group::LeaveGroupMemberResult {
-            member_id: "member-a".to_string(),
-            group_instance_id: Some("instance-a".to_string()),
-            error_code: 25,
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::group::encode_leave_group_response_version(&mut encoded, 4, 7, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::group::decode_leave_group_response_version(&mut once, 4)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_leave_group_response_version_cooperative(&mut paced, 4)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.0, 7);
-        assert_eq!(
-            coop.1.first().map(|item| item.member_id.as_str()),
-            Some("member-a")
-        );
-        assert_eq!(
-            coop.1
-                .first()
-                .and_then(|item| item.group_instance_id.as_deref()),
-            Some("instance-a")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_feature_results_does_not_hold_the_caller() {
-        let results: Vec<crate::protocol::admin::UpdatableFeatureResult> = (0..400_000)
-            .map(|index| crate::protocol::admin::UpdatableFeatureResult {
-                name: format!("feature-{index}"),
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let resp = crate::protocol::admin::UpdateFeaturesResponse {
-            throttle_time_ms: 0,
-            error_code: 0,
-            error_message: None,
-            results,
-        };
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_update_features_response(&mut body, 1, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_update_features_response_cooperative(&mut body, 1) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.results.len(), 400_000);
-                assert_eq!(decoded.results.first().map(|item| item.name.as_str()), Some("feature-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding feature results held the caller for {elapsed:?}"
-        );
-        let sample = crate::protocol::admin::UpdateFeaturesResponse {
-            throttle_time_ms: 4,
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-            results: vec![crate::protocol::admin::UpdatableFeatureResult {
-                name: "metadata.version".to_string(),
-                error_code: 41,
-                error_message: Some("not controller".to_string()),
-            }],
-        };
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_update_features_response(&mut encoded, 1, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_update_features_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_update_features_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.results
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("not controller")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_altered_scram_users_does_not_hold_the_caller() {
-        let results: Vec<crate::protocol::admin::AlterUserScramCredentialsResult> = (0..400_000)
-            .map(
-                |index| crate::protocol::admin::AlterUserScramCredentialsResult {
-                    user: format!("user-{index}"),
-                    error_code: 0,
-                    error_message: None,
-                },
-            )
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_user_scram_credentials_response(&mut body, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_alter_user_scram_credentials_response_cooperative(&mut body) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 400_000);
-                assert_eq!(decoded.first().map(|item| item.user.as_str()), Some("user-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding altered scram users held the caller for {elapsed:?}"
-        );
-        let sample = [crate::protocol::admin::AlterUserScramCredentialsResult {
-            user: "alice".to_string(),
-            error_code: 41,
-            error_message: Some("busy".to_string()),
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_user_scram_credentials_response(&mut encoded, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_alter_user_scram_credentials_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_alter_user_scram_credentials_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(coop.0.first().map(|item| item.user.as_str()), Some("alice"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_described_scram_users_does_not_hold_the_caller() {
-        let results: Vec<crate::protocol::admin::DescribeUserScramCredentialsResult> = (0..400_000)
-            .map(
-                |index| crate::protocol::admin::DescribeUserScramCredentialsResult {
-                    user: format!("user-{index}"),
-                    error_code: 0,
-                    error_message: None,
-                    credential_infos: vec![crate::protocol::admin::ScramCredentialInfo {
-                        mechanism: 1,
-                        iterations: 4096,
-                    }],
-                },
-            )
-            .collect();
-        let resp = crate::protocol::admin::DescribeUserScramCredentialsResponse {
-            throttle_time_ms: 0,
-            error_code: 0,
-            error_message: None,
-            results,
-        };
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_user_scram_credentials_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_describe_user_scram_credentials_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.results.len(), 400_000);
-                assert_eq!(decoded.results.first().map(|item| item.user.as_str()), Some("user-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding described scram users held the caller for {elapsed:?}"
-        );
-        let sample = crate::protocol::admin::DescribeUserScramCredentialsResponse {
-            throttle_time_ms: 4,
-            error_code: 7,
-            error_message: Some("busy".to_string()),
-            results: vec![crate::protocol::admin::DescribeUserScramCredentialsResult {
-                user: "alice".to_string(),
-                error_code: 41,
-                error_message: Some("missing".to_string()),
-                credential_infos: vec![crate::protocol::admin::ScramCredentialInfo {
-                    mechanism: 2,
-                    iterations: 8192,
-                }],
-            }],
-        };
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_describe_user_scram_credentials_response(
-            &mut encoded,
-            &sample,
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync =
-            crate::protocol::admin::decode_describe_user_scram_credentials_response(&mut once)
-                .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_describe_user_scram_credentials_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_message.as_deref(), Some("busy"));
-        assert_eq!(
-            coop.results
-                .first()
-                .and_then(|item| item.credential_infos.first())
-                .map(|item| item.iterations),
-            Some(8192)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_telemetry_metrics_does_not_hold_the_caller() {
-        let requested_metrics: Vec<String> = (0..800_000)
-            .map(|index| format!("metric-{index}"))
-            .collect();
-        let resp = crate::protocol::admin::GetTelemetrySubscriptionsResponse {
-            throttle_time_ms: 0,
-            error_code: 0,
-            client_instance_id: [0x11; 16],
-            subscription_id: 1,
-            accepted_compression_types: vec![1],
-            push_interval_ms: 1000,
-            telemetry_max_bytes: 100,
-            delta_temporality: true,
-            requested_metrics,
-        };
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_get_telemetry_subscriptions_response(&mut body, &resp)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_get_telemetry_subscriptions_response_cooperative(&mut body) => {
-                let decoded = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(decoded.throttle_time_ms, 0);
-                assert_eq!(decoded.requested_metrics.len(), 800_000);
-                assert_eq!(decoded.requested_metrics.first().map(String::as_str), Some("metric-0"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding telemetry metrics held the caller for {elapsed:?}"
-        );
-        let sample = crate::protocol::admin::GetTelemetrySubscriptionsResponse {
-            throttle_time_ms: 4,
-            error_code: 35,
-            client_instance_id: [0x22; 16],
-            subscription_id: 9,
-            accepted_compression_types: vec![2],
-            push_interval_ms: 500,
-            telemetry_max_bytes: 64,
-            delta_temporality: false,
-            requested_metrics: vec!["org.apache.kafka.producer".to_string()],
-        };
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_get_telemetry_subscriptions_response(&mut encoded, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_get_telemetry_subscriptions_response(&mut once)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_get_telemetry_subscriptions_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.error_code, 35);
-        assert_eq!(
-            coop.requested_metrics.first().map(String::as_str),
-            Some("org.apache.kafka.producer")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_altered_quotas_does_not_hold_the_caller() {
-        let results: Vec<ClientQuotaAlterationResult> = (0..200_000)
-            .map(|index| ClientQuotaAlterationResult {
-                error_code: 0,
-                error_message: None,
-                entity: vec![ClientQuotaEntity {
-                    entity_type: "client-id".to_string(),
-                    name: Some(format!("client-{index}")),
-                }],
-            })
-            .collect();
-        let mut body = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_client_quotas_response(&mut body, 1, &results)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_alter_client_quotas_response_cooperative(&mut body, 1) => {
-                let (decoded, throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(throttle, 0);
-                assert_eq!(decoded.len(), 200_000);
-                assert_eq!(
-                    decoded.first().and_then(|item| item.entity.first()).and_then(|item| item.name.as_deref()),
-                    Some("client-0")
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding altered quotas held the caller for {elapsed:?}"
-        );
-        let sample = vec![ClientQuotaAlterationResult {
-            error_code: 41,
-            error_message: Some("busy".to_string()),
-            entity: vec![ClientQuotaEntity {
-                entity_type: "user".to_string(),
-                name: Some("alice".to_string()),
-            }],
-        }];
-        let mut encoded = bytes::BytesMut::new();
-        crate::protocol::admin::encode_alter_client_quotas_response(&mut encoded, 1, &sample)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync = crate::protocol::admin::decode_alter_client_quotas_response(&mut once, 1)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_alter_client_quotas_response_cooperative(&mut paced, 1)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.error_message.as_deref()),
-            Some("busy")
-        );
-        assert_eq!(
-            coop.0
-                .first()
-                .and_then(|item| item.entity.first())
-                .and_then(|item| item.name.as_deref()),
-            Some("alice")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_coordinators_does_not_hold_the_caller() {
-        // 500_000 keys: taking each coordinator held the caller 234ms.
-        let coords: Vec<crate::protocol::group::CoordinatorResult> = (0..500_000)
-            .map(|index| crate::protocol::group::CoordinatorResult {
-                key: format!("group-{index}"),
-                node_id: 1,
-                host: "127.0.0.1".to_string(),
-                port: 9092,
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let mut indexed = index_coordinators(coords).await;
-        let keys: Vec<String> = (0..500_000).map(|index| format!("group-{index}")).collect();
-        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            taken = take_coordinator_slots(&mut indexed, &key_refs) => {
-                let taken = taken.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(taken.len(), 500_000);
-                assert_eq!(taken.first().map(|slot| slot.1), Some(1));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching coordinators held the caller for {elapsed:?}"
-        );
-        let mut indexed = index_coordinators(vec![crate::protocol::group::CoordinatorResult {
-            key: "orders".to_string(),
-            node_id: 4,
-            host: "b".to_string(),
-            port: 2,
-            error_code: 0,
-            error_message: None,
-        }])
-        .await;
-        let taken = take_coordinator_slots(&mut indexed, &["orders", "missing"])
-            .await
-            .unwrap_err();
-        assert!(taken
-            .to_string()
-            .contains("FindCoordinator missing missing"));
-        assert!(!indexed.contains_key("orders"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_coordinators_does_not_hold_the_caller() {
-        // 500_000 coordinators: recording each one held the caller 458ms.
-        let coords: Vec<crate::protocol::group::CoordinatorResult> = (0..500_000)
-            .map(|index| crate::protocol::group::CoordinatorResult {
-                key: format!("group-{index}"),
-                node_id: index % 8,
-                host: "127.0.0.1".to_string(),
-                port: 9092,
-                error_code: 0,
-                error_message: None,
-            })
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(index_coordinators(coords));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                indexed = &mut work => {
-                    let elapsed = started.elapsed();
-                    assert_eq!(indexed.len(), 500_000);
-                    assert_eq!(indexed.get("group-0").map(|slot| slot.1), Some(0));
-                    elapsed
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing coordinators held the caller for {elapsed:?}"
-        );
-        let repeated = vec![
-            crate::protocol::group::CoordinatorResult {
-                key: "orders".to_string(),
-                node_id: 1,
-                host: "a".to_string(),
-                port: 1,
-                error_code: 0,
-                error_message: Some("ignored".to_string()),
-            },
-            crate::protocol::group::CoordinatorResult {
-                key: "orders".to_string(),
-                node_id: 4,
-                host: "b".to_string(),
-                port: 2,
-                error_code: 7,
-                error_message: None,
-            },
-        ];
-        let indexed = index_coordinators(repeated).await;
-        assert_eq!(
-            indexed
-                .get("orders")
-                .map(|slot| (slot.0, slot.1, slot.2.as_str(), slot.3)),
-            Some((7, 4, "b", 2))
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_named_results_does_not_hold_the_caller() {
-        // 500_000 names: recording each one held the caller 572ms.
-        let ids: Vec<String> = (0..500_000).map(|index| format!("group-{index}")).collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(group_named(ids, |id| id.as_str()));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                grouped = &mut work => {
-                    let elapsed = started.elapsed();
-                    assert_eq!(grouped.len(), 500_000);
-                    assert!(grouped.contains_key("group-0"));
-                    elapsed
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping named results held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn a_repeated_group_id_stays_in_arrival_order() {
         let grouped = group_named(
             [
@@ -22383,8 +18179,7 @@ mod tests {
                 ("payments".to_owned(), 3),
             ],
             |item| item.0.as_str(),
-        )
-        .await;
+        );
         assert_eq!(grouped.len(), 2);
         let orders = grouped
             .get("orders")
@@ -22400,27 +18195,8 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_topic_names_does_not_hold_the_caller() {
-        // 500_000 names: recording the first copy of each held the caller 350ms.
-        let names: Vec<String> = (0..500_000).map(|index| format!("topic-{index}")).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            slots = first_name_index(names.iter().map(String::as_str)) => {
-                assert_eq!(slots.len(), 500_000);
-                assert_eq!(slots.get("topic-0").copied(), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing topic names held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn the_first_pending_topic_is_the_one_a_result_finds() {
-        let slots = first_name_index(["orders", "payments", "orders"]).await;
+        let slots = first_name_index(["orders", "payments", "orders"]);
         assert_eq!(slots.get("orders").copied(), Some(0));
         assert_eq!(slots.get("payments").copied(), Some(1));
         assert_eq!(slots.get("other"), None);
@@ -22462,30 +18238,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_replica_dirs_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning the growing list held the caller 765ms.
-        // A longer walk still has to pause after membership is a set.
-        let assignment: Vec<(TopicPartitionReplica, String)> = (0..500_000)
-            .map(|index| {
-                (
-                    TopicPartitionReplica::new("orders", index, 2),
-                    "/data".to_owned(),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = alter_replica_dirs_for_broker_cooperative(&assignment, 2) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping replica directories held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn cooperative_replica_dirs_match_one_shot() {
         let assignment = [
             (TopicPartitionReplica::new("orders", 1, 2), "/a".to_owned()),
@@ -22497,7 +18249,7 @@ mod tests {
             ),
         ];
         let one = alter_replica_dirs_for_broker(&assignment, 2);
-        let two = alter_replica_dirs_for_broker_cooperative(&assignment, 2).await;
+        let two = alter_replica_dirs_for_broker(&assignment, 2);
         assert_eq!(one.len(), two.len());
         assert_eq!(one[0].path, two[0].path);
         assert_eq!(one[0].topics[0].partitions, two[0].topics[0].partitions);
@@ -24071,7 +19823,7 @@ mod tests {
         let listed = topic_listings_from(&md, false);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "ok");
-        let described = topic_descriptions_including_unnamed(&md).await;
+        let described = topic_descriptions_including_unnamed(&md);
         assert_eq!(described.len(), 4);
         assert_eq!(described[0].name, "ok");
         assert_eq!(described[0].partitions.len(), 1);
@@ -24097,8 +19849,7 @@ mod tests {
         let named = topic_descriptions_for_names(
             &md,
             &["ok".to_string(), "gone".to_string(), "missing".to_string()],
-        )
-        .await;
+        );
         assert_eq!(named.len(), 3);
         assert_eq!(named[0].name, "ok");
         assert_eq!(named[0].error_code, 0);
@@ -24106,45 +19857,6 @@ mod tests {
         assert_eq!(named[1].error_code, error::UNKNOWN_TOPIC_OR_PARTITION);
         assert_eq!(named[2].name, "missing");
         assert_eq!(named[2].error_code, error::UNKNOWN_TOPIC_OR_PARTITION);
-    }
-
-    fn many_replicas(count: i32) -> Vec<TopicPartitionReplica> {
-        (0..count)
-            .map(|index| TopicPartitionReplica::new("orders", index, 2))
-            .collect()
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_replica_dirs_does_not_hold_the_caller() {
-        // 20_000 replicas: scanning the directory list for each one held the
-        // caller 1.39s. A longer indexed walk still has to pause.
-        let replicas = many_replicas(500_000);
-        let described = DescribeLogDirsResponse::new(
-            0,
-            vec![DescribeLogDirsResult::new(
-                0,
-                "/data",
-                vec![DescribeLogDirsTopic::new(
-                    "orders",
-                    (0..500_000)
-                        .map(|index| DescribeLogDirsPartition::new(index, 10, 1, false))
-                        .collect(),
-                )],
-                1,
-                1,
-            )],
-        );
-        let mut infos = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = remember_replica_dirs_cooperative(&mut infos, &replicas, 2, &described) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering replica directories held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24181,7 +19893,7 @@ mod tests {
         ]);
         let other = TopicPartitionReplica::new("orders", 1, 1);
         let mut errors = HashMap::from([(other.clone(), missing)]);
-        record_alter_replica_errors_cooperative(&mut errors, &assignment, 2, &response).await;
+        record_alter_replica_errors(&mut errors, &assignment, 2, &response);
         assert_eq!(
             errors,
             HashMap::from([
@@ -24192,82 +19904,7 @@ mod tests {
         );
 
         let success = [topic(&[(0, 0), (1, 0)])];
-        assert_eq!(
-            index_alter_replica_errors_cooperative(&success)
-                .await
-                .capacity(),
-            0
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn recording_many_replica_dir_errors_does_not_hold_the_caller() {
-        // 20_000 replicas: scanning the error list for each one held the caller 580ms.
-        let replicas = many_replicas(500_000);
-        let altered =
-            AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
-                "orders",
-                (0..500_000)
-                    .map(|index| AlterReplicaLogDirsResponsePartition::new(index, 0))
-                    .collect(),
-            )]);
-        let assignment: Vec<(TopicPartitionReplica, String)> = replicas
-            .iter()
-            .cloned()
-            .map(|replica| (replica, "/data".to_owned()))
-            .collect();
-        let mut errors = HashMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = record_alter_replica_errors_cooperative(&mut errors, &assignment, 2, &altered) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "recording replica directory errors held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn recording_many_election_topics_does_not_hold_the_caller() {
-        // 20_000 distinct topics: scanning the name list held the caller 1.38s.
-        // A longer indexed walk still has to pause.
-        let partitions: Vec<TopicPartition> = (0..200_000)
-            .map(|index| TopicPartition::new(format!("topic-{index}"), 0))
-            .collect();
-        let mut selection = ElectionSelection::default();
-        let elapsed = {
-            let mut work = std::pin::pin!(record_election_partitions(&mut selection, partitions));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "recording election topics held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_describable_replicas_does_not_hold_the_caller() {
-        // 20_000 replicas: scanning the growing list held the caller 701ms.
-        // A longer walk still has to pause after membership is a set.
-        let replicas: Vec<TopicPartitionReplica> = (0..500_000)
-            .map(|index| TopicPartitionReplica::new("orders", index, 2))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = describable_topics_for_broker_cooperative(&replicas, 2) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping describable replicas held the caller for {elapsed:?}"
-        );
+        assert_eq!(index_alter_replica_errors(&success).capacity(), 0);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24279,58 +19916,10 @@ mod tests {
             TopicPartitionReplica::new("payments", 4, 1),
         ];
         let one = describable_topics_for_broker(&replicas, 2);
-        let two = describable_topics_for_broker_cooperative(&replicas, 2).await;
+        let two = describable_topics_for_broker(&replicas, 2);
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].0, two[0].0);
         assert_eq!(one[0].1, two[0].1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_group_ids_does_not_hold_the_caller() {
-        // 20_000 group ids: scanning the list held the caller 1.04s.
-        let ids: Vec<String> = (0..20_000).map(|id| format!("group-{id}")).collect();
-        let pending: Vec<usize> = (0..ids.len()).collect();
-        let mut known = HashMap::new();
-        let _ = known.insert("group-1".to_owned(), 4);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = async {
-                let need = first_seen_missing_ids(&ids, &pending, &known);
-                assert_eq!(need.len(), 19_999);
-                assert_eq!(need.first().copied(), Some("group-0"));
-                assert!(!need.contains(&"group-1"));
-                assert_eq!(need.last().copied(), Some("group-19999"));
-            } => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting group ids held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_replica_brokers_does_not_hold_the_caller() {
-        // 20_000 distinct brokers: scanning the list held the caller 705ms.
-        let replicas: Vec<_> = (0..20_000)
-            .map(|id| TopicPartitionReplica::new("orders", id, id))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = async {
-                let ids = replica_broker_ids(&replicas).await;
-                assert_eq!(ids.len(), 20_000);
-                assert_eq!(ids.first().copied(), Some(0));
-                assert_eq!(ids.last().copied(), Some(19_999));
-            } => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting replica brokers held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24341,7 +19930,7 @@ mod tests {
             TopicPartitionReplica::new("u", 0, 1),
             TopicPartitionReplica::new("t", 0, 2),
         ];
-        assert_eq!(replica_broker_ids(&replicas).await, vec![2, 1]);
+        assert_eq!(replica_broker_ids(&replicas), vec![2, 1]);
         let on_two = describable_topics_for_broker(&replicas, 2);
         assert_eq!(on_two.len(), 1);
         assert_eq!(on_two[0].0, "t");
@@ -24410,167 +19999,10 @@ mod tests {
             crate::TopicPartition::new("t", 0),
             crate::TopicPartition::new("t", 1),
         ];
-        let topics = group_list_reassignments(&partitions).await;
+        let topics = group_list_reassignments(&partitions);
         assert_eq!(topics.len(), 1);
         assert_eq!(topics[0].0, "t");
         assert_eq!(topics[0].1, vec![0, 0, 1]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_offset_deletes_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping them held the caller 332ms.
-        let partitions: Vec<(String, i32)> = (0..2_000_000)
-            .map(|index| ("orders".to_string(), index))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            topics = offset_delete_named_topics(&partitions) => {
-                assert_eq!(topics.first().map(|(_, parts)| parts.len()), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping offset deletes held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_broker_ids_does_not_hold_the_caller() {
-        // 2_000_000 broker ids: recording the first copy of each held the caller 299ms.
-        let ids: Vec<i32> = (0..2_000_000).map(|index| index % 8).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            unique = first_seen_i32(&ids) => {
-                assert_eq!(unique, vec![0, 1, 2, 3, 4, 5, 6, 7]);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting broker ids held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn flattening_many_list_reassignments_does_not_hold_the_caller() {
-        use crate::protocol::admin::{OngoingPartitionReassignment, OngoingTopicReassignment};
-        // 2_000_000 partitions: copying each topic name held the caller 231ms.
-        let partitions: Vec<OngoingPartitionReassignment> = (0..2_000_000)
-            .map(OngoingPartitionReassignment::new)
-            .collect();
-        let topics = [OngoingTopicReassignment::new("orders", partitions)];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            flat = flatten_list_reassignments(&topics) => {
-                assert_eq!(flat.len(), 2_000_000);
-                assert_eq!(flat.first().map(|row| row.topic.as_str()), Some("orders"));
-                assert_eq!(flat.first().map(|row| row.partition), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "flattening list reassignments held the caller for {elapsed:?}"
-        );
-        let mut repeated = OngoingPartitionReassignment::new(1);
-        repeated.replicas = vec![2, 3];
-        repeated.adding_replicas = vec![3];
-        repeated.removing_replicas = vec![4];
-        let small = [
-            OngoingTopicReassignment::new(
-                "orders",
-                vec![OngoingPartitionReassignment::new(0), repeated.clone()],
-            ),
-            OngoingTopicReassignment::new("payments", vec![OngoingPartitionReassignment::new(7)]),
-        ];
-        let flat = flatten_list_reassignments(&small).await;
-        assert_eq!(flat.len(), 3);
-        assert_eq!(flat[0].topic, "orders");
-        assert_eq!(flat[0].partition, 0);
-        assert!(flat[0].replicas.is_empty());
-        assert_eq!(flat[1].topic, "orders");
-        assert_eq!(flat[1].replicas, vec![2, 3]);
-        assert_eq!(flat[1].adding_replicas, vec![3]);
-        assert_eq!(flat[1].removing_replicas, vec![4]);
-        assert_eq!(flat[2].topic, "payments");
-        assert_eq!(flat[2].partition, 7);
-        assert_eq!(small[0].partitions[1].replicas, vec![2, 3]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn flattening_many_reassignment_results_does_not_hold_the_caller() {
-        use crate::protocol::admin::{ReassignmentPartitionResult, ReassignmentTopicResult};
-        // 2_000_000 partitions: copying each topic name held the caller 152ms.
-        let partitions: Vec<ReassignmentPartitionResult> = (0..2_000_000)
-            .map(|index| ReassignmentPartitionResult::error(index, 0))
-            .collect();
-        let topics = [ReassignmentTopicResult::new("orders", partitions)];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            flat = flatten_reassignment_results(&topics) => {
-                assert_eq!(flat.len(), 2_000_000);
-                assert_eq!(flat.first().map(|row| row.topic.as_str()), Some("orders"));
-                assert_eq!(flat.first().map(|row| row.partition), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "flattening reassignment results held the caller for {elapsed:?}"
-        );
-        let mut noted = ReassignmentPartitionResult::error(1, 3);
-        noted.error_message = Some("busy".to_string());
-        let small = [
-            ReassignmentTopicResult::new(
-                "orders",
-                vec![ReassignmentPartitionResult::error(0, 0), noted],
-            ),
-            ReassignmentTopicResult::new(
-                "payments",
-                vec![ReassignmentPartitionResult::error(7, 0)],
-            ),
-        ];
-        let flat = flatten_reassignment_results(&small).await;
-        assert_eq!(flat.len(), 3);
-        assert_eq!(flat[0].topic, "orders");
-        assert_eq!(flat[0].partition, 0);
-        assert_eq!(flat[0].error_code, 0);
-        assert_eq!(flat[0].error_message, None);
-        assert_eq!(flat[1].topic, "orders");
-        assert_eq!(flat[1].error_code, 3);
-        assert_eq!(flat[1].error_message.as_deref(), Some("busy"));
-        assert_eq!(flat[2].topic, "payments");
-        assert_eq!(flat[2].partition, 7);
-        assert_eq!(
-            small[0].partitions[1].error_message.as_deref(),
-            Some("busy")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_list_reassignments_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping them held the caller 339ms.
-        let topic = crate::TopicPartition::new("orders", 0);
-        let partitions: Vec<crate::TopicPartition> = (0..2_000_000)
-            .map(|index| crate::TopicPartition::new(topic.topic.as_str(), index))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            topics = group_list_reassignments(&partitions) => {
-                assert_eq!(topics.first().map(|(_, parts)| parts.len()), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping list reassignments held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24580,142 +20012,10 @@ mod tests {
             ("orders".to_string(), 0),
             ("orders".to_string(), 1),
         ];
-        let topics = offset_delete_named_topics(&partitions).await;
+        let topics = offset_delete_named_topics(&partitions);
         assert_eq!(topics.len(), 1);
         assert_eq!(topics[0].0, "orders");
         assert_eq!(topics[0].1, vec![0, 0, 1]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_described_producers_does_not_hold_the_caller() {
-        // 2_000_000 partitions: taking each producer result held the caller 1.27s.
-        let partitions: Vec<DescribeProducersPartition> = (0..2_000_000)
-            .map(|index| DescribeProducersPartition::error(index, 0))
-            .collect();
-        let topics = vec![DescribeProducersTopic::new("orders", partitions)];
-        let mut indexed = index_described_producers(topics).await;
-        let order: Vec<(usize, &str, i32)> = (0..2_000_000i32)
-            .map(|index| {
-                (
-                    usize::try_from(index).expect("nonnegative test index"),
-                    "orders",
-                    index,
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            popped = pop_described_producers(&mut indexed, &order) => {
-                assert_eq!(popped.len(), 2_000_000);
-                assert_eq!(popped.first().and_then(|part| part.as_ref()).map(|part| part.partition_index), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching described producers held the caller for {elapsed:?}"
-        );
-        let repeated = vec![DescribeProducersTopic::new(
-            "orders",
-            vec![DescribeProducersPartition::error(0, 3)],
-        )];
-        let mut indexed = index_described_producers(repeated).await;
-        let order = [(0usize, "orders", 0), (1, "orders", 0), (2, "missing", 1)];
-        let popped = pop_described_producers(&mut indexed, &order).await;
-        assert_eq!(popped[0].as_ref().map(|part| part.error_code), Some(3));
-        assert!(popped[1].is_none());
-        assert!(popped[2].is_none());
-    }
-
-    #[test]
-    fn indexing_described_producers_yields_and_completes() {
-        let partitions: Vec<DescribeProducersPartition> = (0..20_000)
-            .map(|item| DescribeProducersPartition::error(item, 0))
-            .collect();
-        let topics = vec![DescribeProducersTopic::new("orders", partitions)];
-        let probe = ProducerIndexProgress::start();
-        let mut long = Box::pin(index_described_producers(topics));
-        let mut previous = 0;
-        for poll in 0..2 {
-            let (state, wakes) = observed_poll(long.as_mut());
-            assert!(state.is_pending(), "poll {poll} finished without yielding");
-            assert!(wakes > 0, "poll {poll} did not schedule another poll");
-            let count = probe.count();
-            assert!(count > previous, "poll {poll} made no progress");
-            assert!(count < 20_000, "partial poll consumed every partition");
-            previous = count;
-        }
-        let indexed = finish_observed(long.as_mut());
-        assert_eq!(probe.count(), 20_000);
-        assert_eq!(indexed.get("orders").map(HashMap::len), Some(20_000));
-        assert_eq!(
-            indexed
-                .get("orders")
-                .and_then(|parts| parts.get(&0))
-                .map(|part| part.partition_index),
-            Some(0)
-        );
-        assert_eq!(
-            indexed
-                .get("orders")
-                .and_then(|parts| parts.get(&19_999))
-                .map(|part| part.partition_index),
-            Some(19_999)
-        );
-
-        let repeated = vec![
-            DescribeProducersTopic::new(
-                "orders",
-                vec![
-                    DescribeProducersPartition::error(0, 1),
-                    DescribeProducersPartition::error(0, 3),
-                ],
-            ),
-            DescribeProducersTopic::new("payments", vec![DescribeProducersPartition::error(4, 0)]),
-        ];
-        let mut short = Box::pin(index_described_producers(repeated));
-        let (state, wakes) = observed_poll(short.as_mut());
-        let std::task::Poll::Ready(indexed) = state else {
-            panic!("small producer index did not complete on its first poll");
-        };
-        assert_eq!(wakes, 0);
-        assert_eq!(
-            indexed
-                .get("orders")
-                .and_then(|parts| parts.get(&0))
-                .map(|part| part.error_code),
-            Some(3)
-        );
-        assert_eq!(
-            indexed
-                .get("payments")
-                .and_then(|parts| parts.get(&4))
-                .map(|part| part.partition_index),
-            Some(4)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_describe_producers_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping them held the caller 354ms.
-        let topic = crate::TopicPartition::new("orders", 0);
-        let partitions: Vec<crate::TopicPartition> = (0..2_000_000)
-            .map(|index| crate::TopicPartition::new(topic.topic.as_str(), index))
-            .collect();
-        let idxs: Vec<usize> = (0..partitions.len()).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            topics = describe_producers_topics(&partitions, &idxs) => {
-                assert_eq!(topics.first().map(|(_, parts)| parts.len()), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping describe producers held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -24725,362 +20025,10 @@ mod tests {
             crate::TopicPartition::new("t", 0),
             crate::TopicPartition::new("t", 1),
         ];
-        let topics = describe_producers_topics(&partitions, &[0, 1, 2]).await;
+        let topics = describe_producers_topics(&partitions, &[0, 1, 2]);
         assert_eq!(topics.len(), 1);
         assert_eq!(topics[0].0, "t");
         assert_eq!(topics[0].1, vec![0, 0, 1]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_listed_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: recording each offset held the caller 1.70s.
-        let partitions: Vec<ListOffsetsResponsePartition> = (0..2_000_000)
-            .map(|index| ListOffsetsResponsePartition::error(index, 0))
-            .collect();
-        let topics = vec![crate::protocol::offsets::ListOffsetsTopicResponse::new(
-            "orders", partitions,
-        )];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            indexed = index_listed_offsets(topics) => {
-                assert_eq!(indexed.get("orders").map(std::collections::HashMap::len), Some(2_000_000));
-                assert!(matches!(indexed.get("orders").and_then(|parts| parts.get(&0)),
-                    Some(ListedOffset::Unique(part)) if part.partition_index == 0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing listed offsets held the caller for {elapsed:?}"
-        );
-        let repeated = vec![crate::protocol::offsets::ListOffsetsTopicResponse::new(
-            "orders",
-            vec![
-                ListOffsetsResponsePartition {
-                    partition_index: 0,
-                    error_code: 0,
-                    timestamp: 10,
-                    offset: 4,
-                    leader_epoch: 1,
-                },
-                ListOffsetsResponsePartition {
-                    partition_index: 0,
-                    error_code: 3,
-                    timestamp: 20,
-                    offset: 9,
-                    leader_epoch: 2,
-                },
-            ],
-        )];
-        let indexed = index_listed_offsets(repeated).await;
-        assert!(matches!(
-            indexed.get("orders").and_then(|parts| parts.get(&0)),
-            Some(ListedOffset::Duplicate)
-        ));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_listed_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: taking each listed offset held the caller 1.09s.
-        let partitions: Vec<ListOffsetsResponsePartition> = (0..2_000_000)
-            .map(|index| ListOffsetsResponsePartition::error(index, 0))
-            .collect();
-        let topics = vec![crate::protocol::offsets::ListOffsetsTopicResponse::new(
-            "orders", partitions,
-        )];
-        let mut indexed = index_listed_offsets(topics).await;
-        let order: Vec<(usize, &str, i32)> = (0..2_000_000i32)
-            .map(|index| {
-                (
-                    usize::try_from(index).expect("nonnegative test index"),
-                    "orders",
-                    index,
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            popped = pop_listed_offsets(&mut indexed, &order) => {
-                assert_eq!(popped.len(), 2_000_000);
-                assert!(matches!(popped.first(), Some(Some(ListedOffset::Unique(part))) if part.partition_index == 0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching listed offsets held the caller for {elapsed:?}"
-        );
-        let repeated = vec![crate::protocol::offsets::ListOffsetsTopicResponse::new(
-            "orders",
-            vec![
-                ListOffsetsResponsePartition {
-                    partition_index: 0,
-                    error_code: 0,
-                    timestamp: 10,
-                    offset: 4,
-                    leader_epoch: 1,
-                },
-                ListOffsetsResponsePartition {
-                    partition_index: 1,
-                    error_code: 3,
-                    timestamp: 20,
-                    offset: 9,
-                    leader_epoch: 2,
-                },
-            ],
-        )];
-        let mut indexed = index_listed_offsets(repeated).await;
-        let order = [(0usize, "orders", 1), (1, "orders", 0), (2, "missing", 1)];
-        let popped = pop_listed_offsets(&mut indexed, &order).await;
-        assert!(
-            matches!(&popped[0], Some(ListedOffset::Unique(p)) if (p.offset,p.error_code) == (9,3))
-        );
-        assert!(matches!(&popped[1], Some(ListedOffset::Unique(p)) if p.offset == 4));
-        assert!(popped[2].is_none());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_deleted_records_does_not_hold_the_caller() {
-        // 2_000_000 partitions: taking each deleted-record result held the caller 1.06s.
-        let partitions: Vec<crate::protocol::admin::DeletedRecordsPartition> = (0..2_000_000)
-            .map(|index| crate::protocol::admin::DeletedRecordsPartition {
-                partition: index,
-                low_watermark: 1,
-                error_code: 0,
-            })
-            .collect();
-        let topics = vec![crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions,
-        }];
-        let mut indexed = index_deleted_records(topics).await;
-        let order: Vec<(usize, &str, i32)> = (0..2_000_000i32)
-            .map(|index| {
-                (
-                    usize::try_from(index).expect("nonnegative test index"),
-                    "orders",
-                    index,
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            popped = pop_deleted_records(&mut indexed, &order) => {
-                assert_eq!(popped.len(), 2_000_000);
-                assert_eq!(popped.first().copied().flatten(), Some((1, 0)));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching deleted records held the caller for {elapsed:?}"
-        );
-        let repeated = vec![crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions: vec![
-                crate::protocol::admin::DeletedRecordsPartition {
-                    partition: 0,
-                    low_watermark: 10,
-                    error_code: 0,
-                },
-                crate::protocol::admin::DeletedRecordsPartition {
-                    partition: 0,
-                    low_watermark: 20,
-                    error_code: 3,
-                },
-            ],
-        }];
-        let mut indexed = index_deleted_records(repeated).await;
-        let order = [(0usize, "orders", 0), (1, "orders", 0), (2, "missing", 1)];
-        let popped = pop_deleted_records(&mut indexed, &order).await;
-        assert_eq!(popped[0], Some((10, 0)));
-        assert_eq!(popped[1], Some((20, 3)));
-        assert_eq!(popped[2], None);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_deleted_records_does_not_hold_the_caller() {
-        // 2_000_000 partitions: recording each low watermark held the caller 1.58s.
-        let partitions: Vec<crate::protocol::admin::DeletedRecordsPartition> = (0..2_000_000)
-            .map(|index| crate::protocol::admin::DeletedRecordsPartition {
-                partition: index,
-                low_watermark: 1,
-                error_code: 0,
-            })
-            .collect();
-        let topics = vec![crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions,
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            indexed = index_deleted_records(topics) => {
-                assert_eq!(indexed.get("orders").map(std::collections::HashMap::len), Some(2_000_000));
-                assert_eq!(
-                    indexed.get("orders").and_then(|parts| parts.get(&0)).and_then(VecDeque::front).copied(),
-                    Some((1, 0))
-                );
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing deleted records held the caller for {elapsed:?}"
-        );
-        let repeated = vec![crate::protocol::admin::DeletedRecordsTopic {
-            topic: "orders".to_string(),
-            partitions: vec![
-                crate::protocol::admin::DeletedRecordsPartition {
-                    partition: 0,
-                    low_watermark: 10,
-                    error_code: 0,
-                },
-                crate::protocol::admin::DeletedRecordsPartition {
-                    partition: 0,
-                    low_watermark: 20,
-                    error_code: 3,
-                },
-            ],
-        }];
-        let indexed = index_deleted_records(repeated).await;
-        let queued = indexed
-            .get("orders")
-            .and_then(|parts| parts.get(&0))
-            .map(|queue| queue.iter().copied().collect::<Vec<_>>());
-        assert_eq!(queued, Some(vec![(10, 0), (20, 3)]));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_delete_records_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping them held the caller 362ms.
-        let topic = crate::TopicPartition::new("orders", 0);
-        let records: Vec<(crate::TopicPartition, i64)> = (0..2_000_000)
-            .map(|index| (crate::TopicPartition::new(topic.topic.as_str(), index), 1))
-            .collect();
-        let idxs: Vec<usize> = (0..records.len()).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            topics = delete_records_topics(&records, &idxs) => {
-                assert_eq!(topics.first().map(|(_, parts)| parts.len()), Some(2_000_000));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping delete records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_offset_deletes_does_not_hold_the_caller() {
-        use crate::protocol::group::{
-            decode_offset_delete_response, decode_offset_delete_response_cooperative,
-            encode_offset_delete_response, OffsetDeleteResult,
-        };
-        use bytes::BufMut;
-        // 2_000_000 partitions: copying the topic name for each held the caller 300ms.
-        let partitions = 2_000_000i32;
-        let mut body = bytes::BytesMut::new();
-        body.put_i16(0);
-        body.put_i32(0);
-        body.put_i32(1);
-        body.put_i16(6);
-        body.extend_from_slice(b"orders");
-        body.put_i32(partitions);
-        for index in 0..partitions {
-            body.put_i32(index);
-            body.put_i16(0);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            decoded = decode_offset_delete_response_cooperative(&mut body) => {
-                let (_top, results, _throttle) = decoded.unwrap_or_else(|error| panic!("{error}"));
-                assert_eq!(results.len(), usize::try_from(partitions).expect("nonnegative test partition count"));
-                assert_eq!(results.first().map(|result| result.topic.as_str()), Some("orders"));
-                assert_eq!(results.first().map(|result| result.partition), Some(0));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding offset deletes held the caller for {elapsed:?}"
-        );
-        let small = [
-            OffsetDeleteResult::new("orders", 0, 0),
-            OffsetDeleteResult::new("orders", 1, 3),
-            OffsetDeleteResult::new("payments", 4, 0),
-        ];
-        let mut encoded = bytes::BytesMut::new();
-        encode_offset_delete_response(&mut encoded, 0, &small)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = encoded.clone();
-        let mut paced = encoded;
-        let sync =
-            decode_offset_delete_response(&mut once).unwrap_or_else(|error| panic!("{error}"));
-        let coop = decode_offset_delete_response_cooperative(&mut paced)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(sync, coop);
-        assert_eq!(coop.1[0].topic, "orders");
-        assert_eq!(coop.1[1].topic, "orders");
-        assert_eq!(coop.1[1].error_code, 3);
-        assert_eq!(coop.1[2].topic, "payments");
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_delete_records_does_not_hold_the_caller() {
-        // 2_000_000 partitions: encoding them in one pass held the caller 275ms.
-        use crate::protocol::admin::{
-            encode_delete_records_named_topics, encode_delete_records_named_topics_cooperative,
-            DeleteRecordsPartition,
-        };
-        let partitions: Vec<DeleteRecordsPartition> = (0..2_000_000)
-            .map(|index| DeleteRecordsPartition {
-                partition: index,
-                offset: 1,
-            })
-            .collect();
-        let topics = [("orders", partitions)];
-        let mut buf = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = encode_delete_records_named_topics_cooperative(&mut buf, 2, &topics, 1_000) => {
-                result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding delete records held the caller for {elapsed:?}"
-        );
-        let small = [(
-            "orders",
-            vec![
-                DeleteRecordsPartition {
-                    partition: 0,
-                    offset: 4,
-                },
-                DeleteRecordsPartition {
-                    partition: 1,
-                    offset: 9,
-                },
-            ],
-        )];
-        let mut paced = bytes::BytesMut::new();
-        encode_delete_records_named_topics_cooperative(&mut paced, 2, &small, 1_000)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        let mut once = bytes::BytesMut::new();
-        encode_delete_records_named_topics(&mut once, 2, &small, 1_000)
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(paced, once);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -25090,33 +20038,13 @@ mod tests {
             (crate::TopicPartition::new("t", 0), 20),
             (crate::TopicPartition::new("t", 1), 30),
         ];
-        let topics = delete_records_topics(&records, &[0, 1, 2]).await;
+        let topics = delete_records_topics(&records, &[0, 1, 2]);
         assert_eq!(topics.len(), 1);
         assert_eq!(topics[0].0, "t");
         assert_eq!(topics[0].1.len(), 3);
         assert_eq!(topics[0].1[0].offset, 10);
         assert_eq!(topics[0].1[1].offset, 20);
         assert_eq!(topics[0].1[2].partition, 1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_admin_list_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping the request held the caller 378ms.
-        let queries: Vec<(crate::TopicPartition, i64)> = (0..2_000_000)
-            .map(|index| (crate::TopicPartition::new("orders", index), -1))
-            .collect();
-        let indexes: Vec<usize> = (0..queries.len()).collect();
-        let cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = list_offset_topic_requests(&queries, &indexes, &cluster) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping admin list offsets held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -25130,7 +20058,7 @@ mod tests {
             (crate::TopicPartition::new("t", 0), crate::LATEST_TIMESTAMP),
             (crate::TopicPartition::new("t", 1), crate::LATEST_TIMESTAMP),
         ];
-        let topics = list_offset_topic_requests(&queries, &[0, 1, 2], &cluster).await;
+        let topics = list_offset_topic_requests(&queries, &[0, 1, 2], &cluster);
         assert_eq!(topics.len(), 1);
         assert_eq!(topics[0].0, "t");
         assert_eq!(topics[0].1.len(), 3);

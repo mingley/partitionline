@@ -14,28 +14,27 @@ use crate::cluster::Cluster;
 use crate::error::{self, Error, Result};
 use crate::net::BrokerConn;
 use crate::protocol::api::{
-    decode_metadata_response_into_cooperative, encode_metadata_request_ref_cooperative,
-    metadata_v0_names_ref, ApiVersion, ApiVersionsResponse, MetadataResponse, PartitionMetadata,
+    decode_metadata_response_into, encode_metadata_request_ref, metadata_v0_names_ref, ApiVersion,
+    ApiVersionsResponse, MetadataResponse, PartitionMetadata,
 };
 use crate::protocol::api_keys::{
     pick_version, FETCH, GET_TELEMETRY_SUBSCRIPTIONS, LIST_OFFSETS, METADATA,
     OFFSET_FOR_LEADER_EPOCH,
 };
 use crate::protocol::epoch::{
-    decode_offset_for_leader_epoch_topics_response_cooperative,
-    encode_borrowed_offset_for_leader_epoch_topics_cooperative, OffsetForLeaderPartition,
-    OffsetForLeaderTopicResult,
+    decode_offset_for_leader_epoch_topics_response, encode_borrowed_offset_for_leader_epoch_topics,
+    OffsetForLeaderPartition, OffsetForLeaderTopicResult,
 };
 #[cfg(test)]
 use crate::protocol::fetch::fetch_metadata_budget;
 use crate::protocol::fetch::{
-    decode_fetch_response_raw_cooperative_with_budget, encode_fetch_request_topics,
-    encode_fetch_request_topics_cooperative, FetchForgottenTopic, FetchMetadata, FetchPartition,
-    FetchRequestTopic, FetchedTopic, FETCH_CRATE_MAX_VERSION, INVALID_LOG_START_OFFSET,
+    decode_fetch_response_raw_with_budget, encode_fetch_request_topics, FetchForgottenTopic,
+    FetchMetadata, FetchPartition, FetchRequestTopic, FetchedTopic, FETCH_CRATE_MAX_VERSION,
+    INVALID_LOG_START_OFFSET,
 };
 use crate::protocol::group::Topic;
 use crate::protocol::offsets::{
-    decode_list_offsets_topics_response_cooperative, encode_list_offsets_named_topics_cooperative,
+    decode_list_offsets_topics_response, encode_list_offsets_named_topics,
     encode_list_offsets_request, minimum_version_for_timestamp, ListOffsetsPartitionRequest,
 };
 use crate::protocol::records::{
@@ -1045,31 +1044,29 @@ impl ConsumerRecords {
         )
     }
 
-    /// Distinct partitions in this batch, pausing every 8,192 records.
+    /// Distinct partitions in this batch.
     ///
     /// This is the same first-run scan as [`Self::next_offsets_async`].
     /// First-seen order stays the same.
     #[must_use]
     pub async fn partitions_async(&self) -> Vec<TopicPartition> {
-        partitions_from_cooperative(&self.records, |rec| &rec.topic, |rec| rec.partition).await
+        partitions_from(&self.records, |rec| &rec.topic, |rec| rec.partition)
     }
 
-    /// Next offset to consume per partition, pausing every 8,192 records.
+    /// Next offset to consume per partition.
     ///
-    /// Reading 4,000,000 records of one partition held the caller for 192
-    /// milliseconds. The last offset plus one, the leader epoch, and omission
-    /// of [`i64::MAX`] stay the same. A later run of a partition still replaces
-    /// the offset. Partitions stay in first-seen order.
+    /// The last offset plus one, the leader epoch, and omission of [`i64::MAX`]
+    /// stay the same. A later run of a partition still replaces the offset.
+    /// Partitions stay in first-seen order.
     #[must_use]
     pub async fn next_offsets_async(&self) -> Vec<(TopicPartition, OffsetAndMetadata)> {
-        next_offsets_from_cooperative(
+        next_offsets_from(
             &self.records,
             |rec| &rec.topic,
             |rec| rec.partition,
             |rec| rec.offset,
             |rec| rec.leader_epoch,
         )
-        .await
     }
 }
 
@@ -1209,18 +1206,6 @@ pub(crate) fn next_offsets_from<T>(
         .collect()
 }
 
-/// Count one scanned record and pause every 8,192.
-///
-/// Reading 4,000,000 records of one partition held the caller for 192
-/// milliseconds.
-async fn pause_scanned_record(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 1024 {
-        tokio::task::yield_now().await;
-        *walked = 0;
-    }
-}
-
 fn next_offset_row(
     topic: &TopicName,
     partition: i32,
@@ -1233,157 +1218,6 @@ fn next_offset_row(
         metadata = metadata.with_leader_epoch(epoch);
     }
     Some((TopicPartition::new(topic.clone(), partition), metadata))
-}
-
-/// Distinct partitions in first-seen order, pausing every 8,192 records.
-///
-/// The first run is the same scan as [`next_offsets_from_cooperative`].
-pub(crate) async fn partitions_from_cooperative<T>(
-    records: &[T],
-    topic_of: impl Fn(&T) -> &TopicName,
-    partition_of: impl Fn(&T) -> i32,
-) -> Vec<TopicPartition> {
-    let Some(first) = records.first() else {
-        return Vec::new();
-    };
-    let topic = topic_of(first);
-    let partition = partition_of(first);
-    let mut cursor = 1usize;
-    let mut walked = 0usize;
-    pause_scanned_record(&mut walked).await;
-    while let Some(record) = records.get(cursor) {
-        if partition_of(record) != partition || topic_of(record) != topic {
-            break;
-        }
-        cursor = cursor.saturating_add(1);
-        pause_scanned_record(&mut walked).await;
-    }
-    if cursor == records.len() {
-        return vec![TopicPartition::new(topic.clone(), partition)];
-    }
-    let mut seen_order: Vec<(&TopicName, i32)> = Vec::new();
-    let mut seen: HashSet<(&TopicName, i32)> = HashSet::new();
-    let _ = seen.insert((topic, partition));
-    seen_order.push((topic, partition));
-    let mut index = cursor;
-    while index < records.len() {
-        let Some(first) = records.get(index) else {
-            break;
-        };
-        let topic = topic_of(first);
-        let partition = partition_of(first);
-        pause_scanned_record(&mut walked).await;
-        let mut cursor = index.saturating_add(1);
-        while let Some(record) = records.get(cursor) {
-            if partition_of(record) != partition || topic_of(record) != topic {
-                break;
-            }
-            cursor = cursor.saturating_add(1);
-            pause_scanned_record(&mut walked).await;
-        }
-        if seen.insert((topic, partition)) {
-            seen_order.push((topic, partition));
-        }
-        index = cursor;
-    }
-    let mut out = Vec::with_capacity(seen_order.len());
-    let mut built = 0usize;
-    for (topic, partition) in seen_order {
-        out.push(TopicPartition::new(topic.clone(), partition));
-        pause_scanned_record(&mut built).await;
-    }
-    out
-}
-
-/// Last offset plus one for each partition, pausing every 8,192 records.
-///
-/// Reading 4,000,000 records of one partition held the caller for 192
-/// milliseconds. A later run of a partition still replaces the offset.
-/// [`i64::MAX`] still omits that partition. First-seen order stays the same.
-pub(crate) async fn next_offsets_from_cooperative<T>(
-    records: &[T],
-    topic_of: impl Fn(&T) -> &TopicName,
-    partition_of: impl Fn(&T) -> i32,
-    offset_of: impl Fn(&T) -> i64,
-    epoch_of: impl Fn(&T) -> Option<i32>,
-) -> Vec<(TopicPartition, OffsetAndMetadata)> {
-    let Some(first) = records.first() else {
-        return Vec::new();
-    };
-    let topic = topic_of(first);
-    let partition = partition_of(first);
-    let mut end = 0usize;
-    let mut cursor = 1usize;
-    let mut walked = 0usize;
-    pause_scanned_record(&mut walked).await;
-    while let Some(record) = records.get(cursor) {
-        if partition_of(record) != partition || topic_of(record) != topic {
-            break;
-        }
-        end = cursor;
-        cursor = cursor.saturating_add(1);
-        pause_scanned_record(&mut walked).await;
-    }
-    if cursor == records.len() {
-        let Some(tail) = records.get(end) else {
-            return Vec::new();
-        };
-        return match next_offset_row(topic, partition, offset_of(tail), epoch_of(tail)) {
-            Some(row) => vec![row],
-            None => Vec::new(),
-        };
-    }
-    let Some(tail) = records.get(end) else {
-        return Vec::new();
-    };
-    let mut last: Vec<(&TopicName, i32, i64, Option<i32>)> = Vec::new();
-    let mut slots: HashMap<(&TopicName, i32), usize> = HashMap::new();
-    last.push((topic, partition, offset_of(tail), epoch_of(tail)));
-    let _ = slots.insert((topic, partition), 0);
-    let mut index = cursor;
-    while index < records.len() {
-        let Some(first) = records.get(index) else {
-            break;
-        };
-        let topic = topic_of(first);
-        let partition = partition_of(first);
-        pause_scanned_record(&mut walked).await;
-        let mut end = index;
-        let mut cursor = index.saturating_add(1);
-        while let Some(record) = records.get(cursor) {
-            if partition_of(record) != partition || topic_of(record) != topic {
-                break;
-            }
-            end = cursor;
-            cursor = cursor.saturating_add(1);
-            pause_scanned_record(&mut walked).await;
-        }
-        let Some(tail) = records.get(end) else {
-            break;
-        };
-        let offset = offset_of(tail);
-        let epoch = epoch_of(tail);
-        if let Some(&slot) = slots.get(&(topic, partition)) {
-            if let Some(existing) = last.get_mut(slot) {
-                existing.2 = offset;
-                existing.3 = epoch;
-            }
-        } else {
-            let slot = last.len();
-            let _ = slots.insert((topic, partition), slot);
-            last.push((topic, partition, offset, epoch));
-        }
-        index = cursor;
-    }
-    let mut out = Vec::with_capacity(last.len());
-    let mut built = 0usize;
-    for (topic, partition, offset, epoch) in last {
-        if let Some(row) = next_offset_row(topic, partition, offset, epoch) {
-            out.push(row);
-        }
-        pause_scanned_record(&mut built).await;
-    }
-    out
 }
 
 impl Deref for ConsumerRecords {
@@ -1462,24 +1296,15 @@ impl TopicPartition {
 
     /// Copy topic names into topic partitions for a rebalance callback.
     ///
-    /// The walk pauses every 8,192 partitions. Without that pause, copying
-    /// 2,000,000 rebalance partitions held the caller for 152 milliseconds.
-    ///
     /// Each name is copied. A repeated partition is copied again. Order stays
     /// the same.
-    pub(crate) async fn list_from_cooperative(pairs: &[(String, i32)]) -> Vec<Self> {
+    pub(crate) fn list_from(pairs: &[(String, i32)]) -> Vec<Self> {
         let mut out = Vec::with_capacity(pairs.len().min(4096));
-        let mut walked = 0usize;
         for (index, pair) in pairs.iter().enumerate() {
             if out.len() == out.capacity() {
                 out.reserve(pairs.len().saturating_sub(index).min(4096));
             }
             out.push(Self::from(pair));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         out
     }
@@ -1917,18 +1742,12 @@ impl<V> PartitionMap<V> {
 
     // Collect just the keys to erase. A cancelled scan never detaches retained
     // queues, and finding the next key does not depend on HashMap iteration order.
-    async fn unassigned_keys(&self, assigned: &PartitionMap<()>) -> Vec<(TopicName, i32)> {
+    fn unassigned_keys(&self, assigned: &PartitionMap<()>) -> Vec<(TopicName, i32)> {
         let mut keys = Vec::new();
-        let mut walked = 0;
         for (topic, partitions) in &self.topics {
             for &partition in partitions.keys() {
                 if !assigned.contains(topic, partition) {
                     keys.push((topic.clone(), partition));
-                }
-                walked += 1;
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
         }
@@ -2024,22 +1843,17 @@ impl<V> PartitionMap<V> {
     }
 }
 
-fn preferred_chunk() -> usize {
-    1024
-}
-
 type PreferredEpochs = (TopicName, SlotList<(i32, i32)>);
 
 /// Preferred partitions and the leader epoch cached for each one.
 ///
 /// Pause every 1,024 partitions. Keep a single replica inline so canceling
 /// a refresh need not free one allocation per single-partition topic.
-async fn snapshot_preferred_epochs(
+fn snapshot_preferred_epochs(
     preferred: &PartitionMap<i32>,
     cluster: &Cluster,
 ) -> Vec<PreferredEpochs> {
     let mut out = Vec::with_capacity(preferred.topics.len());
-    let mut walked = 0usize;
     for (topic, partitions) in &preferred.topics {
         let epochs = cluster.leader_epochs_of(topic.as_str());
         let mut rows = if partitions.len() <= 1 {
@@ -2049,11 +1863,6 @@ async fn snapshot_preferred_epochs(
         };
         for partition in partitions.keys().copied() {
             rows.push((partition, cached_epoch(epochs, partition)));
-            walked = walked.saturating_add(1);
-            if walked == preferred_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         out.push((topic.clone(), rows));
     }
@@ -2063,22 +1872,16 @@ async fn snapshot_preferred_epochs(
 /// Drop a preferred replica when its leader epoch changed.
 ///
 /// Pause every 1,024 partitions. Finished slices stay dropped.
-async fn drop_stale_preferred(
+fn drop_stale_preferred(
     preferred: &mut PartitionMap<i32>,
     cluster: &Cluster,
     watched: &[PreferredEpochs],
 ) {
-    let mut walked = 0usize;
     for (topic, rows) in watched {
         let epochs = cluster.leader_epochs_of(topic.as_str());
         for &(partition, previous) in rows {
             if cached_epoch(epochs, partition) != previous {
                 let _removed = preferred.remove(topic.as_str(), partition);
-            }
-            walked = walked.saturating_add(1);
-            if walked == preferred_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -2291,39 +2094,14 @@ impl PendingRecords {
         self.order.clear();
     }
 
-    /// Drop every queued record.
-    ///
-    /// The walk pauses every 8,192 records. Without that pause, clearing
-    /// 4,000,000 pending records held the caller for 305 milliseconds.
-    ///
-    /// The delivery order is cleared with the records.
-    async fn clear_records(&mut self) {
-        let topics = std::mem::take(&mut self.partitions.topics);
-        let mut walked = 0usize;
-        for (_, partitions) in topics {
-            for (_, queue) in partitions {
-                for record in queue {
-                    drop(record);
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
-                }
-            }
-        }
-        self.order.clear();
-    }
-
-    async fn prepend(&mut self, records: Vec<FetchedRecord>) {
+    fn prepend(&mut self, records: Vec<FetchedRecord>) {
         if records.is_empty() {
             return;
         }
-        let runs = self.reserve_record_runs(&records).await;
+        let runs = self.reserve_record_runs(&records);
         self.order.reserve(runs);
         let mut staged: VecDeque<PendingRun> = VecDeque::new();
         staged.reserve(runs);
-        let mut walked = 0usize;
         for rec in records.into_iter().rev() {
             if let Some(run) = staged
                 .front_mut()
@@ -2345,41 +2123,27 @@ impl PendingRecords {
                     self.partitions
                         .insert_owned(topic, rec.partition, VecDeque::from([rec]));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        self.prepend_staged(staged).await;
+        self.prepend_staged(staged);
     }
 
     /// Put staged runs back in front of the fetch order.
     ///
-    /// The walk pauses every 8,192 runs. Without that pause, prepending
-    /// 4,000,000 runs held the caller for 211 milliseconds.
-    ///
     /// Runs stay in the order the records were returned.
-    async fn prepend_staged(&mut self, mut staged: VecDeque<PendingRun>) {
-        let mut walked = 0usize;
+    fn prepend_staged(&mut self, mut staged: VecDeque<PendingRun>) {
         while let Some(run) = staged.pop_back() {
             self.order.push_front(run);
-            walked = walked.saturating_add(1);
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
     #[cfg(test)]
     fn extend(&mut self, records: Vec<FetchedRecord>) {
-        let _emptied = block_on_pending(self.extend_reusing(records));
+        let _emptied = self.extend_reusing(records);
     }
 
     #[cfg(test)]
     fn prepend_now(&mut self, records: Vec<FetchedRecord>) {
-        block_on_pending(self.prepend(records));
+        self.prepend(records);
     }
 
     #[cfg(test)]
@@ -2419,10 +2183,8 @@ impl PendingRecords {
     }
 
     /// Move `records` into the queues and return the emptied buffer.
-    ///
-    /// A long batch pauses between slices so queueing does not hold the caller.
-    async fn extend_reusing(&mut self, mut records: Vec<FetchedRecord>) -> Vec<FetchedRecord> {
-        let runs = self.reserve_record_runs(&records).await;
+    fn extend_reusing(&mut self, mut records: Vec<FetchedRecord>) -> Vec<FetchedRecord> {
+        let runs = self.reserve_record_runs(&records);
         let continued = records.first().is_some_and(|first| {
             self.order
                 .back()
@@ -2434,19 +2196,16 @@ impl PendingRecords {
             runs
         };
         self.order.reserve(added);
-        let mut walked = 0usize;
         let mut incoming = records.drain(..);
         while let Some(first) = incoming.next() {
             // A Fetch response commonly contains many records from the same
-            // partition. Resolve its queue once for this slice of the run.
-            let limit = (1023 - walked).min(incoming.len());
+            // partition. Resolve its queue once per run.
             let extra = if runs == 1 {
-                limit
+                incoming.len()
             } else {
                 incoming
                     .as_slice()
                     .iter()
-                    .take(limit)
                     .take_while(|rec| rec.partition == first.partition && rec.topic == first.topic)
                     .count()
             };
@@ -2473,11 +2232,6 @@ impl PendingRecords {
                 .or_default();
             queue.push_back(first);
             queue.extend(incoming.by_ref().take(extra));
-            walked += count;
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         drop(incoming);
         records
@@ -2485,12 +2239,11 @@ impl PendingRecords {
 
     /// Size each partition queue for the next contiguous run before records move.
     ///
-    /// Returns the number of runs. The caller sizes the delivery-order list
-    /// from that count. A long run pauses so the scan can still reach a deadline.
-    async fn reserve_record_runs(&mut self, records: &[FetchedRecord]) -> usize {
+    /// Returns the number of runs. The caller sizes the delivery-order list from
+    /// that count.
+    fn reserve_record_runs(&mut self, records: &[FetchedRecord]) -> usize {
         let mut runs = 0usize;
         let mut index = 0usize;
-        let mut walked = 0usize;
         while index < records.len() {
             let Some(first) = records.get(index) else {
                 break;
@@ -2498,21 +2251,11 @@ impl PendingRecords {
             let partition = first.partition;
             let topic = first.topic.clone();
             let mut end = index.saturating_add(1);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
             while records
                 .get(end)
                 .is_some_and(|record| record.partition == partition && record.topic == topic)
             {
                 end = end.saturating_add(1);
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             let count = end.saturating_sub(index);
             runs = runs.saturating_add(1);
@@ -2560,53 +2303,39 @@ impl PendingRecords {
         removed
     }
 
-    async fn drop_partitions(&mut self, parts: &[(&str, i32)], bytes: &mut usize) {
+    fn drop_partitions(&mut self, parts: &[(&str, i32)], bytes: &mut usize) {
         if parts.is_empty() {
             return;
         }
         let dropped: HashSet<_> = parts.iter().copied().collect();
         self.prune_runs(bytes, |run| {
             !dropped.contains(&(run.topic.as_str(), run.partition))
-        })
-        .await;
-        for (index, (topic, partition)) in dropped.into_iter().enumerate() {
-            self.discard_remaining_queue(topic, partition, bytes).await;
-            if (index + 1).is_multiple_of(1024) {
-                tokio::task::yield_now().await;
-            }
+        });
+        for (topic, partition) in dropped {
+            self.discard_remaining_queue(topic, partition, bytes);
         }
     }
 
-    async fn retain_assigned(&mut self, assigned: &PartitionMap<()>, bytes: &mut usize) {
-        self.prune_runs(bytes, |run| assigned.contains(&run.topic, run.partition))
-            .await;
-        let unassigned = self.partitions.unassigned_keys(assigned).await;
-        for (index, (topic, partition)) in unassigned.into_iter().enumerate() {
-            self.discard_remaining_queue(&topic, partition, bytes).await;
-            if (index + 1).is_multiple_of(1024) {
-                tokio::task::yield_now().await;
-            }
+    fn retain_assigned(&mut self, assigned: &PartitionMap<()>, bytes: &mut usize) {
+        self.prune_runs(bytes, |run| assigned.contains(&run.topic, run.partition));
+        let unassigned = self.partitions.unassigned_keys(assigned);
+        for (topic, partition) in unassigned {
+            self.discard_remaining_queue(&topic, partition, bytes);
         }
     }
 
     // Reservations can leave empty queues without a delivery run. Keep any
     // remaining records and their charge in the map until each one is removed.
-    async fn discard_remaining_queue(&mut self, topic: &str, partition: i32, bytes: &mut usize) {
+    fn discard_remaining_queue(&mut self, topic: &str, partition: i32, bytes: &mut usize) {
         if let Some(queue) = self.partitions.get_mut(topic, partition) {
-            let mut walked = 0;
             while let Some(record) = queue.pop_front() {
                 *bytes = bytes.saturating_sub(record_bytes(&record));
-                walked += 1;
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
         let _empty = self.partitions.remove(topic, partition);
     }
 
-    async fn prune_runs(&mut self, bytes: &mut usize, keep: impl Fn(&PendingRun) -> bool) {
+    fn prune_runs(&mut self, bytes: &mut usize, keep: impl Fn(&PendingRun) -> bool) {
         // An unchanged assignment needs no queue rewrites. Until the first
         // removal, cancellation can simply leave the original order in place.
         let mut prefix = 0usize;
@@ -2615,9 +2344,6 @@ impl PendingRecords {
                 break;
             }
             prefix += 1;
-            if prefix.is_multiple_of(1024) {
-                tokio::task::yield_now().await;
-            }
         }
         let remaining = self.order.len() - prefix;
         if remaining == 0 {
@@ -2637,7 +2363,6 @@ impl PendingRecords {
             order: &mut self.order,
             kept: prefix,
         };
-        let mut walked = prefix % 1024;
         for _ in 0..remaining {
             let Some(run) = scan.order.front_mut() else {
                 break;
@@ -2655,19 +2380,9 @@ impl PendingRecords {
                         };
                         *bytes = bytes.saturating_sub(record_bytes(&record));
                         run.count -= 1;
-                        walked += 1;
-                        if walked == 1024 {
-                            walked = 0;
-                            tokio::task::yield_now().await;
-                        }
                     }
                 }
                 let _removed = scan.order.pop_front();
-            }
-            walked += 1;
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
     }
@@ -2679,53 +2394,34 @@ impl PendingRecords {
         buffered_bytes: &mut usize,
         totals: &mut FetchTotals,
     ) -> Vec<FetchedRecord> {
-        zero_fetch_totals(totals).await;
-        let total = self.count_runnable(paused, cap).await;
+        zero_fetch_totals(totals);
+        let total = self.count_runnable(paused, cap);
         // Only admitted, runnable records contribute to this allocation. Growing
         // the vector while polling can copy a large, already-delivered prefix.
         let mut out = Vec::with_capacity(total);
         let mut index = 0;
-        let mut walked = 0usize;
-        let mut skipped = 0usize;
         while out.len() < cap {
             let Some(run) = self.order.get_mut(index) else {
                 break;
             };
             if paused.contains(&run.topic, run.partition) {
                 index += 1;
-                skipped = skipped.saturating_add(1);
-                if skipped == 1024 {
-                    skipped = 0;
-                    tokio::task::yield_now().await;
-                }
                 continue;
             }
             let Some(queue) = self.partitions.get_mut(&run.topic, run.partition) else {
                 break;
             };
             let count = run.count.min(cap - out.len()).min(queue.len());
-            let mut remaining = count;
             let mut payload_bytes = 0u64;
-            while remaining > 0 {
-                let take = remaining.min(1024 - walked);
-                for record in queue.drain(..take) {
-                    let payload = record_payload_bytes(&record);
-                    payload_bytes =
-                        payload_bytes.saturating_add(u64::try_from(payload).unwrap_or(u64::MAX));
-                    *buffered_bytes = buffered_bytes
-                        .saturating_sub(payload.saturating_add(record_header_bytes(&record)));
-                    out.push(record);
-                }
-                // Finish the slice and update the run before yielding. A
-                // cancelled drain leaves the rest of the queue reachable.
-                run.count -= take;
-                remaining -= take;
-                walked += take;
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
+            for record in queue.drain(..count) {
+                let payload = record_payload_bytes(&record);
+                payload_bytes =
+                    payload_bytes.saturating_add(u64::try_from(payload).unwrap_or(u64::MAX));
+                *buffered_bytes = buffered_bytes
+                    .saturating_sub(payload.saturating_add(record_header_bytes(&record)));
+                out.push(record);
             }
+            run.count -= count;
             if count > 0 {
                 let n = u64::try_from(count).unwrap_or(u64::MAX);
                 if let Some(total) = totals.get_mut(run.topic.as_str()) {
@@ -2744,24 +2440,18 @@ impl PendingRecords {
         out
     }
 
-    /// Count up to one poll of runnable records, yielding on long paused prefixes.
-    async fn count_runnable(&self, paused: &PartitionMap<()>, cap: usize) -> usize {
+    /// Count up to one poll of runnable records.
+    fn count_runnable(&self, paused: &PartitionMap<()>, cap: usize) -> usize {
         if cap == 0 {
             return 0;
         }
         let mut sum = 0usize;
-        let mut walked = 0usize;
         for run in &self.order {
             if !paused.contains(run.topic.as_str(), run.partition) {
                 sum = sum.saturating_add(run.count);
                 if sum >= cap {
                     return cap;
                 }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         sum
@@ -3021,6 +2711,9 @@ struct DecodedFetchReply {
     recovery: Option<FetchRetry>,
 }
 
+/// Topic, topic id, and partition that left a fetch session.
+type ForgottenPartition = (Arc<str>, [u8; 16], i32);
+
 struct SessionPartition {
     id: [u8; 16],
     data: FetchPartition,
@@ -3127,22 +2820,15 @@ struct SessionFetchRequest {
     forgotten: Vec<SessionForgottenTopic>,
 }
 
-/// Record forgotten session partitions, pausing every 8,192.
+/// Record forgotten session partitions.
 ///
-/// Recording 2,000,000 forgotten partitions held the caller for 786
-/// milliseconds. Each partition is still stored under its topic and id.
-async fn record_session_forgotten(
+/// Each partition is still stored under its topic and id.
+fn record_session_forgotten(
     forgotten: &mut HashMap<Arc<str>, HashMap<[u8; 16], Vec<i32>>>,
-    items: impl IntoIterator<Item = (Arc<str>, [u8; 16], i32)>,
+    items: impl IntoIterator<Item = ForgottenPartition>,
 ) {
-    let mut walked = 0usize;
     for (topic, id, partition) in items {
         remember_forgotten(forgotten, topic, id, partition);
-        walked = walked.saturating_add(1);
-        if walked == 2 * 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -3208,22 +2894,15 @@ where
     }
 }
 
-/// Copy planned fetch partitions, pausing every 8,192.
+/// Copy planned fetch partitions.
 ///
-/// Copying 4,000,000 fetch partitions held the caller for 189 milliseconds.
 /// Order stays the same. Each partition is still copied.
-async fn copy_planned_fetch_topics(topics: &[PlannedFetch<'_>]) -> Vec<SessionFetchTopic> {
+fn copy_planned_fetch_topics(topics: &[PlannedFetch<'_>]) -> Vec<SessionFetchTopic> {
     let mut out = Vec::with_capacity(topics.len());
-    let mut walked = 0usize;
     for topic in topics {
         let mut partitions = Vec::with_capacity(topic.partitions.len());
         for partition in topic.partitions {
             partitions.push(partition.clone());
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         out.push(SessionFetchTopic {
             topic: Arc::clone(topic.topic),
@@ -3256,8 +2935,8 @@ impl BrokerFetchSession {
 
     /// Membership is the session map. The response set only catches duplicates.
     ///
-    /// Reading each of 200,000 topics held the caller for 195ms. A partition is still checked.
-    async fn validate_partitions(
+    /// A partition is still checked.
+    fn validate_partitions(
         &self,
         topics: &[FetchedTopic],
         version: i16,
@@ -3267,11 +2946,9 @@ impl BrokerFetchSession {
         // A full response is complete when those unique members cover every
         // stored partition, so the stored set does not need its own copy.
         let unique = session_response_is_unique(topics, version, &self.id_names, metadata)
-            .await
             .map_err(SessionValidationError::Budget)?;
         let mut seen = HashSet::new();
         let mut count = 0usize;
-        let mut walked = 0usize;
         for topic in topics {
             let name = if version >= 13 {
                 self.id_names
@@ -3300,23 +2977,12 @@ impl BrokerFetchSession {
                 if unique {
                     count = count.saturating_add(1);
                 }
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
         if full {
             let mut expected = 0usize;
-            let mut stored_walked = 0usize;
             for parts in self.partitions.values() {
                 expected = expected.saturating_add(parts.len());
-                stored_walked = stored_walked.saturating_add(1);
-                if stored_walked == 8 * 1024 {
-                    stored_walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             let response = if unique { count } else { seen.len() };
             if response != expected {
@@ -3340,7 +3006,7 @@ impl BrokerFetchSession {
             *self = Self::default();
             return SessionFetchRequest {
                 metadata: FetchMetadata::LEGACY,
-                topics: copy_planned_fetch_topics(topics).await,
+                topics: copy_planned_fetch_topics(topics),
                 forgotten: Vec::new(),
             };
         }
@@ -3351,13 +3017,12 @@ impl BrokerFetchSession {
         self.recycle_changed();
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
-            self.clear_session_stamps().await;
+            self.clear_session_stamps();
             self.stamp = 1;
         }
         let stamp = self.stamp;
         let full = self.metadata.is_full();
-        let mut replaced: Vec<(Arc<str>, [u8; 16], i32)> = Vec::new();
-        let mut walked = 0usize;
+        let mut replaced: Vec<ForgottenPartition> = Vec::new();
         for topic in topics {
             if !self.partitions.contains_key(topic.topic.as_ref()) {
                 let _ = self
@@ -3368,11 +3033,6 @@ impl BrokerFetchSession {
             let mut replaced_here: Vec<([u8; 16], i32)> = Vec::new();
             if let Some(slot) = self.partitions.get_mut(topic.topic.as_ref()) {
                 for partition in topic.partitions {
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                     if let Some(stored) = slot.get_mut(&partition.partition) {
                         let from_before = stored.stamp != stamp;
                         if from_before && stored.id == topic.topic_id && stored.data == *partition {
@@ -3428,18 +3088,18 @@ impl BrokerFetchSession {
                 }
             }
         }
-        let (dropped, membership_changed) = self.drop_unprepared_partitions(stamp, full).await;
+        let (dropped, membership_changed) = self.drop_unprepared_partitions(stamp, full);
         if membership_changed {
             self.id_names_dirty = true;
         }
-        self.refresh_id_names().await;
+        self.refresh_id_names();
         let mut forgotten: HashMap<Arc<str>, HashMap<[u8; 16], Vec<i32>>> = HashMap::new();
         if !full {
-            record_session_forgotten(&mut forgotten, replaced.into_iter().chain(dropped)).await;
+            record_session_forgotten(&mut forgotten, replaced.into_iter().chain(dropped));
         }
         let mut built = self.take_request_topics();
         if full {
-            built.extend(copy_planned_fetch_topics(topics).await);
+            built.extend(copy_planned_fetch_topics(topics));
         } else {
             built.extend(self.changed.drain().map(|(topic, (topic_id, partitions))| {
                 SessionFetchTopic {
@@ -3519,18 +3179,15 @@ impl BrokerFetchSession {
 
     /// Drop stored partitions that this prepare did not list.
     ///
-    /// Dropping 2,000,000 unprepared session partitions held the caller for
-    /// 182 milliseconds. A partition listed in this request stays. An empty
-    /// topic is removed.
-    async fn drop_unprepared_partitions(
+    /// A partition listed in this request stays. An empty topic is removed.
+    fn drop_unprepared_partitions(
         &mut self,
         stamp: u64,
         full: bool,
-    ) -> (Vec<(Arc<str>, [u8; 16], i32)>, bool) {
+    ) -> (Vec<ForgottenPartition>, bool) {
         let taken = std::mem::take(&mut self.partitions);
         let mut dropped = Vec::new();
         let mut membership_changed = false;
-        let mut walked = 0usize;
         for (topic, parts) in taken {
             let mut next = SessionParts::new();
             for (partition, stored) in parts {
@@ -3542,11 +3199,6 @@ impl BrokerFetchSession {
                         dropped.push((Arc::clone(&topic), stored.id, partition));
                     }
                 }
-                walked = walked.saturating_add(1);
-                if walked == 2 * 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
             if !next.is_empty() {
                 let _stored = self.partitions.insert(topic, next);
@@ -3555,44 +3207,29 @@ impl BrokerFetchSession {
         (dropped, membership_changed)
     }
 
-    /// Zero every stored prepare generation, pausing every 8,192 partitions.
+    /// Zero every stored prepare generation.
     ///
-    /// Clearing 5,000,000 session stamps held the caller for 171 milliseconds.
     /// This runs when the prepare generation wraps. Each stored partition is
     /// still kept.
-    async fn clear_session_stamps(&mut self) {
-        let mut walked = 0usize;
+    fn clear_session_stamps(&mut self) {
         for parts in self.partitions.values_mut() {
             for stored in parts.values_mut() {
                 stored.stamp = 0;
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
     }
 
-    /// Rebuild the topic-id index, pausing every 8,192 partitions.
+    /// Rebuild the topic-id index.
     ///
-    /// Refreshing 2,000,000 session topic ids held the caller for 1.507
-    /// seconds. The last stored name for an id wins. A clean index is left
-    /// unchanged.
-    async fn refresh_id_names(&mut self) {
+    /// The last stored name for an id wins. A clean index is left unchanged.
+    fn refresh_id_names(&mut self) {
         if !self.id_names_dirty {
             return;
         }
         self.id_names.clear();
-        let mut walked = 0usize;
         for (name, parts) in &self.partitions {
             for stored in parts.values() {
                 let _stored = self.id_names.insert(stored.id, Arc::clone(name));
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
         self.id_names_dirty = false;
@@ -4203,8 +3840,7 @@ impl Consumer {
         self.reject_pending_wakeup()?;
         self.finish_inflight_fetches(self.cfg.request_timeout).await;
         self.refresh_topic_metadata(&topic_name).await?;
-        self.drop_pending_for_cooperative(&topic_name, partition)
-            .await;
+        self.drop_pending_for(&topic_name, partition);
         if let Some(pos) = self
             .assigned
             .iter()
@@ -4219,7 +3855,7 @@ impl Consumer {
         if let Some(parts) = self.assigned_topic_ids.get_mut(topic.as_ref()) {
             let _previous = parts.remove(&partition);
         }
-        self.capture_assigned_topic_ids().await;
+        self.capture_assigned_topic_ids();
         Ok(())
     }
 
@@ -4267,7 +3903,7 @@ impl Consumer {
             self.unassign();
             return Ok(());
         }
-        validate_topic_partitions(&tps).await?;
+        validate_topic_partitions(&tps)?;
         let timestamp = match self.cfg.auto_offset_reset {
             crate::AutoOffsetReset::Earliest => crate::EARLIEST_TIMESTAMP,
             crate::AutoOffsetReset::Latest => crate::LATEST_TIMESTAMP,
@@ -4332,13 +3968,13 @@ impl Consumer {
             .iter()
             .map(|partition| (topic.as_str(), *partition))
             .collect();
-        self.drop_pending_many(&drop_parts).await;
+        self.drop_pending_many(&drop_parts);
         for p in parts {
             self.push_assigned(Arc::clone(&name), p, offset);
         }
         self.cursor_index = None;
         self.cursor_slots = None;
-        self.capture_assigned_topic_ids().await;
+        self.capture_assigned_topic_ids();
         Ok(())
     }
 
@@ -4351,39 +3987,18 @@ impl Consumer {
             .collect()
     }
 
-    /// [`Self::assignment`], pausing every 8,192 partitions.
+    /// Same as [`Self::assignment`].
     ///
-    /// Copying 2,000,000 assignment partitions held the caller for 156
-    /// milliseconds. Each name is copied. Order stays the same.
+    /// Each name is copied. Order stays the same.
     #[must_use]
     pub async fn assignment_async(&self) -> Vec<TopicPartition> {
-        self.assignment_cooperative().await
+        self.assignment()
     }
 
-    pub(crate) async fn assignment_cooperative(&self) -> Vec<TopicPartition> {
+    pub(crate) fn assignment_pairs(&self) -> Vec<(String, i32)> {
         let mut out = Vec::with_capacity(self.assigned.len());
-        let mut walked = 0usize;
-        for (topic, partition, _) in &self.assigned {
-            out.push(TopicPartition::new(topic.as_ref(), *partition));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        out
-    }
-
-    pub(crate) async fn assignment_pairs_cooperative(&self) -> Vec<(String, i32)> {
-        let mut out = Vec::with_capacity(self.assigned.len());
-        let mut walked = 0usize;
         for (topic, partition, _) in &self.assigned {
             out.push((topic.as_ref().to_owned(), *partition));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         out
     }
@@ -4419,50 +4034,12 @@ impl Consumer {
         }
     }
 
-    /// Fill delivered positions, pausing every 8,192 assigned partitions.
-    ///
-    /// Filling 5,000,000 positions held the caller for 218 milliseconds. A
-    /// negative position is still omitted. Order stays the assignment order.
-    pub(crate) async fn fill_delivered_positions_shared_cooperative(
-        &self,
-        out: &mut Vec<(Arc<str>, i32, i64)>,
-    ) {
-        out.clear();
-        let mut cached_topic = None;
-        let mut cached_name: Option<&str> = None;
-        let mut pending_parts: Option<&HashMap<i32, VecDeque<FetchedRecord>>> = None;
-        let mut walked = 0usize;
-        for (topic, partition, offset) in &self.assigned {
-            if !reuse_topic_cache(&mut cached_topic, &mut cached_name, topic) {
-                pending_parts = self.pending.partitions.topic_partitions(topic.as_ref());
-            }
-            let front = pending_parts
-                .and_then(|parts| parts.get(partition))
-                .and_then(|records| records.front());
-            let delivered = front.map(|record| record.offset).unwrap_or(*offset);
-            if let Some(position) = defined_position(delivered) {
-                out.push((Arc::clone(topic), *partition, position));
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                cached_topic = None;
-                cached_name = None;
-                pending_parts = None;
-                tokio::task::yield_now().await;
-            }
-        }
-    }
-
-    pub(crate) async fn delivered_commit_offsets_cooperative(
-        &self,
-    ) -> Vec<(TopicPartition, OffsetAndMetadata)> {
+    pub(crate) fn delivered_commit_offsets(&self) -> Vec<(TopicPartition, OffsetAndMetadata)> {
         let mut cached_topic = None;
         let mut cached_name: Option<&str> = None;
         let mut epochs: &[i32] = &[];
         let mut pending_parts: Option<&HashMap<i32, VecDeque<FetchedRecord>>> = None;
         let mut out = Vec::new();
-        let mut walked = 0usize;
         for (slot, (topic, partition, offset)) in self.assigned.iter().enumerate() {
             let built = {
                 if !reuse_topic_cache(&mut cached_topic, &mut cached_name, topic) {
@@ -4491,15 +4068,6 @@ impl Consumer {
             if let Some(item) = built {
                 out.push(item);
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                epochs = &[];
-                pending_parts = None;
-                cached_topic = None;
-                cached_name = None;
-                tokio::task::yield_now().await;
-            }
         }
         out
     }
@@ -4521,45 +4089,12 @@ impl Consumer {
             .collect()
     }
 
-    /// [`Self::positions`], pausing every 8,192 partitions.
+    /// Same as [`Self::positions`].
     ///
-    /// Reading 2,000,000 positions held the caller for 223 milliseconds. A
-    /// negative position is still omitted. Order stays the same.
+    /// A negative position is still omitted. Order stays the same.
     #[must_use]
     pub async fn positions_async(&self) -> Vec<(TopicPartition, i64)> {
-        self.positions_cooperative().await
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn collect_topic_partitions(parts: &[(Arc<str>, i32)]) -> Vec<TopicPartition> {
-        let mut out = Vec::with_capacity(parts.len());
-        let mut walked = 0usize;
-        for (topic, partition) in parts {
-            out.push(TopicPartition::new(topic.as_ref(), *partition));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        out
-    }
-
-    pub(crate) async fn positions_cooperative(&self) -> Vec<(TopicPartition, i64)> {
-        let mut out = Vec::new();
-        let mut walked = 0usize;
-        for (t, p, o) in &self.assigned {
-            let pos = self.delivered_position(t, *p, *o);
-            if let Some(pos) = defined_position(pos) {
-                out.push((TopicPartition::new(t.as_ref(), *p), pos));
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        out
+        self.positions()
     }
 
     /// Broker fetch cursor (next offset to request from the broker) for an assigned partition.
@@ -4775,26 +4310,19 @@ impl Consumer {
         }
     }
 
-    /// [`Self::pause`], pausing every 8,192 partitions.
+    /// Same as [`Self::pause`].
     ///
-    /// Pausing 2,000,000 partitions held the caller for 1.258 seconds. A
-    /// partition that was already paused stays paused. Order of later pauses
+    /// A partition that was already paused stays paused. Order of later pauses
     /// stays the same.
     pub async fn pause_async(
         &mut self,
         partitions: impl IntoIterator<Item = impl Into<TopicPartition>>,
     ) {
-        let mut walked = 0usize;
         for partition in partitions {
             let partition = partition.into();
             let _inserted = self
                 .paused
                 .insert(&partition.topic, partition.partition, ());
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -4806,24 +4334,17 @@ impl Consumer {
         }
     }
 
-    /// [`Self::resume`], pausing every 8,192 partitions.
+    /// Same as [`Self::resume`].
     ///
-    /// Resuming 2,000,000 partitions held the caller for 993 milliseconds. A
-    /// partition that was not paused stays resumed. An empty topic bucket is
+    /// A partition that was not paused stays resumed. An empty topic bucket is
     /// still removed.
     pub async fn resume_async(
         &mut self,
         partitions: impl IntoIterator<Item = impl Into<TopicPartition>>,
     ) {
-        let mut walked = 0usize;
         for partition in partitions {
             let partition = partition.into();
             let _removed = self.paused.remove(&partition.topic, partition.partition);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -4836,23 +4357,16 @@ impl Consumer {
             .collect()
     }
 
-    /// [`Self::paused`], pausing every 8,192 assigned partitions.
+    /// Same as [`Self::paused`].
     ///
-    /// Listing 2,000,000 paused partitions held the caller for 1.004 seconds.
-    /// A partition that is not paused is still omitted. Order stays the assignment
-    /// order.
+    /// A partition that is not paused is still omitted. Order stays the
+    /// assignment order.
     #[must_use]
     pub async fn paused_async(&self) -> Vec<TopicPartition> {
         let mut out = Vec::new();
-        let mut walked = 0usize;
         for (topic, partition, _) in &self.assigned {
             if self.paused.contains(topic.as_ref(), *partition) {
                 out.push(TopicPartition::new(topic.as_ref(), *partition));
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         out
@@ -4870,18 +4384,6 @@ impl Consumer {
         self.buffered_bytes = 0;
         self.fetched_epochs.clear();
         self.aborted.clear();
-    }
-
-    pub(crate) async fn clear_assignment_cooperative(&mut self) {
-        // Clear logical ownership and both budgets together. Detached storage
-        // can then be released cooperatively even if the caller cancels.
-        let mut pending = std::mem::replace(&mut self.pending, PendingRecords::new());
-        let mut retained = std::mem::replace(&mut self.retained, PartitionMap::new());
-        self.clear_assignment();
-        pending.clear_records().await;
-        drop_held_fetches(&mut retained).await;
-        self.pending = pending;
-        self.retained = retained;
     }
 
     /// Replace the assignment. One Metadata refresh for the topic set.
@@ -4920,7 +4422,7 @@ impl Consumer {
             }
         }
         if starts.is_empty() {
-            self.clear_assignment_cooperative().await;
+            self.clear_assignment();
             return Ok(());
         }
         // Keep the current positions, topic IDs and epochs available throughout
@@ -4933,13 +4435,12 @@ impl Consumer {
             self.refresh_metadata(Some(&topics)).await?;
         }
         let mut old_assigned = PartitionMap::new();
-        Self::extend_assigned_rows(&mut old_assigned, &self.assigned, |offset| offset).await;
+        Self::extend_assigned_rows(&mut old_assigned, &self.assigned, |offset| offset);
         let mut names: HashMap<&str, Arc<str>> = HashMap::new();
         let mut next = Vec::with_capacity(starts.len());
         let mut next_ids: HashMap<Arc<str>, HashMap<i32, [u8; 16]>> = HashMap::new();
         let mut keep = PartitionMap::new();
         let mut drop_parts = Vec::new();
-        let mut walked = 0usize;
         for (topic, part, offset) in starts {
             let name = names
                 .entry(topic.as_str())
@@ -4976,17 +4477,11 @@ impl Consumer {
             if drop_pending {
                 drop_parts.push((topic.as_str(), *part));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        self.drop_pending_many(&drop_parts).await;
+        self.drop_pending_many(&drop_parts);
         self.pending
-            .retain_assigned(&keep, &mut self.buffered_bytes)
-            .await;
-        retain_held_topics(&mut self.retained, &mut self.retained_bytes, &keep).await;
+            .retain_assigned(&keep, &mut self.buffered_bytes);
+        retain_held_topics(&mut self.retained, &mut self.retained_bytes, &keep);
         // Install the complete assignment together after the last cancellation point.
         self.assigned = next;
         self.assigned_topic_ids = next_ids;
@@ -4999,11 +4494,8 @@ impl Consumer {
         Ok(())
     }
 
-    async fn index_live_partitions(
-        assigned: &[(Arc<str>, i32, i64)],
-    ) -> HashMap<Arc<str>, HashSet<i32>> {
+    fn index_live_partitions(assigned: &[(Arc<str>, i32, i64)]) -> HashMap<Arc<str>, HashSet<i32>> {
         let mut live: HashMap<Arc<str>, HashSet<i32>> = HashMap::new();
-        let mut walked = 0usize;
         for (topic, partition, _) in assigned {
             if let Some(parts) = live.get_mut(topic.as_ref()) {
                 let _ = parts.insert(*partition);
@@ -5012,20 +4504,14 @@ impl Consumer {
                 let _ = parts.insert(*partition);
                 let _ = live.insert(Arc::clone(topic), parts);
             }
-            walked = walked.saturating_add(1);
-            if walked == 2 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         live
     }
 
-    async fn capture_assigned_topic_ids(&mut self) {
-        let live = Self::index_live_partitions(&self.assigned).await;
-        Self::retain_assigned_topic_ids(&mut self.assigned_topic_ids, &live).await;
+    fn capture_assigned_topic_ids(&mut self) {
+        let live = Self::index_live_partitions(&self.assigned);
+        Self::retain_assigned_topic_ids(&mut self.assigned_topic_ids, &live);
         let mut captured = Vec::new();
-        let mut walked = 0usize;
         for (topic, partition, _) in &self.assigned {
             if let Some(id) = self
                 .name_to_id
@@ -5035,13 +4521,7 @@ impl Consumer {
             {
                 captured.push((Arc::clone(topic), *partition, id));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
-        walked = 0;
         for (topic, partition, id) in captured {
             let _previous = self
                 .assigned_topic_ids
@@ -5049,32 +4529,21 @@ impl Consumer {
                 .or_default()
                 .entry(partition)
                 .or_insert(id);
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
     /// Drop stored topic ids for partitions that are no longer assigned.
     ///
-    /// Keeping 2,000,000 stored ids held the caller for 424 milliseconds. A
-    /// partition that is still assigned keeps its id. An empty topic is dropped.
-    async fn retain_assigned_topic_ids(
+    /// A partition that is still assigned keeps its id. An empty topic is
+    /// dropped.
+    fn retain_assigned_topic_ids(
         stored: &mut HashMap<Arc<str>, HashMap<i32, [u8; 16]>>,
         live: &HashMap<Arc<str>, HashSet<i32>>,
     ) {
         let topics: Vec<Arc<str>> = stored.keys().cloned().collect();
-        let mut walked = 0usize;
         for topic in topics {
             let Some(kept) = live.get(topic.as_ref()) else {
                 let _removed = stored.remove(topic.as_ref());
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
                 continue;
             };
             let empty = if let Some(parts) = stored.get_mut(topic.as_ref()) {
@@ -5083,19 +4552,9 @@ impl Consumer {
                     if !kept.contains(&partition) {
                         removed.push(partition);
                     }
-                    walked += 1;
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
                 for partition in removed {
                     let _ = parts.remove(&partition);
-                    walked += 1;
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
                 parts.is_empty()
             } else {
@@ -5118,10 +4577,7 @@ impl Consumer {
     ///
     /// The caller refreshes that image. This does not send another Metadata
     /// request. Names are resolved together, in request order.
-    pub(crate) async fn partition_ids_all<T: AsRef<str>>(
-        &self,
-        names: &[T],
-    ) -> Result<Vec<Vec<i32>>> {
+    pub(crate) fn partition_ids_all<T: AsRef<str>>(&self, names: &[T]) -> Result<Vec<Vec<i32>>> {
         if names.is_empty() {
             return Ok(Vec::new());
         }
@@ -5132,7 +4588,7 @@ impl Consumer {
                 .unwrap_or_default();
             return Err(Error::UnknownTopic(name));
         };
-        partition_indexes_for_names(&md.topics, names.iter().map(topic_name_ref)).await
+        partition_indexes_for_names(&md.topics, names.iter().map(topic_name_ref))
     }
 
     /// Set the next fetch offset without a ListOffsets call.
@@ -5150,11 +4606,11 @@ impl Consumer {
         }
     }
 
-    async fn ensure_cursor_index(&mut self) {
+    fn ensure_cursor_index(&mut self) {
         if self.cursor_index.is_some() {
             return;
         }
-        self.cursor_index = Some(build_cursor_index(&self.assigned).await);
+        self.cursor_index = Some(build_cursor_index(&self.assigned));
         self.cursor_slots = None;
     }
 
@@ -5276,7 +4732,7 @@ impl Consumer {
         let mut version = self.metadata_version;
         let allow = self.cfg.allow_auto_topic_creation || version < 4 && topics.is_none();
         let mut encoded = bytes::BytesMut::new();
-        encode_metadata_request_ref_cooperative(&mut encoded, version, topics, allow).await?;
+        encode_metadata_request_ref(&mut encoded, version, topics, allow)?;
         let mut body = match self
             .conn
             .roundtrip(
@@ -5296,8 +4752,7 @@ impl Consumer {
                 version = self.metadata_version;
                 let allow = self.cfg.allow_auto_topic_creation || version < 4 && topics.is_none();
                 encoded.clear();
-                encode_metadata_request_ref_cooperative(&mut encoded, version, topics, allow)
-                    .await?;
+                encode_metadata_request_ref(&mut encoded, version, topics, allow)?;
                 self.conn
                     .roundtrip(
                         METADATA,
@@ -5331,21 +4786,21 @@ impl Consumer {
             )?;
         }
         let mut md = self.metadata.take().unwrap_or_else(MetadataResponse::blank);
-        decode_metadata_response_into_cooperative(&mut body, version, &mut md).await?;
+        decode_metadata_response_into(&mut body, version, &mut md)?;
         md.check()?;
         if full_listing {
             self.full_metadata_at = Some(Instant::now());
         }
         if self.preferred.is_empty() {
-            self.cluster.apply_image(&md, version).await;
+            self.cluster.apply_image(&md, version);
         } else {
-            let watched = snapshot_preferred_epochs(&self.preferred, &self.cluster).await;
-            self.cluster.apply_image(&md, version).await;
-            drop_stale_preferred(&mut self.preferred, &self.cluster, &watched).await;
+            let watched = snapshot_preferred_epochs(&self.preferred, &self.cluster);
+            self.cluster.apply_image(&md, version);
+            drop_stale_preferred(&mut self.preferred, &self.cluster, &watched);
         }
         self.metadata = Some(md);
-        self.refresh_topic_identities().await;
-        self.adopt_recreated_topics().await;
+        self.refresh_topic_identities();
+        self.adopt_recreated_topics();
         Ok(())
     }
 
@@ -5357,19 +4812,17 @@ impl Consumer {
     /// next group assignment resolves the new log. ListOffsets is not called
     /// here: that lookup refreshes metadata and would recurse.
     ///
-    /// The search pauses every 8,192 partitions. Finished slices are kept, so
-    /// a deadline can fire between them.
-    async fn adopt_recreated_topics(&mut self) {
+    /// Finished slices are kept, so a deadline can fire between them.
+    fn adopt_recreated_topics(&mut self) {
         let changed = recreated_topic_partitions(
             &self.assigned,
             &self.assigned_topic_ids,
             self.topic_name_ids(),
-        )
-        .await;
+        );
         if changed.is_empty() {
             return;
         }
-        self.ensure_cursor_index().await;
+        self.ensure_cursor_index();
         let mut index = 0usize;
         while index < changed.len() {
             let end = index.saturating_add(recreated_chunk()).min(changed.len());
@@ -5380,7 +4833,7 @@ impl Consumer {
                 .iter()
                 .map(|(topic, partition, _)| (topic.as_str(), *partition))
                 .collect();
-            self.drop_pending_many(&drop_parts).await;
+            self.drop_pending_many(&drop_parts);
             for (topic, partition, _) in slice {
                 let _removed = self.preferred.remove(topic.as_str(), *partition);
                 self.set_last_fetched_epoch(
@@ -5390,9 +4843,6 @@ impl Consumer {
                 );
             }
             index = end;
-            if index < changed.len() {
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -5408,15 +4858,14 @@ impl Consumer {
         &self.name_to_id
     }
 
-    async fn refresh_topic_identities(&mut self) {
+    fn refresh_topic_identities(&mut self) {
         if let Some(md) = self.metadata.as_ref() {
             resolved_topic_identities(
                 &md.topics,
                 &self.cluster.topic_ids,
                 &mut self.name_to_id,
                 &mut self.id_to_name,
-            )
-            .await;
+            );
         } else {
             self.name_to_id.clear();
             self.id_to_name.clear();
@@ -5467,9 +4916,7 @@ impl Consumer {
         &mut self,
         endpoints: &[crate::protocol::api::NodeEndpoint],
     ) {
-        self.cluster
-            .apply_node_endpoints_cooperative(endpoints)
-            .await;
+        self.cluster.apply_node_endpoints(endpoints);
     }
 
     /// Patch one partition leader from a share response. A negative id and an
@@ -5491,10 +4938,9 @@ impl Consumer {
         self.cluster.invalidate_topic(topic);
     }
 
-    pub(crate) async fn invalidate_topics_cooperative(&mut self, topics: &[String]) {
+    pub(crate) fn invalidate_topics(&mut self, topics: &[String]) {
         self.cluster
-            .invalidate_topics_cooperative(topics.iter().map(String::as_str))
-            .await;
+            .invalidate_topics(topics.iter().map(String::as_str));
     }
 
     pub(crate) async fn drop_node(&mut self, node: i32) {
@@ -6337,7 +5783,7 @@ impl Consumer {
         for (topic, partition) in coords {
             let _ = self.preferred.remove(topic, *partition);
         }
-        fill_reused_topics_cooperative(names, coords.iter().map(|(topic, _)| topic.as_ref())).await;
+        fill_reused_topics(names, coords.iter().map(|(topic, _)| topic.as_ref()));
         names.sort();
         self.refresh_metadata_timeout(
             Some(names),
@@ -6395,11 +5841,10 @@ impl Consumer {
                 if Instant::now() >= deadline {
                     return Err(Error::Timeout);
                 }
-                fill_reused_topics_cooperative(
+                fill_reused_topics(
                     names,
                     remaining.iter().map(|(topic, _): &(&str, i32)| *topic),
-                )
-                .await;
+                );
                 names.sort();
                 self.refresh_metadata_timeout(
                     Some(names),
@@ -6417,19 +5862,13 @@ impl Consumer {
                 }
                 self.connect_node(node, deadline).await?;
                 let version = self.offset_for_leader_epoch_version(node)?;
-                self.ensure_cursor_index().await;
+                self.ensure_cursor_index();
                 push_fetched_epochs(&mut *fetched, &parts, |topic, partition| {
                     self.last_fetched_epoch(topic, partition)
-                })
-                .await;
-                let topics = offset_for_leader_epoch_topics(&self.cluster, fetched, &parts).await;
+                });
+                let topics = offset_for_leader_epoch_topics(&self.cluster, fetched, &parts);
                 let mut encoded = bytes::BytesMut::new();
-                encode_borrowed_offset_for_leader_epoch_topics_cooperative(
-                    &mut encoded,
-                    version,
-                    &topics,
-                )
-                .await?;
+                encode_borrowed_offset_for_leader_epoch_topics(&mut encoded, version, &topics)?;
                 let body = {
                     let request_deadline = crate::net::Deadline::from_std(deadline);
                     request_deadline.check_expired()?;
@@ -6454,14 +5893,9 @@ impl Consumer {
                     }
                     Err(e) => return Err(e),
                 };
-                match decode_offset_for_leader_epoch_topics_response_cooperative(
-                    &mut body.clone(),
-                    version,
-                )
-                .await
-                {
+                match decode_offset_for_leader_epoch_topics_response(&mut body.clone(), version) {
                     Ok((got, ..)) => {
-                        let more = self.apply_epoch_end_offsets(&parts, &got).await?;
+                        let more = self.apply_epoch_end_offsets(&parts, &got)?;
                         if !more.is_empty() {
                             self.drop_broker_conn(node).await;
                             retry.extend(more);
@@ -6483,11 +5917,10 @@ impl Consumer {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            fill_reused_topics_cooperative(
+            fill_reused_topics(
                 names,
                 remaining.iter().map(|(topic, _): &(&str, i32)| *topic),
-            )
-            .await;
+            );
             names.sort();
             self.refresh_metadata_timeout(
                 Some(names),
@@ -6516,20 +5949,14 @@ impl Consumer {
             }
             self.connect_node(*node, deadline).await?;
             let version = self.offset_for_leader_epoch_version(*node)?;
-            self.ensure_cursor_index().await;
+            self.ensure_cursor_index();
             let mut fetched = Vec::with_capacity(parts.len());
             push_fetched_epochs(&mut fetched, &parts, |topic, partition| {
                 self.last_fetched_epoch(topic, partition)
-            })
-            .await;
-            let topics = offset_for_leader_epoch_topics(&self.cluster, &fetched, &parts).await;
+            });
+            let topics = offset_for_leader_epoch_topics(&self.cluster, &fetched, &parts);
             let mut payload = bytes::BytesMut::new();
-            encode_borrowed_offset_for_leader_epoch_topics_cooperative(
-                &mut payload,
-                version,
-                &topics,
-            )
-            .await?;
+            encode_borrowed_offset_for_leader_epoch_topics(&mut payload, version, &topics)?;
             let uses_bootstrap = !self.conns.contains_key(node)
                 && self
                     .cluster
@@ -6561,14 +5988,10 @@ impl Consumer {
                 }
                 Err(error) => return Err(error),
             };
-            match decode_offset_for_leader_epoch_topics_response_cooperative(
-                &mut body.clone(),
-                flight.version,
-            )
-            .await
+            match decode_offset_for_leader_epoch_topics_response(&mut body.clone(), flight.version)
             {
                 Ok((got, ..)) => {
-                    let more = self.apply_epoch_end_offsets(&parts, &got).await?;
+                    let more = self.apply_epoch_end_offsets(&parts, &got)?;
                     if !more.is_empty() {
                         self.drop_broker_conn(flight.node).await;
                         retry.extend(more);
@@ -6584,12 +6007,12 @@ impl Consumer {
         Ok(())
     }
 
-    async fn apply_epoch_end_offsets<'a>(
+    fn apply_epoch_end_offsets<'a>(
         &mut self,
         requested: &[(&'a str, i32)],
         topics: &[OffsetForLeaderTopicResult],
     ) -> Result<Vec<(&'a str, i32)>> {
-        self.ensure_cursor_index().await;
+        self.ensure_cursor_index();
         let mut cluster = std::mem::take(&mut self.cluster);
         let mut dropped: Vec<(String, i32)> = Vec::new();
         let outcome = walk_epoch_topics(
@@ -6606,14 +6029,13 @@ impl Consumer {
                     }
                 }
             },
-        )
-        .await;
+        );
         self.cluster = cluster;
         let drop_parts: Vec<(&str, i32)> = dropped
             .iter()
             .map(|(topic, partition)| (topic.as_str(), *partition))
             .collect();
-        self.drop_pending_many(&drop_parts).await;
+        self.drop_pending_many(&drop_parts);
         outcome
     }
 
@@ -6672,12 +6094,10 @@ impl Consumer {
                     &mut self.topic_metrics,
                     recs.len(),
                     elapsed,
-                )
-                .await
-                {
+                ) {
                     bytes
                 } else {
-                    account_fetched_delivery(&mut self.topic_metrics, &recs, elapsed).await
+                    account_fetched_delivery(&mut self.topic_metrics, &recs, elapsed)
                 };
                 let _ = self.m_bytes.fetch_add(bytes, Ordering::Relaxed);
                 let recs = if intercept {
@@ -6738,7 +6158,6 @@ impl Consumer {
 
     /// [`Self::metrics`], pausing while topic rows are copied.
     ///
-    /// Snapshotting 200,000 fetch topics held the caller for 247 milliseconds.
     /// Rows stay sorted by topic name.
     #[must_use]
     pub async fn metrics_async(&self) -> crate::ConsumerMetrics {
@@ -6750,7 +6169,7 @@ impl Consumer {
             reconnects: self.m_reconnects.load(Ordering::Relaxed),
             fetch_latency: self.m_fetch_latency.snapshot(),
             throttle: self.throttle_metrics.snapshot(),
-            topics: crate::metrics::snapshot_fetch_topics_cooperative(&self.topic_metrics).await,
+            topics: crate::metrics::snapshot_fetch_topics(&self.topic_metrics),
         }
     }
 
@@ -7200,10 +6619,10 @@ impl Consumer {
     ///
     /// Used when a zero-interval auto-commit fails after the fetch cursor has
     /// already moved. The next poll returns this batch again.
-    pub(crate) async fn restore_fetched(&mut self, records: ConsumerRecords) {
-        let added = sum_fetched_bytes(&records.records).await;
+    pub(crate) fn restore_fetched(&mut self, records: ConsumerRecords) {
+        let added = sum_fetched_bytes(&records.records);
         self.buffered_bytes = self.buffered_bytes.saturating_add(added);
-        self.pending.prepend(records.records).await;
+        self.pending.prepend(records.records);
     }
 
     pub(crate) fn take_wakeup(&self) -> bool {
@@ -7403,12 +6822,9 @@ impl Consumer {
 
     /// Plan one fetch for each assigned partition.
     ///
-    /// The walk pauses every 8,192 partitions. Without that pause, placing
-    /// 2,000,000 fetches held the caller for 776 milliseconds.
-    ///
     /// A paused, completed, or retained partition is skipped. The first
     /// missing leader stops the walk and returns true.
-    async fn place_assigned_fetches(
+    fn place_assigned_fetches(
         &self,
         by_leader: &mut HashMap<i32, HashMap<Arc<str>, Vec<FetchPartition>>>,
         completed: &PartitionMap<()>,
@@ -7421,9 +6837,7 @@ impl Consumer {
         let mut paused_parts: Option<&HashMap<i32, ()>> = None;
         let mut completed_parts: Option<&HashMap<i32, ()>> = None;
         let mut retained_parts: Option<&HashMap<i32, HeldFetch>> = None;
-        let mut walked = 0usize;
         for (slot, (topic, part, offset)) in self.assigned.iter().enumerate() {
-            walked = walked.saturating_add(1);
             if !reuse_topic_cache(&mut cached_topic, &mut cached_name, topic) {
                 leaders = cluster.leader_ids(topic.as_ref());
                 epochs = cluster.leader_epochs_of(topic.as_ref());
@@ -7469,38 +6883,22 @@ impl Consumer {
                     None => return true,
                 }
             }
-            if walked == Self::place_fetch_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
         false
     }
 
     /// Clear every planned partition list.
     ///
-    /// The walk pauses every 8,192 topics. Clearing and pruning 2,000,000
-    /// planned topics in one pass held the caller for 521 milliseconds.
-    ///
     /// Topic names stay in the map so the next plan can reuse them.
-    async fn clear_fetch_plan(plan: &mut HashMap<i32, HashMap<Arc<str>, Vec<FetchPartition>>>) {
-        let mut walked = 0usize;
+    fn clear_fetch_plan(plan: &mut HashMap<i32, HashMap<Arc<str>, Vec<FetchPartition>>>) {
         for topics in plan.values_mut() {
             for parts in topics.values_mut() {
                 parts.clear();
-                walked = walked.saturating_add(1);
-                if walked == Self::place_fetch_chunk() {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
     }
 
     /// Drop topics that this plan left empty, and leaders that have none left.
-    ///
-    /// The walk pauses every 8,192 topics. Clearing and pruning 2,000,000
-    /// planned topics in one pass held the caller for 521 milliseconds.
     ///
     /// A topic that still has partitions stays, including its list allocation.
     async fn prune_fetch_plan(plan: &mut HashMap<i32, HashMap<Arc<str>, Vec<FetchPartition>>>) {
@@ -7547,37 +6945,22 @@ impl Consumer {
         if topics.capacity() < pending.capacity() {
             *topics = pending;
         }
-        let mut walked = 0usize;
         for (topic, parts) in kept {
             let _stored = topics.insert(topic, parts);
-            walked = walked.saturating_add(1);
-            if walked == Self::place_fetch_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
     /// True when every assigned partition is paused or already fetched.
     ///
-    /// The walk pauses every 8,192 partitions. Without that pause, finishing
-    /// 2,000,000 assigned fetches held the caller for 1.12 seconds.
-    ///
     /// The first partition that is still fetching stops the walk.
-    async fn assigned_fetches_finished(
+    fn assigned_fetches_finished(
         assigned: &[(Arc<str>, i32, i64)],
         paused: &PartitionMap<()>,
         completed: &PartitionMap<()>,
     ) -> bool {
-        let mut walked = 0usize;
         for (topic, partition, _) in assigned {
             if !paused.contains(topic, *partition) && !completed.contains(topic, *partition) {
                 return false;
-            }
-            walked = walked.saturating_add(1);
-            if walked == Self::place_fetch_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         true
@@ -7624,24 +7007,22 @@ impl Consumer {
                 completed,
                 &self.cluster,
                 self.cfg.metadata_max_age,
-            )
-            .await;
+            );
             if metadata_stale {
                 let mut topics = std::mem::take(&mut self.metadata_topics);
-                fill_reused_topics_cooperative(
+                fill_reused_topics(
                     &mut topics,
                     self.assigned.iter().filter_map(|(topic, partition, _)| {
                         (!completed.contains(topic, *partition)).then_some(topic.as_ref())
                     }),
-                )
-                .await;
+                );
                 if Instant::now() >= deadline {
                     self.restore_metadata_topics(topics);
                     return self
                         .fetched_or_timeout(out, out_bytes, Error::Timeout)
                         .await;
                 }
-                let cached = self.cached_fetch_nodes(completed).await;
+                let cached = self.cached_fetch_nodes(completed);
                 let nodes = self.fetch_redial_nodes(cached);
                 // Known leaders reconnect while this metadata request runs.
                 // A leader that moves is dialed again when the fetch plan is built.
@@ -7655,8 +7036,8 @@ impl Consumer {
                 }
             }
             let mut by_leader = std::mem::take(&mut self.fetch_plan);
-            Self::clear_fetch_plan(&mut by_leader).await;
-            let missing_leader = self.place_assigned_fetches(&mut by_leader, completed).await;
+            Self::clear_fetch_plan(&mut by_leader);
+            let missing_leader = self.place_assigned_fetches(&mut by_leader, completed);
             Self::prune_fetch_plan(&mut by_leader).await;
             if missing_leader {
                 if Instant::now() >= deadline {
@@ -7684,16 +7065,14 @@ impl Consumer {
                     };
                 }
                 let mut topics = std::mem::take(&mut self.metadata_topics);
-                fill_reused_topics_cooperative(
+                fill_reused_topics(
                     &mut topics,
                     self.assigned.iter().map(|(topic, _, _)| topic.as_ref()),
-                )
-                .await;
-                let cached = self.cached_fetch_nodes(completed).await;
+                );
+                let cached = self.cached_fetch_nodes(completed);
                 let nodes = self.fetch_redial_nodes(cached);
                 self.cluster
-                    .invalidate_topics_cooperative(topics.iter().map(String::as_str))
-                    .await;
+                    .invalidate_topics(topics.iter().map(String::as_str));
                 let refreshed = self
                     .refresh_metadata_while_dialing(&topics, &nodes, deadline)
                     .await;
@@ -7875,7 +7254,7 @@ impl Consumer {
                 let mut dropped = Vec::with_capacity(need_offsets.len());
                 for ((topic, partition, _), found) in need_offsets.iter().zip(&listed.values) {
                     let Some(offset) = reset_position(found.0) else {
-                        self.drop_pending_many(&dropped).await;
+                        self.drop_pending_many(&dropped);
                         self.park_fetch_records(out);
                         return Err(Error::protocol(format!(
                             "ListOffsets returned no reset offset for {topic}-{partition}"
@@ -7890,7 +7269,7 @@ impl Consumer {
                     dropped.push((topic.as_ref(), *partition));
                     let _ = completed.insert_shared(topic, *partition, ());
                 }
-                self.drop_pending_many(&dropped).await;
+                self.drop_pending_many(&dropped);
                 if let Some(error) = listed.error {
                     // Records already fetched stay delivered. Partitions
                     // still out of range are placed on the next poll.
@@ -7911,8 +7290,7 @@ impl Consumer {
                         cuts.push((topic.as_ref(), *partition, cursor));
                     }
                 }
-                out_bytes =
-                    out_bytes.saturating_sub(drop_records_at_cursors(&mut out, &cuts).await);
+                out_bytes = out_bytes.saturating_sub(drop_records_at_cursors(&mut out, &cuts));
                 match recovery {
                     Ok(()) => retry = retry.merge(FetchRetry::Backoff),
                     // Keep records that are still below the recovered cursor.
@@ -7929,8 +7307,7 @@ impl Consumer {
             if budget_reached {
                 return Ok(self.finish_fetch(out, out_bytes).await);
             }
-            let all_done =
-                Self::assigned_fetches_finished(&self.assigned, &self.paused, completed).await;
+            let all_done = Self::assigned_fetches_finished(&self.assigned, &self.paused, completed);
             if !all_done && retry.should_retry() {
                 if Instant::now() >= deadline {
                     return if !out.is_empty() {
@@ -7953,11 +7330,10 @@ impl Consumer {
                     }
                     if retry == FetchRetry::Backoff {
                         let mut topics = std::mem::take(&mut self.metadata_topics);
-                        fill_reused_topics_cooperative(
+                        fill_reused_topics(
                             &mut topics,
                             self.assigned.iter().map(|(topic, _, _)| topic.as_ref()),
-                        )
-                        .await;
+                        );
                         let nodes = self.fetch_redial_nodes(Vec::new());
                         let refreshed = self
                             .refresh_metadata_while_dialing(&topics, &nodes, deadline)
@@ -8273,7 +7649,7 @@ impl Consumer {
                         .prepare(topics.as_slice(), fetch_version)
                         .await;
                     let mut encoded = bytes::BytesMut::new();
-                    encode_fetch_request_topics_cooperative(
+                    encode_fetch_request_topics(
                         &mut encoded,
                         fetch_version,
                         max_wait,
@@ -8284,8 +7660,7 @@ impl Consumer {
                         rack.as_deref(),
                         request.metadata,
                         &request.forgotten,
-                    )
-                    .await?;
+                    )?;
                     let encode = |buf: &mut bytes::BytesMut| {
                         buf.extend_from_slice(&encoded);
                         Ok(())
@@ -8362,7 +7737,7 @@ impl Consumer {
                 .prepare(topics.as_slice(), fetch_version)
                 .await;
             let mut encoded = bytes::BytesMut::new();
-            if let Err(error) = encode_fetch_request_topics_cooperative(
+            if let Err(error) = encode_fetch_request_topics(
                 &mut encoded,
                 fetch_version,
                 max_wait,
@@ -8373,9 +7748,7 @@ impl Consumer {
                 rack.as_deref(),
                 request.metadata,
                 &request.forgotten,
-            )
-            .await
-            {
+            ) {
                 if let Some(session) = self.fetch_sessions.get_mut(&node) {
                     session.reclaim_request_partitions(request);
                 }
@@ -8618,13 +7991,12 @@ impl Consumer {
             let scratch = std::mem::take(&mut self.spare_fetch_topics);
             let mut metadata = DecodeMetadataBudget::with_limit(self.cfg.fetch_metadata_max_bytes);
             let (topics, retained, raw, endpoints, _, _, throttle) =
-                decode_fetch_response_raw_cooperative_with_budget(
+                decode_fetch_response_raw_with_budget(
                     &mut bytes,
                     reply.version,
                     scratch,
                     &mut metadata,
-                )
-                .await?;
+                )?;
             retained_topics = retained;
             let mut batches = SlotList::try_with_budget(raw.len(), &mut metadata)?;
             for partitions in raw {
@@ -8642,9 +8014,8 @@ impl Consumer {
                     // declined session. The quota scheduler owns the next wait.
                     if full && throttle > 0 && topics.is_empty() {
                         session.metadata = FetchMetadata::INITIAL;
-                    } else if let Err(error) = session
-                        .validate_partitions(&topics, reply.version, full, &mut metadata)
-                        .await
+                    } else if let Err(error) =
+                        session.validate_partitions(&topics, reply.version, full, &mut metadata)
                     {
                         let error = match error {
                             SessionValidationError::Budget(error) => {
@@ -8766,15 +8137,9 @@ impl Consumer {
         } = body;
         let mut declared = 0usize;
         let mut saw_batch = false;
-        let mut walked_declared = 0usize;
         for batch in batches.iter().flatten().flatten() {
             saw_batch = true;
             declared = declared.saturating_add(batch.reserve_hint());
-            walked_declared = walked_declared.saturating_add(1);
-            if walked_declared == 2 * 1024 {
-                walked_declared = 0;
-                tokio::task::yield_now().await;
-            }
         }
         metadata.charge::<FetchedRecord>(out.capacity())?;
         reserve_fetch_records(
@@ -8784,10 +8149,8 @@ impl Consumer {
             self.last_fetch_records,
             &mut metadata,
         )?;
-        self.cluster
-            .apply_node_endpoints_cooperative(&endpoints)
-            .await;
-        self.ensure_cursor_index().await;
+        self.cluster.apply_node_endpoints(&endpoints);
+        self.ensure_cursor_index();
         let mut retry = FetchRetry::None;
         // A partition listed twice must not rewind the cursor or deliver twice.
         // One topic with one partition cannot repeat, so that fetch skips the set.
@@ -8833,21 +8196,17 @@ impl Consumer {
                 |name, id| self.fetch_topic_arc(name, id),
                 &mut repeated_topics,
                 &mut metadata,
-            )
-            .await?;
+            )?;
         }
         let mut seen_partitions: HashMap<Arc<str>, HashSet<i32>> = HashMap::new();
         let mut topic_batches_iter = batches.into_iter();
-        let mut topics_walked = 0usize;
         for topic in &fetched {
             let Some(topic_batches) = topic_batches_iter.next() else {
                 break;
             };
             let Some(name) = self.fetch_topic_arc(&topic.topic, topic.topic_id)? else {
-                pause_fetch_topic_note(&mut topics_walked).await;
                 continue;
             };
-            pause_fetch_topic_note(&mut topics_walked).await;
             let increasing = partitions_strictly_increase(&topic.partitions);
             let repeated = trust_unique && repeated_topics.contains(name.as_ref());
             let mut topic_seen = if sole_partition || (trust_unique && increasing && !repeated) {
@@ -8947,8 +8306,7 @@ impl Consumer {
                             dropped: &mut dropped_pending,
                         },
                     ) {
-                        self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                            .await;
+                        self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                         return Err(error);
                     }
                     continue;
@@ -8984,8 +8342,7 @@ impl Consumer {
                         }
                         continue;
                     }
-                    self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                        .await;
+                    self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                     return Err(e);
                 }
                 if part.is_diverging_epoch() && part.diverging_end_offset >= 0 {
@@ -9022,8 +8379,7 @@ impl Consumer {
                             dropped: &mut dropped_pending,
                         },
                     ) {
-                        self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                            .await;
+                        self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                         return Err(error);
                     }
                     continue;
@@ -9053,16 +8409,10 @@ impl Consumer {
                 // Inspect every batch only when the abort table needs us to
                 // distinguish transactional from ordinary producer records.
                 if has_aborts && !has_txn_headers {
-                    let mut walked_txn = 0usize;
                     for batch in &part_batches {
                         if batch.is_transactional() || batch.is_control_batch() {
                             has_txn_headers = true;
                             break;
-                        }
-                        walked_txn = walked_txn.saturating_add(1);
-                        if walked_txn == 2 * 1024 {
-                            walked_txn = 0;
-                            tokio::task::yield_now().await;
                         }
                     }
                 }
@@ -9113,16 +8463,9 @@ impl Consumer {
                     }
                 }
                 let mut encoded_iter = part_batches.into_iter();
-                // 250,000 one-record batches held the caller for 289 milliseconds.
                 // The record pause restarts on every batch, so one record never
                 // pauses. This counts batches across the partition.
-                let mut batches_walked = 0usize;
                 while let Some(encoded) = encoded_iter.next() {
-                    batches_walked = batches_walked.saturating_add(1);
-                    if batches_walked == 1024 {
-                        batches_walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                     let header_end = encoded.header_exclusive_end();
                     let is_control = encoded.is_control_batch();
                     let is_first_batch = out.is_empty() && self.pending.is_empty();
@@ -9229,21 +8572,18 @@ impl Consumer {
                         {
                             Ok(visited) => visited,
                             Err(error) => {
-                                self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                    .await;
+                                self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                                 return Err(error);
                             }
                         };
                         if let Some(error) = reserve_error {
                             out.truncate(mark);
                             *out_bytes = mark_bytes;
-                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                .await;
+                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                             return Err(error);
                         }
                         if cursor_overflow {
-                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                .await;
+                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                             return Err(Error::protocol("fetch cursor overflow"));
                         }
                         if let Some(meta) = visited.filter(|_| !outside_stable_range) {
@@ -9280,8 +8620,7 @@ impl Consumer {
                                     self.drop_pending_partitions(
                                         name.as_ref(),
                                         &mut dropped_pending,
-                                    )
-                                    .await;
+                                    );
                                     return Err(error);
                                 }
                             };
@@ -9304,8 +8643,7 @@ impl Consumer {
                     {
                         Ok(batch) => batch,
                         Err(error) => {
-                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                .await;
+                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                             return Err(error);
                         }
                     };
@@ -9341,8 +8679,7 @@ impl Consumer {
                     ) {
                         Ok(batch_next) => batch_next,
                         Err(error) => {
-                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                .await;
+                            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                             return Err(error);
                         }
                     };
@@ -9394,7 +8731,6 @@ impl Consumer {
                             None
                         }
                     });
-                    let mut walked = 0usize;
                     let record_capacity = batch.records.capacity();
                     for rec in batch.records {
                         let offset = rec.offset;
@@ -9410,8 +8746,7 @@ impl Consumer {
                         }
                         if offset >= req_offset {
                             let Some(exclusive) = exclusive_fetch_offset(offset) else {
-                                self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                                    .await;
+                                self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
                                 return Err(Error::protocol("fetch cursor overflow"));
                             };
                             let advanced = cap_fetch_cursor(exclusive, part.high_watermark);
@@ -9454,11 +8789,6 @@ impl Consumer {
                             leader_epoch: (batch.partition_leader_epoch >= 0)
                                 .then_some(batch.partition_leader_epoch),
                         });
-                        walked = walked.saturating_add(1);
-                        if walked == 1024 {
-                            walked = 0;
-                            tokio::task::yield_now().await;
-                        }
                     }
                     // The record vector has been consumed and freed. Header vectors
                     // moved into returned records stay charged to the response.
@@ -9494,8 +8824,7 @@ impl Consumer {
                     break;
                 }
             }
-            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending)
-                .await;
+            self.drop_pending_partitions(name.as_ref(), &mut dropped_pending);
             self.add_fetch_totals(&name, topic_records, topic_bytes);
             if let Some(parts) = topic_seen {
                 if !parts.is_empty() {
@@ -9663,8 +8992,7 @@ impl Consumer {
             };
             let decoded = async {
                 let mut cursor = body.as_ref();
-                let (topics, _) =
-                    decode_list_offsets_topics_response_cooperative(&mut cursor, version).await?;
+                let (topics, _) = decode_list_offsets_topics_response(&mut cursor, version)?;
                 if !cursor.is_empty() {
                     return Err(Error::protocol("trailing ListOffsets response bytes"));
                 }
@@ -9801,8 +9129,7 @@ impl Consumer {
                 break;
             }
             let by_node =
-                Self::group_offset_query_leaders(&self.cluster, queries, &pending, &mut slots)
-                    .await;
+                Self::group_offset_query_leaders(&self.cluster, queries, &pending, &mut slots);
             if prefix_failed(&slots) {
                 break;
             }
@@ -9878,8 +9205,7 @@ impl Consumer {
         let (missing_names, missing_indexes) =
             collect_missing_leader_names(queries, pending, |topic, partition| {
                 self.cluster.cached_leader_id(topic, partition).is_none()
-            })
-            .await;
+            });
         // Retries only retain indexes, so both lists stay in query order.
         let Some(&earliest_missing) = missing_indexes.first() else {
             return;
@@ -9893,8 +9219,7 @@ impl Consumer {
         let known = known_offset_nodes(pending, &missing_indexes, |index| {
             let (topic, partition, _) = queries.get(index)?;
             self.cluster.cached_leader_id(topic.as_ref(), *partition)
-        })
-        .await;
+        });
         if let Err(error) = self
             .refresh_metadata_while_dialing(missing_names.as_slice(), &known, deadline)
             .await
@@ -9909,15 +9234,14 @@ impl Consumer {
 
     /// Group ListOffsets queries by leader.
     ///
-    /// Grouping 2,000,000 offset leaders held the caller for 311ms. A missing topic is still reported.
-    async fn group_offset_query_leaders<T: AsRef<str>>(
+    /// A missing topic is still reported.
+    fn group_offset_query_leaders<T: AsRef<str>>(
         cluster: &Cluster,
         queries: &[(T, i32, i64)],
         pending: &[usize],
         slots: &mut [OffsetSlot],
     ) -> HashMap<i32, Vec<usize>> {
         let mut by_node: HashMap<i32, Vec<usize>> = HashMap::new();
-        let mut walked = 0usize;
         for index in pending {
             let Some((topic, partition, _)) = queries.get(*index) else {
                 continue;
@@ -9930,17 +9254,8 @@ impl Consumer {
                     }
                 }
             }
-            Self::pause_offset_leader(&mut walked).await;
         }
         by_node
-    }
-
-    async fn pause_offset_leader(walked: &mut usize) {
-        *walked = walked.saturating_add(1);
-        if *walked == 2 * 1024 {
-            *walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 
     async fn list_offsets_on_leader<T: AsRef<str>>(
@@ -9964,17 +9279,16 @@ impl Consumer {
         let version = self.list_offsets_version(node, minimum)?;
         let request_deadline = crate::net::Deadline::from_std(deadline);
         request_deadline.check_expired()?;
-        let topics = list_offset_topic_groups(queries, indexes, &self.cluster).await;
+        let topics = list_offset_topic_groups(queries, indexes, &self.cluster);
         let timeout = request_deadline.remaining()?;
         let mut encoded = bytes::BytesMut::new();
-        encode_list_offsets_named_topics_cooperative(
+        encode_list_offsets_named_topics(
             &mut encoded,
             version,
             isolation,
             &topics,
             duration_millis_i32(timeout),
-        )
-        .await?;
+        )?;
         let body = {
             let conn = self.broker_conn_mut(node)?;
             conn.roundtrip_deadline(
@@ -10001,9 +9315,7 @@ impl Consumer {
             }
             Err(error) => return Err(error),
         };
-        let read = self
-            .read_list_offset_body(queries, indexes, version, body, slots)
-            .await?;
+        let read = self.read_list_offset_body(queries, indexes, version, body, slots)?;
         if read.drop_conn {
             self.drop_broker_conn(node).await;
         }
@@ -10072,8 +9384,8 @@ impl Consumer {
         refreshed
     }
 
-    async fn cached_fetch_nodes(&self, completed: &PartitionMap<()>) -> Vec<i32> {
-        fetch_nodes_for(&self.assigned, completed, &self.paused, &self.cluster).await
+    fn cached_fetch_nodes(&self, completed: &PartitionMap<()>) -> Vec<i32> {
+        fetch_nodes_for(&self.assigned, completed, &self.paused, &self.cluster)
     }
 
     pub(crate) fn remember_node(nodes: &mut Vec<i32>, seen: &mut HashSet<i32>, node: i32) {
@@ -10368,7 +9680,7 @@ impl Consumer {
                     continue;
                 }
             };
-            let topics = list_offset_topic_groups(queries, &indexes, &self.cluster).await;
+            let topics = list_offset_topic_groups(queries, &indexes, &self.cluster);
             let timeout = deadline.saturating_duration_since(Instant::now());
             if timeout.is_zero() {
                 for index in &indexes {
@@ -10381,15 +9693,13 @@ impl Consumer {
                 continue;
             }
             let mut payload = bytes::BytesMut::new();
-            if let Err(error) = encode_list_offsets_named_topics_cooperative(
+            if let Err(error) = encode_list_offsets_named_topics(
                 &mut payload,
                 version,
                 isolation,
                 &topics,
                 duration_millis_i32(timeout),
-            )
-            .await
-            {
+            ) {
                 for index in &indexes {
                     if let Some(slot) = slots.get_mut(*index) {
                         if slot.is_none() {
@@ -10440,16 +9750,13 @@ impl Consumer {
                     }
                 }
                 Ok(body) => {
-                    match self
-                        .read_list_offset_body(
-                            queries,
-                            &flight.indexes,
-                            flight.version,
-                            body,
-                            slots,
-                        )
-                        .await
-                    {
+                    match self.read_list_offset_body(
+                        queries,
+                        &flight.indexes,
+                        flight.version,
+                        body,
+                        slots,
+                    ) {
                         Ok(read) => {
                             if read.drop_conn {
                                 self.drop_broker_conn(flight.node).await;
@@ -10553,7 +9860,7 @@ impl Consumer {
         flights
     }
 
-    async fn read_list_offset_body<T: AsRef<str>>(
+    fn read_list_offset_body<T: AsRef<str>>(
         &mut self,
         queries: &[(T, i32, i64)],
         indexes: &[usize],
@@ -10562,18 +9869,16 @@ impl Consumer {
         slots: &mut [OffsetSlot],
     ) -> Result<ListOffsetRead> {
         let mut cursor = body.as_ref();
-        let (response, _) =
-            decode_list_offsets_topics_response_cooperative(&mut cursor, version).await?;
+        let (response, _) = decode_list_offsets_topics_response(&mut cursor, version)?;
         if !cursor.is_empty() {
             return Err(Error::protocol("trailing ListOffsets response bytes"));
         }
-        let mut by_topic = crate::admin::index_listed_offsets(response).await;
+        let mut by_topic = crate::admin::index_listed_offsets(response);
         let mut read = ListOffsetRead {
             fenced: Vec::new(),
             fenced_indexes: Vec::new(),
             drop_conn: false,
         };
-        let mut walked = 0usize;
         for index in indexes {
             if let Some((topic, partition, _)) = queries.get(*index) {
                 let topic_name = topic.as_ref();
@@ -10615,11 +9920,6 @@ impl Consumer {
                         }
                     }
                 }
-            }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
             }
         }
         Ok(read)
@@ -10691,12 +9991,9 @@ impl Consumer {
 
     /// Write ListOffsets results back as seeks.
     ///
-    /// Seeking 20,000 assigned partitions one at a time held the caller for
-    /// 2.8 seconds. Each seek scanned the assignment from the start. The
-    /// cursor index finds the slot, and the walk pauses every 8,192
-    /// partitions. Offsets already written stay when the deadline fires.
-    /// An unknown partition is still an error.
-    async fn apply_listed_seeks<T: AsRef<str>>(
+    /// Each seek scanned the assignment from the start. Offsets already written
+    /// stay when the deadline fires. An unknown partition is still an error.
+    fn apply_listed_seeks<T: AsRef<str>>(
         &mut self,
         queries: &[(T, i32, i64)],
         values: &[(i64, i64, i32)],
@@ -10705,9 +10002,8 @@ impl Consumer {
         if count == 0 {
             return Ok(());
         }
-        self.ensure_cursor_index().await;
+        self.ensure_cursor_index();
         let mut aborted = false;
-        let mut walked = 0usize;
         let mut dropping: Vec<(Arc<str>, i32)> = Vec::new();
         for index in 0..count {
             let Some((topic, partition, _)) = queries.get(index) else {
@@ -10725,7 +10021,7 @@ impl Consumer {
             let name = topic.as_ref();
             let Some(slot) = self.cursor_slot(name, *partition) else {
                 let error = reject_java_no_current_assignment(name, *partition);
-                self.drop_seek_batch(&mut dropping).await;
+                self.drop_seek_batch(&mut dropping);
                 return Err(error);
             };
             let matches = self
@@ -10736,7 +10032,7 @@ impl Consumer {
                 });
             if !matches {
                 let error = reject_java_no_current_assignment(name, *partition);
-                self.drop_seek_batch(&mut dropping).await;
+                self.drop_seek_batch(&mut dropping);
                 return Err(error);
             }
             if let Some(entry) = self.assigned.get_mut(slot) {
@@ -10748,19 +10044,13 @@ impl Consumer {
             if let Some((assigned_name, _, _)) = self.assigned.get(slot) {
                 dropping.push((Arc::clone(assigned_name), *partition));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                self.drop_seek_batch(&mut dropping).await;
-                tokio::task::yield_now().await;
-            }
         }
-        self.drop_seek_batch(&mut dropping).await;
+        self.drop_seek_batch(&mut dropping);
         Ok(())
     }
 
     /// Drop queued records for one slice of seeks.
-    async fn drop_seek_batch(&mut self, batch: &mut Vec<(Arc<str>, i32)>) {
+    fn drop_seek_batch(&mut self, batch: &mut Vec<(Arc<str>, i32)>) {
         if batch.is_empty() {
             return;
         }
@@ -10768,7 +10058,7 @@ impl Consumer {
             .iter()
             .map(|(topic, partition)| (topic.as_ref(), *partition))
             .collect();
-        self.drop_pending_many(&pairs).await;
+        self.drop_pending_many(&pairs);
         batch.clear();
     }
 
@@ -10801,12 +10091,11 @@ impl Consumer {
     }
 
     async fn seek_assigned(&mut self, timestamp: i64) -> Result<()> {
-        require_unique_offset_partitions_cooperative(
+        require_unique_offset_partitions(
             self.assigned
                 .iter()
                 .map(|(topic, partition, _)| (topic.as_ref(), *partition)),
-        )
-        .await?;
+        )?;
         // The in-flight fetch still carries the pre-seek offset. Abort only
         // schedules cancellation, so wait until that read has left the runtime
         // before ListOffsets uses the leader socket.
@@ -10818,7 +10107,7 @@ impl Consumer {
             .map(|(topic, partition, _)| (Arc::clone(topic), *partition, timestamp))
             .collect();
         let listed = self.list_offset_queries(&queries, deadline).await;
-        self.apply_listed_seeks(&queries, &listed.values).await?;
+        self.apply_listed_seeks(&queries, &listed.values)?;
         match listed.error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -10841,12 +10130,11 @@ impl Consumer {
     }
 
     async fn seek_listed(&mut self, timestamp: i64, partitions: Vec<(String, i32)>) -> Result<()> {
-        require_unique_offset_partitions_cooperative(
+        require_unique_offset_partitions(
             partitions
                 .iter()
                 .map(|(topic, partition)| (topic.as_str(), *partition)),
-        )
-        .await?;
+        )?;
         // Same as `seek_assigned`: a blocked fetch must stop before ListOffsets.
         self.finish_inflight_fetches(self.cfg.request_timeout).await;
         let deadline = offset_lookup_deadline(self.cfg.request_timeout)?;
@@ -10855,7 +10143,7 @@ impl Consumer {
             .map(|(topic, partition)| (topic, partition, timestamp))
             .collect();
         let listed = self.list_offset_queries(&queries, deadline).await;
-        self.apply_listed_seeks(&queries, &listed.values).await?;
+        self.apply_listed_seeks(&queries, &listed.values)?;
         match listed.error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -10941,7 +10229,7 @@ impl Consumer {
     ) -> impl std::future::Future<Output = Result<Vec<PartitionInfo>>> + Send + 'a {
         async move {
             match &self.metadata {
-                Some(md) => partition_infos_from_cooperative(md, only).await,
+                Some(md) => partition_infos_from(md, only),
                 None => Ok(Vec::new()),
             }
         }
@@ -11064,12 +10352,11 @@ impl Consumer {
                 )));
             }
         }
-        require_unique_offset_partitions_cooperative(
+        require_unique_offset_partitions(
             queries
                 .iter()
                 .map(|(tp, _)| (tp.topic.as_str(), tp.partition)),
-        )
-        .await?;
+        )?;
         let deadline = offset_lookup_deadline(timeout)?;
         let looked: Vec<(&str, i32, i64)> = queries
             .iter()
@@ -11102,8 +10389,7 @@ impl Consumer {
         timeout: Duration,
     ) -> Result<Vec<(TopicPartition, i64)>> {
         let partitions: Vec<TopicPartition> = partitions.into_iter().map(Into::into).collect();
-        require_unique_offset_partitions_cooperative(partitions.iter().map(topic_partition_ref))
-            .await?;
+        require_unique_offset_partitions(partitions.iter().map(topic_partition_ref))?;
         let deadline = offset_lookup_deadline(timeout)?;
         let queries: Vec<(&str, i32, i64)> = partitions
             .iter()
@@ -11128,11 +10414,7 @@ impl Consumer {
         let _state = self.aborted.remove(topic, partition);
     }
 
-    async fn drop_pending_for_cooperative(&mut self, topic: &str, partition: i32) {
-        self.drop_pending_many(&[(topic, partition)]).await;
-    }
-
-    async fn drop_pending_partitions(&mut self, topic: &str, parts: &mut Vec<i32>) {
+    fn drop_pending_partitions(&mut self, topic: &str, parts: &mut Vec<i32>) {
         if parts.is_empty() {
             return;
         }
@@ -11140,32 +10422,25 @@ impl Consumer {
             .drain(..)
             .map(|partition| (topic, partition))
             .collect();
-        self.drop_pending_many(&pairs).await;
+        self.drop_pending_many(&pairs);
     }
 
-    async fn drop_pending_many(&mut self, parts: &[(&str, i32)]) {
+    fn drop_pending_many(&mut self, parts: &[(&str, i32)]) {
         self.pending
-            .drop_partitions(parts, &mut self.buffered_bytes)
-            .await;
+            .drop_partitions(parts, &mut self.buffered_bytes);
         for &(topic, partition) in parts {
             self.drop_retained_for(topic, partition);
             let _state = self.aborted.remove(topic, partition);
         }
     }
 
-    async fn extend_assigned_rows<V: Copy>(
+    fn extend_assigned_rows<V: Copy>(
         map: &mut PartitionMap<V>,
         assigned: &[(Arc<str>, i32, i64)],
         value_of: fn(i64) -> V,
     ) {
-        let mut walked = 0usize;
         for (topic, partition, offset) in assigned {
             let _previous = map.insert_shared(topic, *partition, value_of(*offset));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
 
@@ -11433,7 +10708,7 @@ impl Consumer {
         {
             recs
         } else {
-            self.pending.extend_reusing(recs).await
+            self.pending.extend_reusing(recs)
         };
         self.park_fetch_records(emptied);
         self.drain_pending().await
@@ -11601,7 +10876,6 @@ fn batch_fetch_end(batch: &crate::RecordBatch) -> Result<i64> {
 }
 
 type FetchTotals = HashMap<Arc<str>, (u64, u64)>;
-const RETURNED_TOTALS_YIELD_INTERVAL: usize = 1024;
 
 /// Reset staged counts without discarding the topic keys.
 fn reset_fetch_totals(totals: &mut FetchTotals) {
@@ -11612,14 +10886,11 @@ fn reset_fetch_totals(totals: &mut FetchTotals) {
 
 /// Record per-topic fetch totals when they match `record_count`.
 ///
-/// The walk pauses every 1,024 topics. Without that pause, noting
-/// 500,000 returned totals held the caller for 9,742 milliseconds.
-///
 /// Matching totals keep each topic key and reset the counts, so the next poll
 /// updates the same map entry. An empty poll keeps every key. A poll that
 /// returned records drops topics that contributed nothing. A mismatch zeros
 /// the counts and returns none; the caller sums the returned records instead.
-async fn note_returned_totals(
+fn note_returned_totals(
     totals: &mut FetchTotals,
     metrics: &mut HashMap<Arc<str>, crate::metrics::FetchTopicTracker>,
     record_count: usize,
@@ -11627,18 +10898,15 @@ async fn note_returned_totals(
 ) -> Option<u64> {
     let mut staged_records = 0u64;
     let mut staged_bytes = 0u64;
-    let mut walked = 0usize;
     for (count, topic_bytes) in totals.values() {
         staged_records = staged_records.saturating_add(*count);
         staged_bytes = staged_bytes.saturating_add(*topic_bytes);
-        pause_returned_totals(&mut walked).await;
     }
     if staged_records != u64::try_from(record_count).unwrap_or(u64::MAX) {
-        zero_fetch_totals(totals).await;
+        zero_fetch_totals(totals);
         return None;
     }
     let mut fresh = Vec::new();
-    walked = 0;
     for (topic, (count, topic_bytes)) in totals.iter() {
         if *count != 0 {
             if let Some(tracker) = metrics.get_mut(topic.as_ref()) {
@@ -11647,48 +10915,22 @@ async fn note_returned_totals(
                 fresh.push((Arc::clone(topic), *count, *topic_bytes));
             }
         }
-        pause_returned_totals(&mut walked).await;
     }
-    walked = 0;
     for (topic, count, topic_bytes) in fresh {
         let tracker = crate::metrics::FetchTopicTracker::new();
         tracker.note_fetched(count, topic_bytes, elapsed);
         let _ = metrics.insert(topic, tracker);
-        pause_returned_totals(&mut walked).await;
     }
     if staged_records == 0 {
         return Some(staged_bytes);
     }
-    // retain scans capacity, including empty buckets. Reuse small tables
-    // only when the old cleanup loop could not reach a cooperative yield.
-    if totals.capacity() < RETURNED_TOTALS_YIELD_INTERVAL {
-        totals.retain(|_, value| std::mem::take(value).0 != 0);
-        return Some(staged_bytes);
-    }
-    let pending = std::mem::take(totals);
-    walked = 0;
-    for (topic, value) in pending {
-        if value.0 > 0 {
-            let _ = totals.insert(topic, (0, 0));
-        }
-        pause_returned_totals(&mut walked).await;
-    }
+    totals.retain(|_, value| std::mem::take(value).0 != 0);
     Some(staged_bytes)
 }
 
-async fn pause_returned_totals(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == RETURNED_TOTALS_YIELD_INTERVAL {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
-}
-
-async fn zero_fetch_totals(totals: &mut FetchTotals) {
-    let mut walked = 0usize;
+fn zero_fetch_totals(totals: &mut FetchTotals) {
     for value in totals.values_mut() {
         *value = (0, 0);
-        pause_returned_totals(&mut walked).await;
     }
 }
 
@@ -11706,7 +10948,7 @@ async fn fetch_totals_keep_their_buckets() {
         .get_key_value(orders.as_ref())
         .map(|(key, _)| Arc::clone(key));
     let mut metrics = HashMap::new();
-    let bytes = note_returned_totals(&mut totals, &mut metrics, 3, Duration::from_millis(1)).await;
+    let bytes = note_returned_totals(&mut totals, &mut metrics, 3, Duration::from_millis(1));
     assert_eq!(bytes, Some(12));
     assert!(!totals.contains_key("idle"));
     assert!(!metrics.contains_key("idle"));
@@ -11723,12 +10965,12 @@ async fn fetch_totals_keep_their_buckets() {
         Some(2)
     );
     let kept = totals.capacity();
-    let bytes = note_returned_totals(&mut totals, &mut metrics, 0, Duration::from_millis(1)).await;
+    let bytes = note_returned_totals(&mut totals, &mut metrics, 0, Duration::from_millis(1));
     assert_eq!(bytes, Some(0));
     assert_eq!(totals.get(orders.as_ref()), Some(&(0, 0)));
     assert_eq!(totals.get(payments.as_ref()), Some(&(0, 0)));
     assert!(totals.capacity() >= kept);
-    let bytes = note_returned_totals(&mut totals, &mut metrics, 1, Duration::from_millis(1)).await;
+    let bytes = note_returned_totals(&mut totals, &mut metrics, 1, Duration::from_millis(1));
     assert_eq!(bytes, None);
     assert_eq!(totals.get(orders.as_ref()), Some(&(0, 0)));
     assert!(totals.capacity() >= kept);
@@ -11807,7 +11049,7 @@ async fn retained_topics_share_a_long_name() {
         let _ = retained.insert_owned(long.clone(), partition, held());
     }
     let mut bytes = 0;
-    retain_held_topics(&mut retained, &mut bytes, &assigned).await;
+    retain_held_topics(&mut retained, &mut bytes, &assigned);
     let groups = retained.topic_groups();
     let Some((topic, partitions)) = groups.first() else {
         panic!("missing topic");
@@ -11986,9 +11228,6 @@ async fn checked_poll_tail(
         if prefix.is_none() && next >= window_end {
             prefix = Some((i.saturating_add(1), next, bytes));
         }
-        if i % 1024 == 1023 {
-            tokio::task::yield_now().await;
-        }
     }
     let (count, next_offset, prefix_bytes) = prefix.filter(|(n, _, _)| *n < frames.len())?;
     // The prefix allocation and original frame vector coexist.
@@ -12079,19 +11318,12 @@ fn cap_fetch_cursor(next: i64, high_watermark: i64) -> i64 {
 type NameIds = HashMap<Arc<str>, [u8; 16]>;
 type IdNames = HashMap<[u8; 16], Arc<str>>;
 
-fn identity_chunk() -> usize {
-    1024
-}
-
 /// Record each topic's id and the name for each id.
-///
-/// The walk pauses every 8,192 topics. Without that pause, resolving
-/// 2,000,000 topics held the caller for 12.40 seconds.
 ///
 /// A cached name stays on its existing allocation. A later copy with id zero
 /// does not erase an id already recorded for that name. An id shared by two
 /// names is not recorded.
-async fn resolved_topic_identities(
+fn resolved_topic_identities(
     topics: &[crate::protocol::api::TopicMetadata],
     cached: &NameIds,
     names: &mut NameIds,
@@ -12100,14 +11332,8 @@ async fn resolved_topic_identities(
     let mut seen_names: ShortSet<&str> = ShortSet::new();
     let mut seen_ids: ShortSet<[u8; 16]> = ShortSet::new();
     let mut ambiguous = HashSet::new();
-    let mut walked = 0usize;
     for topic in topics {
-        walked = walked.saturating_add(1);
         let Some(name) = topic.name.as_deref() else {
-            if walked == identity_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
             continue;
         };
         let metadata_id = topic.topic_id;
@@ -12153,63 +11379,31 @@ async fn resolved_topic_identities(
                 let _ = seen_ids.insert(id);
             }
         }
-        if walked == identity_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
-    retain_seen_names(names, &seen_names).await;
-    retain_seen_ids(ids, &seen_ids, &ambiguous).await;
+    retain_seen_names(names, &seen_names);
+    retain_seen_ids(ids, &seen_ids, &ambiguous);
 }
 
-async fn retain_seen_names(names: &mut NameIds, seen: &ShortSet<&str>) {
+fn retain_seen_names(names: &mut NameIds, seen: &ShortSet<&str>) {
     let mut keys = Vec::new();
-    let mut walked = 0usize;
     for key in names.keys() {
         keys.push(Arc::clone(key));
-        walked = walked.saturating_add(1);
-        if walked == identity_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
-    walked = 0;
     for key in keys {
         if !seen.contains(&key.as_ref()) {
             let _removed = names.remove(key.as_ref());
         }
-        walked = walked.saturating_add(1);
-        if walked == identity_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
-async fn retain_seen_ids(
-    ids: &mut IdNames,
-    seen: &ShortSet<[u8; 16]>,
-    ambiguous: &HashSet<[u8; 16]>,
-) {
+fn retain_seen_ids(ids: &mut IdNames, seen: &ShortSet<[u8; 16]>, ambiguous: &HashSet<[u8; 16]>) {
     let mut keys = Vec::new();
-    let mut walked = 0usize;
     for key in ids.keys() {
         keys.push(*key);
-        walked = walked.saturating_add(1);
-        if walked == identity_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
-    walked = 0;
     for key in keys {
         if !seen.contains(&key) || ambiguous.contains(&key) {
             let _removed = ids.remove(&key);
-        }
-        walked = walked.saturating_add(1);
-        if walked == identity_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
 }
@@ -12323,53 +11517,19 @@ fn unique_assigned_topics(assigned: &[(Arc<str>, i32, i64)]) -> Vec<String> {
     topics
 }
 
-/// Drop every framed batch kept for a later poll.
-///
-/// The walk pauses every 8,192 batches. Without that pause, dropping
-/// 16,000,000 framed batches held the caller for 360 milliseconds.
-async fn drop_held_fetches(retained: &mut PartitionMap<HeldFetch>) {
-    let topics = std::mem::take(&mut retained.topics);
-    let mut walked = 0usize;
-    for (_, partitions) in topics {
-        for (_, held) in partitions {
-            for batch in held.batches {
-                drop(batch);
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    }
-}
-
-/// Keep assigned framed batches in place across cancellation and debit each
-/// discarded frame before yielding to the runtime.
-async fn retain_held_topics(
+fn retain_held_topics(
     retained: &mut PartitionMap<HeldFetch>,
     retained_bytes: &mut usize,
     assigned: &PartitionMap<()>,
 ) {
-    let keys = retained.unassigned_keys(assigned).await;
-    let mut walked = 0;
+    let keys = retained.unassigned_keys(assigned);
     for (topic, partition) in keys {
         if let Some(held) = retained.get_mut(&topic, partition) {
             while let Some(batch) = held.batches.pop_front() {
                 *retained_bytes = retained_bytes.saturating_sub(batch.framed_len());
-                walked += 1;
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
             }
         }
         let _empty = retained.remove(&topic, partition);
-        walked += 1;
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
@@ -12448,71 +11608,27 @@ fn keep_buf<T>(slot: &mut Vec<T>, values: Vec<T>) {
     }
 }
 
-#[cfg(test)]
+/// Store the first copy of each topic name, reusing existing string buffers.
+///
+/// A later copy of the same name is dropped. A buffer that already holds the
+/// name is left as it is.
 fn fill_reused_topics<'a>(topics: &mut Vec<String>, names: impl IntoIterator<Item = &'a str>) {
     let mut used = 0usize;
     let mut seen = ShortSet::new();
     for topic in names {
-        if !seen.insert(topic) {
-            continue;
-        }
-        if let Some(slot) = topics.get_mut(used) {
-            if slot != topic {
-                slot.clear();
-                slot.push_str(topic);
+        if seen.insert(topic) {
+            if let Some(slot) = topics.get_mut(used) {
+                if slot != topic {
+                    slot.clear();
+                    slot.push_str(topic);
+                }
+            } else {
+                topics.push(topic.to_owned());
             }
-        } else {
-            topics.push(topic.to_owned());
+            used = used.saturating_add(1);
         }
-        used = used.saturating_add(1);
     }
     topics.truncate(used);
-}
-
-fn reused_topic_chunk() -> usize {
-    1024
-}
-
-/// Store the first copy of each topic name, reusing existing string buffers.
-///
-/// The walk pauses every 8,192 names. Without that pause, filling 2,000,000
-/// names held the caller for 2.10 seconds.
-///
-/// A later copy of the same name is dropped. A buffer that already holds the
-/// name is left as it is.
-fn fill_reused_topics_cooperative<'a, 'b, I>(
-    topics: &'b mut Vec<String>,
-    names: I,
-) -> impl std::future::Future<Output = ()> + Send + 'b
-where
-    'a: 'b,
-    I: IntoIterator<Item = &'a str> + Send + 'b,
-    I::IntoIter: Send,
-{
-    async move {
-        let mut used = 0usize;
-        let mut seen = ShortSet::new();
-        let mut walked = 0usize;
-        for topic in names {
-            walked = walked.saturating_add(1);
-            if seen.insert(topic) {
-                if let Some(slot) = topics.get_mut(used) {
-                    if slot != topic {
-                        slot.clear();
-                        slot.push_str(topic);
-                    }
-                } else {
-                    topics.push(topic.to_owned());
-                }
-                used = used.saturating_add(1);
-            }
-            if walked == reused_topic_chunk() {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        topics.truncate(used);
-    }
 }
 
 impl Consumer {
@@ -12525,46 +11641,26 @@ impl Consumer {
     }
 }
 
-fn metadata_fresh_chunk() -> usize {
-    1024
-}
-
 /// Whether every topic still has fresh metadata.
 ///
-/// The walk pauses every 8,192 topics. Without that pause, checking
-/// 2,000,000 fresh topics held the caller for 982 milliseconds.
-///
 /// The first stale topic stops the walk.
-pub(crate) async fn topics_metadata_fresh<'a>(
+pub(crate) fn topics_metadata_fresh<'a>(
     topics: impl IntoIterator<Item = &'a str>,
     mut fresh: impl FnMut(&str) -> bool,
 ) -> bool {
-    let mut walked = 0usize;
     for topic in topics {
         if !fresh(topic) {
             return false;
-        }
-        walked = walked.saturating_add(1);
-        if walked == metadata_fresh_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     true
 }
 
-fn assignment_fresh_chunk() -> usize {
-    1024
-}
-
 /// Whether any incomplete assignment needs a metadata refresh.
-///
-/// The walk pauses every 8,192 partitions. Without that pause, checking
-/// 2,000,000 fresh topics held the caller for 1.05 seconds.
 ///
 /// One topic name is checked once. A fresh topic does not inspect every
 /// partition's age. The first stale, incomplete partition stops the walk.
-async fn assignment_metadata_stale(
+fn assignment_metadata_stale(
     assigned: &[(Arc<str>, i32, i64)],
     completed: &PartitionMap<()>,
     cluster: &Cluster,
@@ -12572,9 +11668,7 @@ async fn assignment_metadata_stale(
 ) -> bool {
     let mut cached: Option<&str> = None;
     let mut fresh = false;
-    let mut walked = 0usize;
     for (topic, partition, _) in assigned {
-        walked = walked.saturating_add(1);
         let name = topic.as_ref();
         if cached != Some(name) {
             fresh = cluster.topic_fresh(name, max_age);
@@ -12582,10 +11676,6 @@ async fn assignment_metadata_stale(
         }
         if !fresh && !completed.contains(topic, *partition) {
             return true;
-        }
-        if walked == assignment_fresh_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     false
@@ -12620,14 +11710,7 @@ enum ListedPartitions {
     Indexes(Vec<i32>),
 }
 
-fn metadata_name_chunk() -> usize {
-    1024
-}
-
 /// List partition indexes for each requested topic.
-///
-/// The walk pauses every 8,192 metadata topics. Without that pause, indexing
-/// 2,000,000 topic names held the caller for 1.69 seconds.
 ///
 /// A topic named twice keeps every copy until the list is resolved. A missing
 /// topic returns an error.
@@ -12639,14 +11722,12 @@ fn topic_partition_ref(tp: &TopicPartition) -> (&str, i32) {
     (tp.topic.as_str(), tp.partition)
 }
 
-async fn partition_indexes_for_names<'a>(
+fn partition_indexes_for_names<'a>(
     topics: &[crate::protocol::api::TopicMetadata],
     names: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<Vec<i32>>> {
     let mut copies: HashMap<&str, Vec<usize>> = HashMap::with_capacity(topics.len().min(4096));
-    let mut walked = 0usize;
     for (index, topic) in topics.iter().enumerate() {
-        walked = walked.saturating_add(1);
         if let Some(name) = topic.name.as_deref() {
             if let Some(slots) = copies.get_mut(name) {
                 slots.push(index);
@@ -12657,15 +11738,9 @@ async fn partition_indexes_for_names<'a>(
                 let _ = copies.insert(name, vec![index]);
             }
         }
-        if walked == metadata_name_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     let mut out = Vec::new();
-    walked = 0;
     for name in names {
-        walked = walked.saturating_add(1);
         let entries: Vec<(i16, Vec<i32>)> = copies
             .get(name)
             .into_iter()
@@ -12691,10 +11766,6 @@ async fn partition_indexes_for_names<'a>(
                 ListedPartitions::Missing => return Err(Error::UnknownTopic(name.to_string())),
             },
         );
-        if walked == metadata_name_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(out)
 }
@@ -12735,19 +11806,14 @@ fn recreated_chunk() -> usize {
 
 /// Partitions whose topic id changed since they were assigned.
 ///
-/// The walk pauses every 8,192 partitions. Without that pause, finding
-/// 2,000,000 recreated topics held the caller for 4.40 seconds.
-///
 /// A topic id of zero is ignored. The first stored id is not a recreation.
-async fn recreated_topic_partitions<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
+fn recreated_topic_partitions<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
     assigned: &[(Arc<str>, i32, i64)],
     assigned_ids: &HashMap<Arc<str>, HashMap<i32, [u8; 16]>>,
     metadata_ids: &HashMap<K, [u8; 16]>,
 ) -> Vec<(String, i32, [u8; 16])> {
     let mut changed = Vec::new();
-    let mut walked = 0usize;
     for (topic, partition, _) in assigned {
-        walked = walked.saturating_add(1);
         if let Some(id) = metadata_ids
             .get(topic.as_ref())
             .copied()
@@ -12760,10 +11826,6 @@ async fn recreated_topic_partitions<K: std::borrow::Borrow<str> + std::hash::Has
             {
                 changed.push((topic.to_string(), *partition, id));
             }
-        }
-        if walked == recreated_chunk() {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     changed
@@ -12805,7 +11867,20 @@ fn claim_topic_partition<'a>(
     true
 }
 
-#[cfg(test)]
+/// Check topic names.
+///
+/// An illegal name is still an error.
+fn validate_topic_partitions(partitions: &[TopicPartition]) -> Result<()> {
+    for partition in partitions {
+        Topic::validate(&partition.topic)?;
+    }
+    Ok(())
+}
+
+/// Reject a duplicate partition.
+///
+/// A repeated partition is still an error. A negative partition is still an
+/// error.
 fn require_unique_offset_partitions<'a>(
     partitions: impl IntoIterator<Item = (&'a str, i32)>,
 ) -> Result<()> {
@@ -12814,47 +11889,6 @@ fn require_unique_offset_partitions<'a>(
         require_list_offset_target(topic, partition)?;
         if !claim_topic_partition(&mut seen, topic, partition) {
             return Err(Error::protocol("duplicate offset partition"));
-        }
-    }
-    Ok(())
-}
-
-/// Check topic names, pausing every 8,192 partitions.
-///
-/// Validating 2,000,000 assigned topic names held the caller for 235
-/// milliseconds. An illegal name is still an error.
-async fn validate_topic_partitions(partitions: &[TopicPartition]) -> Result<()> {
-    let mut walked = 0usize;
-    for partition in partitions {
-        Topic::validate(&partition.topic)?;
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
-    }
-    Ok(())
-}
-
-/// Reject a duplicate partition, pausing every 8,192.
-///
-/// Checking 2,000,000 assigned partitions held the caller for 1.556 seconds.
-/// A repeated partition is still an error. A negative partition is still an
-/// error.
-async fn require_unique_offset_partitions_cooperative<'a>(
-    partitions: impl IntoIterator<Item = (&'a str, i32)>,
-) -> Result<()> {
-    let mut seen: HashMap<&str, HashSet<i32>> = HashMap::new();
-    let mut walked = 0usize;
-    for (topic, partition) in partitions {
-        require_list_offset_target(topic, partition)?;
-        if !claim_topic_partition(&mut seen, topic, partition) {
-            return Err(Error::protocol("duplicate offset partition"));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     Ok(())
@@ -12985,7 +12019,7 @@ fn listed_prefix(slots: &[OffsetSlot], stop: Option<Error>) -> ListedOffsets {
     }
 }
 
-async fn list_offset_topic_groups<'a, T: AsRef<str>>(
+fn list_offset_topic_groups<'a, T: AsRef<str>>(
     queries: &'a [(T, i32, i64)],
     indexes: &[usize],
     cluster: &Cluster,
@@ -12995,7 +12029,6 @@ async fn list_offset_topic_groups<'a, T: AsRef<str>>(
     // each topic's position and reuse it across adjacent partitions.
     let mut slots = HashMap::new();
     let mut last = None;
-    let mut walked = 0usize;
     for index in indexes {
         let Some((topic, partition, timestamp)) = queries.get(*index) else {
             continue;
@@ -13020,11 +12053,6 @@ async fn list_offset_topic_groups<'a, T: AsRef<str>>(
                 *timestamp,
             ));
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     groups
 }
@@ -13041,20 +12069,11 @@ pub(crate) fn remaining_offset_timeout(deadline: Instant, now: Instant) -> Durat
 
 /// Bytes of records being put back into the fetch buffer.
 ///
-/// The walk pauses every 8,192 records. Without that pause, counting
-/// 4,000,000 restored records held the caller for 264 milliseconds.
-///
 /// Each record contributes its key, value, and header bytes.
-async fn sum_fetched_bytes(records: &[FetchedRecord]) -> usize {
+fn sum_fetched_bytes(records: &[FetchedRecord]) -> usize {
     let mut sum = 0usize;
-    let mut walked = 0usize;
     for record in records {
         sum = sum.saturating_add(record_bytes(record));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     sum
 }
@@ -13081,15 +12100,9 @@ pub(crate) fn reset_position(offset: i64) -> Option<i64> {
 
 /// Drop fetched records at or after each partition cursor.
 ///
-/// The walk pauses every 8,192 records. Without that pause, dropping
-/// 2,000,000 fetched records held the caller for 471 milliseconds.
-///
 /// A repeated partition keeps the earlier cursor. Records for partitions
 /// that are not listed stay. Kept records stay in their original order.
-async fn drop_records_at_cursors(
-    records: &mut Vec<FetchedRecord>,
-    cuts: &[(&str, i32, i64)],
-) -> usize {
+fn drop_records_at_cursors(records: &mut Vec<FetchedRecord>, cuts: &[(&str, i32, i64)]) -> usize {
     if cuts.is_empty() || records.is_empty() {
         return 0;
     }
@@ -13126,15 +12139,12 @@ async fn drop_records_at_cursors(
             }
             index = index.saturating_add(1);
         }
-        if index < records.len() {
-            tokio::task::yield_now().await;
-        }
     }
     records.truncate(write);
     removed
 }
 
-async fn session_response_is_unique(
+fn session_response_is_unique(
     topics: &[FetchedTopic],
     version: i16,
     ids: &SessionIdNames,
@@ -13162,7 +12172,6 @@ async fn session_response_is_unique(
         return Ok(true);
     }
     let mut names = HashSet::new();
-    let mut walked = 0usize;
     let mut unique = true;
     for topic in topics {
         let Some(name) = session_topic_name(topic, version, ids) else {
@@ -13174,11 +12183,6 @@ async fn session_response_is_unique(
         {
             unique = false;
             break;
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     let capacity = names.capacity();
@@ -13201,7 +12205,7 @@ fn session_topic_name<'a>(
 
 /// Names that appear more than once in one fetch response.
 ///
-/// Noting 2,000,000 topics held the caller for 2110ms. A topic name is still stored.
+/// A topic name is still stored.
 // Hash tables expose element capacity rather than allocated bytes. Charge four
 // buckets per capacity slot, with 16 control/alignment bytes per bucket. This
 // conservatively covers the current table load factor and control array.
@@ -13265,7 +12269,7 @@ fn fetch_hash_map_insert<K: std::hash::Hash + Eq, V>(
     Ok(map.insert(key, value))
 }
 
-async fn note_repeated_fetch_topics<F>(
+fn note_repeated_fetch_topics<F>(
     fetched: &[FetchedTopic],
     mut resolve: F,
     repeated: &mut HashSet<Arc<str>>,
@@ -13275,7 +12279,6 @@ where
     F: FnMut(&str, [u8; 16]) -> Result<Option<Arc<str>>>,
 {
     let mut once = HashSet::new();
-    let mut walked = 0usize;
     let mut trust = true;
     for topic in fetched {
         match resolve(topic.topic.as_str(), topic.topic_id) {
@@ -13290,20 +12293,11 @@ where
                 break;
             }
         }
-        pause_fetch_topic_note(&mut walked).await;
     }
     let capacity = once.capacity();
     drop(once);
     metadata.release::<u8>(fetch_hash_bytes::<Arc<str>>(capacity)?)?;
     Ok(trust)
-}
-
-async fn pause_fetch_topic_note(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
 }
 
 fn partitions_strictly_increase(parts: &[crate::protocol::fetch::FetchedPartition]) -> bool {
@@ -13325,7 +12319,7 @@ fn truncated_fetch_offset(position: i64, end_offset: i64) -> Option<i64> {
     }
 }
 
-async fn offset_for_leader_epoch_topics<'a>(
+fn offset_for_leader_epoch_topics<'a>(
     cluster: &Cluster,
     last_fetched: &[i32],
     parts: &[(&'a str, i32)],
@@ -13333,7 +12327,6 @@ async fn offset_for_leader_epoch_topics<'a>(
     let mut epochs = crate::cluster::EpochList::new();
     let mut groups: Vec<(&str, Vec<OffsetForLeaderPartition>)> = Vec::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
-    let mut walked = 0usize;
     for (index, (topic, partition)) in parts.iter().enumerate() {
         let current = epochs.epoch(cluster, topic, *partition);
         // KIP-320: current_leader_epoch fences the leader. The epoch to resolve
@@ -13357,11 +12350,6 @@ async fn offset_for_leader_epoch_topics<'a>(
             let slot = groups.len();
             groups.push((*topic, vec![part]));
             let _ = slots.insert(*topic, slot);
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
     }
     for (_, partitions) in &mut groups {
@@ -13415,41 +12403,26 @@ fn batch_records_bytes(records: &[crate::protocol::records::Record]) -> usize {
 
 /// Count returned records once for the fetch total and the topic metrics.
 ///
-/// The walk pauses every 8,192 records. Without that pause, summing
-/// 4,000,000 returned records held the caller for 948 milliseconds.
-///
 /// Each record is counted once. Topic totals keep the same record and byte counts.
-async fn account_fetched_delivery(
+fn account_fetched_delivery(
     metrics: &mut HashMap<Arc<str>, crate::metrics::FetchTopicTracker>,
     recs: &[FetchedRecord],
     latency: Duration,
 ) -> u64 {
     let mut totals: HashMap<&str, (u64, u64)> = HashMap::new();
     let mut sum = 0u64;
-    let mut walked = 0usize;
     for record in recs {
         let bytes = fetched_bytes(record);
         sum = sum.saturating_add(bytes);
         let entry = totals.entry(record.topic.as_str()).or_insert((0, 0));
         entry.0 = entry.0.saturating_add(1);
         entry.1 = entry.1.saturating_add(bytes);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
-    walked = 0;
     for (topic, (count, bytes)) in totals {
         metrics
             .entry(Arc::from(topic))
             .or_insert_with(crate::metrics::FetchTopicTracker::new)
             .note_fetched(count, bytes, latency);
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     sum
 }
@@ -13589,13 +12562,24 @@ fn reject_java_no_current_assignment(topic: &str, partition: i32) -> Error {
     ))
 }
 
-#[cfg(test)]
-pub(crate) fn partition_infos_from(
-    md: &MetadataResponse,
-    only: Option<&str>,
+/// Copy the topics named `name` out of a metadata image.
+pub(crate) fn snapshot_named_topics(
+    image: &parking_lot::Mutex<MetadataResponse>,
+    name: &str,
+) -> Vec<crate::protocol::api::TopicMetadata> {
+    image
+        .lock()
+        .topics
+        .iter()
+        .filter(|topic| topic.name.as_deref() == Some(name))
+        .cloned()
+        .collect()
+}
+
+pub(crate) fn partition_infos_from<'a>(
+    md: &'a MetadataResponse,
+    only: Option<&'a str>,
 ) -> Result<Vec<PartitionInfo>> {
-    // Names stay borrowed from the metadata image until each kept partition
-    // copies its topic into PartitionInfo.
     let mut order: Vec<&str> = Vec::new();
     let mut parts: Vec<Vec<&PartitionMetadata>> = Vec::new();
     let mut seen_indexes: Vec<HashSet<i32>> = Vec::new();
@@ -13629,18 +12613,16 @@ pub(crate) fn partition_infos_from(
             slot
         };
         for partition in &tmd.partitions {
-            if partition.partition_index < 0 {
-                continue;
-            }
-            let fresh = match seen_indexes.get_mut(slot) {
-                Some(seen) => seen.insert(partition.partition_index),
-                None => false,
-            };
-            if !fresh {
-                continue;
-            }
-            if let Some(stored) = parts.get_mut(slot) {
-                stored.push(partition);
+            if partition.partition_index >= 0 {
+                let fresh = match seen_indexes.get_mut(slot) {
+                    Some(seen) => seen.insert(partition.partition_index),
+                    None => false,
+                };
+                if fresh {
+                    if let Some(stored) = parts.get_mut(slot) {
+                        stored.push(partition);
+                    }
+                }
             }
         }
     }
@@ -13668,165 +12650,7 @@ pub(crate) fn partition_infos_from(
     Ok(out)
 }
 
-/// [`partition_infos_from`], yielding while partitions are copied.
-///
-/// Listing 2,000,000 partition infos held the caller for 968ms. A topic name is still copied.
-/// Copy topics named `name` without holding `image` across a pause.
-///
-/// Cloning 2,000,000 topic partitions held the caller for 261ms. A partition is still copied.
-pub(crate) async fn snapshot_named_topics(
-    image: &parking_lot::Mutex<MetadataResponse>,
-    name: &str,
-) -> Vec<crate::protocol::api::TopicMetadata> {
-    let mut out = Vec::new();
-    let mut topic_at = 0usize;
-    let mut copied = 0usize;
-    loop {
-        let more = {
-            let guard = image.lock();
-            let found = guard
-                .topics
-                .iter()
-                .enumerate()
-                .skip(topic_at)
-                .find(|(_, topic)| topic.name.as_deref() == Some(name))
-                .map(|(index, _)| index);
-            if let Some(index) = found {
-                if index != topic_at {
-                    topic_at = index;
-                    copied = 0;
-                }
-                if let Some(topic) = guard.topics.get(topic_at) {
-                    if copied == 0 {
-                        out.push(crate::protocol::api::TopicMetadata {
-                            error_code: topic.error_code,
-                            name: topic.name.clone(),
-                            topic_id: topic.topic_id,
-                            is_internal: topic.is_internal,
-                            partitions: Vec::with_capacity(topic.partitions.len()),
-                            topic_authorized_operations: topic.topic_authorized_operations,
-                        });
-                    }
-                    let end = copied.saturating_add(8 * 1024).min(topic.partitions.len());
-                    if let Some(slice) = topic.partitions.get(copied..end) {
-                        if let Some(dest) = out.last_mut() {
-                            dest.partitions.extend_from_slice(slice);
-                        }
-                    }
-                    copied = end;
-                    if copied >= topic.partitions.len() {
-                        topic_at = topic_at.saturating_add(1);
-                        copied = 0;
-                    }
-                    topic_at < guard.topics.len() || copied != 0
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        };
-        if !more {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    out
-}
-
-#[expect(
-    clippy::manual_async_fn,
-    reason = "The explicit Send future avoids lifetime inference failures"
-)]
-pub(crate) fn partition_infos_from_cooperative<'a>(
-    md: &'a MetadataResponse,
-    only: Option<&'a str>,
-) -> impl std::future::Future<Output = Result<Vec<PartitionInfo>>> + Send + 'a {
-    async move {
-        let mut order: Vec<&str> = Vec::new();
-        let mut parts: Vec<Vec<&PartitionMetadata>> = Vec::new();
-        let mut seen_indexes: Vec<HashSet<i32>> = Vec::new();
-        let mut slots: HashMap<&str, usize> = HashMap::new();
-        let mut topic_error: HashMap<&str, i16> = HashMap::new();
-        let mut first_error: Option<(&str, i16)> = None;
-        let mut walked = 0usize;
-        for tmd in &md.topics {
-            let Some(name) = tmd.name.as_deref() else {
-                continue;
-            };
-            if only.is_some_and(|wanted| name != wanted) {
-                continue;
-            }
-            if tmd.error_code != 0 {
-                if first_error.is_none() {
-                    first_error = Some((name, tmd.error_code));
-                }
-                if let std::collections::hash_map::Entry::Vacant(slot) = topic_error.entry(name) {
-                    let _ = slot.insert(tmd.error_code);
-                }
-                continue;
-            }
-            let slot = if let Some(&slot) = slots.get(name) {
-                slot
-            } else {
-                let slot = parts.len();
-                let _ = slots.insert(name, slot);
-                order.push(name);
-                parts.push(Vec::with_capacity(tmd.partitions.len()));
-                seen_indexes.push(HashSet::with_capacity(tmd.partitions.len()));
-                slot
-            };
-            for partition in &tmd.partitions {
-                if partition.partition_index >= 0 {
-                    let fresh = match seen_indexes.get_mut(slot) {
-                        Some(seen) => seen.insert(partition.partition_index),
-                        None => false,
-                    };
-                    if fresh {
-                        if let Some(stored) = parts.get_mut(slot) {
-                            stored.push(partition);
-                        }
-                    }
-                }
-                pause_partition_info(&mut walked).await;
-            }
-        }
-        if let Some(wanted) = only {
-            if !slots.contains_key(wanted) {
-                if let Some(code) = topic_error.get(wanted) {
-                    return Err(Error::broker(*code, wanted.to_owned()));
-                }
-                return Ok(Vec::new());
-            }
-        } else if parts.is_empty() {
-            if let Some((name, code)) = first_error {
-                return Err(Error::broker(code, name.to_owned()));
-            }
-        }
-        let mut out = Vec::new();
-        let mut copied = 0usize;
-        for (index, name) in order.into_iter().enumerate() {
-            let Some(partitions) = parts.get(index) else {
-                continue;
-            };
-            for partition in partitions {
-                out.push(PartitionInfo::from_partition_metadata(name, partition));
-                pause_partition_info(&mut copied).await;
-            }
-        }
-        Ok(out)
-    }
-}
-
-async fn pause_partition_info(walked: &mut usize) {
-    *walked = walked.saturating_add(1);
-    if *walked == 1024 {
-        *walked = 0;
-        tokio::task::yield_now().await;
-    }
-}
-
-async fn fetch_nodes_for(
+fn fetch_nodes_for(
     assigned: &[(Arc<str>, i32, i64)],
     completed: &PartitionMap<()>,
     paused: &PartitionMap<()>,
@@ -13834,25 +12658,18 @@ async fn fetch_nodes_for(
 ) -> Vec<i32> {
     let mut nodes = Vec::new();
     let mut seen = HashSet::new();
-    let mut walked = 0usize;
     for (topic, partition, _) in assigned {
         if !completed.contains(topic, *partition) && !paused.contains(topic, *partition) {
             if let Ok(node) = cluster.leader_id(topic.as_ref(), *partition) {
                 Consumer::remember_node(&mut nodes, &mut seen, node);
             }
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     nodes
 }
 
-async fn build_cursor_index(assigned: &[(Arc<str>, i32, i64)]) -> CursorIndex {
+fn build_cursor_index(assigned: &[(Arc<str>, i32, i64)]) -> CursorIndex {
     let mut built: HashMap<Arc<str>, HashMap<i32, usize>> = HashMap::new();
-    let mut walked = 0usize;
     for (slot, (topic, partition, _)) in assigned.iter().enumerate() {
         if let Some(parts) = built.get_mut(topic.as_ref()) {
             let _ = parts.insert(*partition, slot);
@@ -13861,43 +12678,26 @@ async fn build_cursor_index(assigned: &[(Arc<str>, i32, i64)]) -> CursorIndex {
             let _ = parts.insert(*partition, slot);
             let _ = built.insert(Arc::clone(topic), parts);
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     let mut index = HashMap::with_capacity(built.len());
-    walked = 0;
     for (topic, parts) in built {
         let _ = index.insert(topic, Arc::new(parts));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     index
 }
 
-async fn push_fetched_epochs(
+fn push_fetched_epochs(
     out: &mut Vec<i32>,
     parts: &[(&str, i32)],
     mut epoch_of: impl FnMut(&str, i32) -> i32,
 ) {
     out.clear();
-    let mut walked = 0usize;
     for (topic, partition) in parts {
         out.push(epoch_of(topic, *partition));
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
 }
 
-async fn walk_epoch_topics<'a, F>(
+fn walk_epoch_topics<'a, F>(
     cluster: &mut Cluster,
     requested: &[(&'a str, i32)],
     topics: &[OffsetForLeaderTopicResult],
@@ -13916,7 +12716,6 @@ where
         }
     }
     let mut retry = Vec::new();
-    let mut walked = 0usize;
     for topic in topics {
         let answered = seen.entry(topic.topic.as_str()).or_default();
         for partition in &topic.partitions {
@@ -13951,14 +12750,8 @@ where
                     return Err(error);
                 }
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
-    walked = 0;
     for (topic, partition) in requested {
         let answered = seen
             .get(*topic)
@@ -13966,16 +12759,11 @@ where
         if !answered {
             retry.push((*topic, *partition));
         }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
-        }
     }
     Ok(retry)
 }
 
-async fn collect_missing_leader_names<'a, T, F>(
+fn collect_missing_leader_names<'a, T, F>(
     queries: &'a [(T, i32, i64)],
     pending: &[usize],
     mut missing: F,
@@ -14000,16 +12788,13 @@ where
                 }
             }
         }
-        if chunk.len() == 1024 {
-            tokio::task::yield_now().await;
-        }
     }
     (missing_names, missing_indexes)
 }
 
 /// Find leaders to dial during metadata refresh. The missing indexes are a
 /// subsequence of pending, so skip those lookups without another set of keys.
-async fn known_offset_nodes(
+fn known_offset_nodes(
     pending: &[usize],
     missing: &[usize],
     mut leader: impl FnMut(usize) -> Option<i32>,
@@ -14028,9 +12813,6 @@ async fn known_offset_nodes(
             if let Some(node) = leader(index) {
                 Consumer::remember_node(&mut nodes, &mut seen, node);
             }
-        }
-        if chunk.len() == 1024 {
-            tokio::task::yield_now().await;
         }
     }
     nodes
@@ -14092,396 +12874,6 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_rebalance_partitions_does_not_hold_the_caller() {
-        let pairs: Vec<(String, i32)> = (0..2_000_000)
-            .map(|partition| ("orders".to_string(), partition))
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(TopicPartition::list_from_cooperative(&pairs));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying rebalance partitions held the caller for {elapsed:?}"
-        );
-        let sample = vec![
-            ("orders".to_string(), 1),
-            ("payments".to_string(), 2),
-            ("orders".to_string(), 1),
-        ];
-        let copied = TopicPartition::list_from_cooperative(&sample).await;
-        assert_eq!(
-            copied,
-            vec![
-                TopicPartition::new("orders", 1),
-                TopicPartition::new("payments", 2),
-                TopicPartition::new("orders", 1),
-            ]
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cloning_many_topic_partitions_does_not_hold_the_caller() {
-        let partitions: Vec<crate::protocol::api::PartitionMetadata> = (0..2_000_000)
-            .map(|index| crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: index,
-                leader_id: 1,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let topic = crate::protocol::api::TopicMetadata {
-            error_code: 0,
-            name: Some("orders".into()),
-            topic_id: [0; 16],
-            is_internal: false,
-            partitions,
-            topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-        };
-        let mut image = MetadataResponse::blank();
-        image.topics = vec![topic];
-        let stored = parking_lot::Mutex::new(image);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = snapshot_named_topics(&stored, "orders") => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "cloning topic partitions held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = MetadataResponse::blank();
-        sample.topics = vec![crate::protocol::api::TopicMetadata {
-            error_code: 0,
-            name: Some("orders".into()),
-            topic_id: [1; 16],
-            is_internal: false,
-            partitions: vec![crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: 3,
-                leader_id: 4,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            }],
-            topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-        }];
-        let copied = snapshot_named_topics(&parking_lot::Mutex::new(sample), "orders").await;
-        let kept = copied.first().expect("orders");
-        assert_eq!(kept.name.as_deref(), Some("orders"));
-        assert_eq!(kept.topic_id, [1; 16]);
-        assert_eq!(kept.partitions.len(), 1);
-        assert_eq!(
-            kept.partitions.first().map(|part| part.partition_index),
-            Some(3)
-        );
-        assert_eq!(kept.partitions.first().map(|part| part.leader_id), Some(4));
-        assert!(snapshot_named_topics(
-            &parking_lot::Mutex::new(MetadataResponse::blank()),
-            "orders"
-        )
-        .await
-        .is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_partition_infos_does_not_hold_the_caller() {
-        let partitions: Vec<crate::protocol::api::PartitionMetadata> = (0..2_000_000)
-            .map(|index| crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: index,
-                leader_id: 1,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let md = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers: Vec::new(),
-            cluster_id: None,
-            controller_id: 1,
-            topics: vec![crate::protocol::api::TopicMetadata {
-                error_code: 0,
-                name: Some("orders".into()),
-                topic_id: [0; 16],
-                is_internal: false,
-                partitions,
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            }],
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = partition_infos_from_cooperative(&md, None) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "listing partition infos held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut sample = MetadataResponse::blank();
-        sample.topics = vec![crate::protocol::api::TopicMetadata {
-            error_code: 0,
-            name: Some("orders".into()),
-            topic_id: [0; 16],
-            is_internal: false,
-            partitions: vec![crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: 3,
-                leader_id: 4,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            }],
-            topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-        }];
-        let listed = partition_infos_from_cooperative(&sample, None)
-            .await
-            .unwrap();
-        let info = listed.first().expect("orders");
-        assert_eq!(info.topic(), "orders");
-        assert_eq!(info.partition(), 3);
-        assert_eq!(info.leader(), 4);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_offset_leaders_does_not_hold_the_caller() {
-        let queries: Vec<(&str, i32, i64)> =
-            (0..2_000_000).map(|index| ("orders", index, 0)).collect();
-        let pending: Vec<usize> = (0..queries.len()).collect();
-        let mut slots = vec![None; queries.len()];
-        let cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        {
-            let grouping =
-                Consumer::group_offset_query_leaders(&cluster, &queries, &pending, &mut slots);
-            tokio::pin!(grouping);
-            tokio::select! {
-                _ = &mut grouping => {}
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_millis(80),
-                "grouping offset leaders held the caller for {:?}",
-                started.elapsed()
-            );
-        }
-        let mut known = Cluster::default();
-        let mut image = MetadataResponse::blank();
-        image.brokers = vec![crate::protocol::api::Broker::new(
-            4,
-            "127.0.0.1",
-            9092,
-            None,
-        )];
-        image.topics = vec![crate::protocol::api::TopicMetadata::new(
-            0,
-            "orders",
-            false,
-            vec![crate::protocol::api::PartitionMetadata {
-                error_code: 0,
-                partition_index: 0,
-                leader_id: 4,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            }],
-        )];
-        known.apply_image(&image, 1).await;
-        let sample = [("orders", 0, 0i64), ("payments", 0, 0)];
-        let mut sample_slots = vec![None, None];
-        let grouped =
-            Consumer::group_offset_query_leaders(&known, &sample, &[0, 1], &mut sample_slots).await;
-        assert_eq!(grouped.get(&4).map(Vec::as_slice), Some(&[0usize][..]));
-        assert!(matches!(
-            sample_slots.get(1),
-            Some(Some(Err(Error::UnknownTopic(name)))) if name == "payments"
-        ));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn preparing_many_fetch_partitions_does_not_hold_the_caller() {
-        let topic = Arc::<str>::from("orders");
-        let partitions: Vec<crate::protocol::fetch::FetchPartition> = (0..200_000)
-            .map(|index| {
-                crate::protocol::fetch::FetchPartition::partition_data(
-                    index, 0, -1, 1_048_576, None, None,
-                )
-            })
-            .collect();
-        let plan = [PlannedFetch {
-            topic: &topic,
-            topic_id: [0; 16],
-            partitions: &partitions,
-        }];
-        let mut session = BrokerFetchSession::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = session.prepare(&plan, 12) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "preparing fetch partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_fetch_topics_does_not_hold_the_caller() {
-        let count = 200_000;
-        let mut session = BrokerFetchSession::default();
-        let mut topics = Vec::with_capacity(count);
-        for index in 0..count {
-            let name = format!("topic-{index}");
-            let topic: Arc<str> = Arc::from(name.as_str());
-            let mut parts = SessionParts::new();
-            let _stored = parts.insert(
-                0,
-                SessionPartition {
-                    id: [0; 16],
-                    data: crate::protocol::fetch::FetchPartition::partition_data(
-                        0, 0, -1, 1_048_576, None, None,
-                    ),
-                    stamp: 0,
-                },
-            );
-            let _previous = session.partitions.insert(topic, parts);
-            topics.push(crate::protocol::fetch::FetchedTopic {
-                topic: name,
-                topic_id: [0; 16],
-                partitions: vec![
-                    crate::protocol::fetch::FetchedPartition::partition_response(0, 0),
-                ],
-            });
-        }
-        let started = std::time::Instant::now();
-        let mut metadata = fetch_metadata_budget();
-        tokio::select! {
-            validated = session.validate_partitions(&topics, 12, true, &mut metadata) => {
-                validated.unwrap_or_else(|error| panic!("{error}"));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "validating fetch topics held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn scheduling_many_parallel_dials_does_not_hold_the_caller() {
-        // 8_192 leaders: scanning dials held the caller 125ms. 20_000 held it 782ms.
-        let queue: Vec<i32> = (0..20_000).collect();
-        let connected = HashSet::from([7]);
-        let mut dial_ids = HashSet::new();
-        let mut dials = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = async {
-                for &node in queue.iter().rev() {
-                    if parallel_fetch_target_seen(&connected, &dial_ids, node) {
-                        continue;
-                    }
-                    let _ = dial_ids.insert(node);
-                    dials.push(node);
-                }
-                for &node in queue.iter().rev() {
-                    if parallel_fetch_target_seen(&connected, &dial_ids, node) {
-                        continue;
-                    }
-                    dials.push(node);
-                }
-            } => {
-                assert_eq!(dials.len(), 19_999);
-                assert_eq!(dials.first().copied(), Some(19_999));
-                assert!(!dials.contains(&7));
-                assert_eq!(dials.last().copied(), Some(0));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "scheduling parallel dials held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn enqueueing_many_leaders_does_not_hold_the_caller() {
-        // 8_192 leaders: scanning the queue held the caller 125ms.
-        // 20_000 leaders held it 782ms.
-        let leaders: Vec<i32> = (0..20_000).collect();
-        let mut queue = Vec::new();
-        let mut queued = HashSet::new();
-        let connected = HashSet::from([7]);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = async {
-                enqueue_missing_leaders(&mut queue, &mut queued, &connected, leaders.iter().copied());
-                enqueue_missing_leaders(&mut queue, &mut queued, &connected, leaders.iter().copied());
-            } => {
-                assert_eq!(queue.len(), 19_999);
-                assert_eq!(queue.first().copied(), Some(0));
-                assert!(!queue.contains(&7));
-                assert_eq!(queue.last().copied(), Some(19_999));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "enqueueing leaders held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_nodes_does_not_hold_the_caller() {
-        // 8_192 distinct nodes held the caller 125ms. 20_000 held it 782ms.
-        let mut nodes = Vec::new();
-        let mut seen = HashSet::new();
-        Consumer::remember_node(&mut nodes, &mut seen, 4);
-        Consumer::remember_node(&mut nodes, &mut seen, 4);
-        assert_eq!(nodes, vec![4]);
-        nodes.clear();
-        seen.clear();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = async {
-                for id in 0..20_000 {
-                    Consumer::remember_node(&mut nodes, &mut seen, id);
-                }
-            } => {
-                assert_eq!(nodes.len(), 20_000);
-                assert_eq!(nodes.first().copied(), Some(0));
-                assert_eq!(nodes.last().copied(), Some(19_999));
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering nodes held the caller for {elapsed:?}"
-        );
-    }
-
     fn many_fetched(count: i64) -> Vec<FetchedRecord> {
         let topic = TopicName::from("orders");
         let value = Bytes::from_static(b"x");
@@ -14502,381 +12894,8 @@ mod tests {
         records
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn dropping_many_held_fetches_does_not_hold_the_caller() {
-        let mut retained = PartitionMap::new();
-        let batches: std::collections::VecDeque<crate::protocol::records::EncodedBatch> = (0
-            ..16_000_000)
-            .map(|_| crate::protocol::records::EncodedBatch::test_tiny())
-            .collect();
-        let _ = retained.insert_owned(
-            TopicName::from("orders"),
-            0,
-            HeldFetch {
-                replay: HeldReplay::Whole,
-                log_start_offset: -1,
-                high_watermark: -1,
-                last_stable_offset: 1,
-                batches,
-            },
-        );
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { drop_held_fetches(&mut retained).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping held fetches held the caller for {elapsed:?}"
-        );
-        let mut few = PartitionMap::new();
-        let _ = few.insert_owned(
-            TopicName::from("orders"),
-            1,
-            HeldFetch {
-                replay: HeldReplay::Whole,
-                log_start_offset: -1,
-                high_watermark: -1,
-                last_stable_offset: 2,
-                batches: std::collections::VecDeque::from([
-                    crate::protocol::records::EncodedBatch::test_tiny(),
-                ]),
-            },
-        );
-        drop_held_fetches(&mut few).await;
-        assert!(few.topics.is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reading_many_next_offsets_does_not_hold_the_caller() {
-        let records = ConsumerRecords::from(many_fetched(4_000_000));
-        let started = std::time::Instant::now();
-        let finished = tokio::select! {
-            offsets = records.next_offsets_async() => Some(offsets),
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => None,
-        };
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reading next offsets held the caller for {elapsed:?}"
-        );
-        let offsets = match finished {
-            Some(offsets) => offsets,
-            None => records.next_offsets_async().await,
-        };
-        let next = offsets.first().map(|(partition, metadata)| {
-            (
-                partition.partition,
-                metadata.offset(),
-                metadata.leader_epoch(),
-            )
-        });
-        assert_eq!(next, Some((0, 4_000_000, Some(4))));
-        let parts = records.partitions_async().await;
-        assert_eq!(parts.len(), 1);
-        let mut later = rec("a", 0, 8);
-        later.leader_epoch = Some(9);
-        let interleaved = ConsumerRecords::from(vec![rec("a", 0, 1), rec("b", 0, 4), later]);
-        assert_eq!(
-            interleaved.next_offsets_async().await,
-            vec![
-                (
-                    TopicPartition::new("a", 0),
-                    OffsetAndMetadata::new(9).with_leader_epoch(9)
-                ),
-                (TopicPartition::new("b", 0), OffsetAndMetadata::new(5)),
-            ]
-        );
-        let at_end = ConsumerRecords::from(vec![rec("a", 0, i64::MAX)]);
-        assert!(at_end.next_offsets_async().await.is_empty());
-        assert_eq!(
-            at_end.partitions_async().await,
-            vec![TopicPartition::new("a", 0)]
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn clearing_many_pending_records_does_not_hold_the_caller() {
-        let mut pending = PendingRecords::new();
-        let _ = pending.partitions.insert_owned(
-            TopicName::from("orders"),
-            0,
-            std::collections::VecDeque::from(many_fetched(4_000_000)),
-        );
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { pending.clear_records().await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "clearing pending records held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        let _ = few.partitions.insert_owned(
-            TopicName::from("orders"),
-            0,
-            std::collections::VecDeque::from(many_fetched(2)),
-        );
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 0,
-            count: 2,
-        });
-        few.clear_records().await;
-        assert!(few.is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn delivering_many_records_does_not_hold_the_caller() {
-        let records = ConsumerRecords::from(many_fetched(4_000_000));
-        let started = std::time::Instant::now();
-        let delivered = deliver_records(
-            &crate::interceptor::ConsumerInterceptors::default(),
-            records,
-        );
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "delivering records held the caller for {elapsed:?}"
-        );
-        assert_eq!(delivered.count(), 4_000_000);
-        drop(delivered);
-        struct KeepFirst;
-        impl crate::interceptor::ConsumerInterceptor for KeepFirst {
-            fn on_consume(&self, mut recs: Vec<FetchedRecord>) -> Vec<FetchedRecord> {
-                recs.truncate(1);
-                recs
-            }
-        }
-        let mut interceptors = crate::interceptor::ConsumerInterceptors::default();
-        interceptors.push(KeepFirst);
-        let delivered = deliver_records(&interceptors, ConsumerRecords::from(many_fetched(2)));
-        assert_eq!(delivered.count(), 1);
-        assert_eq!(
-            delivered.records.first().map(|record| record.offset),
-            Some(0)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn noting_many_returned_totals_does_not_hold_the_caller() {
-        let mut totals = HashMap::new();
-        for index in 0..500_000 {
-            let name: Arc<str> = Arc::from(format!("t{index}"));
-            let _ = totals.insert(name, (1u64, 1u64));
-        }
-        let mut metrics = HashMap::new();
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            note_returned_totals(
-                &mut totals,
-                &mut metrics,
-                500_000,
-                std::time::Duration::from_millis(1),
-            )
-            .await
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "noting returned totals held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn summing_many_returned_records_does_not_hold_the_caller() {
-        let recs = many_fetched(4_000_000);
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut metrics: HashMap<Arc<str>, crate::metrics::FetchTopicTracker> = HashMap::new();
-            account_fetched_delivery(&mut metrics, &recs, std::time::Duration::from_millis(1)).await
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "summing returned records held the caller for {elapsed:?}"
-        );
-        let one = many_fetched(1);
-        let mut metrics: HashMap<Arc<str>, crate::metrics::FetchTopicTracker> = HashMap::new();
-        let bytes =
-            account_fetched_delivery(&mut metrics, &one, std::time::Duration::from_millis(1)).await;
-        assert_eq!(bytes, 1);
-        assert_eq!(
-            metrics
-                .get("orders")
-                .map(|tracker| tracker.snapshot(String::new()).records_fetched),
-            Some(1)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn summing_many_restored_records_does_not_hold_the_caller() {
-        let records = many_fetched(4_000_000);
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { sum_fetched_bytes(&records).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "summing restored records held the caller for {elapsed:?}"
-        );
-        let one = many_fetched(1);
-        assert_eq!(sum_fetched_bytes(&one).await, 1);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn releasing_many_unassigned_records_does_not_hold_the_caller() {
-        let mut pending = PendingRecords::new();
-        let records = many_fetched(4_000_000);
-        let _ = pending.partitions.insert_owned(
-            TopicName::from("orders"),
-            0,
-            std::collections::VecDeque::from(records),
-        );
-        let assigned = PartitionMap::new();
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut bytes = 4_000_000;
-            pending.retain_assigned(&assigned, &mut bytes).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "releasing unassigned records held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        let _ = few.partitions.insert_owned(
-            TopicName::from("orders"),
-            1,
-            std::collections::VecDeque::from(many_fetched(1)),
-        );
-        let _ = few.partitions.insert_owned(
-            TopicName::from("payments"),
-            2,
-            std::collections::VecDeque::from(many_fetched(1)),
-        );
-        let mut keep = PartitionMap::new();
-        let _ = keep.insert("orders", 1, ());
-        let mut bytes = 2;
-        few.retain_assigned(&keep, &mut bytes).await;
-        assert_eq!(bytes, 1);
-        assert!(few.partitions.contains("orders", 1));
-        assert!(!few.partitions.contains("payments", 2));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn accounting_many_dropped_records_does_not_hold_the_caller() {
-        let mut pending = PendingRecords::new();
-        let records = many_fetched(4_000_000);
-        let _ = pending.partitions.insert_owned(
-            TopicName::from("orders"),
-            0,
-            std::collections::VecDeque::from(records),
-        );
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut bytes = 4_000_000;
-            pending.drop_partitions(&[("orders", 0)], &mut bytes).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "accounting dropped records held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        let _ = few.partitions.insert_owned(
-            TopicName::from("orders"),
-            0,
-            std::collections::VecDeque::from(vec![many_fetched(1).remove(0)]),
-        );
-        let _ = few.partitions.insert_owned(
-            TopicName::from("payments"),
-            1,
-            std::collections::VecDeque::from(many_fetched(1)),
-        );
-        let mut bytes = 2;
-        few.drop_partitions(&[("orders", 0)], &mut bytes).await;
-        assert_eq!(bytes, 1);
-        assert!(few.partitions.contains("payments", 1));
-        assert!(!few.partitions.contains("orders", 0));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn retaining_many_held_fetches_does_not_hold_the_caller() {
-        let name = TopicName::from("orders");
-        let mut retained = PartitionMap::new();
-        for partition in 0..2_000_000 {
-            let _ = retained.insert_owned(
-                name.clone(),
-                partition,
-                HeldFetch {
-                    replay: HeldReplay::Whole,
-                    log_start_offset: -1,
-                    high_watermark: -1,
-                    last_stable_offset: 1,
-                    batches: std::collections::VecDeque::new(),
-                },
-            );
-        }
-        let mut assigned = PartitionMap::new();
-        for partition in 0..2_000_000 {
-            let _ = assigned.insert("orders", partition, ());
-        }
-        let mut retained_bytes = 0usize;
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            retain_held_topics(&mut retained, &mut retained_bytes, &assigned).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "retaining held fetches held the caller for {elapsed:?}"
-        );
-        let mut sample = PartitionMap::new();
-        let _ = sample.insert_owned(
-            TopicName::from("orders"),
-            1,
-            HeldFetch {
-                replay: HeldReplay::Whole,
-                log_start_offset: -1,
-                high_watermark: -1,
-                last_stable_offset: 1,
-                batches: std::collections::VecDeque::new(),
-            },
-        );
-        let _ = sample.insert_owned(
-            TopicName::from("orders"),
-            2,
-            HeldFetch {
-                replay: HeldReplay::Whole,
-                log_start_offset: -1,
-                high_watermark: -1,
-                last_stable_offset: 1,
-                batches: std::collections::VecDeque::new(),
-            },
-        );
-        let mut keep = PartitionMap::new();
-        let _ = keep.insert("orders", 1, ());
-        let mut bytes = 0usize;
-        retain_held_topics(&mut sample, &mut bytes, &keep).await;
-        assert!(sample.contains("orders", 1));
-        assert!(!sample.contains("orders", 2));
-    }
-
     #[tokio::test]
-    async fn cancelling_retained_fetch_cleanup_preserves_frames_and_their_charge() {
+    async fn retained_fetch_cleanup_releases_only_unassigned_charges() {
         let mut retained = PartitionMap::new();
         let mut assigned = PartitionMap::new();
         let mut bytes = 0;
@@ -14900,116 +12919,9 @@ mod tests {
             }
         }
         let kept_bytes = 2047 * EncodedBatch::test_tiny().framed_len();
-        // Stop during key discovery, then again after the first batch cleanup slice.
-        for polls in [1, 3] {
-            {
-                let mut cleanup =
-                    std::pin::pin!(retain_held_topics(&mut retained, &mut bytes, &assigned));
-                for _ in 0..polls {
-                    tokio::select! {
-                        biased;
-                        () = &mut cleanup => panic!("cleanup finished before cancellation"),
-                        () = std::future::ready(()) => {}
-                    }
-                }
-            }
-            for partition in 1..2048 {
-                assert_eq!(retained.get("orders", partition).unwrap().batches.len(), 1);
-            }
-            let remaining = retained.get("orders", 0).unwrap().batches.len();
-            assert_eq!(remaining, if polls == 1 { 4096 } else { 3072 });
-            assert_eq!(
-                bytes,
-                kept_bytes + remaining * EncodedBatch::test_tiny().framed_len()
-            );
-        }
-        retain_held_topics(&mut retained, &mut bytes, &assigned).await;
+        retain_held_topics(&mut retained, &mut bytes, &assigned);
         assert_eq!(bytes, kept_bytes);
         assert!(!retained.contains("orders", 0));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn prepending_many_pending_runs_does_not_hold_the_caller() {
-        let topic = TopicName::from("orders");
-        let staged: std::collections::VecDeque<PendingRun> = (0..4_000_000)
-            .map(|partition| PendingRun {
-                topic: topic.clone(),
-                partition,
-                count: 1,
-            })
-            .collect();
-        let mut pending = PendingRecords::new();
-        let elapsed = {
-            let mut work = std::pin::pin!(pending.prepend_staged(staged));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "prepending pending runs held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        let mut sample = std::collections::VecDeque::new();
-        sample.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 1,
-            count: 2,
-        });
-        sample.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 4,
-            count: 1,
-        });
-        few.prepend_staged(sample).await;
-        assert_eq!(few.order.front().map(|run| run.partition), Some(1));
-        assert_eq!(few.order.back().map(|run| run.partition), Some(4));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn counting_many_pending_runs_does_not_hold_the_caller() {
-        let topic = TopicName::from("orders");
-        let mut pending = PendingRecords::new();
-        pending.order = (0..2_000_000)
-            .map(|partition| PendingRun {
-                topic: topic.clone(),
-                partition,
-                count: 1,
-            })
-            .collect();
-        let mut paused = PartitionMap::new();
-        for partition in 0..2_000_000 {
-            let _ = paused.insert("orders", partition, ());
-        }
-        let mut bytes = 0usize;
-        let started = std::time::Instant::now();
-        let mut totals = FetchTotals::new();
-        tokio::select! {
-            _ = pending.drain(&paused, 1, &mut bytes, &mut totals) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "counting pending runs held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 1,
-            count: 4,
-        });
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 2,
-            count: 3,
-        });
-        let mut paused_few = PartitionMap::new();
-        let _ = paused_few.insert("orders", 2, ());
-        assert_eq!(few.count_runnable(&paused_few, usize::MAX).await, 4);
-        assert_eq!(few.count_runnable(&paused_few, 2).await, 2);
     }
 
     #[tokio::test]
@@ -15019,7 +12931,7 @@ mod tests {
             record.partition = i32::from(record.offset % 2 != 0);
         }
         let mut pending = PendingRecords::new();
-        let _spare = pending.extend_reusing(records).await;
+        let _spare = pending.extend_reusing(records);
         let mut bytes = 4096;
         let mut totals = FetchTotals::new();
         let paused = PartitionMap::new();
@@ -15076,7 +12988,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn canceled_assignment_preserves_buffered_fetch_order_for_other_partitions() {
+    async fn reassignment_preserves_buffered_fetch_order_for_other_partitions() {
         use crate::protocol::api::{PartitionMetadata, TopicMetadata};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -15092,7 +13004,7 @@ mod tests {
         metadata
             .topics
             .push(TopicMetadata::new(0, "orders", false, partitions));
-        consumer.cluster.apply_image(&metadata, 12).await;
+        consumer.cluster.apply_image(&metadata, 12);
         consumer.metadata = Some(metadata);
         for partition in 0..3 {
             consumer.assign("orders", partition, 0).await.unwrap();
@@ -15111,16 +13023,9 @@ mod tests {
             .filter(|r| r.partition != 2)
             .map(|r| (r.partition, r.offset))
             .collect();
-        consumer.buffered_bytes = sum_fetched_bytes(&records).await;
-        let _spare = consumer.pending.extend_reusing(records).await;
+        consumer.buffered_bytes = sum_fetched_bytes(&records);
+        let _spare = consumer.pending.extend_reusing(records);
 
-        // Stop the actual assign future at the first yield while pruning queue order.
-        tokio::select! {
-            biased;
-            result = consumer.assign("orders", 2, 100) => panic!("scan finished before yielding: {result:?}"),
-            () = std::future::ready(()) => {}
-        }
-        assert_eq!(consumer.buffered_bytes, 2999); // The later revoked run has not been visited.
         consumer.assign("orders", 2, 100).await.unwrap();
         let delivered = consumer.fetch().await.unwrap();
         let actual: Vec<_> = delivered.iter().map(|r| (r.partition, r.offset)).collect();
@@ -15128,8 +13033,7 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(consumer.buffered_bytes, 0);
 
-        // Cancel inside a single large revoked queue, before order pruning
-        // used to start. Record ownership and its byte charge must agree.
+        // One long revoked run in front of the partitions that stay.
         let mut records = many_fetched(4096);
         for record in &mut records {
             record.partition = if record.offset < 2048 {
@@ -15143,25 +13047,8 @@ mod tests {
             .filter(|r| r.partition != 2)
             .map(|r| (r.partition, r.offset))
             .collect();
-        consumer.buffered_bytes = sum_fetched_bytes(&records).await;
-        let _spare = consumer.pending.extend_reusing(records).await;
-        for _ in 0..2 {
-            tokio::select! {
-                biased;
-                result = consumer.assign("orders", 2, 200) => panic!("assignment completed before cancellation: {result:?}"),
-                () = std::future::ready(()) => {}
-            }
-            let live_bytes: usize = consumer
-                .pending
-                .partitions
-                .topics
-                .values()
-                .flat_map(|partitions| partitions.values())
-                .flatten()
-                .map(record_bytes)
-                .sum();
-            assert_eq!(consumer.buffered_bytes, live_bytes);
-        }
+        consumer.buffered_bytes = sum_fetched_bytes(&records);
+        let _spare = consumer.pending.extend_reusing(records);
         consumer.assign("orders", 2, 200).await.unwrap();
         let delivered = consumer.fetch().await.unwrap();
         assert_eq!(
@@ -15175,385 +13062,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn scanning_many_pending_runs_does_not_hold_the_caller() {
-        let topic = TopicName::from("orders");
-        let mut pending = PendingRecords::new();
-        pending.order = (0..2_000_000)
-            .map(|partition| PendingRun {
-                topic: topic.clone(),
-                partition,
-                count: 1,
-            })
-            .collect();
-        let mut bytes = 0;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = pending.drop_partitions(&[("orders", 0)], &mut bytes) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping pending runs held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 1,
-            count: 1,
-        });
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("payments"),
-            partition: 0,
-            count: 1,
-        });
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 3,
-            count: 1,
-        });
-        few.drop_partitions(&[("orders", 1)], &mut bytes).await;
-        assert_eq!(few.order.len(), 2);
-        assert_eq!(few.order.front().map(|run| run.partition), Some(0));
-        assert_eq!(few.order.back().map(|run| run.partition), Some(3));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn retaining_many_pending_runs_does_not_hold_the_caller() {
-        let topic = TopicName::from("orders");
-        let mut pending = PendingRecords::new();
-        pending.order = (0..2_000_000)
-            .map(|partition| PendingRun {
-                topic: topic.clone(),
-                partition,
-                count: 1,
-            })
-            .collect();
-        let mut assigned = PartitionMap::new();
-        for partition in 0..2_000_000 {
-            let _ = assigned.insert("orders", partition, ());
-        }
-        let mut bytes = 0;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = pending.retain_assigned(&assigned, &mut bytes) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "retaining pending runs held the caller for {elapsed:?}"
-        );
-        let mut few = PendingRecords::new();
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 1,
-            count: 1,
-        });
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("payments"),
-            partition: 2,
-            count: 1,
-        });
-        few.order.push_back(PendingRun {
-            topic: TopicName::from("orders"),
-            partition: 3,
-            count: 1,
-        });
-        let mut keep = PartitionMap::new();
-        let _ = keep.insert("orders", 1, ());
-        let _ = keep.insert("orders", 3, ());
-        few.retain_assigned(&keep, &mut bytes).await;
-        assert_eq!(few.order.len(), 2);
-        assert_eq!(few.order.front().map(|run| run.partition), Some(1));
-        assert_eq!(few.order.back().map(|run| run.partition), Some(3));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn dropping_many_fetched_records_at_cursors_does_not_hold_the_caller() {
-        let mut records = many_fetched(2_000_000);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = drop_records_at_cursors(&mut records, &[("orders", 0, 1_000_000)]) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn queueing_many_fetched_records_does_not_hold_the_caller() {
-        // 2_000_000 records: queueing a fetch held the caller 1.10s.
-        let records = many_fetched(2_000_000);
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut pending = PendingRecords::new();
-            let _emptied = pending.extend_reusing(records).await;
-            pending
-                .partitions
-                .get("orders", 0)
-                .map(|queue| queue.len())
-                .unwrap_or(0)
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "queueing fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn draining_many_fetched_records_does_not_hold_the_caller() {
-        // 2_000_000 records: draining the fetch buffer held the caller 257ms.
-        let mut pending = PendingRecords::new();
-        let _emptied = pending.extend_reusing(many_fetched(2_000_000)).await;
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut bytes = 0usize;
-            pending
-                .drain(
-                    &PartitionMap::new(),
-                    usize::MAX,
-                    &mut bytes,
-                    &mut FetchTotals::new(),
-                )
-                .await
-                .len()
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "draining fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn prepending_many_fetched_records_does_not_hold_the_caller() {
-        // 2_000_000 records: putting a returned batch back held the caller 1.27s.
-        let records = many_fetched(2_000_000);
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut pending = PendingRecords::new();
-            pending.prepend(records).await;
-            pending
-                .partitions
-                .get("orders", 0)
-                .map(|queue| queue.len())
-                .unwrap_or(0)
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "prepending fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_fetched_records_does_not_hold_the_caller() {
-        // 2_000_000 decoded records: copying them into the fetch buffer held the caller 342ms.
-        let topic = TopicName::from("orders");
-        let value = Bytes::from_static(b"x");
-        let mut records = Vec::with_capacity(2_000_000);
-        for offset in 0..2_000_000 {
-            records.push(crate::protocol::records::Record {
-                offset,
-                timestamp: 1,
-                key: None,
-                value: Some(value.clone()),
-                headers: Vec::new(),
-            });
-        }
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move {
-            let mut out = Vec::with_capacity(records.len());
-            let mut walked = 0usize;
-            for rec in records {
-                out.push(FetchedRecord {
-                    topic: topic.clone(),
-                    partition: 0,
-                    offset: rec.offset,
-                    timestamp: rec.timestamp,
-                    timestamp_type: TimestampType::CreateTime,
-                    key: rec.key.map(RecordBytes::from),
-                    value: rec.value,
-                    headers: rec.headers,
-                    leader_epoch: Some(4),
-                });
-                walked = walked.saturating_add(1);
-                if walked == 1024 {
-                    walked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
-            out.len()
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        worker.abort();
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying fetched records held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn checking_many_previous_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: checking the previous offset held the caller 529ms.
-        let mut previous = HashMap::new();
-        for partition in 0..2_000_000 {
-            let _ = previous.insert(partition, 0i64);
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            hits = async {
-                let mut hits = 0usize;
-                let mut walked = 0usize;
-                for partition in 0..2_000_000 {
-                    if previous.contains_key(&partition) {
-                        hits = hits.saturating_add(1);
-                    }
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
-                }
-                hits
-            } => {
-                assert_eq!(hits, 2_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "checking previous offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn remembering_many_assigned_partitions_does_not_hold_the_caller() {
-        // 2_000_000 partitions: remembering the assignment held the caller 1.27s.
-        let topic: Arc<str> = Arc::from("orders");
-        let assigned: Vec<(Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 0))
-            .collect();
-        let mut marks: PartitionMap<i64> = PartitionMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = Consumer::extend_assigned_rows(&mut marks, &assigned, |offset| offset) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "remembering assigned partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_live_partitions_does_not_hold_the_caller() {
-        // 2_000_000 partitions: indexing the live set held the caller 1.40s.
-        let topic: Arc<str> = Arc::from("orders");
-        let assigned: Vec<(Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 0))
-            .collect();
-        let started = std::time::Instant::now();
-        let indexing = Consumer::index_live_partitions(&assigned);
-        tokio::pin!(indexing);
-        tokio::select! {
-            live = &mut indexing => {
-                assert_eq!(
-                    live.get(topic.as_ref()).map(|parts| parts.len()),
-                    Some(2_000_000)
-                );
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing live partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_positions_does_not_hold_the_caller() {
-        // 2_000_000 partitions: copying topic names held the caller 164ms.
-        let topic: Arc<str> = Arc::from("orders");
-        let parts: Vec<(Arc<str>, i32)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            copied = Consumer::collect_topic_partitions(&parts) => {
-                assert_eq!(copied.len(), 2_000_000);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying positions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_assigned_cursors_does_not_hold_the_caller() {
-        // 2_000_000 partitions: indexing the assignment held the caller 1.3s.
-        let topic: Arc<str> = Arc::from("orders");
-        let assigned: Vec<(Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|index| (Arc::clone(&topic), index, 0))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = build_cursor_index(&assigned) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing assigned cursors held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn indexed_cursors_keep_the_partition_slot() {
         let topic: Arc<str> = Arc::from("orders");
         let assigned = vec![(Arc::clone(&topic), 2, 0), (topic, 0, 4)];
-        let index = build_cursor_index(&assigned).await;
+        let index = build_cursor_index(&assigned);
         let parts = index.get("orders").expect("topic");
         assert_eq!(parts.get(&2).copied(), Some(0));
         assert_eq!(parts.get(&0).copied(), Some(1));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_fetched_epochs_does_not_hold_the_caller() {
-        // 2_000_000 partitions: copying the epochs held the caller 449ms.
-        let slots: HashMap<i32, i32> = (0..2_000_000).map(|index| (index, index)).collect();
-        let parts: Vec<(&str, i32)> = (0..2_000_000).map(|index| ("orders", index)).collect();
-        let mut out = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = push_fetched_epochs(&mut out, &parts, |_, partition| {
-                slots.get(&partition).copied().unwrap_or(-1)
-            }) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying fetched epochs held the caller for {elapsed:?}"
-        );
     }
 
     #[test]
@@ -15607,7 +13122,6 @@ mod tests {
         let mut metadata = DecodeMetadataBudget::with_limit(64 * 1024);
         let error = session
             .validate_partitions(&[topic], 12, true, &mut metadata)
-            .await
             .unwrap_err();
         assert!(error.to_string().contains("duplicate partition"));
 
@@ -15637,9 +13151,7 @@ mod tests {
         };
         let mut metadata = DecodeMetadataBudget::with_limit(4096);
         assert!(matches!(
-            session
-                .validate_partitions(&[reversed], 12, true, &mut metadata)
-                .await,
+            session.validate_partitions(&[reversed], 12, true, &mut metadata),
             Err(SessionValidationError::Budget(_))
         ));
 
@@ -15651,124 +13163,7 @@ mod tests {
             })
             .collect();
         let mut metadata = DecodeMetadataBudget::with_limit(64 * 1024);
-        assert!(
-            session_response_is_unique(&topics, 12, &HashMap::new(), &mut metadata)
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn noting_many_fetch_topics_does_not_hold_the_caller() {
-        let topics: Vec<FetchedTopic> = (0..2_000_000)
-            .map(|index| FetchedTopic {
-                topic: format!("topic-{index}"),
-                topic_id: [0; 16],
-                partitions: Vec::new(),
-            })
-            .collect();
-        let mut repeated = HashSet::new();
-        let mut metadata = fetch_metadata_budget();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = note_repeated_fetch_topics(
-                &topics,
-                |name, _| Ok(Some(Arc::<str>::from(name))),
-                &mut repeated,
-                &mut metadata,
-            ) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "noting fetch topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample = [
-            FetchedTopic {
-                topic: "orders".into(),
-                topic_id: [0; 16],
-                partitions: Vec::new(),
-            },
-            FetchedTopic {
-                topic: "orders".into(),
-                topic_id: [0; 16],
-                partitions: Vec::new(),
-            },
-            FetchedTopic {
-                topic: "payments".into(),
-                topic_id: [0; 16],
-                partitions: Vec::new(),
-            },
-        ];
-        let mut noted = HashSet::new();
-        let trust = note_repeated_fetch_topics(
-            &sample,
-            |name, _| Ok(Some(Arc::<str>::from(name))),
-            &mut noted,
-            &mut fetch_metadata_budget(),
-        )
-        .await
-        .unwrap();
-        assert!(trust);
-        assert!(noted.contains("orders"));
-        assert!(!noted.contains("payments"));
-        let mut rejected = HashSet::new();
-        let mismatched = note_repeated_fetch_topics(
-            &sample,
-            |_, _| {
-                Err(Error::protocol(
-                    "fetch topic id does not match the topic name",
-                ))
-            },
-            &mut rejected,
-            &mut fetch_metadata_budget(),
-        )
-        .await
-        .unwrap();
-        assert!(!mismatched);
-        assert!(rejected.is_empty());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_epoch_requests_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping the request held the caller 401ms.
-        let parts: Vec<(&str, i32)> = (0..2_000_000).map(|index| ("orders", index)).collect();
-        let fetched = vec![1i32; parts.len()];
-        let cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = offset_for_leader_epoch_topics(&cluster, &fetched, &parts) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping leader epochs held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_epoch_offsets_does_not_hold_the_caller() {
-        use crate::protocol::epoch::{EpochEndOffset, OffsetForLeaderTopicResult};
-        // 1_000_000 partitions: applying the epochs held the caller 625ms.
-        let partitions: Vec<EpochEndOffset> = (0..1_000_000)
-            .map(|index| EpochEndOffset::new(0, index, 1, 0))
-            .collect();
-        let topics = vec![OffsetForLeaderTopicResult::new("orders", partitions)];
-        let mut cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = walk_epoch_topics(&mut cluster, &[], &topics, |_, _, _, _| {}) => {
-                let _applied = result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "applying leader epochs held the caller for {elapsed:?}"
-        );
+        assert!(session_response_is_unique(&topics, 12, &HashMap::new(), &mut metadata).is_err());
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -15783,31 +13178,9 @@ mod tests {
         )];
         let mut cluster = Cluster::default();
         let retry = walk_epoch_topics(&mut cluster, &[("orders", 1)], &topics, |_, _, _, _| {})
-            .await
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(cluster.leader_epoch("orders", 0), 4);
         assert_eq!(retry, vec![("orders", 1)]);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn collecting_many_missing_topics_does_not_hold_the_caller() {
-        // Scanning the missing-name list is the same scan that held assignment
-        // grouping for 1.2s. Collecting 1_000_000 names without a pause held the
-        // caller 781ms.
-        let queries: Vec<(String, i32, i64)> = (0..1_000_000)
-            .map(|index| (format!("topic-{index}"), 0, 0))
-            .collect();
-        let pending: Vec<usize> = (0..queries.len()).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = collect_missing_leader_names(&queries, &pending, |_, _| true) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting missing topics held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -15818,38 +13191,11 @@ mod tests {
             ("payments".to_string(), 0, 0),
         ];
         let (names, indexes) =
-            collect_missing_leader_names(&queries, &[0, 1, 2], |topic, _| topic == "orders").await;
+            collect_missing_leader_names(&queries, &[0, 1, 2], |topic, _| topic == "orders");
         assert_eq!(names, vec!["orders"]);
         assert_eq!(indexes, vec![0, 1]);
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn offset_dials_skip_missing_lookups_and_yield_across_gaps() {
-        let pending: Vec<usize> = (0..1028).map(|i| i * 2).collect();
-        let all_missing = known_offset_nodes(&pending, &pending, |_| panic!("missing leader"));
-        tokio::select! {
-            biased;
-            nodes = all_missing => assert!(nodes.is_empty()),
-            () = std::future::ready(()) => panic!("walked an entirely missing batch"),
-        }
-
-        let mut missing = pending[..1024].to_vec();
-        missing.push(2050);
-        let mut looked_up = Vec::new();
-        {
-            let mut nodes = std::pin::pin!(known_offset_nodes(&pending, &missing, |index| {
-                looked_up.push(index);
-                Some(if index == 2052 { 3 } else { 7 })
-            }));
-            tokio::select! {
-                biased;
-                _ = &mut nodes => panic!("skipped the yield across missing indexes"),
-                () = std::future::ready(()) => {}
-            }
-            assert_eq!(nodes.await, [7, 3]);
-        }
-        assert_eq!(looked_up, [2048, 2052, 2054]);
-    }
     use crate::protocol::api::ApiVersion;
     use crate::protocol::api_keys::FETCH;
 
@@ -16285,141 +13631,6 @@ mod tests {
         drop(consumer);
         leader_peer.abort();
         other_peer.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn applying_many_one_record_fetch_batches_does_not_hold_the_caller() {
-        // 250_000 one-record batches: applying them held the caller 289ms.
-        use crate::protocol::records::{
-            encode_record_batch, split_record_batches, BatchList, Record, RecordBatch, SlotList,
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
-        let _accept = tokio::spawn(async move {
-            loop {
-                if listener.accept().await.is_err() {
-                    break;
-                }
-            }
-        });
-        let conn = crate::net::BrokerConn::connect(&addr, "fetch-batches", Duration::from_secs(2))
-            .await
-            .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        consumer.push_assigned(Arc::<str>::from("orders"), 0, 0);
-        let count = 250_000i64;
-        let mut buf = bytes::BytesMut::new();
-        let template = Record {
-            offset: 0,
-            timestamp: 1,
-            key: None,
-            value: Some(bytes::Bytes::from_static(b"n")),
-            headers: Vec::new(),
-        };
-        for offset in 0..count {
-            let mut rec = template.clone();
-            rec.offset = offset;
-            let mut batch = RecordBatch::from_records(vec![rec]);
-            batch.base_offset = offset;
-            encode_record_batch(&mut buf, &batch).unwrap();
-        }
-        let BatchList::Many(batches) = split_record_batches(buf.freeze()).unwrap() else {
-            panic!("many batches");
-        };
-        let mut parts = SlotList::with_capacity(1);
-        parts.push(BatchList::Many(batches));
-        let mut topics = SlotList::with_capacity(1);
-        topics.push(parts);
-        let body = FetchBody {
-            topics: vec![crate::protocol::fetch::FetchedTopic {
-                topic: "orders".to_string(),
-                topic_id: [0; 16],
-                partitions: vec![
-                    crate::protocol::fetch::FetchedPartition::partition_response(0, 0),
-                ],
-            }],
-            batches: topics,
-            endpoints: Vec::new(),
-            metadata: fetch_metadata_budget(),
-        };
-        let mut out = Vec::new();
-        let mut out_bytes = 0usize;
-        let mut fenced = Vec::new();
-        let mut need_offsets = Vec::new();
-        let mut completed = PartitionMap::new();
-        let mut budget_reached = false;
-        let elapsed = {
-            let mut work = std::pin::pin!(consumer.apply_fetch_body(
-                1,
-                body,
-                &mut out,
-                &mut out_bytes,
-                &mut fenced,
-                &mut need_offsets,
-                &mut completed,
-                &mut budget_reached,
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                applied = &mut work => {
-                    let elapsed = started.elapsed();
-                    let _applied = applied.unwrap_or(FetchRetry::None);
-                    elapsed
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "applying one-record fetch batches held the caller for {elapsed:?}"
-        );
-        if let Some(slot) = consumer.assigned.get_mut(0) {
-            slot.2 = 0;
-        }
-        let mut few_buf = bytes::BytesMut::new();
-        for offset in 0..2i64 {
-            let mut rec = template.clone();
-            rec.offset = offset;
-            let mut batch = RecordBatch::from_records(vec![rec]);
-            batch.base_offset = offset;
-            encode_record_batch(&mut few_buf, &batch).unwrap();
-        }
-        let BatchList::Many(few) = split_record_batches(few_buf.freeze()).unwrap() else {
-            panic!("two batches");
-        };
-        let mut parts = SlotList::with_capacity(1);
-        parts.push(BatchList::Many(few));
-        let mut topics = SlotList::with_capacity(1);
-        topics.push(parts);
-        let body = FetchBody {
-            topics: vec![crate::protocol::fetch::FetchedTopic {
-                topic: "orders".to_string(),
-                topic_id: [0; 16],
-                partitions: vec![
-                    crate::protocol::fetch::FetchedPartition::partition_response(0, 0),
-                ],
-            }],
-            batches: topics,
-            endpoints: Vec::new(),
-            metadata: fetch_metadata_budget(),
-        };
-        out.clear();
-        let applied = consumer
-            .apply_fetch_body(
-                1,
-                body,
-                &mut out,
-                &mut out_bytes,
-                &mut fenced,
-                &mut need_offsets,
-                &mut completed,
-                &mut budget_reached,
-            )
-            .await;
-        assert!(applied.is_ok());
-        assert_eq!(out.len(), 2);
-        assert_eq!(out.first().map(|record| record.offset), Some(0));
-        assert_eq!(out.get(1).map(|record| record.offset), Some(1));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -17553,7 +14764,7 @@ mod tests {
             record("a", 2),
         ];
         let mut pending = PendingRecords::new();
-        let _spare = pending.extend_reusing(records).await;
+        let _spare = pending.extend_reusing(records);
         let mut bytes = 28;
         let mut totals = FetchTotals::from([(Arc::from("a"), (99, 999))]);
         let mut paused = PartitionMap::new();
@@ -17610,7 +14821,7 @@ mod tests {
         records.push(fetched_at("orders", 0, 1));
         records.push(fetched_at("orders", 0, 2));
         let capacity = records.capacity();
-        let emptied = block_on_pending(pending.extend_reusing(records));
+        let emptied = pending.extend_reusing(records);
         assert!(emptied.is_empty());
         assert!(emptied.capacity() >= capacity);
         let mut bytes = 0usize;
@@ -17623,71 +14834,6 @@ mod tests {
                 .get("orders", 0)
                 .map(|queue| queue.front().map(|record| record.offset)),
             Some(Some(2))
-        );
-    }
-
-    #[test]
-    fn listing_many_partition_infos_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning earlier indexes held the caller 539ms.
-        use crate::protocol::api::{PartitionMetadata, TopicMetadata};
-
-        let partitions: Vec<_> = (0..20_000)
-            .map(|index| PartitionMetadata {
-                error_code: 0,
-                partition_index: index,
-                leader_id: 1,
-                leader_epoch: 1,
-                replica_nodes: Vec::new(),
-                isr_nodes: Vec::new(),
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let md = MetadataResponse {
-            throttle_time_ms: 0,
-            brokers: Vec::new(),
-            cluster_id: None,
-            controller_id: 1,
-            topics: vec![TopicMetadata {
-                error_code: 0,
-                name: Some("orders".into()),
-                topic_id: [0; 16],
-                is_internal: false,
-                partitions,
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            }],
-            cluster_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            error_code: 0,
-        };
-        let started = std::time::Instant::now();
-        let listed = partition_infos_from(&md, None).unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = started.elapsed();
-        assert_eq!(listed.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing partition infos held the caller for {elapsed:?}"
-        );
-    }
-
-    #[test]
-    fn recording_many_next_offsets_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning earlier runs held the caller 541ms.
-        let topic = TopicName::from("orders");
-        let records: Vec<(TopicName, i32, i64)> = (0..20_000)
-            .map(|index| (topic.clone(), index, i64::from(index)))
-            .collect();
-        let started = std::time::Instant::now();
-        let listed = next_offsets_from(
-            &records,
-            |record| &record.0,
-            |record| record.1,
-            |record| record.2,
-            |_| None,
-        );
-        let elapsed = started.elapsed();
-        assert_eq!(listed.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "recording next offsets held the caller for {elapsed:?}"
         );
     }
 
@@ -17727,22 +14873,6 @@ mod tests {
         assert_eq!(listed.len(), 2);
         assert_eq!(listed.first().map(TopicPartition::partition), Some(1));
         assert_eq!(listed.get(1).map(TopicPartition::partition), Some(0));
-    }
-
-    #[test]
-    fn listing_many_distinct_partitions_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning earlier runs held the caller 580ms.
-        let topic = TopicName::from("orders");
-        let records: Vec<(TopicName, i32)> =
-            (0..20_000).map(|index| (topic.clone(), index)).collect();
-        let started = std::time::Instant::now();
-        let listed = partitions_from(&records, |record| &record.0, |record| record.1);
-        let elapsed = started.elapsed();
-        assert_eq!(listed.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing distinct partitions held the caller for {elapsed:?}"
-        );
     }
 
     #[test]
@@ -17795,52 +14925,6 @@ mod tests {
         assert!(partition_infos_from(&md, Some("missing"))
             .unwrap()
             .is_empty());
-    }
-
-    #[tokio::test]
-    async fn listing_many_topic_partitions_does_not_hold_the_caller() {
-        // 20_000 names: scanning the image for each name held the caller 4.08s.
-        use crate::protocol::api::{PartitionMetadata, TopicMetadata};
-        let topics: Vec<TopicMetadata> = (0..20_000)
-            .map(|index| TopicMetadata::new(0, format!("t{index}"), false, Vec::new()))
-            .collect();
-        let names: Vec<String> = (0..20_000).map(|index| format!("t{index}")).collect();
-        let started = std::time::Instant::now();
-        let listed = partition_indexes_for_names(&topics, names.iter().map(String::as_str))
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = started.elapsed();
-        assert_eq!(listed.len(), 20_000);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing topic partitions held the caller for {elapsed:?}"
-        );
-        let copies = [
-            TopicMetadata::error(3, Some("t0"), [0; 16]),
-            TopicMetadata {
-                error_code: 0,
-                name: Some("t0".into()),
-                topic_id: [0; 16],
-                is_internal: false,
-                partitions: vec![PartitionMetadata {
-                    error_code: 0,
-                    partition_index: 4,
-                    leader_id: 1,
-                    leader_epoch: 1,
-                    replica_nodes: vec![1],
-                    isr_nodes: vec![1],
-                    offline_replicas: Vec::new(),
-                }],
-                topic_authorized_operations: MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED,
-            },
-        ];
-        let recovered = partition_indexes_for_names(&copies, ["t0"])
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(recovered.first().map(Vec::as_slice), Some([4].as_slice()));
-        assert!(partition_indexes_for_names(&topics, ["missing"])
-            .await
-            .is_err());
     }
 
     #[test]
@@ -17907,17 +14991,28 @@ mod tests {
         ];
         let cluster = Cluster::default();
         let open = PartitionMap::new();
-        assert!(
-            assignment_metadata_stale(&assigned, &open, &cluster, Duration::from_secs(5)).await
-        );
+        assert!(assignment_metadata_stale(
+            &assigned,
+            &open,
+            &cluster,
+            Duration::from_secs(5)
+        ));
         let mut done = PartitionMap::new();
         let _ = done.insert("orders", 0, ());
         let _ = done.insert("orders", 1, ());
         let _ = done.insert("orders", 2, ());
-        assert!(
-            !assignment_metadata_stale(&assigned, &done, &cluster, Duration::from_secs(5)).await
-        );
-        assert!(!assignment_metadata_stale(&[], &open, &cluster, Duration::from_secs(5)).await);
+        assert!(!assignment_metadata_stale(
+            &assigned,
+            &done,
+            &cluster,
+            Duration::from_secs(5)
+        ));
+        assert!(!assignment_metadata_stale(
+            &[],
+            &open,
+            &cluster,
+            Duration::from_secs(5)
+        ));
         use crate::protocol::api::NodeEndpoint;
         let mut fresh_cluster = Cluster::default();
         fresh_cluster.apply_node_endpoints(&[NodeEndpoint::new(1, "127.0.0.1", 9092, None)]);
@@ -17926,10 +15021,12 @@ mod tests {
             (Arc::<str>::from("orders"), 0, 0),
             (Arc::<str>::from("orders"), 1, 0),
         ];
-        assert!(
-            !assignment_metadata_stale(&separate, &open, &fresh_cluster, Duration::from_secs(30))
-                .await
-        );
+        assert!(!assignment_metadata_stale(
+            &separate,
+            &open,
+            &fresh_cluster,
+            Duration::from_secs(30)
+        ));
     }
 
     #[test]
@@ -17959,8 +15056,7 @@ mod tests {
             &HashMap::new(),
             &mut by_name,
             &mut by_id,
-        )
-        .await;
+        );
         assert_eq!(by_name.get("orders").copied(), Some([7u8; 16]));
         assert_eq!(by_name.get("trades").copied(), Some([7u8; 16]));
         assert!(!by_id.contains_key(&[7u8; 16]));
@@ -18007,8 +15103,7 @@ mod tests {
             &cached,
             &mut by_name,
             &mut by_id,
-        )
-        .await;
+        );
         assert_eq!(
             by_name
                 .get_key_value(name.as_ref())
@@ -18032,8 +15127,7 @@ mod tests {
             &cached,
             &mut by_name,
             &mut by_id,
-        )
-        .await;
+        );
         assert_eq!(by_name.get("t").copied(), Some([1u8; 16]));
         assert_eq!(by_name.get("u").copied(), Some([2u8; 16]));
         assert_eq!(by_id.get(&[1u8; 16]).map(|name| name.as_ref()), Some("t"));
@@ -18046,8 +15140,7 @@ mod tests {
             &HashMap::new(),
             &mut by_name,
             &mut HashMap::new(),
-        )
-        .await;
+        );
         assert_eq!(
             by_name.get("t").copied(),
             Some([4u8; 16]),
@@ -18064,8 +15157,7 @@ mod tests {
             &HashMap::new(),
             &mut names,
             &mut ids,
-        )
-        .await;
+        );
         let name_ptr = names
             .get_key_value("orders")
             .map(|(name, _)| name.as_ptr())
@@ -18084,8 +15176,7 @@ mod tests {
             &HashMap::new(),
             &mut names,
             &mut ids,
-        )
-        .await;
+        );
         assert!(names.capacity() >= buckets);
         assert_eq!(
             names.get_key_value("orders").map(|(name, _)| name.as_ptr()),
@@ -18110,21 +15201,15 @@ mod tests {
         let _ = metadata_ids.insert("t".to_string(), [2u8; 16]);
         let _ = metadata_ids.insert("u".to_string(), [4u8; 16]);
         assert_eq!(
-            recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids).await,
+            recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids),
             vec![("t".to_string(), 0, [2u8; 16])]
         );
         let _ = metadata_ids.insert("t".to_string(), [0u8; 16]);
-        assert!(
-            recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids)
-                .await
-                .is_empty()
-        );
+        assert!(recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids).is_empty());
         assigned_ids.clear();
         let _ = metadata_ids.insert("t".to_string(), [2u8; 16]);
         assert!(
-            recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids)
-                .await
-                .is_empty(),
+            recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids).is_empty(),
             "the first stored id is not a recreation"
         );
     }
@@ -18179,140 +15264,6 @@ mod tests {
         assert_eq!(reset_position(-1), None);
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn reading_many_fetch_leaders_does_not_hold_the_caller() {
-        // 2_000_000 leader ids: reading them in one pass held the caller 939ms.
-        let mut cluster = crate::cluster::Cluster::default();
-        for node in 0..8 {
-            let _ = cluster
-                .brokers
-                .insert(node, format!("127.0.0.1:{}", 9092 + node));
-        }
-        let _ = cluster.leaders.insert(
-            std::sync::Arc::from("orders"),
-            (0..2_000_000).map(|index| index % 8).collect(),
-        );
-        let topic: std::sync::Arc<str> = std::sync::Arc::from("orders");
-        let assigned: Vec<(std::sync::Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|partition| (std::sync::Arc::clone(&topic), partition, 0))
-            .collect();
-        let completed = PartitionMap::new();
-        let paused = PartitionMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = fetch_nodes_for(&assigned, &completed, &paused, &cluster) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reading fetch leaders held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_epoch_errors_does_not_hold_the_caller() {
-        // 8_192 fenced partitions: scanning the request for each one held the caller 287ms.
-        use crate::protocol::epoch::{EpochEndOffset, OffsetForLeaderTopicResult};
-        let partitions: Vec<EpochEndOffset> = (0..8_192)
-            .map(|partition| {
-                EpochEndOffset::new(crate::error::FENCED_LEADER_EPOCH, partition, 1, -1)
-            })
-            .collect();
-        let topics = vec![OffsetForLeaderTopicResult::new("orders", partitions)];
-        let requested: Vec<(&str, i32)> =
-            (0..8_192).map(|partition| ("orders", partition)).collect();
-        let mut cluster = crate::cluster::Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = walk_epoch_topics(&mut cluster, &requested, &topics, |_, _, _, _| {}) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching epoch errors held the caller for {elapsed:?}"
-        );
-        let early = String::from("orders");
-        let late = String::from("orders");
-        let requested = [(early.as_str(), 0), (late.as_str(), 0)];
-        let topics = vec![OffsetForLeaderTopicResult::new(
-            "orders",
-            vec![
-                EpochEndOffset::new(crate::error::FENCED_LEADER_EPOCH, 0, 1, -1),
-                EpochEndOffset::new(crate::error::FENCED_LEADER_EPOCH, 1, 1, -1),
-            ],
-        )];
-        let retry = walk_epoch_topics(&mut cluster, &requested, &topics, |_, _, _, _| {})
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(retry, vec![(early.as_str(), 0)]);
-        assert!(std::ptr::eq(
-            retry.first().map(|(name, _)| *name).unwrap_or(""),
-            early.as_str()
-        ));
-    }
-
-    #[test]
-    fn dropping_many_pending_runs_does_not_hold_the_caller() {
-        // 8_192 partitions: scanning the arrival order for each one held the caller 2.22s.
-        let mut pending = PendingRecords::new();
-        for partition in 0..8_192 {
-            pending.order.push_back(PendingRun {
-                topic: TopicName::from("orders"),
-                partition,
-                count: 1,
-            });
-        }
-        pending.order.push_back(PendingRun {
-            topic: TopicName::from("payments"),
-            partition: 0,
-            count: 1,
-        });
-        let parts: Vec<(&str, i32)> = (0..8_192).map(|partition| ("orders", partition)).collect();
-        let started = std::time::Instant::now();
-        let _removed = pending.drop_many(&parts);
-        let elapsed = started.elapsed();
-        assert_eq!(pending.order.len(), 1);
-        assert_eq!(
-            pending.order.front().map(|run| run.topic.as_str()),
-            Some("payments")
-        );
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping pending runs held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn dropping_many_fenced_records_does_not_hold_the_caller() {
-        // 8_192 partitions: scanning the buffer for each one held the caller 1.19s.
-        let mut records: Vec<FetchedRecord> = (0..8_192)
-            .map(|partition| fetched_at("orders", partition, 10))
-            .collect();
-        records.push(fetched_at("payments", 0, 3));
-        let cuts: Vec<(&str, i32, i64)> = (0..8_192)
-            .map(|partition| ("orders", partition, 0))
-            .collect();
-        let started = std::time::Instant::now();
-        let _removed = drop_records_at_cursors(&mut records, &cuts).await;
-        let elapsed = started.elapsed();
-        assert_eq!(records.len(), 1);
-        assert_eq!(
-            records.first().map(|record| record.topic.as_str()),
-            Some("payments")
-        );
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping fenced records held the caller for {elapsed:?}"
-        );
-        let mut repeated = vec![fetched_at("orders", 0, 4), fetched_at("orders", 0, 9)];
-        let _removed =
-            drop_records_at_cursors(&mut repeated, &[("orders", 0, 8), ("orders", 0, 5)]).await;
-        assert_eq!(repeated.len(), 1);
-        assert_eq!(repeated.first().map(|record| record.offset), Some(4));
-    }
-
     #[tokio::test]
     async fn truncation_drops_records_at_the_new_cursor() {
         let mut records = vec![
@@ -18321,7 +15272,7 @@ mod tests {
             fetched_at("u", 0, 4),
         ];
         let dropped = records.get(1).map(record_bytes);
-        let removed = drop_records_at_cursors(&mut records, &[("t", 0, 4)]).await;
+        let removed = drop_records_at_cursors(&mut records, &[("t", 0, 4)]);
         assert_eq!(Some(removed), dropped);
         let kept: Vec<_> = records
             .iter()
@@ -18370,7 +15321,6 @@ mod tests {
             &ids,
             &mut fetch_metadata_budget()
         )
-        .await
         .unwrap());
         assert!(session_response_is_unique(
             &[orders.clone(), payments.clone()],
@@ -18378,7 +15328,6 @@ mod tests {
             &ids,
             &mut fetch_metadata_budget()
         )
-        .await
         .unwrap());
         assert!(!session_response_is_unique(
             &[orders.clone(), orders],
@@ -18386,7 +15335,6 @@ mod tests {
             &ids,
             &mut fetch_metadata_budget()
         )
-        .await
         .unwrap());
         let backwards = FetchedTopic {
             topic: "payments".to_owned(),
@@ -18402,7 +15350,6 @@ mod tests {
             &ids,
             &mut fetch_metadata_budget()
         )
-        .await
         .unwrap());
     }
 
@@ -18430,8 +15377,7 @@ mod tests {
             &cluster,
             &[2, crate::RecordBatch::NO_PARTITION_LEADER_EPOCH],
             &[("t", 0), ("t", 1)],
-        )
-        .await;
+        );
         assert_eq!(topics.len(), 1);
         assert!(std::ptr::eq(topics[0].0, "t"));
         assert_eq!(topics[0].1[0].partition, 0);
@@ -18444,8 +15390,7 @@ mod tests {
             .leader_epochs
             .insert(std::sync::Arc::from("u"), vec![8]);
         let mixed =
-            offset_for_leader_epoch_topics(&cluster, &[1, 3, 5], &[("t", 1), ("u", 0), ("t", 0)])
-                .await;
+            offset_for_leader_epoch_topics(&cluster, &[1, 3, 5], &[("t", 1), ("u", 0), ("t", 0)]);
         assert_eq!(mixed.len(), 2);
         assert_eq!(mixed[0].0, "t");
         assert_eq!(mixed[0].1[0].partition, 0);
@@ -18496,56 +15441,6 @@ mod tests {
         assert!(reused.capacity() >= capacity);
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn clearing_many_fetch_plan_topics_does_not_hold_the_caller() {
-        let mut topics: HashMap<std::sync::Arc<str>, Vec<FetchPartition>> = HashMap::new();
-        for index in 0..2_000_000 {
-            let _stored = topics.insert(std::sync::Arc::from(format!("topic-{index}")), Vec::new());
-        }
-        let mut plan = HashMap::new();
-        let _stored = plan.insert(1, topics);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = Consumer::clear_fetch_plan(&mut plan) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let clear_elapsed = started.elapsed();
-        let started = std::time::Instant::now();
-        let task = tokio::spawn(async move {
-            Consumer::prune_fetch_plan(&mut plan).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let prune_elapsed = started.elapsed();
-        task.abort();
-        assert!(
-            clear_elapsed < std::time::Duration::from_millis(80)
-                && prune_elapsed < std::time::Duration::from_millis(80),
-            "clearing a fetch plan held the caller for {clear_elapsed:?}; pruning it held the caller for {prune_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn finishing_many_assigned_fetches_does_not_hold_the_caller() {
-        let mut assigned = Vec::with_capacity(2_000_000);
-        let paused: PartitionMap<()> = PartitionMap::new();
-        let mut completed: PartitionMap<()> = PartitionMap::new();
-        for index in 0..2_000_000 {
-            let name: std::sync::Arc<str> = std::sync::Arc::from(format!("topic-{index}"));
-            let _stored = completed.insert_shared(&name, 0, ());
-            assigned.push((name, 0, 0i64));
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = Consumer::assigned_fetches_finished(&assigned, &paused, &completed) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "finishing assigned fetches held the caller for {elapsed:?}"
-        );
-    }
-
     #[tokio::test]
     async fn a_fetch_plan_drops_empty_topics_and_keeps_filled_ones() {
         let mut plan: HashMap<i32, HashMap<std::sync::Arc<str>, Vec<FetchPartition>>> =
@@ -18570,7 +15465,7 @@ mod tests {
         assert!(plan
             .get(&1)
             .is_some_and(|topics| topics.get("idle").is_none()));
-        Consumer::clear_fetch_plan(&mut plan).await;
+        Consumer::clear_fetch_plan(&mut plan);
         assert!(plan
             .get(&1)
             .is_some_and(|topics| topics.get("orders").is_some_and(|parts| parts.is_empty())));
@@ -18588,1070 +15483,21 @@ mod tests {
             (std::sync::Arc::clone(&payments), 1, 2),
         ];
         assert!(
-            !Consumer::assigned_fetches_finished(&assigned, &paused, &completed).await,
+            !Consumer::assigned_fetches_finished(&assigned, &paused, &completed),
             "payments is still fetching"
         );
         let _stored = completed.insert_shared(&payments, 1, ());
-        assert!(Consumer::assigned_fetches_finished(&assigned, &paused, &completed).await);
+        assert!(Consumer::assigned_fetches_finished(
+            &assigned, &paused, &completed
+        ));
         let assigned = vec![(std::sync::Arc::clone(&payments), 1, 2)];
         let mut paused = PartitionMap::new();
         let _stored = paused.insert_shared(&payments, 1, ());
-        assert!(
-            Consumer::assigned_fetches_finished(&assigned, &paused, &PartitionMap::new()).await
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_preferred_partitions_does_not_hold_the_caller() {
-        let mut preferred: PartitionMap<i32> = PartitionMap::new();
-        for index in 0..2_000_000 {
-            let _stored = preferred.insert_owned(TopicName::from(format!("topic-{index}")), 0, 1);
-        }
-        let cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = snapshot_preferred_epochs(&preferred, &cluster) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let snapshot_elapsed = started.elapsed();
-        let watched = snapshot_preferred_epochs(&preferred, &cluster).await;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = drop_stale_preferred(&mut preferred, &cluster, &watched) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let drop_elapsed = started.elapsed();
-        assert!(
-            snapshot_elapsed < std::time::Duration::from_millis(80)
-                && drop_elapsed < std::time::Duration::from_millis(80),
-            "grouping preferred partitions held the caller for {snapshot_elapsed:?}; dropping stale ones held it for {drop_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn finding_many_recreated_topics_does_not_hold_the_caller() {
-        let mut assigned = Vec::with_capacity(2_000_000);
-        let mut assigned_ids: HashMap<std::sync::Arc<str>, HashMap<i32, [u8; 16]>> = HashMap::new();
-        let mut metadata_ids: HashMap<std::sync::Arc<str>, [u8; 16]> = HashMap::new();
-        for index in 0..2_000_000 {
-            let name: std::sync::Arc<str> = std::sync::Arc::from(format!("topic-{index}"));
-            let mut parts = HashMap::new();
-            let _stored = parts.insert(0, [1u8; 16]);
-            let _stored = assigned_ids.insert(std::sync::Arc::clone(&name), parts);
-            let _stored = metadata_ids.insert(std::sync::Arc::clone(&name), [2u8; 16]);
-            assigned.push((name, 0, 0));
-        }
-        let started = std::time::Instant::now();
-        let task = tokio::spawn(async move {
-            let _changed =
-                recreated_topic_partitions(&assigned, &assigned_ids, &metadata_ids).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        task.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "finding recreated topics held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn resolving_many_topic_identities_does_not_hold_the_caller() {
-        let topics: Vec<(String, [u8; 16])> = (0..2_000_000)
-            .map(|index| {
-                let mut topic_id = [0u8; 16];
-                topic_id[..8].copy_from_slice(
-                    &u64::try_from(index)
-                        .expect("nonnegative test index")
-                        .to_le_bytes(),
-                );
-                (format!("topic-{index}"), topic_id)
-            })
-            .collect();
-        let cached: HashMap<std::sync::Arc<str>, [u8; 16]> = HashMap::new();
-        let listed: Vec<crate::protocol::api::TopicMetadata> = topics
-            .iter()
-            .map(|(name, id)| crate::protocol::api::TopicMetadata::error(0, Some(name), *id))
-            .collect();
-        let started = std::time::Instant::now();
-        let task = tokio::spawn(async move {
-            let mut names = HashMap::new();
-            let mut ids = HashMap::new();
-            resolved_topic_identities(&listed, &cached, &mut names, &mut ids).await;
-        });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        task.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "resolving topic identities held the caller for {elapsed:?}"
-        );
-        let mut names = HashMap::new();
-        let mut ids = HashMap::new();
-        resolved_topic_identities(
-            &[crate::protocol::api::TopicMetadata::error(
-                0,
-                Some("orders"),
-                [1u8; 16],
-            )],
-            &HashMap::new(),
-            &mut names,
-            &mut ids,
-        )
-        .await;
-        assert_eq!(names.get("orders").copied(), Some([1u8; 16]));
-        assert_eq!(
-            ids.get(&[1u8; 16]).map(|name| name.as_ref()),
-            Some("orders")
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn indexing_many_metadata_names_does_not_hold_the_caller() {
-        let topics: Vec<crate::protocol::api::TopicMetadata> = (0..2_000_000)
-            .map(|index| crate::protocol::api::TopicMetadata {
-                error_code: 0,
-                name: Some(format!("topic-{index}")),
-                topic_id: [0; 16],
-                is_internal: false,
-                partitions: Vec::new(),
-                topic_authorized_operations: -1,
-            })
-            .collect();
-        let elapsed = {
-            let mut work = std::pin::pin!(partition_indexes_for_names(&topics, ["topic-0"]));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "indexing metadata names held the caller for {elapsed:?}",
-        );
-        let sample = [
-            crate::protocol::api::TopicMetadata {
-                error_code: 0,
-                name: Some("orders".to_string()),
-                topic_id: [1; 16],
-                is_internal: false,
-                partitions: Vec::new(),
-                topic_authorized_operations: -1,
-            },
-            crate::protocol::api::TopicMetadata {
-                error_code: 0,
-                name: Some("payments".to_string()),
-                topic_id: [2; 16],
-                is_internal: false,
-                partitions: Vec::new(),
-                topic_authorized_operations: -1,
-            },
-        ];
-        let indexed = partition_indexes_for_names(&sample, ["payments", "orders"])
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(indexed.len(), 2);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn checking_many_topic_metadata_does_not_hold_the_caller() {
-        let mut cluster = Cluster::default();
-        let _broker = cluster.brokers.insert(1, "127.0.0.1:9092".to_string());
-        let topics: Vec<String> = (0..2_000_000)
-            .map(|index| {
-                let name = format!("topic-{index}");
-                assert!(cluster.apply_current_leader(&name, 0, 1, 1));
-                name
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = topics_metadata_fresh(topics.iter().map(String::as_str), |topic| {
-                cluster.topic_fresh(topic, std::time::Duration::from_secs(30))
-            }) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "checking topic metadata held the caller for {:?}",
-            started.elapsed()
-        );
-        assert!(
-            !topics_metadata_fresh(["missing"], |topic| {
-                cluster.topic_fresh(topic, std::time::Duration::from_secs(30))
-            })
-            .await
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn checking_many_fresh_assignments_does_not_hold_the_caller() {
-        let mut cluster = Cluster::default();
-        let _broker = cluster.brokers.insert(1, "127.0.0.1:9092".to_string());
-        let assigned: Vec<(std::sync::Arc<str>, i32, i64)> = (0..2_000_000)
-            .map(|index| {
-                let name: std::sync::Arc<str> = std::sync::Arc::from(format!("topic-{index}"));
-                assert!(cluster.apply_current_leader(name.as_ref(), 0, 1, 1));
-                (name, 0, 0)
-            })
-            .collect();
-        let completed = PartitionMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = assignment_metadata_stale(
-                &assigned,
-                &completed,
-                &cluster,
-                std::time::Duration::from_secs(30),
-            ) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "checking fresh assignments held the caller for {:?}",
-            started.elapsed()
-        );
-        assert!(
-            !assignment_metadata_stale(
-                &assigned[..1],
-                &completed,
-                &cluster,
-                std::time::Duration::from_secs(30),
-            )
-            .await
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn filling_many_reused_topics_does_not_hold_the_caller() {
-        let names: Vec<String> = (0..2_000_000)
-            .map(|index| format!("topic-{index}"))
-            .collect();
-        let mut topics = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = fill_reused_topics_cooperative(&mut topics, names.iter().map(String::as_str)) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "filling reused topics held the caller for {:?}",
-            started.elapsed()
-        );
-        let mut got = vec!["kept".to_string()];
-        fill_reused_topics_cooperative(&mut got, ["payments", "orders", "orders"]).await;
-        let mut expect = vec!["kept".to_string()];
-        fill_reused_topics(&mut expect, ["payments", "orders", "orders"]);
-        assert_eq!(got, expect);
-        let capacity = got.capacity();
-        fill_reused_topics_cooperative(&mut got, ["orders"]).await;
-        assert_eq!(got, vec!["orders".to_string()]);
-        assert!(got.capacity() >= capacity);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_assigned_partitions_does_not_hold_the_caller() {
-        let raw: Vec<(String, i32)> = (0..2_000_000i32)
-            .map(|partition| ("orders".to_string(), partition))
-            .collect();
-        let tps: Vec<TopicPartition> = raw.into_iter().map(Into::into).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = validate_topic_partitions(&tps) => {
-                result.unwrap_or(());
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let validate_elapsed = started.elapsed();
-        assert!(
-            validate_elapsed < std::time::Duration::from_millis(80),
-            "validating assigned partitions held the caller for {validate_elapsed:?}"
-        );
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = require_unique_offset_partitions_cooperative(
-                tps.iter().map(|tp| (tp.topic.as_str(), tp.partition)),
-            ) => {
-                result.unwrap_or(());
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let unique_elapsed = started.elapsed();
-        assert!(
-            unique_elapsed < std::time::Duration::from_millis(80),
-            "checking unique assigned partitions held the caller for {unique_elapsed:?}"
-        );
-        assert!(
-            validate_topic_partitions(&[TopicPartition::new("bad name", 0)])
-                .await
-                .is_err()
-        );
-        assert!(
-            validate_topic_partitions(&[TopicPartition::new("orders", 0)])
-                .await
-                .is_ok()
-        );
-        assert!(
-            require_unique_offset_partitions_cooperative([("orders", 0), ("orders", 0)])
-                .await
-                .is_err()
-        );
-        assert!(
-            require_unique_offset_partitions_cooperative([("orders", 0), ("orders", 1)])
-                .await
-                .is_ok()
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn seeking_many_assigned_partitions_does_not_hold_the_caller() {
-        // 20_000 one-at-a-time seeks held the caller for 2.8s.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
-        let _accept = tokio::spawn(async move {
-            loop {
-                if listener.accept().await.is_err() {
-                    break;
-                }
-            }
-        });
-        let conn = crate::net::BrokerConn::connect(&addr, "seek-hold", Duration::from_secs(2))
-            .await
-            .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        let count = 2_000_000i32;
-        for partition in 0..count {
-            consumer.push_assigned(Arc::clone(&topic), partition, 0);
-        }
-        consumer.ensure_cursor_index().await;
-        let queries: Vec<(&str, i32, i64)> = (0..count)
-            .map(|partition| ("orders", partition, 0))
-            .collect();
-        let values: Vec<(i64, i64, i32)> = (0..count).map(|_| (3, 0, 0)).collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = consumer.apply_listed_seeks(&queries, &values) => {
-                result.unwrap_or(());
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "seeking assigned partitions held the caller for {elapsed:?}"
-        );
-        consumer
-            .apply_listed_seeks(
-                &[("orders", 0i32, 0i64), ("orders", 1, 0)],
-                &[(11i64, 0, 0), (12, 0, 0)],
-            )
-            .await
-            .unwrap();
-        assert_eq!(consumer.assigned_offset("orders", 0), Some(11));
-        assert_eq!(consumer.assigned_offset("orders", 1), Some(12));
-        assert_eq!(
-            consumer.fetched_epochs.first().copied(),
-            Some(crate::RecordBatch::NO_PARTITION_LEADER_EPOCH)
-        );
-        let before = consumer.assigned_offset("orders", 4);
-        assert!(consumer
-            .apply_listed_seeks(&[("orders", 4i32, 0i64)], &[(-1i64, 0, 0)])
-            .await
-            .is_err());
-        assert_eq!(consumer.assigned_offset("orders", 4), before);
-        assert!(consumer
-            .apply_listed_seeks(&[("orders", -1i32, 0i64)], &[(1i64, 0, 0)])
-            .await
-            .is_err());
-        assert!(consumer
-            .apply_listed_seeks(&[("missing", 0i32, 0i64)], &[(1i64, 0, 0)])
-            .await
-            .is_err());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn copying_many_fetch_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let partitions: Vec<FetchPartition> = (0..4_000_000i32)
-            .map(|partition| FetchPartition::partition_data(partition, 0, -1, 1, None, None))
-            .collect();
-        let planned = [PlannedFetch {
-            topic: &topic,
-            topic_id: [1u8; 16],
-            partitions: &partitions,
-        }];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = copy_planned_fetch_topics(&planned) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "copying fetch partitions held the caller for {elapsed:?}"
-        );
-        let few = [
-            FetchPartition::partition_data(1, 9, -1, 1, None, None),
-            FetchPartition::partition_data(2, 8, -1, 1, None, None),
-        ];
-        let planned = PlannedFetch {
-            topic: &topic,
-            topic_id: [2u8; 16],
-            partitions: &few,
-        };
-        let copied = copy_planned_fetch_topics(std::slice::from_ref(&planned)).await;
-        let first = copied.first();
-        assert_eq!(first.map(|topic| topic.topic_id), Some([2u8; 16]));
-        assert_eq!(
-            first
-                .and_then(|topic| topic.partitions.first())
-                .map(|partition| { (partition.partition, partition.fetch_offset) }),
-            Some((1, 9))
-        );
-        assert_eq!(
-            first
-                .and_then(|topic| topic.partitions.get(1))
-                .map(|partition| { (partition.partition, partition.fetch_offset) }),
-            Some((2, 8))
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn clearing_many_session_stamps_does_not_hold_the_caller() {
-        let mut session_for_stamps = BrokerFetchSession::default();
-        let mut parts = SessionParts::new();
-        for partition in 0..5_000_000i32 {
-            let _ = parts.insert(
-                partition,
-                SessionPartition {
-                    id: [1u8; 16],
-                    data: FetchPartition::partition_data(partition, 0, -1, 1, None, None),
-                    stamp: 1,
-                },
-            );
-        }
-        let _stored = session_for_stamps
-            .partitions
-            .insert(Arc::from("orders"), parts);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = session_for_stamps.clear_session_stamps() => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(
-            session_for_stamps
-                .partitions
-                .values()
-                .map(HashMap::len)
-                .sum::<usize>(),
-            5_000_000
-        );
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "clearing session stamps held the caller for {elapsed:?}"
-        );
-        let mut few = BrokerFetchSession::default();
-        let mut one = SessionParts::new();
-        let _ = one.insert(
-            3,
-            SessionPartition {
-                id: [1u8; 16],
-                data: FetchPartition::partition_data(3, 0, -1, 1, None, None),
-                stamp: 9,
-            },
-        );
-        let _stored = few.partitions.insert(Arc::from("orders"), one);
-        few.clear_session_stamps().await;
-        assert_eq!(
-            few.partitions
-                .get("orders")
-                .and_then(|parts| parts.get(&3))
-                .map(|stored| stored.stamp),
-            Some(0)
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn refreshing_many_session_topic_ids_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let mut session = BrokerFetchSession {
-            id_names_dirty: true,
-            ..BrokerFetchSession::default()
-        };
-        let mut parts = SessionParts::new();
-        for partition in 0..2_000_000i32 {
-            let mut id = [0u8; 16];
-            id[..4].copy_from_slice(&partition.to_le_bytes());
-            let _ = parts.insert(
-                partition,
-                SessionPartition {
-                    id,
-                    data: FetchPartition::partition_data(partition, 0, -1, 1, None, None),
-                    stamp: 1,
-                },
-            );
-        }
-        let _stored = session.partitions.insert(topic, parts);
-        let elapsed = {
-            let mut work = std::pin::pin!(session.refresh_id_names());
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "refreshing session topic ids held the caller for {elapsed:?}"
-        );
-        let mut clean = BrokerFetchSession {
-            id_names_dirty: false,
-            ..BrokerFetchSession::default()
-        };
-        let _ = clean.id_names.insert([9u8; 16], Arc::from("kept"));
-        clean.refresh_id_names().await;
-        assert_eq!(
-            clean.id_names.get(&[9u8; 16]).map(Arc::as_ref),
-            Some("kept")
-        );
-        let topic: Arc<str> = Arc::from("orders");
-        let mut fresh = BrokerFetchSession {
-            id_names_dirty: true,
-            ..BrokerFetchSession::default()
-        };
-        let mut parts = SessionParts::new();
-        let _ = parts.insert(
-            1,
-            SessionPartition {
-                id: [1u8; 16],
-                data: FetchPartition::partition_data(1, 0, -1, 1, None, None),
-                stamp: 1,
-            },
-        );
-        let _ = parts.insert(
-            2,
-            SessionPartition {
-                id: [1u8; 16],
-                data: FetchPartition::partition_data(2, 0, -1, 1, None, None),
-                stamp: 1,
-            },
-        );
-        let _stored = fresh.partitions.insert(Arc::clone(&topic), parts);
-        fresh.refresh_id_names().await;
-        assert_eq!(
-            fresh.id_names.get(&[1u8; 16]).map(Arc::as_ref),
-            Some(topic.as_ref())
-        );
-        assert!(!fresh.id_names_dirty);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn dropping_many_unprepared_session_partitions_does_not_hold_the_caller() {
-        let topic: Arc<str> = Arc::from("orders");
-        let mut session = BrokerFetchSession {
-            version: Some(12),
-            metadata: FetchMetadata::new(7, 1),
-            stamp: 1,
-            ..BrokerFetchSession::default()
-        };
-        let mut parts = SessionParts::new();
-        for partition in 0..2_000_000 {
-            let _ = parts.insert(
-                partition,
-                SessionPartition {
-                    id: [1u8; 16],
-                    data: FetchPartition::partition_data(partition, 0, -1, 1, None, None),
-                    stamp: 1,
-                },
-            );
-        }
-        let _stored = session.partitions.insert(Arc::clone(&topic), parts);
-        let elapsed = {
-            let mut work = std::pin::pin!(session.prepare(&[], 12));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                _ = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "dropping unprepared session partitions held the caller for {elapsed:?}"
-        );
-        let topic: Arc<str> = Arc::from("orders");
-        let mut session = BrokerFetchSession {
-            version: Some(12),
-            metadata: FetchMetadata::new(7, 1),
-            stamp: 1,
-            ..BrokerFetchSession::default()
-        };
-        let kept = FetchPartition::partition_data(1, 0, -1, 1, None, None);
-        let mut parts = SessionParts::new();
-        let _ = parts.insert(
-            1,
-            SessionPartition {
-                id: [1u8; 16],
-                data: kept.clone(),
-                stamp: 1,
-            },
-        );
-        let _ = parts.insert(
-            2,
-            SessionPartition {
-                id: [1u8; 16],
-                data: FetchPartition::partition_data(2, 0, -1, 1, None, None),
-                stamp: 1,
-            },
-        );
-        let _stored = session.partitions.insert(Arc::clone(&topic), parts);
-        let planned = PlannedFetch {
-            topic: &topic,
-            topic_id: [1u8; 16],
-            partitions: std::slice::from_ref(&kept),
-        };
-        let request = session.prepare(std::slice::from_ref(&planned), 12).await;
-        assert!(session
-            .partitions
-            .get(topic.as_ref())
-            .is_some_and(|parts| parts.contains_key(&1)));
-        assert!(session
-            .partitions
-            .get(topic.as_ref())
-            .is_none_or(|parts| !parts.contains_key(&2)));
-        assert!(request
-            .forgotten
-            .iter()
-            .any(|topic| topic.partitions.contains(&2)));
-        let topic: Arc<str> = Arc::from("orders");
-        let items: Vec<(Arc<str>, [u8; 16], i32)> = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), [1u8; 16], partition))
-            .collect();
-        let mut forgotten = HashMap::new();
-        let forgotten_elapsed = {
-            let mut recording = std::pin::pin!(record_session_forgotten(&mut forgotten, items));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut recording => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            forgotten_elapsed < std::time::Duration::from_millis(80),
-            "recording forgotten session partitions held the caller for {forgotten_elapsed:?}"
-        );
-        let mut ids: Vec<i32> = (0..2_000_000).collect();
-        let started = std::time::Instant::now();
-        ids.sort_unstable();
-        let sort_elapsed = started.elapsed();
-        assert!(
-            sort_elapsed < std::time::Duration::from_millis(80),
-            "sorting forgotten partitions held the caller for {sort_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn retaining_many_assigned_topic_ids_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        let mut parts = HashMap::new();
-        for partition in 0..2_000_000 {
-            let _ = parts.insert(partition, [1u8; 16]);
-        }
-        let _stored = consumer
-            .assigned_topic_ids
-            .insert(Arc::clone(&topic), parts);
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let live = Consumer::index_live_partitions(&consumer.assigned).await;
-        let elapsed = {
-            let mut work = std::pin::pin!(Consumer::retain_assigned_topic_ids(
-                &mut consumer.assigned_topic_ids,
-                &live,
-            ));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                () = &mut work => started.elapsed(),
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "retaining assigned topic ids held the caller for {elapsed:?}"
-        );
-        let payments: Arc<str> = Arc::from("payments");
-        let mut stored = HashMap::new();
-        let _ = stored.insert(
-            Arc::clone(&topic),
-            HashMap::from([(1, [1u8; 16]), (2, [2u8; 16])]),
-        );
-        let _ = stored.insert(Arc::clone(&payments), HashMap::from([(4, [4u8; 16])]));
-        let mut live = HashMap::new();
-        let _ = live.insert(Arc::clone(&topic), HashSet::from([1]));
-        Consumer::retain_assigned_topic_ids(&mut stored, &live).await;
-        assert_eq!(
-            stored
-                .get(topic.as_ref())
-                .and_then(|parts| parts.get(&1))
-                .copied(),
-            Some([1u8; 16])
-        );
-        assert!(stored
-            .get(topic.as_ref())
-            .is_none_or(|parts| parts.get(&2).is_none()));
-        assert!(!stored.contains_key(payments.as_ref()));
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn filling_many_delivered_positions_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..5_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let mut positions = Vec::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            () = consumer.fill_delivered_positions_shared_cooperative(&mut positions) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "filling delivered positions held the caller for {elapsed:?}"
-        );
-        consumer.assigned = vec![(Arc::from("orders"), 1, 4), (Arc::from("payments"), 2, -1)];
-        let mut positions = Vec::new();
-        consumer
-            .fill_delivered_positions_shared_cooperative(&mut positions)
-            .await;
-        assert_eq!(
-            positions
-                .iter()
-                .map(|(topic, partition, offset)| (topic.as_ref(), *partition, *offset))
-                .collect::<Vec<_>>(),
-            vec![("orders", 1, 4)]
-        );
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reading_many_commit_offsets_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = consumer.delivered_commit_offsets_cooperative() => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reading commit offsets held the caller for {elapsed:?}"
-        );
-        consumer.assigned = vec![(Arc::from("orders"), 1, 4), (Arc::from("payments"), 2, -1)];
-        let offsets = consumer.delivered_commit_offsets_cooperative().await;
-        let first = offsets.first().map(|(partition, metadata)| {
-            (
-                partition.topic.clone(),
-                partition.partition,
-                metadata.offset(),
-            )
-        });
-        assert_eq!(first, Some(("orders".to_string(), 1, 4)));
-        assert_eq!(offsets.len(), 1);
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn listing_many_paused_partitions_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 0))
-            .collect();
-        let parts: Vec<TopicPartition> = (0..2_000_000)
-            .map(|partition| TopicPartition::new("orders", partition))
-            .collect();
-        consumer.pause_async(parts).await;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = consumer.paused_async() => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "listing paused partitions held the caller for {elapsed:?}"
-        );
-        consumer.assigned = vec![
-            (Arc::from("orders"), 1, 0),
-            (Arc::from("payments"), 2, 0),
-            (Arc::from("billing"), 3, 0),
-        ];
-        consumer.paused.clear();
-        consumer
-            .pause_async([
-                TopicPartition::new("orders", 1),
-                TopicPartition::new("billing", 3),
-            ])
-            .await;
-        assert_eq!(
-            consumer.paused_async().await,
-            vec![
-                TopicPartition::new("orders", 1),
-                TopicPartition::new("billing", 3),
-            ]
-        );
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn pausing_many_partitions_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            loop {
-                if listener.accept().await.is_err() {
-                    break;
-                }
-            }
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let parts: Vec<TopicPartition> = (0..2_000_000)
-            .map(|partition| TopicPartition::new("orders", partition))
-            .collect();
-        let resume_parts = parts.clone();
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { consumer.pause_async(parts).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "pausing partitions held the caller for {elapsed:?}"
-        );
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        consumer.pause_async(resume_parts.clone()).await;
-        let started = std::time::Instant::now();
-        let worker = tokio::spawn(async move { consumer.resume_async(resume_parts).await });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let resume_elapsed = started.elapsed();
-        worker.abort();
-        assert!(
-            resume_elapsed < std::time::Duration::from_millis(80),
-            "resuming partitions held the caller for {resume_elapsed:?}"
-        );
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        consumer
-            .pause_async([
-                TopicPartition::new("orders", 1),
-                TopicPartition::new("payments", 2),
-            ])
-            .await;
-        consumer
-            .resume_async([TopicPartition::new("orders", 1)])
-            .await;
-        assert!(consumer.paused.contains("payments", 2));
-        assert!(!consumer.paused.contains("orders", 1));
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reading_many_positions_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 4))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = consumer.positions_async() => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reading positions held the caller for {elapsed:?}"
-        );
-        consumer.assigned = vec![
-            (Arc::from("orders"), 1, 4),
-            (Arc::from("payments"), 2, -1),
-            (Arc::from("billing"), 3, 9),
-        ];
-        assert_eq!(
-            consumer.positions_async().await,
-            vec![
-                (TopicPartition::new("orders", 1), 4),
-                (TopicPartition::new("billing", 3), 9),
-            ]
-        );
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn reading_many_assignments_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 0))
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = consumer.assignment_async() => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "reading an assignment held the caller for {elapsed:?}"
-        );
-        consumer.assigned = vec![(Arc::from("orders"), 1, 0), (Arc::from("payments"), 2, 0)];
-        let assigned = consumer.assignment_async().await;
-        assert_eq!(
-            assigned,
-            vec![
-                TopicPartition::new("orders", 1),
-                TopicPartition::new("payments", 2),
-            ]
-        );
-        drop(accept);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn placing_many_assigned_fetches_does_not_hold_the_caller() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let accept = tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let conn =
-            crate::net::BrokerConn::connect(&address, "plan", std::time::Duration::from_secs(2))
-                .await
-                .unwrap();
-        let mut consumer = Consumer::test_holding(ConsumerConfig::default(), conn);
-        let topic: Arc<str> = Arc::from("orders");
-        consumer.assigned = (0..2_000_000)
-            .map(|partition| (Arc::clone(&topic), partition, 0))
-            .collect();
-        let _stored = consumer
-            .cluster
-            .leaders
-            .insert(Arc::clone(&topic), vec![1; 2_000_000]);
-        let mut planned = HashMap::new();
-        let completed = PartitionMap::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = consumer.place_assigned_fetches(&mut planned, &completed) => {}
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(80),
-            "placing assigned fetches held the caller for {:?}",
-            started.elapsed()
-        );
-        let sample_topic: Arc<str> = Arc::from("payments");
-        consumer.assigned = vec![
-            (Arc::clone(&sample_topic), 0, 4),
-            (Arc::clone(&sample_topic), 1, 9),
-        ];
-        let _sample_leaders = consumer
-            .cluster
-            .leaders
-            .insert(Arc::clone(&sample_topic), vec![4]);
-        let mut sample = HashMap::new();
-        let missing = consumer
-            .place_assigned_fetches(&mut sample, &completed)
-            .await;
-        assert!(missing);
-        assert_eq!(
-            sample
-                .get(&4)
-                .and_then(|topics| topics.get(sample_topic.as_ref()))
-                .map(Vec::len),
-            Some(1)
-        );
-        accept.abort();
+        assert!(Consumer::assigned_fetches_finished(
+            &assigned,
+            &paused,
+            &PartitionMap::new()
+        ));
     }
 
     #[test]
@@ -19970,7 +15816,7 @@ mod tests {
         let mut cluster = Cluster::default();
         cluster.set_leader_epoch("nb-fetch", 1, 4);
         cluster.set_leader_epoch("nb-fetch", 2, 7);
-        let watched = snapshot_preferred_epochs(&preferred, &cluster).await;
+        let watched = snapshot_preferred_epochs(&preferred, &cluster);
         let long_group = watched.iter().find(|(topic, _)| topic.as_str().len() > 23);
         let Some((topic, rows)) = long_group else {
             panic!("missing long topic");
@@ -19983,10 +15829,10 @@ mod tests {
             rows,
             SlotList::One((0, crate::RecordBatch::NO_PARTITION_LEADER_EPOCH))
         ));
-        drop_stale_preferred(&mut preferred, &cluster, &watched).await;
+        drop_stale_preferred(&mut preferred, &cluster, &watched);
         assert_eq!(preferred.get("nb-fetch", 1).copied(), Some(1));
         cluster.set_leader_epoch("nb-fetch", 1, 5);
-        drop_stale_preferred(&mut preferred, &cluster, &watched).await;
+        drop_stale_preferred(&mut preferred, &cluster, &watched);
         assert!(preferred.get("nb-fetch", 1).is_none());
         assert_eq!(preferred.get("nb-fetch", 2).copied(), Some(2));
         assert_eq!(
@@ -20137,25 +15983,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn grouping_many_list_offsets_does_not_hold_the_caller() {
-        // 2_000_000 partitions: grouping the request held the caller 396ms.
-        let queries: Vec<(&str, i32, i64)> =
-            (0..2_000_000).map(|index| ("orders", index, 0)).collect();
-        let indexes: Vec<usize> = (0..queries.len()).collect();
-        let cluster = Cluster::default();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = list_offset_topic_groups(&queries, &indexes, &cluster) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "grouping list offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn grouped_list_offsets_keep_topic_order() {
         let queries = [
             ("orders", 1, -1i64),
@@ -20167,7 +15994,7 @@ mod tests {
         cluster.set_leader_epoch("orders", 0, 7);
         cluster.set_leader_epoch("orders", 1, 11);
         cluster.set_leader_epoch("payments", 0, 5);
-        let groups = list_offset_topic_groups(&queries, &[0, 1, 2, 3], &cluster).await;
+        let groups = list_offset_topic_groups(&queries, &[0, 1, 2, 3], &cluster);
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].0, "orders");
         let orders: Vec<_> = groups[0]

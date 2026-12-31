@@ -7,6 +7,20 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Removed
+
+- The public `*_cooperative` functions in `partitionline::protocol` and
+  `partitionline::group`. Each one duplicated a synchronous function and
+  paused inside loops that only matter past thousands of topics or
+  partitions. Call the function without the suffix. The cooperative
+  record-batch encoders in `protocol::records` are unchanged.
+
+### Fixed
+
+- `Producer::metrics_async` no longer takes the live topic map. An
+  acknowledgement that landed during a snapshot could replace a topic's
+  running totals.
+
 ### Changed
 
 - Consumer groups check the auto-commit interval once per poll so a

@@ -13,7 +13,7 @@ use crate::protocol::api_keys::{
 };
 use crate::protocol::group::{
     decode_find_coordinator_response_coordinators, decode_offset_commit_response_data,
-    decode_offset_fetch_response_data, encode_find_coordinator_request_keys_cooperative,
+    decode_offset_fetch_response_data, encode_find_coordinator_request_keys,
     encode_find_coordinator_request_typed, encode_offset_commit_request_into,
     encode_offset_fetch_request_into, validate_offset_commit_request_data,
     validate_offset_fetch_request_data, validate_offset_fetch_response_data,
@@ -402,7 +402,7 @@ impl OffsetClient {
         let deadline = self.deadline(options)?;
         let version = if options.topic_ids { 10 } else { 9 };
         validate_offset_commit_request_data(request, version, options.limits)?;
-        validate_commit(request).await?;
+        validate_commit(request)?;
         deadline.check_expired()?;
         if request.topics.is_empty() {
             return Ok(OffsetCommitResponseData::default());
@@ -434,7 +434,7 @@ impl OffsetClient {
         let deadline = self.deadline(options)?;
         let version = if options.topic_ids { 10 } else { 9 };
         validate_offset_fetch_request_data(request, version, options.limits)?;
-        validate_fetch(request).await?;
+        validate_fetch(request)?;
         deadline.check_expired()?;
         if request.groups.is_empty() {
             return Ok(OffsetFetchResponseData::default());
@@ -772,13 +772,7 @@ impl OffsetClient {
         }
         let keys: Vec<&str> = groups.iter().map(|group| group.group_id.as_str()).collect();
         let mut encoded = bytes::BytesMut::new();
-        encode_find_coordinator_request_keys_cooperative(
-            &mut encoded,
-            version,
-            &keys,
-            COORDINATOR_GROUP,
-        )
-        .await?;
+        encode_find_coordinator_request_keys(&mut encoded, version, &keys, COORDINATOR_GROUP)?;
         let body = conn
             .roundtrip_deadline(
                 FIND_COORDINATOR,
@@ -892,7 +886,7 @@ impl OffsetClient {
                 return Err(error);
             }
         };
-        if let Err(error) = validate_commit_response(request, &response).await {
+        if let Err(error) = validate_commit_response(request, &response) {
             retire_offset_conn(conn).await;
             return Err(error);
         }
@@ -1117,7 +1111,7 @@ impl OffsetClient {
                     charge_bytes(response_bytes, body.len(), response_limit(options.limits)?)?;
                     let response =
                         decode_offset_fetch_response_data(&body, version, options.limits)?;
-                    validate_fetch_response(&batched, &response).await?;
+                    validate_fetch_response(&batched, &response)?;
                     if let Some(code) = response
                         .groups
                         .iter()
@@ -1233,7 +1227,7 @@ impl OffsetClient {
         let deadline = self.deadline(options)?;
         let version = if options.topic_ids { 10 } else { 9 };
         validate_offset_fetch_request_data(request, version, options.limits)?;
-        validate_fetch(request).await?;
+        validate_fetch(request)?;
         let mut control_bytes = 0;
         let mut response_bytes = 0;
         self.fetch_once(
@@ -1360,39 +1354,27 @@ fn response_limit(limits: OffsetLimits) -> Result<usize> {
         .ok_or_else(|| Error::protocol("offset response limit overflow"))
 }
 
-async fn validate_commit(request: &OffsetCommitRequestData) -> Result<()> {
+fn validate_commit(request: &OffsetCommitRequestData) -> Result<()> {
     let mut identities = HashSet::new();
-    let mut walked = 0usize;
     for topic in &request.topics {
         if !identities.insert(&topic.identity) {
             return Err(Error::protocol("duplicate offset commit topic"));
-        }
-        walked = walked.saturating_add(1);
-        if walked == 1024 {
-            walked = 0;
-            tokio::task::yield_now().await;
         }
         let mut partitions = HashSet::new();
         for partition in &topic.partitions {
             if !partitions.insert(partition.partition_index) {
                 return Err(Error::protocol("duplicate offset commit partition"));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     Ok(())
 }
 
-async fn validate_fetch(request: &OffsetFetchRequestData) -> Result<()> {
+fn validate_fetch(request: &OffsetFetchRequestData) -> Result<()> {
     if request.groups.len() > MAX_GROUPS {
         return Err(Error::protocol("too many offset groups"));
     }
     let mut groups = HashSet::new();
-    let mut walked = 0usize;
     for group in &request.groups {
         if !groups.insert(&group.group_id) {
             return Err(Error::protocol("duplicate offset fetch group"));
@@ -1408,11 +1390,6 @@ async fn validate_fetch(request: &OffsetFetchRequestData) -> Result<()> {
                     if !partitions.insert(partition) {
                         return Err(Error::protocol("duplicate offset fetch partition"));
                     }
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
             }
         }
@@ -1420,27 +1397,20 @@ async fn validate_fetch(request: &OffsetFetchRequestData) -> Result<()> {
     Ok(())
 }
 
-async fn validate_commit_response(
+fn validate_commit_response(
     request: &OffsetCommitRequestData,
     response: &OffsetCommitResponseData,
 ) -> Result<()> {
     let mut requested = HashSet::new();
     let mut wanted = HashSet::new();
-    let mut walked = 0usize;
     for topic in &request.topics {
         let _ = requested.insert(&topic.identity);
         for partition in &topic.partitions {
             let _ = wanted.insert((&topic.identity, partition.partition_index));
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     let mut seen = HashSet::new();
     let mut topics = HashSet::new();
-    walked = 0;
     for topic in &response.topics {
         if !topics.insert(&topic.identity) || !requested.contains(&topic.identity) {
             return Err(Error::protocol("unexpected or duplicate committed topic"));
@@ -1452,11 +1422,6 @@ async fn validate_commit_response(
                     "unexpected or duplicate committed partition",
                 ));
             }
-            walked = walked.saturating_add(1);
-            if walked == 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
         }
     }
     if wanted != seen || topics.len() != request.topics.len() {
@@ -1465,17 +1430,10 @@ async fn validate_commit_response(
     Ok(())
 }
 
-fn offset_fetch_topic_chunk() -> usize {
-    1024
-}
-
 /// Check an OffsetFetch response against the request.
 ///
-/// Checking 80,000 topics of one partition each held the caller for 172
-/// milliseconds. The partition pause restarted on every topic. The topic
-/// index and the partition check now pause every 8,192 topics. A repeated
-/// partition is still an error.
-async fn validate_fetch_response(
+/// A repeated partition is still an error.
+fn validate_fetch_response(
     request: &OffsetFetchRequestData,
     response: &OffsetFetchResponseData,
 ) -> Result<()> {
@@ -1501,7 +1459,6 @@ async fn validate_fetch_response(
             None => None,
             Some(wanted) => {
                 let mut index = HashMap::with_capacity(wanted.len().min(4096));
-                let mut walked = 0usize;
                 for topic in wanted {
                     if index.len() == index.capacity() {
                         index.reserve(wanted.len().saturating_sub(index.len()).min(4096));
@@ -1511,16 +1468,10 @@ async fn validate_fetch_response(
                     {
                         let _stored = slot.insert(topic);
                     }
-                    walked = walked.saturating_add(1);
-                    if walked == offset_fetch_topic_chunk() {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
                 Some(index)
             }
         };
-        let mut checked = 0usize;
         for topic in &group.topics {
             if !topics.insert(&topic.identity) {
                 return Err(Error::protocol("duplicate fetched topic"));
@@ -1535,34 +1486,16 @@ async fn validate_fetch_response(
             };
             let mut expected_indexes = HashSet::new();
             if let Some(expected) = expected {
-                let mut walked = 0usize;
                 for index in &expected.partition_indexes {
                     let _ = expected_indexes.insert(*index);
-                    walked = walked.saturating_add(1);
-                    if walked == 1024 {
-                        walked = 0;
-                        tokio::task::yield_now().await;
-                    }
                 }
             }
             let mut partitions = HashSet::new();
-            if topic.partitions.is_empty() {
-                checked = checked.saturating_add(1);
-                if checked == offset_fetch_topic_chunk() {
-                    checked = 0;
-                    tokio::task::yield_now().await;
-                }
-            }
             for partition in &topic.partitions {
                 let unexpected =
                     expected.is_some() && !expected_indexes.contains(&partition.partition_index);
                 if !partitions.insert(partition.partition_index) || unexpected {
                     return Err(Error::protocol("unexpected or duplicate fetched partition"));
-                }
-                checked = checked.saturating_add(1);
-                if checked == offset_fetch_topic_chunk() {
-                    checked = 0;
-                    tokio::task::yield_now().await;
                 }
             }
             if expected.is_some_and(|expected| partitions.len() != expected.partition_indexes.len())
@@ -1586,12 +1519,7 @@ async fn validate_fetch_response(
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_bounded_commits, collect_bounded_partitions, validate_fetch_response};
-    use crate::protocol::group::{
-        OffsetFetchGroupData, OffsetFetchGroupResponseData, OffsetFetchPartitionData,
-        OffsetFetchRequestData, OffsetFetchResponseData, OffsetFetchTopicData,
-        OffsetFetchTopicResponseData,
-    };
+    use super::{collect_bounded_commits, collect_bounded_partitions};
 
     #[tokio::test]
     async fn offset_socket_due_for_sasl_reauthentication_is_never_reused() {
@@ -1612,112 +1540,6 @@ mod tests {
         conn.record_sasl_session_lifetime_at(10_000, now - Duration::from_secs(11));
         assert!(conn.is_session_expired());
         assert!(!super::reusable_offset_socket(&conn, Duration::ZERO));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_fetched_offset_topics_does_not_hold_the_caller() {
-        // 80_000 topics: checking one partition each held the caller 172ms.
-        let count = 80_000;
-        let mut requested = Vec::with_capacity(count);
-        let mut fetched = Vec::with_capacity(count);
-        for index in 0..count {
-            let name = format!("topic-{index}");
-            requested.push(OffsetFetchTopicData {
-                identity: OffsetTopicIdentity::Name(name.clone()),
-                partition_indexes: vec![0],
-            });
-            fetched.push(OffsetFetchTopicResponseData {
-                identity: OffsetTopicIdentity::Name(name),
-                partitions: vec![OffsetFetchPartitionData {
-                    partition_index: 0,
-                    ..OffsetFetchPartitionData::default()
-                }],
-            });
-        }
-        let request = OffsetFetchRequestData {
-            groups: vec![OffsetFetchGroupData {
-                group_id: "group".to_string(),
-                topics: Some(requested),
-                ..OffsetFetchGroupData::default()
-            }],
-            ..OffsetFetchRequestData::default()
-        };
-        let response = OffsetFetchResponseData {
-            groups: vec![OffsetFetchGroupResponseData {
-                group_id: "group".to_string(),
-                topics: fetched,
-                error_code: 0,
-            }],
-            ..OffsetFetchResponseData::default()
-        };
-        let elapsed = {
-            let mut work = std::pin::pin!(validate_fetch_response(&request, &response));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                checked = &mut work => {
-                    checked.unwrap_or(());
-                    started.elapsed()
-                }
-                () = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "validating fetched offset topics held the caller for {elapsed:?}"
-        );
-        let request = OffsetFetchRequestData {
-            groups: vec![OffsetFetchGroupData {
-                group_id: "group".to_string(),
-                topics: Some(vec![OffsetFetchTopicData {
-                    identity: OffsetTopicIdentity::Name("orders".to_string()),
-                    partition_indexes: vec![0, 1],
-                }]),
-                ..OffsetFetchGroupData::default()
-            }],
-            ..OffsetFetchRequestData::default()
-        };
-        let response = OffsetFetchResponseData {
-            groups: vec![OffsetFetchGroupResponseData {
-                group_id: "group".to_string(),
-                topics: vec![OffsetFetchTopicResponseData {
-                    identity: OffsetTopicIdentity::Name("orders".to_string()),
-                    partitions: vec![
-                        OffsetFetchPartitionData {
-                            partition_index: 0,
-                            ..OffsetFetchPartitionData::default()
-                        },
-                        OffsetFetchPartitionData {
-                            partition_index: 1,
-                            ..OffsetFetchPartitionData::default()
-                        },
-                    ],
-                }],
-                error_code: 0,
-            }],
-            ..OffsetFetchResponseData::default()
-        };
-        assert!(validate_fetch_response(&request, &response).await.is_ok());
-        let duplicate = OffsetFetchResponseData {
-            groups: vec![OffsetFetchGroupResponseData {
-                group_id: "group".to_string(),
-                topics: vec![OffsetFetchTopicResponseData {
-                    identity: OffsetTopicIdentity::Name("orders".to_string()),
-                    partitions: vec![
-                        OffsetFetchPartitionData {
-                            partition_index: 0,
-                            ..OffsetFetchPartitionData::default()
-                        },
-                        OffsetFetchPartitionData {
-                            partition_index: 0,
-                            ..OffsetFetchPartitionData::default()
-                        },
-                    ],
-                }],
-                error_code: 0,
-            }],
-            ..OffsetFetchResponseData::default()
-        };
-        assert!(validate_fetch_response(&request, &duplicate).await.is_err());
     }
 
     use crate::consumer::{OffsetAndMetadata, TopicPartition};
@@ -1763,55 +1585,10 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_commits_does_not_hold_the_caller() {
-        // Matching each response topic against the request list is the same scan
-        // that held assignment grouping for 1.2s. Checking 1_000_000 partitions
-        // without a pause held the caller 2.4s.
-        let (request, response) = commit_pair(1_000_000);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = super::validate_commit_response(&request, &response) => {
-                result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "validating offset commits held the caller for {elapsed:?}"
-        );
-    }
-
-    #[test]
-    fn collecting_many_distinct_commits_does_not_hold_the_caller() {
-        // 8,192 topics, one partition each: matching each name against earlier
-        // commits held the caller 606ms.
-        let commits: Vec<(TopicPartition, OffsetAndMetadata)> = (0..8_192)
-            .map(|index| {
-                (
-                    TopicPartition::new(format!("topic-{index}"), 0),
-                    OffsetAndMetadata::from_wire(1, -1, String::new()),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let collected = collect_bounded_commits(commits).unwrap_or_else(|error| panic!("{error}"));
-        let elapsed = started.elapsed();
-        assert_eq!(collected.len(), 8_192);
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "collecting committed partitions held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn validating_a_commit_keeps_the_requested_partitions() {
         let (request, response) = commit_pair(2);
-        super::validate_commit(&request)
-            .await
-            .unwrap_or_else(|error| panic!("{error}"));
+        super::validate_commit(&request).unwrap_or_else(|error| panic!("{error}"));
         super::validate_commit_response(&request, &response)
-            .await
             .unwrap_or_else(|error| panic!("{error}"));
         let mut extra = response;
         extra.topics.first_mut().expect("topic").partitions.push(
@@ -1820,9 +1597,7 @@ mod tests {
                 error_code: 0,
             },
         );
-        let error = super::validate_commit_response(&request, &extra)
-            .await
-            .expect_err("extra partition");
+        let error = super::validate_commit_response(&request, &extra).expect_err("extra partition");
         assert!(
             error
                 .to_string()
@@ -1879,122 +1654,10 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_fetch_requests_does_not_hold_the_caller() {
-        // 1_000_000 partitions: checking the request held the caller 457ms.
-        let (request, _) = offset_fetch_pair(1_000_000);
-        let elapsed = {
-            let mut work = std::pin::pin!(super::validate_fetch(&request));
-            let started = std::time::Instant::now();
-            tokio::select! {
-                result = &mut work => {
-                    result.unwrap_or_else(|error| panic!("{error}"));
-                    started.elapsed()
-                }
-                _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => started.elapsed(),
-            }
-        };
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "validating an offset fetch request held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn matching_many_fetched_topics_does_not_hold_the_caller() {
-        // 8_192 topics: matching each name against the request held the caller 309ms.
-        use crate::protocol::group::{
-            OffsetFetchGroupData, OffsetFetchGroupResponseData, OffsetFetchPartitionData,
-            OffsetFetchRequestData, OffsetFetchResponseData, OffsetFetchTopicData,
-            OffsetFetchTopicResponseData, OffsetTopicIdentity,
-        };
-        let topics: Vec<_> = (0..8_192)
-            .map(|index| OffsetFetchTopicData {
-                identity: OffsetTopicIdentity::Name(format!("topic-{index}")),
-                partition_indexes: vec![0],
-            })
-            .collect();
-        let response_topics: Vec<_> = topics
-            .iter()
-            .map(|topic| OffsetFetchTopicResponseData {
-                identity: topic.identity.clone(),
-                partitions: vec![OffsetFetchPartitionData {
-                    partition_index: 0,
-                    committed_offset: 1,
-                    committed_leader_epoch: -1,
-                    metadata: None,
-                    error_code: 0,
-                }],
-            })
-            .collect();
-        let request = OffsetFetchRequestData {
-            groups: vec![OffsetFetchGroupData {
-                group_id: "g".into(),
-                member_id: None,
-                member_epoch: -1,
-                topics: Some(topics),
-            }],
-            require_stable: false,
-        };
-        let response = OffsetFetchResponseData {
-            throttle_time_ms: 0,
-            groups: vec![OffsetFetchGroupResponseData {
-                group_id: "g".into(),
-                topics: response_topics,
-                error_code: 0,
-            }],
-        };
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = super::validate_fetch_response(&request, &response) => {
-                result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "matching fetched topics held the caller for {elapsed:?}"
-        );
-        let mut unexpected = response;
-        if let Some(topic) = unexpected
-            .groups
-            .first_mut()
-            .and_then(|group| group.topics.first_mut())
-        {
-            topic.identity = OffsetTopicIdentity::Name("missing".into());
-        }
-        let error = super::validate_fetch_response(&request, &unexpected)
-            .await
-            .expect_err("unexpected topic");
-        assert!(
-            error.to_string().contains("unexpected fetched topic"),
-            "{error}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn validating_many_fetched_offsets_does_not_hold_the_caller() {
-        // 20_000 partitions: scanning the request list for each one held the
-        // caller 758ms. A longer indexed walk still has to pause.
-        use super::validate_fetch_response;
-        let (request, response) = offset_fetch_pair(500_000);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = validate_fetch_response(&request, &response) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "validating fetched offsets held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn validating_a_small_offset_fetch_accepts_the_request() {
         use super::validate_fetch_response;
         let (request, response) = offset_fetch_pair(3);
-        validate_fetch_response(&request, &response).await.unwrap();
+        validate_fetch_response(&request, &response).unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]

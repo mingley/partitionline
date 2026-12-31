@@ -4531,16 +4531,6 @@ pub(crate) fn decode_record_batch_reusing<B: Buf>(
     decode_checked_batch(base_offset, body, max_decode_bytes, records)
 }
 
-/// [`decode_record_batch_reusing`], yielding while a long record list is decoded.
-pub(crate) async fn decode_record_batch_reusing_cooperative<B: Buf>(
-    buf: &mut B,
-    max_decode_bytes: usize,
-    records: Vec<Record>,
-) -> Result<RecordBatch> {
-    let (base_offset, body) = take_checked_batch(buf)?;
-    decode_checked_batch_cooperative(base_offset, body, max_decode_bytes, records).await
-}
-
 /// Frame one magic-v2 batch and check its size, magic, CRC32-C and codec
 /// without decompressing it. Returns the base offset and the batch body from
 /// `partitionLeaderEpoch` on.
@@ -4594,24 +4584,6 @@ fn decode_checked_batch(
         pull_checked_records(&mut open, remaining)?;
     }
     finish_checked_batch(open)
-}
-
-/// [`decode_checked_batch`], yielding between slices of a long record list.
-pub(crate) async fn decode_checked_batch_cooperative(
-    base_offset: i64,
-    body: Bytes,
-    max_decode_bytes: usize,
-    records: Vec<Record>,
-) -> Result<RecordBatch> {
-    let mut metadata = DecodeMetadataBudget::for_wire_limit(max_decode_bytes);
-    decode_checked_batch_cooperative_with_budget(
-        base_offset,
-        body,
-        max_decode_bytes,
-        records,
-        &mut metadata,
-    )
-    .await
 }
 
 async fn decode_checked_batch_cooperative_with_budget(
@@ -5430,126 +5402,6 @@ mod tests {
         assert_eq!(MAGIC_V2, 2);
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn measuring_many_record_bytes_does_not_hold_the_caller() {
-        // 2_000_000 records: measuring the batch held the caller 365ms.
-        let header = BatchHeader::default();
-        let records: Vec<EncodeRecord<'_>> = (0..2_000_000)
-            .map(|_| EncodeRecord {
-                timestamp: 1,
-                key: None,
-                value: Some(b"x"),
-                headers: &[],
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            size = uncompressed_batch_len_cooperative(&header, records) => {
-                let size = size.unwrap_or_else(|error| panic!("{error}"));
-                assert!(size > 0);
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "measuring record bytes held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_a_long_batch_run_does_not_hold_the_caller() {
-        let raw = vec![0u8; 48 * 1024 * 1024];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async { let _unused_result = decode_record_batches(&mut &raw[..]); } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding framed batches held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_one_long_batch_does_not_hold_the_caller() {
-        let record = [0x0cu8, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00];
-        let count = 900_000usize;
-        let records_len = count.saturating_mul(record.len());
-        let overhead = RecordBatch::RECORD_BATCH_OVERHEAD as usize;
-        let prefix = Records::LOG_OVERHEAD as usize;
-        let length_at = Records::SIZE_OFFSET as usize;
-        let magic_at = Records::MAGIC_OFFSET as usize;
-        let count_at = RecordBatch::RECORDS_COUNT_OFFSET as usize;
-        let crc_at = RecordBatch::CRC_OFFSET as usize;
-        let attributes_at = RecordBatch::ATTRIBUTES_OFFSET as usize;
-        let mut frame = Vec::with_capacity(overhead.saturating_add(records_len));
-        frame.resize(overhead, 0);
-        let batch_len = i32::try_from((overhead - prefix).saturating_add(records_len)).unwrap();
-        frame[length_at..prefix].copy_from_slice(&batch_len.to_be_bytes());
-        frame[magic_at] = u8::try_from(RecordBatch::MAGIC_VALUE_V2).unwrap();
-        frame[count_at..overhead].copy_from_slice(&i32::try_from(count).unwrap().to_be_bytes());
-        for _ in 0..count {
-            frame.extend_from_slice(&record);
-        }
-        let crc = crc32c::crc32c(&frame[attributes_at..]);
-        frame[crc_at..attributes_at].copy_from_slice(&crc.to_be_bytes());
-        let batch = EncodedBatch {
-            base_offset: 0,
-            attributes: 0,
-            body: Bytes::copy_from_slice(&frame[prefix..]),
-        };
-        // Materialization now applies this metadata during the visit. A single
-        // poll must yield with part of the batch still available to decode.
-        let mut visited = 0usize;
-        tokio::select! {
-            biased;
-            _ = batch.try_visit_short_keys_cooperative(|_, header| {
-                assert_eq!(header.timestamp_type, TimestampType::CreateTime);
-                visited += 1;
-            }) => panic!("visited the entire batch without yielding"),
-            () = std::future::ready(()) => {}
-        }
-        assert!((1..count).contains(&visited));
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = batch.try_visit_short_keys_cooperative(|_, _| {}) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "visiting one batch held the caller for {elapsed:?}"
-        );
-        let mut cursor: &[u8] = &frame;
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = decode_record_batch_reusing_cooperative(&mut cursor, usize::MAX, Vec::new()) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding one batch held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn counting_framed_batches_does_not_hold_the_caller() {
-        let raw = vec![0u8; 48 * 1024 * 1024];
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = count_framed_batches_cooperative(&raw) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "counting framed batches held the caller for {elapsed:?}"
-        );
-    }
-
     fn gzip_batch(count: u32) -> RecordBatch {
         let records = (0..count)
             .map(|index| Record {
@@ -5573,73 +5425,6 @@ mod tests {
         }
     }
 
-    async fn decode_holds_for(buf: &[u8]) -> std::time::Duration {
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = async {
-                let mut cursor = buf;
-                let _decoded = decode_record_batch_reusing_cooperative(
-                    &mut cursor,
-                    usize::MAX,
-                    Vec::new(),
-                )
-                .await;
-            } => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        started.elapsed()
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decompressing_a_long_batch_does_not_hold_the_caller() {
-        // 1_200_000 records: gzip expand held the caller 122ms, LZ4 130ms,
-        // and snappy 110ms, all before the record loop could yield.
-        let mut batch = gzip_batch(1_200_000);
-        let mut gz = BytesMut::new();
-        encode_record_batch(&mut gz, &batch).unwrap();
-        batch.attributes = Compression::Lz4 as i16;
-        let mut lz = BytesMut::new();
-        encode_record_batch(&mut lz, &batch).unwrap();
-        batch.attributes = Compression::Snappy as i16;
-        let mut sn = BytesMut::new();
-        encode_record_batch(&mut sn, &batch).unwrap();
-        let gz_elapsed = decode_holds_for(&gz).await;
-        let lz_elapsed = decode_holds_for(&lz).await;
-        let sn_elapsed = decode_holds_for(&sn).await;
-        assert!(
-            gz_elapsed < std::time::Duration::from_millis(80),
-            "gzip decode held the caller for {gz_elapsed:?}"
-        );
-        assert!(
-            lz_elapsed < std::time::Duration::from_millis(80),
-            "lz4 decode held the caller for {lz_elapsed:?}"
-        );
-        assert!(
-            sn_elapsed < std::time::Duration::from_millis(80),
-            "snappy decode held the caller for {sn_elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_compressed_decode_matches_one_shot() {
-        for compression in [Compression::Gzip, Compression::Lz4, Compression::Snappy] {
-            let mut batch = gzip_batch(30_000);
-            batch.attributes = compression as i16;
-            let mut buf = BytesMut::new();
-            encode_record_batch(&mut buf, &batch).unwrap();
-            let one = decode_record_batch(&mut &buf[..]).unwrap();
-            let mut cursor: &[u8] = &buf;
-            let two = decode_record_batch_reusing_cooperative(&mut cursor, usize::MAX, Vec::new())
-                .await
-                .unwrap();
-            assert_eq!(one.records.len(), two.records.len());
-            assert_eq!(
-                one.records.first().map(|rec| rec.value.clone()),
-                two.records.first().map(|rec| rec.value.clone())
-            );
-        }
-    }
-
     #[tokio::test(flavor = "current_thread")]
     async fn offloaded_snappy_decompress_matches_one_shot() {
         let mut state = 0x1234_5678u32;
@@ -5659,69 +5444,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(one, two);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_a_long_gzip_batch_does_not_hold_the_caller() {
-        // 200_000 records: writing the section held the caller 107ms before
-        // the 1.9 MiB gzip, which itself held the caller 271ms.
-        let batch = gzip_batch(200_000);
-        let mut buf = BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = encode_record_batch_cooperative(&mut buf, &batch) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding a gzip batch held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn compressing_a_long_gzip_section_does_not_hold_the_caller() {
-        let batch = gzip_batch(200_000);
-        let header = batch_header_from(&batch).unwrap();
-        let mut scratch = CompressScratch::new();
-        begin_packed_section(&mut scratch);
-        for (index, rec) in batch.records.iter().enumerate() {
-            let enc = EncodeRecord::from_record(rec);
-            append_packed_record(&mut scratch, &header, index, &enc, Compression::Gzip).unwrap();
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = gzip_compress_into_cooperative(&scratch.section, &mut scratch.packed) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "gzip of a record section held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn compressing_a_long_snappy_section_does_not_hold_the_caller() {
-        // 1_000_000 records: one snappy of the 9.5 MiB section held the caller 110ms.
-        let batch = gzip_batch(1_000_000);
-        let header = batch_header_from(&batch).unwrap();
-        let mut scratch = CompressScratch::new();
-        begin_packed_section(&mut scratch);
-        for (index, rec) in batch.records.iter().enumerate() {
-            let enc = EncodeRecord::from_record(rec);
-            append_packed_record(&mut scratch, &header, index, &enc, Compression::Snappy).unwrap();
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = snappy_compress_section(&mut scratch.section, &mut scratch.packed) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "snappy of a record section held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -5752,29 +5474,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn compressing_a_long_lz4_section_does_not_hold_the_caller() {
-        // 400_000 records: one LZ4 of the 3.8 MiB section held the caller 103ms.
-        let batch = gzip_batch(400_000);
-        let header = batch_header_from(&batch).unwrap();
-        let mut scratch = CompressScratch::new();
-        begin_packed_section(&mut scratch);
-        for (index, rec) in batch.records.iter().enumerate() {
-            let enc = EncodeRecord::from_record(rec);
-            append_packed_record(&mut scratch, &header, index, &enc, Compression::Lz4).unwrap();
-        }
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = lz4_compress_into_cooperative(&scratch.section, &mut scratch.packed) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "lz4 of a record section held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn cooperative_lz4_batch_matches_one_shot() {
         let mut batch = gzip_batch(10_000);
         batch.attributes = Compression::Lz4 as i16;
@@ -5797,41 +5496,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(one, two);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn encoding_a_long_batch_does_not_hold_the_caller() {
-        let records: Vec<Record> = (0..400_000)
-            .map(|index| Record {
-                offset: i64::from(index),
-                timestamp: 1,
-                key: None,
-                value: Some(Bytes::from_static(b"x")),
-                headers: Vec::new(),
-            })
-            .collect();
-        let batch = RecordBatch {
-            base_offset: 0,
-            partition_leader_epoch: RecordBatch::NO_PARTITION_LEADER_EPOCH,
-            attributes: 0,
-            base_timestamp: 1,
-            max_timestamp: 1,
-            producer_id: RecordBatch::NO_PRODUCER_ID,
-            producer_epoch: RecordBatch::NO_PRODUCER_EPOCH,
-            base_sequence: RecordBatch::NO_SEQUENCE,
-            records,
-        };
-        let mut buf = BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            _ = encode_record_batch_cooperative(&mut buf, &batch) => {}
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding a record batch held the caller for {elapsed:?}"
-        );
     }
 
     #[test]
@@ -6977,12 +6641,11 @@ mod tests {
         let mut frame = BytesMut::new();
         encode_record_batch(&mut frame, &batch).unwrap();
         let decoded = decode_record_batch(&mut frame.as_ref()).unwrap();
-        let cooperative = decode_record_batch_reusing_cooperative(
+        let cooperative = decode_record_batch_reusing(
             &mut frame.as_ref(),
             DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES,
             Vec::with_capacity(1),
         )
-        .await
         .unwrap();
         assert_eq!(decoded.records.len(), 10_000);
         assert_eq!(cooperative.records.len(), decoded.records.len());

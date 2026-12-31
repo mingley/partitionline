@@ -310,39 +310,6 @@ async fn dtp_raw_request_preserves_next_cursor_and_rejects_zero_timeout() {
 }
 
 #[tokio::test]
-async fn dtp_raw_cancel_during_encoding_keeps_socket_usable() {
-    use std::future::Future;
-
-    let (mut admin, listener) = admin_and_listener().await;
-    let names = vec!["orders"; 8193];
-    let mut call =
-        Box::pin(admin.describe_topic_partitions_timeout(&names, 1, None, Duration::from_secs(5)));
-    std::future::poll_fn(|cx| {
-        assert!(call.as_mut().poll(cx).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    drop(call);
-    assert!(
-        !admin.conn.is_closed(),
-        "encoding cancellation retired an idle socket"
-    );
-    let peer = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let header = dtp_request(&mut socket, None).await;
-        send_page(&mut socket, &header, &page(42, None))
-            .await
-            .unwrap();
-    });
-    let result = admin
-        .describe_topic_partitions_timeout(&["orders"], 1, None, Duration::from_secs(5))
-        .await
-        .unwrap();
-    assert_eq!(result.topics[0].partitions[0].partition_index, 42);
-    peer.await.unwrap();
-}
-
-#[tokio::test]
 async fn dtp_raw_cancel_after_request_retires_socket() {
     let (mut admin, listener) = admin_and_listener().await;
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
@@ -629,50 +596,6 @@ async fn dtp_pagination_keeps_unknown_id_when_known_pages_agree() {
     unknown_id_case([7; 16], false).await;
 }
 
-#[test]
-fn dtp_discard_partitions_yields_after_making_progress() {
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let make_partitions = || -> Vec<crate::PartitionInfo> {
-        (0..16_385)
-            .map(|partition| crate::PartitionInfo {
-                topic: "orders".into(),
-                partition,
-                leader: 1,
-                leader_epoch: 0,
-                replicas: vec![1],
-                isr: vec![1],
-                offline_replicas: Vec::new(),
-            })
-            .collect()
-    };
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-
-    for polls in 1..=2 {
-        let mut partitions = make_partitions();
-        let mut future = Box::pin(discard_described_partitions(&mut partitions));
-        for _ in 0..polls {
-            poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-        }
-        drop(future);
-        assert_eq!(partitions.len(), 16_385 - polls * 8_192);
-    }
-    let mut partitions = make_partitions();
-    let mut future = Box::pin(discard_described_partitions(&mut partitions));
-    poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-    poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(())
-    ));
-    drop(future);
-    assert!(partitions.is_empty());
-}
-
 #[tokio::test]
 async fn dtp_pagination_later_error_with_known_id_keeps_order() {
     let (mut admin, listener) = admin_and_listener().await;
@@ -744,58 +667,6 @@ async fn dtp_pagination_later_error_with_known_id_keeps_order() {
     assert_eq!(result[1].partitions().len(), 1);
 }
 
-#[test]
-fn dtp_pagination_error_and_conflict_cleanup_make_cooperative_progress() {
-    use std::sync::Arc;
-    use std::task::{Context, Waker};
-
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    for identity_conflict in [false, true] {
-        for polls in 1..=2 {
-            let partitions = (0..16_385)
-                .map(|partition| crate::PartitionInfo {
-                    topic: "orders".into(),
-                    partition,
-                    leader: 1,
-                    leader_epoch: 0,
-                    replicas: vec![1],
-                    isr: vec![1],
-                    offline_replicas: Vec::new(),
-                })
-                .collect();
-            let mut out = vec![TopicDescription::new(
-                "orders", [7; 16], false, 0, partitions,
-            )];
-            let mut index = DescribedTopicIndex::new();
-            let hash = index.hash("orders");
-            index.insert_hashed(hash, 0, [7; 16]);
-            let incoming = if identity_conflict {
-                TopicDescription::new("orders", [8; 16], false, 0, Vec::new())
-            } else {
-                TopicDescription::new(
-                    "orders",
-                    [0; 16],
-                    false,
-                    crate::error::UNKNOWN_TOPIC_OR_PARTITION,
-                    Vec::new(),
-                )
-            };
-            let mut future = Box::pin(extend_described_topics(
-                &mut out,
-                &mut index,
-                vec![incoming],
-            ));
-            for _ in 0..polls {
-                poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-            }
-            drop(future);
-            assert_eq!(out[0].partitions.len(), 16_385 - polls * 8_192);
-        }
-    }
-}
-
 #[tokio::test]
 async fn dtp_pagination_id_conflict_fails_the_call_and_keeps_socket_usable() {
     let (mut admin, listener) = admin_and_listener().await;
@@ -864,25 +735,6 @@ async fn dtp_pagination_id_conflict_fails_the_call_and_keeps_socket_usable() {
         .unwrap();
     assert_eq!(next.topics[0].partitions[0].partition_index, 42);
     peer.await.unwrap();
-}
-
-#[derive(Default)]
-struct CleanupWake(std::sync::atomic::AtomicUsize);
-
-impl std::task::Wake for CleanupWake {
-    fn wake(self: std::sync::Arc<Self>) {
-        let _previous = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-fn poll_cleanup_yield<F: std::future::Future>(
-    future: std::pin::Pin<&mut F>,
-    context: &mut std::task::Context<'_>,
-    wake: &CleanupWake,
-) {
-    let before = wake.0.load(std::sync::atomic::Ordering::SeqCst);
-    assert!(future.poll(context).is_pending());
-    assert!(wake.0.load(std::sync::atomic::Ordering::SeqCst) > before);
 }
 
 #[tokio::test]
@@ -1104,54 +956,6 @@ async fn dtp_repeated_cursor_precedes_unnamed_topic() {
     peer.await.unwrap();
     assert!(matches!(&got, Err(Error::Protocol(message))
         if message == "repeated DescribeTopicPartitions cursor"));
-}
-
-#[test]
-fn dtp_unnamed_rejection_cleans_cooperatively_and_checks_deadline() {
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    for polls in 1..=2 {
-        let partitions = (0..16_385)
-            .map(|partition| crate::PartitionInfo {
-                topic: "orders".into(),
-                partition,
-                leader: 1,
-                leader_epoch: 0,
-                replicas: vec![1],
-                isr: vec![1],
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let mut out = vec![TopicDescription::new(
-            "orders", [7; 16], false, 0, partitions,
-        )];
-        let mut page = Vec::new();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let mut future = Box::pin(reject_unnamed_described_topic(
-            &mut page, &mut out, deadline,
-        ));
-        for _ in 0..polls {
-            poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-        }
-        drop(future);
-        assert_eq!(out[0].partitions.len(), 16_385 - polls * 8_192);
-    }
-
-    let expired = tokio::time::Instant::now()
-        .checked_sub(Duration::from_secs(1))
-        .unwrap();
-    let mut page = Vec::new();
-    let mut out = Vec::new();
-    let mut future = Box::pin(reject_unnamed_described_topic(&mut page, &mut out, expired));
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(Error::Timeout)
-    ));
 }
 
 #[tokio::test]
@@ -1651,139 +1455,13 @@ async fn dtp_requested_names_large_input_accepts_members_and_duplicates() {
     );
 }
 
-#[test]
-fn dtp_requested_names_index_yields_after_progress() {
-    use std::sync::Arc;
-    use std::task::{Context, Waker};
-
-    let owned: Vec<String> = (0..16_385).map(|n| format!("topic-{n}")).collect();
-    let names: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    for polls in 1..=2 {
-        let mut index = HashSet::new();
-        let mut future = Box::pin(index_requested_dtp_names(&names, &mut index));
-        for _ in 0..polls {
-            poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-        }
-        drop(future);
-        assert_eq!(index.len(), polls * 8_192);
-    }
-}
-
 #[tokio::test]
 async fn dtp_requested_names_index_stores_only_distinct_borrowed_names() {
     let names = vec!["orders"; 16_385];
     let mut index = HashSet::new();
-    index_requested_dtp_names(&names, &mut index).await;
+    index_requested_dtp_names(&names, &mut index);
     assert_eq!(index.len(), 1);
     assert!(index.contains("orders"));
-}
-
-#[test]
-fn dtp_requested_names_scan_yields_after_progress() {
-    use std::cell::Cell;
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let mut topics: Vec<_> = (0..16_385)
-        .map(|_| DescribedTopicPartitions::new("orders", 0))
-        .collect();
-    topics.last_mut().unwrap().name = None;
-    let seen = Cell::new(0usize);
-    let iter = topics.iter().inspect(|_| seen.set(seen.get() + 1));
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    let mut future = Box::pin(remaining_dtp_has_unnamed(iter));
-    poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-    assert_eq!(seen.get(), 8_192);
-    poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-    assert_eq!(seen.get(), 16_384);
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(true)
-    ));
-    assert_eq!(seen.get(), 16_385);
-}
-
-async fn check_deferred_index_cancellation(cursor_trigger: bool) {
-    struct ResetIndexProbe(Option<(usize, usize)>);
-    impl Drop for ResetIndexProbe {
-        fn drop(&mut self) {
-            DTP_REQUESTED_INDEX_PROGRESS.with(|probe| probe.set(self.0));
-        }
-    }
-
-    let previous = DTP_REQUESTED_INDEX_PROGRESS.with(|probe| probe.replace(Some((0, 0))));
-    let _reset = ResetIndexProbe(previous);
-    let (mut admin, listener) = admin_and_listener().await;
-    let mut names = vec!["a"; 50_000];
-    names[2] = "orders";
-    let peer_names = names.clone();
-    let peer = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        socket.set_nodelay(true).unwrap();
-        let header = dtp_named_request(&mut socket, &peer_names, None).await;
-        let next = if cursor_trigger {
-            ("orders", 0)
-        } else {
-            ("a", 1)
-        };
-        let mut first = page(0, Some(next));
-        first.topics[0].name = Some("a".into());
-        send_page(&mut socket, &header, &first).await.unwrap();
-        if !cursor_trigger {
-            let header = dtp_named_request(&mut socket, &peer_names, Some(("a", 1))).await;
-            send_page(&mut socket, &header, &page(0, None))
-                .await
-                .unwrap();
-        }
-        let raw = dtp_named_request(&mut socket, &["orders"], None).await;
-        send_page(&mut socket, &raw, &page(42, None)).await.unwrap();
-    });
-    let mut call = Box::pin(admin.describe_topics_with_partition_limit_timeout(
-        names.iter(),
-        false,
-        1,
-        Duration::from_secs(10),
-    ));
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut call => panic!("deferred index never paused at its checkpoint: {result:?}"),
-            () = tokio::task::yield_now() => {}
-        }
-        let (before, after) =
-            DTP_REQUESTED_INDEX_PROGRESS.with(|probe| probe.get().unwrap_or((0, 0)));
-        if before > after {
-            break;
-        }
-        assert_eq!(
-            before, 0,
-            "deferred index checkpoint completed without an observable pause"
-        );
-    }
-    drop(call);
-    assert!(!admin.conn.is_closed());
-    let raw = admin
-        .describe_topic_partitions_timeout(&["orders"], 1, None, Duration::from_secs(5))
-        .await
-        .unwrap();
-    assert_eq!(raw.topics[0].partitions[0].partition_index, 42);
-    peer.await.unwrap();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn dtp_requested_names_cancel_deferred_index_after_partial_page_keeps_socket_usable() {
-    check_deferred_index_cancellation(false).await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn dtp_requested_names_cancel_cursor_deferred_index_keeps_socket_usable() {
-    check_deferred_index_cancellation(true).await;
 }
 
 #[tokio::test]
@@ -1897,61 +1575,6 @@ async fn dtp_requested_names_reordered_cursor_and_rows_preserve_pages() {
     );
 }
 
-#[test]
-fn dtp_requested_names_rejection_cleans_and_checks_deadline() {
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    for polls in 1..=2 {
-        let partitions = (0..16_385)
-            .map(|partition| crate::PartitionInfo {
-                topic: "orders".into(),
-                partition,
-                leader: 1,
-                leader_epoch: 0,
-                replicas: vec![1],
-                isr: vec![1],
-                offline_replicas: Vec::new(),
-            })
-            .collect();
-        let mut out = vec![TopicDescription::new(
-            "orders", [7; 16], false, 0, partitions,
-        )];
-        let mut page = Vec::new();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let mut future = Box::pin(reject_unrequested_described_topic(
-            &mut page,
-            &mut out,
-            deadline,
-            "fixed rejection",
-        ));
-        for _ in 0..polls {
-            poll_cleanup_yield(future.as_mut(), &mut context, &wake);
-        }
-        drop(future);
-        assert_eq!(out[0].partitions.len(), 16_385 - polls * 8_192);
-    }
-    let expired = tokio::time::Instant::now()
-        .checked_sub(Duration::from_secs(1))
-        .unwrap();
-    let mut page = Vec::new();
-    let mut out = Vec::new();
-    let mut future = Box::pin(reject_unrequested_described_topic(
-        &mut page,
-        &mut out,
-        expired,
-        "fixed rejection",
-    ));
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(Error::Timeout)
-    ));
-}
-
 #[tokio::test]
 async fn dtp_requested_names_raw_keeps_unsolicited_topic() {
     let (mut admin, listener) = admin_and_listener().await;
@@ -2002,62 +1625,6 @@ async fn dtp_requested_names_rejection_keeps_socket_usable_after_partial_result(
         .await;
     assert!(matches!(&got, Err(Error::Protocol(message))
         if message == "DescribeTopicPartitions returned an unrequested topic"));
-    assert!(!admin.conn.is_closed());
-    let raw = admin
-        .describe_topic_partitions_timeout(&["orders"], 1, None, Duration::from_secs(5))
-        .await
-        .unwrap();
-    assert_eq!(raw.topics[0].partitions[0].partition_index, 42);
-    peer.await.unwrap();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn dtp_requested_names_cancel_during_scan_keeps_socket_usable() {
-    struct ResetScanProbe(Option<usize>);
-    impl Drop for ResetScanProbe {
-        fn drop(&mut self) {
-            DTP_REMAINING_SCAN_PROGRESS.with(|probe| probe.set(self.0));
-        }
-    }
-
-    let previous = DTP_REMAINING_SCAN_PROGRESS.with(|probe| probe.replace(Some(0)));
-    let _reset = ResetScanProbe(previous);
-    let (mut admin, listener) = admin_and_listener().await;
-    let peer = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        socket.set_nodelay(true).unwrap();
-        let header = dtp_named_request(&mut socket, &["orders"], None).await;
-        let mut unexpected = DescribedTopicPartitions::new("payments", 0);
-        unexpected.topic_id = [8; 16];
-        let mut topics = Vec::with_capacity(40_001);
-        topics.push(unexpected);
-        topics.extend((0..40_000).map(|_| {
-            DescribedTopicPartitions::new("orders", crate::error::UNKNOWN_TOPIC_OR_PARTITION)
-        }));
-        let response = DescribeTopicPartitionsResponse::new(topics);
-        send_page(&mut socket, &header, &response).await.unwrap();
-        let raw = dtp_named_request(&mut socket, &["orders"], None).await;
-        send_page(&mut socket, &raw, &page(42, None)).await.unwrap();
-    });
-    let names = ["orders"];
-    let mut call = Box::pin(admin.describe_topics_with_partition_limit_timeout(
-        names.iter(),
-        false,
-        1,
-        Duration::from_secs(5),
-    ));
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut call => panic!("finished before scan cancellation: {result:?}"),
-            () = tokio::task::yield_now() => {}
-        }
-        let scanned = DTP_REMAINING_SCAN_PROGRESS.with(|probe| probe.get().unwrap_or(0));
-        if scanned >= 8_192 {
-            break;
-        }
-    }
-    drop(call);
     assert!(!admin.conn.is_closed());
     let raw = admin
         .describe_topic_partitions_timeout(&["orders"], 1, None, Duration::from_secs(5))
@@ -2145,364 +1712,6 @@ async fn dtp_requested_names_hint_next_rejects_unrequested_name() {
         if message == "DescribeTopicPartitions returned an unrequested topic"));
 }
 
-fn dtp_conversion_rows(start: usize, count: usize) -> Vec<DescribedTopicPartitions> {
-    (start..start + count)
-        .map(|index| {
-            let mut topic = DescribedTopicPartitions::new(format!("topic-{index:08}"), 0);
-            topic.topic_id[15] = 7;
-            topic.topic_authorized_operations = 37;
-            topic
-        })
-        .collect()
-}
-
-#[test]
-fn dtp_conversion_yields_on_the_exact_row_boundary() {
-    use std::future::Future;
-    use std::sync::atomic::Ordering;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    for count in [8191, 8192, 8193] {
-        let topics = dtp_conversion_rows(0, count);
-        let names: Vec<&str> = topics
-            .iter()
-            .filter_map(|topic| topic.name.as_deref())
-            .collect();
-        let mut requested = RequestedDtpNames::new(&names);
-        let mut page = Vec::with_capacity(count);
-        let mut out: Vec<TopicDescription> = Vec::new();
-        let mut budget = 0;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let wake = Arc::new(CleanupWake::default());
-        let waker = Waker::from(Arc::clone(&wake));
-        let mut context = Context::from_waker(&waker);
-        let mut future = Box::pin(convert_described_topic_page(
-            &topics,
-            &mut requested,
-            true,
-            &mut page,
-            &mut out,
-            deadline,
-            &mut budget,
-        ));
-        let first = future.as_mut().poll(&mut context);
-        if count < 8192 {
-            assert!(matches!(first, Poll::Ready(Ok(None))));
-            assert_eq!(wake.0.load(Ordering::SeqCst), 0);
-        } else {
-            assert!(
-                matches!(first, Poll::Pending),
-                "row conversion checkpoint did not suspend at 8,192 rows"
-            );
-            assert!(wake.0.load(Ordering::SeqCst) > 0);
-            assert!(matches!(
-                future.as_mut().poll(&mut context),
-                Poll::Ready(Ok(None))
-            ));
-        }
-        drop(future);
-        assert!(requested.index.is_none());
-        assert_eq!(budget, count % 8192);
-        assert_eq!(page.len(), count);
-        assert!(out.is_empty());
-        for (index, result) in page.iter().enumerate() {
-            assert_eq!(result.name, format!("topic-{index:08}"));
-            assert_eq!(result.topic_id[15], 7);
-            assert_eq!(result.error_code, 0);
-            assert!(result.partitions.is_empty());
-            assert_eq!(result.authorized_operations, 37);
-        }
-    }
-
-    // Drop after the first pending poll to inspect the exact conversion frontier.
-    for count in [8192, 8193] {
-        let topics = dtp_conversion_rows(0, count);
-        let names: Vec<&str> = topics
-            .iter()
-            .filter_map(|topic| topic.name.as_deref())
-            .collect();
-        let mut requested = RequestedDtpNames::new(&names);
-        let mut page = Vec::with_capacity(count);
-        let mut out: Vec<TopicDescription> = Vec::new();
-        let mut budget = 0;
-        let wake = Arc::new(CleanupWake::default());
-        let waker = Waker::from(Arc::clone(&wake));
-        let mut context = Context::from_waker(&waker);
-        let mut future = Box::pin(convert_described_topic_page(
-            &topics,
-            &mut requested,
-            false,
-            &mut page,
-            &mut out,
-            tokio::time::Instant::now() + Duration::from_secs(30),
-            &mut budget,
-        ));
-        assert!(
-            future.as_mut().poll(&mut context).is_pending(),
-            "row conversion checkpoint did not suspend at 8,192 rows"
-        );
-        drop(future);
-        assert!(requested.index.is_none());
-        assert_eq!(page.len(), 8192);
-        assert_eq!(budget, 0);
-        assert!(out.is_empty());
-        assert!(page
-            .iter()
-            .all(|row| row.authorized_operations == AUTHORIZED_OPERATIONS_OMITTED));
-    }
-}
-
-#[test]
-fn dtp_conversion_carries_the_row_budget_across_pages() {
-    use std::future::Future;
-    use std::sync::atomic::Ordering;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let first = dtp_conversion_rows(0, 8191);
-    let last = dtp_conversion_rows(8191, 1);
-    let next = dtp_conversion_rows(8192, 1);
-    let names: Vec<&str> = first
-        .iter()
-        .chain(&last)
-        .chain(&next)
-        .filter_map(|topic| topic.name.as_deref())
-        .collect();
-    let mut requested = RequestedDtpNames::new(&names);
-    let mut page = Vec::new();
-    let mut out: Vec<TopicDescription> = Vec::new();
-    let mut budget = 0;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-
-    let mut initial = Box::pin(convert_described_topic_page(
-        &first,
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(matches!(
-        initial.as_mut().poll(&mut context),
-        Poll::Ready(Ok(None))
-    ));
-    drop(initial);
-    assert!(requested.index.is_none());
-    assert_eq!(budget, 8191);
-    assert_eq!(page.len(), 8191);
-
-    page.clear();
-    let mut at_boundary = Box::pin(convert_described_topic_page(
-        &last,
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(
-        at_boundary.as_mut().poll(&mut context).is_pending(),
-        "row conversion checkpoint did not carry across pages"
-    );
-    assert!(wake.0.load(Ordering::SeqCst) > 0);
-    assert!(matches!(
-        at_boundary.as_mut().poll(&mut context),
-        Poll::Ready(Ok(None))
-    ));
-    drop(at_boundary);
-    assert!(requested.index.is_none());
-    assert_eq!(budget, 0);
-    assert_eq!(page.len(), 1);
-    assert_eq!(page[0].name, "topic-00008191");
-
-    page.clear();
-    let mut after = Box::pin(convert_described_topic_page(
-        &next,
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(matches!(
-        after.as_mut().poll(&mut context),
-        Poll::Ready(Ok(None))
-    ));
-    drop(after);
-    assert!(requested.index.is_none());
-    assert_eq!(budget, 1);
-    assert_eq!(page[0].name, "topic-00008192");
-}
-
-#[test]
-fn dtp_conversion_keeps_partition_yields_and_ignores_error_partitions() {
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    let mut topic = DescribedTopicPartitions::new("orders", 0);
-    topic.partitions = (0..8192)
-        .map(|partition| {
-            let mut item = DescribedTopicPartition::new(0);
-            item.partition_index = partition;
-            item.replica_nodes = vec![1, 2];
-            item.isr_nodes = vec![2];
-            item
-        })
-        .collect();
-    let names = ["orders"];
-    let mut requested = RequestedDtpNames::new(&names);
-    let mut page = Vec::new();
-    let mut out: Vec<TopicDescription> = Vec::new();
-    let mut budget = 0;
-    let wake = Arc::new(CleanupWake::default());
-    let waker = Waker::from(Arc::clone(&wake));
-    let mut context = Context::from_waker(&waker);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-
-    let mut future = Box::pin(convert_described_topic_page(
-        std::slice::from_ref(&topic),
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(future.as_mut().poll(&mut context).is_pending());
-    drop(future);
-    assert!(page.is_empty());
-    assert_eq!(budget, 0);
-
-    let mut future = Box::pin(convert_described_topic_page(
-        std::slice::from_ref(&topic),
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(future.as_mut().poll(&mut context).is_pending());
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(Ok(None))
-    ));
-    drop(future);
-    assert_eq!(budget, 1);
-    assert_eq!(page[0].partitions.len(), 8192);
-    assert_eq!(page[0].partitions[0].replicas, [1, 2]);
-    assert_eq!(page[0].partitions[8191].partition, 8191);
-
-    page.clear();
-    topic.error_code = crate::error::TOPIC_AUTHORIZATION_FAILED;
-    let mut future = Box::pin(convert_described_topic_page(
-        std::slice::from_ref(&topic),
-        &mut requested,
-        false,
-        &mut page,
-        &mut out,
-        deadline,
-        &mut budget,
-    ));
-    assert!(matches!(
-        future.as_mut().poll(&mut context),
-        Poll::Ready(Ok(None))
-    ));
-    drop(future);
-    assert_eq!(page[0].error_code, crate::error::TOPIC_AUTHORIZATION_FAILED);
-    assert!(page[0].partitions.is_empty());
-    assert_eq!(budget, 2);
-}
-
-#[test]
-fn dtp_conversion_unnamed_after_checkpoint_keeps_error_and_deadline_rules() {
-    use std::future::Future;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    for expired in [false, true] {
-        let mut topics = dtp_conversion_rows(0, 8192);
-        let mut unnamed = DescribedTopicPartitions::new("ignored", 0);
-        unnamed.name = None;
-        topics.push(unnamed);
-        let names: Vec<&str> = topics
-            .iter()
-            .filter_map(|topic| topic.name.as_deref())
-            .collect();
-        let mut requested = RequestedDtpNames::new(&names);
-        let mut page = Vec::new();
-        let mut out: Vec<TopicDescription> = Vec::new();
-        let mut budget = 0;
-        let wake = Arc::new(CleanupWake::default());
-        let waker = Waker::from(Arc::clone(&wake));
-        let mut context = Context::from_waker(&waker);
-        let deadline = if expired {
-            tokio::time::Instant::now() - Duration::from_secs(1)
-        } else {
-            tokio::time::Instant::now() + Duration::from_secs(30)
-        };
-        let mut future = Box::pin(convert_described_topic_page(
-            &topics,
-            &mut requested,
-            false,
-            &mut page,
-            &mut out,
-            deadline,
-            &mut budget,
-        ));
-        assert!(future.as_mut().poll(&mut context).is_pending());
-        // Rejection cleanup may itself yield after visiting 8,192 descriptions.
-        let got = loop {
-            if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
-                break result;
-            }
-        };
-        if expired {
-            assert!(matches!(got, Err(Error::Timeout)));
-        } else {
-            assert!(matches!(got, Err(Error::Unsupported(_))));
-        }
-    }
-}
-
-#[tokio::test]
-async fn dtp_requested_names_null_after_row_checkpoint_precedes_unrequested() {
-    let (mut admin, listener) = admin_and_listener().await;
-    let names: Vec<String> = (0..8192).map(|n| format!("topic-{n:08}")).collect();
-    let peer_names = names.clone();
-    let peer = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let expected: Vec<&str> = peer_names.iter().map(String::as_str).collect();
-        let header = dtp_named_request(&mut socket, &expected, None).await;
-        let mut topics = dtp_conversion_rows(0, 8192);
-        topics.push(DescribedTopicPartitions::new("unrequested", 0));
-        let mut unnamed = DescribedTopicPartitions::new("ignored", 0);
-        unnamed.name = None;
-        topics.push(unnamed);
-        let response = DescribeTopicPartitionsResponse::new(topics);
-        send_page(&mut socket, &header, &response).await.unwrap();
-    });
-    let got = admin
-        .describe_topics_with_partition_limit_timeout(
-            names.iter(),
-            false,
-            1,
-            Duration::from_secs(20),
-        )
-        .await;
-    peer.await.unwrap();
-    assert!(matches!(&got, Err(Error::Unsupported(message))
-        if message == "cannot aggregate DescribeTopicPartitions without a topic name"));
-}
-
 #[derive(Clone)]
 struct DtpConstantHashBuilder;
 
@@ -2561,7 +1770,6 @@ async fn dtp_slot_index_resolves_forced_collisions_and_keeps_errors() {
             &mut index,
             dtp_slot_test_description(name, id, 0, Some(partition)),
         )
-        .await
         .unwrap();
     }
     assert_eq!(index.table.len(), 3);
@@ -2594,14 +1802,12 @@ async fn dtp_slot_index_resolves_forced_collisions_and_keeps_errors() {
         &mut index,
         dtp_slot_test_description("", [9; 16], crate::error::TOPIC_AUTHORIZATION_FAILED, None),
     )
-    .await
     .unwrap();
     place_described_topic(
         &mut out,
         &mut index,
         dtp_slot_test_description("", [4; 16], 0, Some(21)),
     )
-    .await
     .unwrap();
     assert_eq!(out[2].error_code, crate::error::TOPIC_AUTHORIZATION_FAILED);
     assert_eq!(out[2].topic_id, [9; 16]);
@@ -2611,8 +1817,7 @@ async fn dtp_slot_index_resolves_forced_collisions_and_keeps_errors() {
         &mut out,
         &mut index,
         dtp_slot_test_description("alpha", [4; 16], 0, Some(2)),
-    )
-    .await;
+    );
     assert!(matches!(&conflict, Err(Error::Protocol(message))
         if message == "DescribeTopicPartitions returned different topic IDs for the same topic"));
     assert_eq!(
@@ -2648,7 +1853,6 @@ async fn dtp_slot_index_survives_capacity_growth_under_forced_collisions() {
             &mut index,
             dtp_slot_test_description(&name, [7; 16], 0, Some(0)),
         )
-        .await
         .unwrap();
         if number > 0 {
             output_grew_nonempty |= out.capacity() > previous_output_capacity;
@@ -2664,7 +1868,6 @@ async fn dtp_slot_index_survives_capacity_growth_under_forced_collisions() {
             &mut index,
             dtp_slot_test_description(&name, [7; 16], 0, Some(1)),
         )
-        .await
         .unwrap();
     }
     assert_eq!(out.len(), 128);
@@ -2690,8 +1893,7 @@ async fn dtp_slot_index_fails_closed_on_missing_slot() {
         &mut Vec::new(),
         &mut index,
         dtp_slot_test_description("orders", [7; 16], 0, None),
-    )
-    .await;
+    );
     assert!(matches!(&result, Err(Error::Protocol(message))
         if message == "DescribeTopicPartitions index references a missing topic"));
 }
@@ -2731,7 +1933,6 @@ async fn dtp_slot_index_checks_full_hash_when_table_visits_same_tag() {
         &mut index,
         dtp_slot_test_description("alpha", [1; 16], 0, Some(0)),
     )
-    .await
     .unwrap();
     let alpha_hash = index.hash("alpha");
     let beta_hash = index.hash("beta");
@@ -2756,7 +1957,6 @@ async fn dtp_slot_index_checks_full_hash_when_table_visits_same_tag() {
         &mut index,
         dtp_slot_test_description("beta", [2; 16], 0, Some(1)),
     )
-    .await
     .unwrap();
     assert_eq!(
         out.iter()
@@ -2777,7 +1977,6 @@ async fn dtp_slot_index_duplicate_at_full_capacity_does_not_grow() {
             &mut index,
             dtp_slot_test_description(&name, [7; 16], 0, Some(0)),
         )
-        .await
         .unwrap();
     }
     let before_len = index.table.len();
@@ -2789,7 +1988,6 @@ async fn dtp_slot_index_duplicate_at_full_capacity_does_not_grow() {
         &mut index,
         dtp_slot_test_description("topic-000", [7; 16], 0, Some(1)),
     )
-    .await
     .unwrap();
     assert_eq!(index.table.len(), before_len);
     assert_eq!(index.table.capacity(), before_capacity);
@@ -2953,18 +2151,18 @@ async fn dtp_cursor_canonical_name_comes_from_requested_inputs() {
     let mut lookup = RequestedDtpNames::new(&names);
     for query in ["topic-0", "topic-1", "topic-9", "topic-1", "topic-11"] {
         let owned = query.to_owned();
-        let got = lookup.canonical(&owned).await.expect("requested name");
+        let got = lookup.canonical(&owned).expect("requested name");
         assert_eq!(got, query);
         assert!(names
             .iter()
             .any(|name| std::ptr::eq(name.as_ptr(), got.as_ptr())));
     }
-    assert!(lookup.canonical("unrequested").await.is_none());
+    assert!(lookup.canonical("unrequested").is_none());
     let dup = ["orders", "payments", "orders"];
     let mut short = RequestedDtpNames::new(&dup);
-    assert_eq!(short.canonical("orders").await, Some("orders"));
-    assert_eq!(short.canonical("payments").await, Some("payments"));
-    assert_eq!(short.canonical("missing").await, None);
+    assert_eq!(short.canonical("orders"), Some("orders"));
+    assert_eq!(short.canonical("payments"), Some("payments"));
+    assert_eq!(short.canonical("missing"), None);
 }
 
 #[tokio::test]
@@ -3276,7 +2474,7 @@ async fn dtp_cursor_canonical_matches_existing_name_lookup() {
         queries.push("missing-again".into());
         for (step, query) in queries.into_iter().enumerate() {
             let before = original.contains(&query).await;
-            let matched = canonical.canonical(&query).await;
+            let matched = canonical.canonical(&query);
             assert_eq!(matched.is_some(), before, "length {length}, query {query}");
             if let Some(name) = matched {
                 assert_eq!(name, query);

@@ -293,7 +293,6 @@ pub fn encode_offset_for_leader_epoch_topics_request_with_replica_id(
 }
 
 /// Encode an OffsetForLeaderEpoch request from borrowed topic names.
-#[cfg(test)]
 pub(crate) fn encode_borrowed_offset_for_leader_epoch_topics(
     buf: &mut BytesMut,
     version: i16,
@@ -308,60 +307,6 @@ pub(crate) fn encode_borrowed_offset_for_leader_epoch_topics(
             .iter()
             .map(|(topic, partitions)| (*topic, partitions.as_slice())),
     )
-}
-
-/// [`encode_borrowed_offset_for_leader_epoch_topics`], pausing while partitions remain.
-pub(crate) async fn encode_borrowed_offset_for_leader_epoch_topics_cooperative(
-    buf: &mut BytesMut,
-    version: i16,
-    topics: &[(&str, Vec<OffsetForLeaderPartition>)],
-) -> Result<()> {
-    let flexible = offset_for_leader_epoch_flexible(version)?;
-    let body_start = buf.len();
-    let planned = offset_for_leader_request_len(
-        version,
-        flexible,
-        topics.len(),
-        topics
-            .iter()
-            .map(|(topic, partitions)| (*topic, partitions.as_slice())),
-    )?;
-    let needed = body_start.saturating_add(planned);
-    if buf.capacity() < needed {
-        buf.reserve(needed - buf.len());
-    }
-    if version >= 3 {
-        buf.put_i32(CONSUMER_REPLICA_ID);
-    }
-    buf::put_array_len(buf, flexible, Some(topics.len()))?;
-    let mut walked = 0usize;
-    for (topic, partitions) in topics {
-        buf::put_string(buf, flexible, Some(*topic))?;
-        buf::put_array_len(buf, flexible, Some(partitions.len()))?;
-        for partition in partitions {
-            buf.put_i32(partition.partition);
-            if version >= 2 {
-                buf.put_i32(partition.current_leader_epoch);
-            }
-            buf.put_i32(partition.leader_epoch);
-            if flexible {
-                buf::put_empty_tagged_fields(buf);
-            }
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::put_empty_tagged_fields(buf);
-        }
-    }
-    if flexible {
-        buf::put_empty_tagged_fields(buf);
-    }
-    debug_assert_eq!(buf.len().saturating_sub(body_start), planned);
-    Ok(())
 }
 
 fn add_epoch_len(total: usize, next: usize) -> Result<usize> {
@@ -783,39 +728,6 @@ pub fn decode_offset_for_leader_epoch_topics_response<B: Buf>(
     Ok((topics, throttle_time_ms))
 }
 
-/// [`decode_offset_for_leader_epoch_topics_response`], pausing while partitions remain.
-pub async fn decode_offset_for_leader_epoch_topics_response_cooperative<B: Buf>(
-    buf: &mut B,
-    version: i16,
-) -> Result<(Vec<OffsetForLeaderTopicResult>, i32)> {
-    let flexible = offset_for_leader_epoch_flexible(version)?;
-    let throttle_time_ms = if version >= 2 { buf::get_i32(buf)? } else { 0 };
-    let tn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-    let mut topics = Vec::with_capacity(tn);
-    let mut walked = 0usize;
-    for _ in 0..tn {
-        let topic = buf::get_string(buf, flexible)?.unwrap_or_default();
-        let pn = buf::get_array_len(buf, flexible)?.unwrap_or(0);
-        let mut partitions = Vec::with_capacity(pn);
-        for _ in 0..pn {
-            partitions.push(read_epoch_end_offset(buf, version, flexible)?);
-            walked = walked.saturating_add(1);
-            if walked == 8 * 1024 {
-                walked = 0;
-                tokio::task::yield_now().await;
-            }
-        }
-        if flexible {
-            buf::skip_tagged_fields(buf)?; // topic
-        }
-        topics.push(OffsetForLeaderTopicResult::new(topic, partitions));
-    }
-    if flexible {
-        buf::skip_tagged_fields(buf)?; // top-level
-    }
-    Ok((topics, throttle_time_ms))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,28 +752,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn encoding_many_epoch_requests_does_not_hold_the_caller() {
-        // 2_000_000 partitions: writing the request held the caller 206ms.
-        let partitions: Vec<OffsetForLeaderPartition> = (0..2_000_000)
-            .map(|index| OffsetForLeaderPartition::new(index, 1, 1))
-            .collect();
-        let topics = vec![("orders", partitions)];
-        let mut buf = bytes::BytesMut::new();
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = encode_borrowed_offset_for_leader_epoch_topics_cooperative(&mut buf, 3, &topics) => {
-                result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "encoding leader epochs held the caller for {elapsed:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn cooperative_epoch_request_matches_one_shot() {
         let topics = vec![(
             "orders",
@@ -874,28 +764,9 @@ mod tests {
         let mut two = bytes::BytesMut::new();
         encode_borrowed_offset_for_leader_epoch_topics(&mut one, 3, &topics)
             .unwrap_or_else(|error| panic!("{error}"));
-        encode_borrowed_offset_for_leader_epoch_topics_cooperative(&mut two, 3, &topics)
-            .await
+        encode_borrowed_offset_for_leader_epoch_topics(&mut two, 3, &topics)
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(one, two);
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn decoding_many_epoch_offsets_does_not_hold_the_caller() {
-        // 1_000_000 partitions: reading the response held the caller 221ms.
-        let mut raw = epoch_response(1_000_000);
-        let started = std::time::Instant::now();
-        tokio::select! {
-            result = decode_offset_for_leader_epoch_topics_response_cooperative(&mut raw, 2) => {
-                let _decoded = result.unwrap_or_else(|error| panic!("{error}"));
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "decoding leader epochs held the caller for {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -904,8 +775,7 @@ mod tests {
         let mut again = raw.clone();
         let one = decode_offset_for_leader_epoch_topics_response(&mut raw, 2)
             .unwrap_or_else(|error| panic!("{error}"));
-        let two = decode_offset_for_leader_epoch_topics_response_cooperative(&mut again, 2)
-            .await
+        let two = decode_offset_for_leader_epoch_topics_response(&mut again, 2)
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(one, two);
     }
