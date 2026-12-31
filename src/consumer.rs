@@ -29,8 +29,8 @@ use crate::protocol::epoch::{
 use crate::protocol::fetch::fetch_metadata_budget;
 use crate::protocol::fetch::{
     decode_fetch_response_raw_with_budget, encode_fetch_request_topics, FetchForgottenTopic,
-    FetchMetadata, FetchPartition, FetchRequestTopic, FetchedTopic, FETCH_CRATE_MAX_VERSION,
-    INVALID_LOG_START_OFFSET,
+    FetchMetadata, FetchPartition, FetchRequestTopic, FetchedPartition, FetchedTopic,
+    FETCH_CRATE_MAX_VERSION, INVALID_LOG_START_OFFSET,
 };
 use crate::protocol::group::Topic;
 use crate::protocol::offsets::{
@@ -43,6 +43,8 @@ use crate::protocol::records::{
     TimestampType,
 };
 use crate::protocol::sasl;
+
+mod ahead;
 
 type RebalanceFn = dyn Fn(&[TopicPartition], &[TopicPartition]) + Send + Sync;
 
@@ -1910,22 +1912,27 @@ impl LeaderDialConfig {
         // Every socket negotiates its own ApiVersions. It does not need a
         // copy of the previous handshakes for this node or its siblings.
         let cfg = Arc::clone(self);
-        let _ = inflight.spawn(async move {
-            let result = Consumer::open_fetch_conn(
-                &addr,
-                &cfg.client_id,
-                cfg.connect_timeout,
-                cfg.tls.as_ref(),
-                cfg.sasl_plain.as_ref(),
-                cfg.sasl_scram.as_ref(),
-                cfg.sasl_scram_sha512.as_ref(),
-                cfg.sasl_oauthbearer.as_deref(),
-                cfg.sasl_oauthbearer_oidc.as_ref(),
-                deadline,
-            )
-            .await;
-            (node, result)
-        });
+        let _ = inflight.spawn(async move { (node, cfg.open(&addr, deadline).await) });
+    }
+
+    async fn open(
+        &self,
+        addr: &str,
+        deadline: Instant,
+    ) -> Result<(BrokerConn, ApiVersionsResponse)> {
+        Consumer::open_fetch_conn(
+            addr,
+            &self.client_id,
+            self.connect_timeout,
+            self.tls.as_ref(),
+            self.sasl_plain.as_ref(),
+            self.sasl_scram.as_ref(),
+            self.sasl_scram_sha512.as_ref(),
+            self.sasl_oauthbearer.as_deref(),
+            self.sasl_oauthbearer_oidc.as_ref(),
+            deadline,
+        )
+        .await
     }
 }
 
@@ -2624,6 +2631,8 @@ pub struct Consumer {
     /// Abort handles for [`Self::inflight_fetches`]. A test clones these before
     /// close and checks that the tasks have left the runtime.
     inflight_fetch_tasks: Vec<tokio::task::AbortHandle>,
+    /// The next Fetch from a single leader, sent before this reply is decoded.
+    ahead: ahead::FetchAhead,
 }
 
 /// After one leader in a multi-leader round has responded, wait this long for
@@ -2645,6 +2654,23 @@ struct FetchReply {
     version: i16,
     received_at: Instant,
     body: Result<Bytes>,
+}
+
+/// Puts the fetch cursors back when a round fails or its future is dropped.
+///
+/// Applying a reply moves the cursors before the caller has the records, and
+/// decoding can yield in between.
+struct FetchRollback<'a> {
+    consumer: &'a mut Consumer,
+    epoch_len: Option<usize>,
+}
+
+impl Drop for FetchRollback<'_> {
+    fn drop(&mut self) {
+        if let Some(epoch_len) = self.epoch_len {
+            self.consumer.restore_fetch_rollback(epoch_len);
+        }
+    }
 }
 
 /// Aborts parked leader tasks if this round is cancelled before they are
@@ -2703,6 +2729,8 @@ struct FetchBody {
     batches: SlotList<SlotList<BatchList>>,
     endpoints: Vec<crate::protocol::api::NodeEndpoint>,
     metadata: DecodeMetadataBudget,
+    /// Partitions whose cursor moved after this reply was requested.
+    stale: PartitionMap<()>,
 }
 
 struct DecodedFetchReply {
@@ -3752,6 +3780,7 @@ impl Consumer {
             inflight_fetches: None,
             inflight_nodes: HashSet::new(),
             inflight_fetch_tasks: Vec::new(),
+            ahead: ahead::FetchAhead::default(),
         })
     }
 
@@ -3821,6 +3850,7 @@ impl Consumer {
             inflight_fetches: None,
             inflight_nodes: HashSet::new(),
             inflight_fetch_tasks: Vec::new(),
+            ahead: ahead::FetchAhead::default(),
         }
     }
 
@@ -4374,6 +4404,7 @@ impl Consumer {
 
     pub(crate) fn clear_assignment(&mut self) {
         self.abort_inflight_fetches();
+        self.ahead.abort();
         self.assigned.clear();
         self.cursor_index = None;
         self.cursor_slots = None;
@@ -6273,6 +6304,7 @@ impl Consumer {
     }
 
     pub(crate) async fn close_open_sockets(&mut self) {
+        self.ahead.close().await;
         for (_, mut conn) in self.conns.drain() {
             conn.close();
             conn.release_if_closed().await;
@@ -6406,6 +6438,7 @@ impl Consumer {
     /// stop at `timeout`. A few extra turns let a task already at an await
     /// notice the abort.
     async fn finish_inflight_fetches(&mut self, timeout: Duration) {
+        self.ahead.stop().await;
         let Some(mut set) = self.inflight_fetches.take() else {
             self.inflight_nodes.clear();
             self.inflight_fetch_tasks.clear();
@@ -6747,17 +6780,16 @@ impl Consumer {
         let deadline = started + self.cfg.request_timeout;
         let poll_deadline =
             started + Duration::from_millis(u64::try_from(max_wait_ms).unwrap_or(0));
-        let epoch_len = self.capture_fetch_rollback();
-        match self
+        let mut rollback = FetchRollback {
+            epoch_len: Some(self.capture_fetch_rollback()),
+            consumer: self,
+        };
+        let records = rollback
+            .consumer
             .fetch_assigned_inner(deadline, poll_deadline, max_wait_ms)
-            .await
-        {
-            Ok(records) => Ok(records),
-            Err(error) => {
-                self.restore_fetch_rollback(epoch_len);
-                Err(error)
-            }
-        }
+            .await?;
+        rollback.epoch_len = None;
+        Ok(records)
     }
 
     fn capture_fetch_rollback(&mut self) -> usize {
@@ -6787,10 +6819,21 @@ impl Consumer {
     }
 
     fn restore_fetch_rollback(&mut self, epoch_len: usize) {
-        for (slot, (offset, _)) in self.fetch_rollback.iter().enumerate() {
-            if let Some(entry) = self.assigned.get_mut(slot) {
-                entry.2 = *offset;
+        for slot in 0..self.assigned.len().min(self.fetch_rollback.len()) {
+            let (Some(entry), Some((offset, _))) =
+                (self.assigned.get_mut(slot), self.fetch_rollback.get(slot))
+            else {
+                break;
+            };
+            if entry.2 == *offset {
+                continue;
             }
+            entry.2 = *offset;
+            // Held batches start where the abandoned round stopped, and the
+            // transaction state is that far ahead too. Both would skip records.
+            let (topic, partition) = (Arc::clone(&entry.0), entry.1);
+            self.drop_retained_for(&topic, partition);
+            let _state = self.aborted.remove(&topic, partition);
         }
         self.fetched_epochs.clear();
         self.fetched_epochs.extend(
@@ -7087,7 +7130,11 @@ impl Consumer {
             let retired = self
                 .fetch_sessions
                 .keys()
-                .filter(|node| !by_leader.contains_key(node) && !self.inflight_nodes.contains(node))
+                .filter(|node| {
+                    !by_leader.contains_key(node)
+                        && !self.inflight_nodes.contains(node)
+                        && self.ahead.busy_node() != Some(**node)
+                })
                 .copied()
                 .collect();
             if let Err(error) = self
@@ -7155,12 +7202,23 @@ impl Consumer {
                     }
                 }
             }
-            let wait = max_wait_ms.min(duration_millis_i32(
-                poll_deadline.saturating_duration_since(Instant::now()),
-            ));
-            let fetched = self
-                .fetch_from_leaders(&mut by_leader, deadline, wait)
-                .await;
+            let ahead = self.take_ahead(&by_leader, deadline).await;
+            let from_ahead = matches!(ahead, Ok(Some(_)));
+            let fetched = match ahead {
+                Ok(Some(reply)) => {
+                    let mut replies = self.take_replies(1);
+                    replies.push(reply);
+                    Ok(replies)
+                }
+                Ok(None) => {
+                    let wait = max_wait_ms.min(duration_millis_i32(
+                        poll_deadline.saturating_duration_since(Instant::now()),
+                    ));
+                    self.fetch_from_leaders(&mut by_leader, deadline, wait)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
             self.fetch_plan = by_leader;
             let mut bodies = match fetched {
                 Ok(bodies) => bodies,
@@ -7193,10 +7251,22 @@ impl Consumer {
             let mut fenced = Vec::new();
             let mut need_offsets = Vec::new();
             let mut budget_reached = false;
+            let sole_reply = decoded.len() == 1;
             for reply in decoded.drain(..) {
                 let node = reply.node;
                 let body = match reply.body {
-                    Ok(b) => b,
+                    Ok(mut body) => {
+                        if from_ahead {
+                            let Some(stale) = self.stale_ahead(node, &body) else {
+                                continue;
+                            };
+                            body.stale = stale;
+                        }
+                        if sole_reply && body.stale.is_empty() {
+                            self.launch_ahead(node, &body).await;
+                        }
+                        body
+                    }
                     Err(_) if reply.recovery.is_some() => {
                         if let Some(recovery) = reply.recovery {
                             retry = retry.merge(recovery);
@@ -7242,11 +7312,18 @@ impl Consumer {
                     }
                 }
                 retry = retry.merge(applied?);
+                self.ahead.over_budget = budget_reached;
                 if budget_reached {
                     break;
                 }
             }
             self.park_decoded(decoded);
+            if from_ahead && out.is_empty() && !budget_reached {
+                // The early request did not wait for data, or the cursor moved
+                // since. Send an ordinary one before reporting an empty poll.
+                completed.clear();
+                retry = retry.merge(FetchRetry::Redirect);
+            }
             if !need_offsets.is_empty() {
                 // Start with one ListOffsets per leader. A timeout keeps
                 // completed resets and leaves the rest for the next poll.
@@ -8041,6 +8118,7 @@ impl Consumer {
                 batches,
                 endpoints,
                 metadata,
+                stale: PartitionMap::new(),
             })
         }
         .await;
@@ -8134,6 +8212,7 @@ impl Consumer {
             batches,
             endpoints,
             mut metadata,
+            stale,
         } = body;
         let mut declared = 0usize;
         let mut saw_batch = false;
@@ -8222,7 +8301,9 @@ impl Consumer {
                     let Some(part_batches) = part_batches_iter.next() else {
                         break;
                     };
-                    if self.cursor_at(&name, part.partition).is_none() {
+                    if self.cursor_at(&name, part.partition).is_none()
+                        || stale.contains(&name, part.partition)
+                    {
                         continue;
                     }
                     if let Some(seen) = topic_seen.as_mut() {
@@ -8260,6 +8341,9 @@ impl Consumer {
                 let Some(req_offset) = self.cursor_at(&name, part.partition) else {
                     continue;
                 };
+                if stale.contains(&name, part.partition) {
+                    continue;
+                }
                 if let Some(seen) = topic_seen.as_mut() {
                     if !fetch_hash_set_insert(seen, part.partition, &mut metadata)? {
                         continue;
@@ -9982,6 +10066,7 @@ impl Consumer {
             .find(|(t, p, _)| t.as_ref() == topic && *p == partition)
         {
             slot.2 = offset;
+            self.void_ahead(topic, partition);
             self.set_last_fetched_epoch(topic, partition, last_fetched_epoch);
             self.drop_pending_for(topic, partition);
             return Ok(());
@@ -10638,6 +10723,7 @@ impl Consumer {
                 batches: all_batches,
                 endpoints: Vec::new(),
                 metadata: DecodeMetadataBudget::with_limit(self.cfg.fetch_metadata_max_bytes),
+                stale: PartitionMap::new(),
             })
         }
     }
@@ -13599,6 +13685,7 @@ mod tests {
             batches: topics,
             endpoints: Vec::new(),
             metadata: fetch_metadata_budget(),
+            stale: super::PartitionMap::new(),
         };
         let mut out = Vec::new();
         let mut out_bytes = 0usize;

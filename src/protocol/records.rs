@@ -4049,6 +4049,11 @@ impl EncodedBatch {
         header_end.is_some_and(|end| self.base_offset < end && end <= boundary)
     }
 
+    /// Leader epoch from the batch header.
+    pub(crate) fn leader_epoch(&self) -> Option<i32> {
+        self.body.first_chunk().copied().map(i32::from_be_bytes)
+    }
+
     /// Offset prefix plus the framed body. Used to cap retained fetch bytes.
     pub(crate) fn framed_len(&self) -> usize {
         self.body.len().saturating_add(12)

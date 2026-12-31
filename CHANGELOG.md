@@ -33,6 +33,12 @@ read their sections below too.
   is unacknowledged. Before, `max_in_flight` had no effect below saturation.
   Request timeouts now run from each send.
 - Concurrent first sends on one producer share one topic metadata request.
+- **Consumer throughput.** When one broker leads every assigned partition, the
+  consumer requests the next records while it decodes the current ones. Reading
+  3 million 100-byte records from the experimental broker went from about
+  3,430,000 to 4,860,000 records per second. 1 KB records did not change. The
+  consumer opens a second connection to that broker once more records are
+  waiting.
 - The consumer decodes large uncompressed batches without repeating the first
   8,192 records, skips duplicate leader lookups, and reuses its per-topic
   metrics tables.
@@ -62,6 +68,8 @@ Producer:
 
 Consumer and groups:
 
+- Dropping a `Consumer::fetch` future, for example in a timeout or `select!`,
+  could skip records that were decoded but never returned.
 - `Consumer::fetch` counts paused records against `buffer_memory` for short,
   uncompressed records.
 - Offset lookups above 1,024 partitions on one leader recover from a dropped
