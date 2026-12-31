@@ -17,6 +17,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Fixed
 
+- A producer record whose broker disconnected while its reply was due is
+  retried even when the connection's background watcher sees the disconnect
+  first. It could fail with `Error::Closed` instead.
 - `Producer::metrics_async` no longer takes the live topic map. An
   acknowledgement that landed during a snapshot could replace a topic's
   running totals.

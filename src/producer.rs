@@ -6087,6 +6087,14 @@ async fn idle_socket_quiet(conn: &mut BrokerConn) -> bool {
     false
 }
 
+/// Whether a produce socket failed in a way a new connection can fix.
+///
+/// The idle watch can see a disconnect before the worker does. The worker then
+/// finds its own connection closed instead of reading the I/O error.
+fn lost_connection(error: &Error) -> bool {
+    error.is_retriable() || matches!(error, Error::Closed)
+}
+
 /// Watch a produce socket during linger.
 ///
 /// With requests in flight, the next response byte should be read. With
@@ -8430,7 +8438,7 @@ impl Worker {
             .write_all_timeout(&self.write_buf, write_timeout)
             .await
         {
-            if e.is_retriable() {
+            if lost_connection(&e) {
                 let _retired = retire_worker_nudge(&self.shared, self.node_id, &self.id);
                 self.requeue(groups).await;
                 while let Some(remaining) = self.in_flight.pop_front() {
@@ -8465,7 +8473,7 @@ impl Worker {
     /// A retriable failure moves the records to a new worker in send order.
     /// Any other failure ends the requests already on the wire.
     async fn connection_failed(&mut self, error: Error) -> Result<()> {
-        if !error.is_retriable() {
+        if !lost_connection(&error) {
             self.fail_kept_inflight(clone_err(&error)).await;
             return Err(error);
         }
@@ -14407,6 +14415,34 @@ mod tests {
         assert!(receivers
             .iter_mut()
             .all(|rx| matches!(rx.try_recv(), Ok(Err(Error::Closed)))));
+    }
+
+    #[tokio::test]
+    async fn a_connection_closed_by_the_idle_watch_retries_its_records() {
+        let (retry_tx, mut retries) = mpsc::channel(8);
+        let (mut worker, mut receipts) = pending_worker_fixture(3, Some(retry_tx)).await;
+        worker.shared.closed.store(false, Ordering::SeqCst);
+        let sent = worker.drain_pending(2).await;
+        let (groups, _) = group_pending(sent, &mut worker.group_scratch);
+        worker.in_flight.push_back(InFlight {
+            correlation: 1,
+            version: 9,
+            topic_ids: ProduceTopicIds::Empty,
+            groups,
+            deadline: Instant::now() + Duration::from_secs(60),
+        });
+        worker.connection_failed(Error::Closed).await.unwrap();
+        // Sent records go first, then the one still queued.
+        for partition in 0..3 {
+            let retried = retries.try_recv().unwrap();
+            assert_eq!(retried.rec.partition, Some(partition));
+            assert_eq!(retried.retry, 1);
+            assert!(receipts[usize::try_from(partition).unwrap()]
+                .try_recv()
+                .is_err());
+            fail_pendings(&worker.shared, vec![retried], Error::Timeout);
+        }
+        assert!(worker.in_flight.is_empty() && worker.pending.is_empty());
     }
 
     #[tokio::test(flavor = "current_thread")]
