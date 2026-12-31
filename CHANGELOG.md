@@ -30,6 +30,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ### Changed
 
+- The experimental broker reads request bodies in 256 KiB steps instead of
+  8 KiB. One connection sending 770 KB Produce requests one at a time went
+  from about 600 to 700 requests per second, with 12% less broker CPU.
 - Consumer groups check the auto-commit interval once per poll so a
   classic commit coming due between clock reads cannot delay Fetch.
   OffsetCommit v10 and interceptors retain their ordering.

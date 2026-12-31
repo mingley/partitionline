@@ -881,6 +881,14 @@ fn park_response(mut current: Vec<u8>, mut incoming: Vec<u8>) -> Vec<u8> {
     }
 }
 
+/// Largest body read offered to the socket at once.
+///
+/// The deadline runs between reads. A megabyte request takes four calls rather
+/// than one for every 8 KiB.
+const READ_CHUNK: usize = 256 * 1024;
+/// Body bytes read before a connection lets other tasks run.
+const READ_BURST: usize = 1024 * 1024;
+
 /// Bound one run of immediately ready body reads by both bytes and calls.
 /// Call count matters when an AsyncRead repeatedly returns only a few bytes.
 #[derive(Default)]
@@ -896,10 +904,10 @@ enum ReadLimit {
 impl ReadYield {
     #[inline]
     fn record(&mut self, bytes: usize) -> Option<ReadLimit> {
-        // Each read is capped to 8 KiB and both counters reset at these limits.
+        // Each read is capped to READ_CHUNK and both counters reset at these limits.
         self.bytes += bytes;
         self.calls += 1;
-        let limit = if self.bytes >= 64 * 1024 {
+        let limit = if self.bytes >= READ_BURST {
             Some(ReadLimit::Bytes)
         } else if self.calls >= 128 {
             Some(ReadLimit::Calls)
@@ -927,7 +935,7 @@ async fn read_exact_spare<S: AsyncRead + Unpin>(
         }
         // One ready read can fill every spare byte. Stop after one chunk so
         // the frame deadline runs before the rest of the body is copied.
-        let step = length.saturating_sub(payload.len()).min(8 * 1024);
+        let step = length.saturating_sub(payload.len()).min(READ_CHUNK);
         let mut limited = (&mut *payload).limit(step);
         let n = socket.read_buf(&mut limited).await.map_err(read_error)?;
         if n == 0 {
@@ -937,7 +945,6 @@ async fn read_exact_spare<S: AsyncRead + Unpin>(
             )));
         }
         match progress.record(n) {
-            // Preserve the original 64 KiB direct-read fairness behavior.
             Some(ReadLimit::Bytes) => tokio::task::yield_now().await,
             Some(ReadLimit::Calls) if payload.len() < length => tokio::task::yield_now().await,
             _ => {}
@@ -1229,7 +1236,7 @@ async fn read_frame_buffered<S: AsyncRead + Unpin>(
                 .map_err(|_| Exit::Io)?;
             // The rest of the frame stays reserved. One read still stops
             // after a chunk so the deadline runs before that body is copied.
-            let step = budget.min(8 * 1024);
+            let step = budget.min(READ_CHUNK);
             let mut limited = frame_mut(&mut ahead.bytes).limit(step);
             let n = socket.read_buf(&mut limited).await.map_err(read_error)?;
             if n == 0 {
@@ -1377,7 +1384,7 @@ async fn write_and_prefetch<const WRITE_CHUNK: usize, S: AsyncRead + AsyncWrite 
                                 // The rest of the next frame stays reserved.
                                 // One read still stops after a chunk so the
                                 // write deadline runs before that body is copied.
-                                let step = budget.min(8 * 1024);
+                                let step = budget.min(READ_CHUNK);
                                 let mut limited = frame_mut(&mut ahead.bytes).limit(step);
                                 let mut read = std::pin::pin!(socket.read_buf(&mut limited));
                                 read.as_mut().poll(cx)
@@ -1518,7 +1525,7 @@ async fn watch_disconnect<S: AsyncRead + Unpin>(
         }
         // The rest of a pipelined frame stays reserved. One read still stops
         // after a chunk so the handler deadline runs before that body is copied.
-        let step = budget.min(8 * 1024);
+        let step = budget.min(READ_CHUNK);
         let mut limited = frame_mut(&mut ahead.bytes).limit(step);
         match socket.read_buf(&mut limited).await {
             Ok(0) => return Exit::PeerClosed,
@@ -2677,7 +2684,7 @@ mod read_deadline_tests {
 #[cfg(test)]
 mod write_prefetch_tests {
     use super::BUFFERED_WRITE_CHUNK;
-    use super::{frame_mut, write_and_prefetch, Exit, ReadAhead};
+    use super::{frame_mut, write_and_prefetch, Exit, ReadAhead, READ_CHUNK};
     use std::pin::Pin;
     use std::task::{Context, Poll};
     use std::time::Duration;
@@ -2997,7 +3004,7 @@ mod write_prefetch_tests {
             dst[..n].fill(1);
             buf.advance(n);
             this.left -= n;
-            let units = u32::try_from(n.div_ceil(1024)).unwrap_or(u32::MAX);
+            let units = u32::try_from(n.div_ceil(READ_CHUNK / 8)).unwrap_or(u32::MAX);
             let start = std::time::Instant::now();
             while start.elapsed() < Duration::from_millis(2).saturating_mul(units) {}
             Poll::Ready(Ok(()))
@@ -3024,7 +3031,7 @@ mod write_prefetch_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn write_deadline_stops_a_greedy_prefetch() {
-        let body_len = 64 * 1024;
+        let body_len = 8 * READ_CHUNK;
         let mut ahead = ReadAhead::new();
         frame_mut(&mut ahead.bytes)
             .extend_from_slice(&i32::try_from(body_len).unwrap_or(i32::MAX).to_be_bytes());
@@ -3596,7 +3603,9 @@ mod handler_deadline_tests {
 
 #[cfg(test)]
 mod frame_read_deadline_tests {
-    use super::{frame_mut, new_frame, read_frame, watch_disconnect, Config, Exit, ReadAhead};
+    use super::{
+        frame_mut, new_frame, read_frame, watch_disconnect, Config, Exit, ReadAhead, READ_CHUNK,
+    };
     use std::future::Future;
     use std::pin::Pin;
     use std::task::{Context, Poll, Waker};
@@ -3885,7 +3894,7 @@ mod frame_read_deadline_tests {
             dst[..n].fill(3);
             buf.advance(n);
             this.left -= n;
-            let units = u32::try_from(n.div_ceil(1024)).unwrap_or(u32::MAX);
+            let units = u32::try_from(n.div_ceil(READ_CHUNK / 8)).unwrap_or(u32::MAX);
             let start = std::time::Instant::now();
             while start.elapsed() < Duration::from_millis(2).saturating_mul(units) {}
             Poll::Ready(Ok(()))
@@ -3906,7 +3915,7 @@ mod frame_read_deadline_tests {
         .unwrap_or_else(|error| panic!("{error}"));
         let mut socket = GreedyFrame {
             announced: false,
-            left: 64 * 1024,
+            left: 8 * READ_CHUNK,
         };
         let started = Instant::now();
         let result = read_frame(
@@ -3937,7 +3946,7 @@ mod frame_read_deadline_tests {
             Duration::from_secs(5),
         )
         .unwrap_or_else(|error| panic!("{error}"));
-        let body_len = 64 * 1024;
+        let body_len = 8 * READ_CHUNK;
         let mut ahead = ReadAhead::new();
         frame_mut(&mut ahead.bytes)
             .extend_from_slice(&i32::try_from(body_len).unwrap_or(i32::MAX).to_be_bytes());
@@ -3964,7 +3973,7 @@ mod frame_read_deadline_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn a_handler_deadline_stops_a_greedy_pipeline() {
-        let body_len = 64 * 1024;
+        let body_len = 8 * READ_CHUNK;
         let mut ahead = ReadAhead::new();
         frame_mut(&mut ahead.bytes)
             .extend_from_slice(&i32::try_from(body_len).unwrap_or(i32::MAX).to_be_bytes());
@@ -3975,7 +3984,7 @@ mod frame_read_deadline_tests {
         let started = Instant::now();
         let result = tokio::time::timeout_at(
             Instant::now() + Duration::from_millis(40),
-            watch_disconnect(&mut socket, &mut ahead, 2 * 1024 * 1024),
+            watch_disconnect(&mut socket, &mut ahead, body_len),
         )
         .await;
         let elapsed = started.elapsed();
@@ -4046,7 +4055,7 @@ mod frame_read_deadline_tests {
 
 #[cfg(test)]
 mod buffered_read_fairness_control {
-    use super::{frame_mut, new_frame, read_frame, Config, ReadAhead};
+    use super::{frame_mut, new_frame, read_frame, Config, ReadAhead, READ_BURST, READ_CHUNK};
     use std::future::Future;
     use std::pin::Pin;
     use std::task::{Context, Poll};
@@ -4126,9 +4135,9 @@ mod buffered_read_fairness_control {
 
     #[tokio::test(flavor = "current_thread")]
     async fn ready_frame_body_yields_on_byte_and_read_count_limits() {
-        let (ready, reads, bytes) = single_poll(true, 256 * 1024, 8192).await;
+        let (ready, reads, bytes) = single_poll(true, 4 * READ_BURST, READ_CHUNK).await;
         assert!(!ready, "buffered ready body completed without yielding");
-        assert_eq!((reads, bytes), (8, 64 * 1024));
+        assert_eq!((reads, bytes), (READ_BURST / READ_CHUNK, READ_BURST));
         let (ready, reads, bytes) = single_poll(false, 4096, 1).await;
         assert!(!ready, "fragmented direct body completed without yielding");
         assert_eq!((reads, bytes), (132, 132)); // Four prefix reads, then 128 body reads.
@@ -4138,20 +4147,23 @@ mod buffered_read_fairness_control {
             "fragmented buffered body completed without yielding"
         );
         assert_eq!((reads, bytes), (128, 128));
-        println!("frame-fairness buffered_8k_reads=8 direct_one_byte_reads=132 buffered_one_byte_reads=128");
+        println!("frame-fairness buffered_chunk_reads=4 direct_one_byte_reads=132 buffered_one_byte_reads=128");
     }
 
     #[tokio::test(flavor = "current_thread")]
     async fn exact_read_limits_do_not_add_final_scheduling_turns() {
         // This was already a yield in the direct path before the change.
-        let (ready, reads, bytes) = single_poll(false, 64 * 1024, 8192).await;
+        let (ready, reads, bytes) = single_poll(false, READ_BURST, READ_CHUNK).await;
         assert!(!ready);
-        assert_eq!((reads, bytes), (9, 64 * 1024 + 4));
+        assert_eq!(
+            (reads, bytes),
+            (READ_BURST / READ_CHUNK + 1, READ_BURST + 4)
+        );
 
         // These three complete frames did not previously need a yield.
-        let (ready, reads, bytes) = single_poll(true, 64 * 1024, 8192).await;
-        assert!(ready, "complete buffered 64 KiB frame acquired a new yield");
-        assert_eq!((reads, bytes), (8, 64 * 1024));
+        let (ready, reads, bytes) = single_poll(true, READ_BURST, READ_CHUNK).await;
+        assert!(ready, "complete buffered burst acquired a new yield");
+        assert_eq!((reads, bytes), (READ_BURST / READ_CHUNK, READ_BURST));
         let (ready, reads, bytes) = single_poll(false, 128, 1).await;
         assert!(ready, "complete 128-read direct frame acquired a new yield");
         assert_eq!((reads, bytes), (132, 132));
