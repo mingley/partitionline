@@ -55,7 +55,7 @@ fn delete_records_sentinels_match_java() {
     assert_eq!((topic.as_str(), part, off, timeout), ("t", 0, -1, 1000));
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords HIGH_WATERMARK request must be leftover-empty"
+        "DeleteRecords HIGH_WATERMARK request must be read in full"
     );
     let mut resp = BytesMut::new();
     encode_delete_records_response(
@@ -75,7 +75,7 @@ fn delete_records_sentinels_match_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords INVALID_LOW_WATERMARK response must be leftover-empty"
+        "DeleteRecords INVALID_LOW_WATERMARK response must be read in full"
     );
     let topic = DeleteRecordsTopic {
         topic: "t".into(),
@@ -112,7 +112,7 @@ fn delete_records_sentinels_match_java() {
     assert_eq!(decoded, vec![result]);
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords getErrorResponse leftover-empty; leftover {} bytes",
+        "DeleteRecords getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -196,7 +196,7 @@ fn delete_records_v1_roundtrip() {
     assert_eq!((topic.as_str(), part, off, timeout), ("t", 0, 5, 1000));
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v1 request must be leftover-empty"
+        "DeleteRecords v1 request must be read in full"
     );
     buf.clear();
     encode_delete_records_response(&mut buf, 1, "t", 0, 5, 0).unwrap();
@@ -205,7 +205,7 @@ fn delete_records_v1_roundtrip() {
     assert_eq!((p, low, err), (0, 5, 0));
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v1 response must be leftover-empty"
+        "DeleteRecords v1 response must be read in full"
     );
 }
 
@@ -242,7 +242,7 @@ fn delete_records_v2_compact_layout_matches_independent_encode() {
     assert_eq!((p, low, err), (0, 5, 0));
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v2 response must be leftover-empty"
+        "DeleteRecords v2 response must be read in full"
     );
     let mut v1r = BytesMut::new();
     encode_delete_records_response(&mut v1r, 1, "t", 0, 5, 0).unwrap();
@@ -263,7 +263,7 @@ fn delete_records_v2_compact_layout_matches_independent_encode() {
     assert_eq!((p0, low0, err0), (0, 5, 0));
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v0 response must be leftover-empty"
+        "DeleteRecords v0 response must be read in full"
     );
 }
 
@@ -290,7 +290,7 @@ fn delete_records_v2_topics_array_of_two_partitions() {
     assert_eq!(got, topics);
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v2 Topics-of-2 leftover-empty"
+        "DeleteRecords v2 Topics-of-2 has unread bytes"
     );
     // Compact 1 topic "t", 2 partitions, timeout 1000, tagged fields.
     const REQ: &[u8] = &[
@@ -339,7 +339,7 @@ fn delete_records_v2_topics_array_of_two_partitions() {
     assert_eq!(decoded, resp);
     assert!(
         !cur.has_remaining(),
-        "DeleteRecords v2 Topics-of-2 response leftover-empty"
+        "DeleteRecords v2 Topics-of-2 response has unread bytes"
     );
 }
 
@@ -430,7 +430,7 @@ fn delete_records_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DeleteRecords v{version} ThrottleTimeMs leftover-empty"
+            "DeleteRecords v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -487,7 +487,7 @@ fn delete_records_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DeleteRecords v{version} getErrorResponse leftover-empty"
+            "DeleteRecords v{version} getErrorResponse has unread bytes"
         );
     }
 }

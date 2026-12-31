@@ -14,7 +14,6 @@ use crate::protocol::api_keys::{pick_version, SASL_AUTHENTICATE, SASL_HANDSHAKE}
 
 /// `true` when SaslHandshake `version` is flexible.
 ///
-/// Official Kafka 4.0 JSON: `validVersions: "0-1"`, `flexibleVersions: "none"`.
 /// v0 and v1 have the same fields. v1 exists so the client can then use
 /// SaslAuthenticate. Version cannot be easily bumped (KAFKA-9577).
 fn sasl_handshake_flexible(version: i16) -> Result<bool> {
@@ -28,7 +27,6 @@ fn sasl_handshake_flexible(version: i16) -> Result<bool> {
 
 /// `true` when SaslAuthenticate `version` is flexible (v2).
 ///
-/// Official Kafka 4.0 JSON: `validVersions: "0-2"`, `flexibleVersions: "2+"`.
 /// v0 and v1 request match (AuthBytes). v1+ SessionLifetimeMs.
 fn sasl_authenticate_flexible(version: i16) -> Result<bool> {
     match version {
@@ -78,8 +76,8 @@ fn spoken_sasl_versions(conn: &BrokerConn) -> Result<(i16, i16)> {
 
 /// Encode SaslHandshake v0–v1 with the requested mechanism name.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-1"`, `flexibleVersions: "none"`.
-/// This crate speaks 0–1. v2+ is not spoken.
+/// Kafka 4.0 JSON: `validVersions: "0-1"`, `flexibleVersions: "none"`. This
+/// crate speaks 0–1.
 pub fn encode_sasl_handshake_request(
     buf: &mut BytesMut,
     version: i16,
@@ -161,8 +159,8 @@ impl SaslHandshakeResponse {
 
 /// Encode SaslAuthenticate v0–v2 with the SASL client bytes.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-2"`, `flexibleVersions: "2+"`.
-/// This crate speaks 0–2. v3+ is not spoken.
+/// Kafka 4.0 JSON: `validVersions: "0-2"`, `flexibleVersions: "2+"`. This crate
+/// speaks 0–2.
 pub fn encode_sasl_authenticate_request(
     buf: &mut BytesMut,
     version: i16,
@@ -887,11 +885,7 @@ mod tests {
             let (err, mechs) = decode_sasl_handshake_response(&mut cur, version).unwrap();
             assert_eq!(err, 16);
             assert!(mechs.is_empty(), "v{version} Mechanisms must be empty");
-            assert!(
-                cur.is_empty(),
-                "SaslHandshake v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v0 = BytesMut::new();
         SaslHandshakeRequest::error_response(&mut v0, 0, 16).unwrap();
@@ -910,11 +904,9 @@ mod tests {
     #[test]
     fn sasl_handshake_response_error_counts_matches_java() {
         // Java SaslHandshakeResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java SaslHandshakeResponse.errorCounts.
-        // Java error() is Errors.forCode only (identity on i16; not mapped).
-        // Mechanisms are not counted. This is not SaslAuthenticate
-        // errorCounts / enabledMechanisms.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE. Java error() is Errors.forCode only (identity on i16; not mapped).
+        // Mechanisms are not counted.
         assert_eq!(
             SaslHandshakeResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -940,11 +932,7 @@ mod tests {
                 HashMap::from([(crate::error::UNSUPPORTED_SASL_MECHANISM, 1)]),
                 "SaslHandshake v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "SaslHandshake v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -975,11 +963,7 @@ mod tests {
                 lifetime, 0,
                 "v{version} SessionLifetimeMs stays JSON default 0"
             );
-            assert!(
-                cur.is_empty(),
-                "SaslAuthenticate v{version} Request.getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [0_i16, 1, 2] {
             let mut got = BytesMut::new();
@@ -991,11 +975,7 @@ mod tests {
             assert_eq!(msg, None);
             assert!(bytes.is_empty());
             assert_eq!(lifetime, 0);
-            assert!(
-                cur.is_empty(),
-                "SaslAuthenticate v{version} Request.getErrorResponse empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v0 = BytesMut::new();
         SaslAuthenticateRequest::error_response(&mut v0, 0, 16).unwrap();
@@ -1025,12 +1005,9 @@ mod tests {
     #[test]
     fn sasl_authenticate_response_error_counts_matches_java() {
         // Java SaslAuthenticateResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java SaslAuthenticateResponse.errorCounts.
-        // Java error() is Errors.forCode only (identity on i16; not mapped).
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE. Java error() is Errors.forCode only (identity on i16; not mapped).
         // AuthBytes / ErrorMessage / SessionLifetimeMs are not counted.
-        // This is not SaslHandshake errorCounts / errorMessage /
-        // sessionLifetimeMs / saslAuthBytes.
         assert_eq!(
             SaslAuthenticateResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -1058,11 +1035,7 @@ mod tests {
                 HashMap::from([(crate::error::SASL_AUTHENTICATION_FAILED, 1)]),
                 "SaslAuthenticate v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "SaslAuthenticate v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -1113,9 +1086,6 @@ mod tests {
 
     #[test]
     fn sasl_handshake_v0_matches_v1_and_does_not_speak_v2() {
-        // Official Kafka 4.0 JSON: validVersions 0-1, flexibleVersions none.
-        // "Version 1 is the same as version 0" plus SaslAuthenticate support.
-        // This crate speaks 0–1. v2+ is not spoken.
         let mut v0 = BytesMut::new();
         encode_sasl_handshake_request(&mut v0, 0, "PLAIN").unwrap();
         let mut v1 = BytesMut::new();
@@ -1123,10 +1093,10 @@ mod tests {
         assert_eq!(v0.as_ref(), v1.as_ref(), "v0 and v1 request bodies match");
         let mut cur = v0.as_ref();
         assert_eq!(decode_sasl_handshake_request(&mut cur, 0).unwrap(), "PLAIN");
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let mut cur = v1.as_ref();
         assert_eq!(decode_sasl_handshake_request(&mut cur, 1).unwrap(), "PLAIN");
-        assert!(!cur.has_remaining(), "v1 request leftover-empty");
+        assert!(!cur.has_remaining(), "v1 request has unread bytes");
         let err = encode_sasl_handshake_request(&mut BytesMut::new(), 2, "PLAIN").unwrap_err();
         assert!(
             err.to_string().contains("not implemented"),
@@ -1151,7 +1121,7 @@ mod tests {
         let (c, m) = decode_sasl_handshake_response(&mut cur, 0).unwrap();
         assert_eq!(c, 0);
         assert_eq!(m, vec!["PLAIN".to_string()]);
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         v0.clear();
         let err = encode_sasl_handshake_response(&mut v0, 2, 0, &["PLAIN"]).unwrap_err();
         assert!(
@@ -1162,9 +1132,8 @@ mod tests {
 
     #[test]
     fn sasl_authenticate_v0_v1_v2_and_does_not_speak_v3() {
-        // Official Kafka 4.0 JSON: validVersions 0-2, flexibleVersions 2+.
-        // v0 and v1 request match (AuthBytes). v1+ SessionLifetimeMs.
-        // v2 is compact bytes plus tagged fields. This crate speaks 0–2.
+        // v0 and v1 request match (AuthBytes). v1+ SessionLifetimeMs. v2 is compact
+        // bytes plus tagged fields.
         let auth = b"token";
         let mut v0 = BytesMut::new();
         encode_sasl_authenticate_request(&mut v0, 0, auth).unwrap();
@@ -1180,13 +1149,13 @@ mod tests {
         );
         let mut cur = v0.as_ref();
         assert_eq!(decode_sasl_authenticate_request(&mut cur, 0).unwrap(), auth);
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let mut cur = v1.as_ref();
         assert_eq!(decode_sasl_authenticate_request(&mut cur, 1).unwrap(), auth);
-        assert!(!cur.has_remaining(), "v1 request leftover-empty");
+        assert!(!cur.has_remaining(), "v1 request has unread bytes");
         let mut cur = v2.as_ref();
         assert_eq!(decode_sasl_authenticate_request(&mut cur, 2).unwrap(), auth);
-        assert!(!cur.has_remaining(), "v2 request leftover-empty");
+        assert!(!cur.has_remaining(), "v2 request has unread bytes");
         let err = encode_sasl_authenticate_request(&mut BytesMut::new(), 3, auth).unwrap_err();
         assert!(
             err.to_string().contains("not implemented"),
@@ -1225,19 +1194,19 @@ mod tests {
         assert_eq!(msg, None);
         assert_eq!(bytes, auth);
         assert_eq!(lifetime, 0, "v0 omits SessionLifetimeMs; decode fills 0");
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         let mut cur = v1.as_ref();
         let (c, _, bytes, lifetime) = decode_sasl_authenticate_response(&mut cur, 1).unwrap();
         assert_eq!(c, 0);
         assert_eq!(bytes, auth);
         assert_eq!(lifetime, 0);
-        assert!(!cur.has_remaining(), "v1 response leftover-empty");
+        assert!(!cur.has_remaining(), "v1 response has unread bytes");
         let mut cur = v2.as_ref();
         let (c, _, bytes, lifetime) = decode_sasl_authenticate_response(&mut cur, 2).unwrap();
         assert_eq!(c, 0);
         assert_eq!(bytes, auth);
         assert_eq!(lifetime, 0);
-        assert!(!cur.has_remaining(), "v2 response leftover-empty");
+        assert!(!cur.has_remaining(), "v2 response has unread bytes");
         v0.clear();
         let err = encode_sasl_authenticate_response(&mut v0, 3, 0, None, auth, 0).unwrap_err();
         assert!(
@@ -1261,7 +1230,7 @@ mod tests {
             assert_eq!(lifetime, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "SaslAuthenticate v{version} SessionLifetimeMs leftover-empty"
+                "SaslAuthenticate v{version} SessionLifetimeMs has unread bytes"
             );
         }
 
@@ -1269,10 +1238,7 @@ mod tests {
         encode_sasl_authenticate_response(&mut buf, 0, 0, None, auth, 3_600_000).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, lifetime) = decode_sasl_authenticate_response(&mut cur, 0).unwrap();
-        assert!(
-            cur.is_empty(),
-            "SaslAuthenticate v0 SessionLifetimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             lifetime, 0,
             "SaslAuthenticate v0 omits SessionLifetimeMs even when the body has a non-zero value"

@@ -81,11 +81,9 @@ fn elect_leaders_response_round_trips() {
 
 #[test]
 fn elect_leaders_v0_matches_apache_fixtures() {
-    // Independent encode from pinned Apache kafka-clients 4.1.0
-    // message classes (byte-identical under 3.9.1). Official JSON
-    // api 43 validVersions 0-2, flexibleVersions 2+. v0 has no
-    // ElectionType and no top-level ErrorCode. Null TopicPartitions
-    // elects leaders for all partitions.
+    // Independent encode from pinned Apache kafka-clients 4.1.0 message classes
+    // (byte-identical under 3.9.1). v0 has no ElectionType and no top-level
+    // ErrorCode. Null TopicPartitions elects leaders for all partitions.
     const REQ: &[u8] = include_bytes!(
         "../../../../tests/fixtures/protocol_oracles/elect_leaders_v0_classic_request.bin"
     );
@@ -104,7 +102,7 @@ fn elect_leaders_v0_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v0 request must be leftover-empty"
+        "ElectLeaders v0 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_elect_leaders_request(&mut buf, 0, &req).unwrap();
@@ -126,7 +124,7 @@ fn elect_leaders_v0_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v0 response must be leftover-empty"
+        "ElectLeaders v0 response must be read in full"
     );
     buf.clear();
     encode_elect_leaders_response(&mut buf, 0, &resp).unwrap();
@@ -157,7 +155,7 @@ fn elect_leaders_v1_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v1 request must be leftover-empty"
+        "ElectLeaders v1 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_elect_leaders_request(&mut buf, 1, &req).unwrap();
@@ -179,7 +177,7 @@ fn elect_leaders_v1_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v1 response must be leftover-empty"
+        "ElectLeaders v1 response must be read in full"
     );
     buf.clear();
     encode_elect_leaders_response(&mut buf, 1, &resp).unwrap();
@@ -210,7 +208,7 @@ fn elect_leaders_v2_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v2 request must be leftover-empty"
+        "ElectLeaders v2 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_elect_leaders_request(&mut buf, 2, &req).unwrap();
@@ -232,7 +230,7 @@ fn elect_leaders_v2_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v2 response must be leftover-empty"
+        "ElectLeaders v2 response must be read in full"
     );
     buf.clear();
     encode_elect_leaders_response(&mut buf, 2, &resp).unwrap();
@@ -240,7 +238,7 @@ fn elect_leaders_v2_matches_apache_fixtures() {
 }
 
 #[test]
-fn elect_leaders_empty_topics_roundtrip_is_leftover_empty() {
+fn elect_leaders_empty_topics_roundtrip_reads_every_byte() {
     // `Some(vec![])` is an explicitly empty election set (Java
     // default, not null) and must survive the round trip as
     // `Some`, distinct from the null (elect-all) form.
@@ -259,7 +257,7 @@ fn elect_leaders_empty_topics_roundtrip_is_leftover_empty() {
         );
         assert!(
             !cur.has_remaining(),
-            "ElectLeaders v{version} empty-topics request must be leftover-empty"
+            "ElectLeaders v{version} empty-topics request must be read in full"
         );
     }
 }
@@ -385,7 +383,7 @@ fn elect_leaders_error_response_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "ElectLeaders v{version} error response must be leftover-empty"
+            "ElectLeaders v{version} error response must be read in full"
         );
     }
 
@@ -423,7 +421,7 @@ fn elect_leaders_error_response_matches_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "ElectLeaders v0 error response must be leftover-empty"
+        "ElectLeaders v0 error response must be read in full"
     );
 }
 

@@ -1,4 +1,5 @@
 //! Group-wide sticky assignment for members with different topic subscriptions.
+use crate::group::assignors::cooperative_filter;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Assignment = HashMap<String, Vec<(String, i32)>>;
@@ -173,7 +174,7 @@ pub(super) struct Plan {
 impl Plan {
     pub(super) fn cooperative(self, previous: &Assignment) -> Assignment {
         if self.check_revocations {
-            super::cooperative_filter(self.assignment, previous)
+            cooperative_filter(self.assignment, previous)
         } else {
             self.assignment
         }

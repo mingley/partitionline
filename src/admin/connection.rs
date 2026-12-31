@@ -7,6 +7,7 @@ use super::Admin;
 use crate::cluster::Cluster;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{ApiVersion, ApiVersionsResponse, MetadataResponse};
 use crate::protocol::api_keys::{
     pick_version, ALLOCATE_PRODUCER_IDS, ALTER_CLIENT_QUOTAS, ALTER_CONFIGS,
@@ -28,15 +29,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub(super) fn startup_remaining(deadline: Instant) -> Result<Duration> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        Err(Error::Timeout)
-    } else {
-        Ok(remaining)
-    }
-}
-
 async fn dial_admin_socket(
     addr: &str,
     cfg: &AdminConfig,
@@ -44,10 +36,7 @@ async fn dial_admin_socket(
     deadline: Instant,
 ) -> Result<AdminOffsetConn> {
     let opened = async {
-        let rest = deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let rest = time_left(deadline)?;
         let mut conn = BrokerConn::connect_tls(
             addr,
             &cfg.client_id,
@@ -56,16 +45,10 @@ async fn dial_admin_socket(
         )
         .await?;
         conn.set_stats(Arc::clone(stats));
-        let rest = deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let rest = time_left(deadline)?;
         let versions_resp = crate::protocol::api::negotiate_api_versions(&mut conn, rest).await?;
         sasl::apply_api_keys(&mut conn, &versions_resp.api_keys);
-        let rest = deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let rest = time_left(deadline)?;
         sasl::authenticate(
             &mut conn,
             cfg.sasl_plain.as_ref(),
@@ -96,10 +79,7 @@ async fn dial_known_admin_socket(
     deadline: Instant,
 ) -> Result<AdminOffsetConn> {
     let opened = async {
-        let rest = deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let rest = time_left(deadline)?;
         let mut conn = BrokerConn::connect_tls(
             addr,
             &cfg.client_id,
@@ -118,10 +98,7 @@ async fn dial_known_admin_socket(
             zk_migration_ready: false,
         };
         sasl::apply_api_keys(&mut conn, &versions_resp.api_keys);
-        let rest = deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let rest = time_left(deadline)?;
         sasl::authenticate(
             &mut conn,
             cfg.sasl_plain.as_ref(),
@@ -183,9 +160,7 @@ impl Admin {
     /// IncrementalAlterConfigs are optional at connect. Missing APIs fail on the
     /// method with [`Error::Unsupported`].
     pub async fn new(cfg: AdminConfig) -> Result<Self> {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         crate::net::Deadline::from_std(deadline)
             .run(Self::new_until(cfg, deadline))
             .await
@@ -202,16 +177,14 @@ impl Admin {
             let mut conn = BrokerConn::connect_tls(
                 addr,
                 &cfg.client_id,
-                cfg.connect_timeout.min(startup_remaining(deadline)?),
+                cfg.connect_timeout.min(time_left(deadline)?),
                 cfg.tls.as_ref(),
             )
             .await?;
             conn.set_stats(Arc::clone(stats));
-            let resp = crate::protocol::api::negotiate_api_versions(
-                &mut conn,
-                startup_remaining(deadline)?,
-            )
-            .await?;
+            let resp =
+                crate::protocol::api::negotiate_api_versions(&mut conn, time_left(deadline)?)
+                    .await?;
             sasl::apply_api_keys(&mut conn, &resp.api_keys);
             sasl::authenticate(
                 &mut conn,
@@ -220,7 +193,7 @@ impl Admin {
                 cfg.sasl_scram_sha512.as_ref(),
                 cfg.sasl_oauthbearer.as_deref(),
                 cfg.sasl_oauthbearer_oidc.as_ref(),
-                startup_remaining(deadline)?,
+                time_left(deadline)?,
             )
             .await?;
             Ok((conn, resp))
@@ -241,9 +214,7 @@ impl Admin {
     /// later awaits hide a handshake that was only aborted.
     #[doc(hidden)]
     pub async fn test_race_bootstrap(cfg: AdminConfig) -> Result<()> {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
+        let deadline = deadline_after(cfg.request_timeout)?;
         let stats = Arc::new(crate::metrics::AdminTracker::default());
         let _opened = Self::open_bootstrap(&cfg, &stats, deadline).await?;
         Ok(())
@@ -719,15 +690,10 @@ impl Admin {
         encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
         timeout: Duration,
     ) -> Result<Bytes> {
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         self.ensure_bootstrap(deadline).await?;
         self.conn
-            .roundtrip(
-                api_key,
-                api_version,
-                encode_body,
-                startup_remaining(deadline)?,
-            )
+            .roundtrip(api_key, api_version, encode_body, time_left(deadline)?)
             .await
     }
 
@@ -754,14 +720,14 @@ impl Admin {
     ) -> Result<bytes::Bytes> {
         if self.targets_bootstrap(node) {
             self.ensure_bootstrap(deadline).await?;
-            let remaining = timeout.min(startup_remaining(deadline)?);
+            let remaining = timeout.min(time_left(deadline)?);
             return self
                 .conn
                 .roundtrip(api_key, version, encode, remaining)
                 .await;
         }
         self.connect_node_until(node, deadline).await?;
-        let remaining = timeout.min(startup_remaining(deadline)?);
+        let remaining = timeout.min(time_left(deadline)?);
         let conn = self
             .conns
             .get_mut(&node)

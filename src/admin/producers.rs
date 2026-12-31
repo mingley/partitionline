@@ -6,6 +6,7 @@ use super::helpers::{
 use super::leaders::{group_pending_by_leader, topics_missing_leaders, LeaderFrame};
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     decode_allocate_producer_ids_response, decode_describe_producers_response,
     encode_allocate_producer_ids_request, encode_describe_producers_topics_request,
@@ -373,10 +374,7 @@ impl Admin {
         let topics = describe_producers_topics(partitions, idxs);
         let mut payload = BytesMut::new();
         encode_describe_producers_topics_request(&mut payload, &topics)?;
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
+        let timeout = time_left(deadline)?;
         let body = self
             .roundtrip_known_node(
                 node,

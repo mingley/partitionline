@@ -1,5 +1,6 @@
 //! Offset retries must inspect each response and retain their wire identity.
 use super::*;
+use crate::group::coordinator::open_coord_with_find_version;
 use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::{
     API_VERSIONS, FIND_COORDINATOR, OFFSET_COMMIT, OFFSET_FETCH, SASL_AUTHENTICATE, SASL_HANDSHAKE,
@@ -229,9 +230,7 @@ async fn moved_after_load(api: i16, version: i16, destination_version: i16) {
     let mut cfg = crate::ConsumerConfig::bootstrap([old_addr.clone()]);
     cfg.sasl_plain = Some(("user".into(), "pass".into()));
     cfg.request_timeout = Duration::from_secs(2);
-    let (mut coord, _, _) = super::super::open_coord_with_find_version(&cfg, &old_addr)
-        .await
-        .unwrap();
+    let (mut coord, _, _) = open_coord_with_find_version(&cfg, &old_addr).await.unwrap();
     let mut prior = HashMap::new();
     let result = if version == 10 {
         coord_offsets_v10(

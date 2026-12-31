@@ -5,6 +5,7 @@ use super::leaders::LeaderFrame;
 use super::uuid::Uuid;
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     decode_alter_replica_log_dirs_response, decode_assign_replicas_to_dirs_response,
     decode_describe_log_dirs_response, encode_alter_replica_log_dirs_request,
@@ -315,10 +316,7 @@ impl Admin {
                     .checked_add(timeout)
                     .ok_or_else(|| Error::protocol("AlterReplicaLogDirs deadline overflow"))?;
                 self.ensure_broker(broker_id, deadline).await?;
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let remaining = time_left(deadline)?;
                 let resp = self
                     .alter_replica_log_dirs_on(broker_id, &dirs, remaining)
                     .await?;

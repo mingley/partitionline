@@ -211,14 +211,10 @@ fn member_and_log_dir_getters_match_java() {
 
 #[test]
 fn assign_replicas_to_dirs_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AssignReplicasToDirsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0). Official Java
-    // AssignReplicasToDirsRequest.getErrorResponse /
-    // AssignReplicasToDirsResponse.throttleTimeMs set / read it.
-    // Encode writes AssignReplicasToDirsResponse.throttle_time_ms
-    // (JSON default 0; AssignReplicasToDirsResponse::new fills 0).
-    // This crate speaks v0 only. Empty-directory bodies stay
-    // leftover-empty. This is not PushTelemetry ThrottleTimeMs.
+    // Kafka 4.0.0 AssignReplicasToDirsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on the spoken v0). Encode writes
+    // AssignReplicasToDirsResponse.throttle_time_ms (JSON default 0;
+    // AssignReplicasToDirsResponse::new fills 0).
     let zero = AssignReplicasToDirsResponse::new(crate::error::NOT_CONTROLLER, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -229,10 +225,7 @@ fn assign_replicas_to_dirs_response_throttle_time_ms_matches_java() {
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
     assert_eq!(got.throttle_time_ms(), 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "AssignReplicasToDirs v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_assign_replicas_to_dirs_response(&mut with_buf, &with).unwrap();
@@ -305,20 +298,15 @@ fn assign_replicas_to_dirs_response_round_trips() {
 
 #[test]
 fn assign_replicas_to_dirs_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 73
-    // validVersions 0, flexibleVersions 0+, listeners controller
-    // only. This crate targets v0 (VERSIONS.max). Not copied from
-    // PushTelemetry / GetTelemetrySubscriptions /
-    // ListConfigResources / ListGroups (top-level ErrorCode at
-    // bytes 4-5, no Directories array after),
-    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups
-    // (first-topic / first-group ErrorCode at bytes 5-6),
-    // DeleteGroups (after GroupId at bytes 7-8),
-    // DescribeShareGroupOffsets (first-group after GroupId and
-    // Topics at bytes 8-9), DescribeProducers (first-partition
-    // ErrorCode at bytes 12-13), or DescribeTopicPartitions
-    // first-partition (bytes 27-28).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0 (VERSIONS.max). Not
+    // copied from PushTelemetry / GetTelemetrySubscriptions / ListConfigResources
+    // / ListGroups (top-level ErrorCode at bytes 4-5, no Directories array after),
+    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups (first-topic /
+    // first-group ErrorCode at bytes 5-6), DeleteGroups (after GroupId at bytes
+    // 7-8), DescribeShareGroupOffsets (first-group after GroupId and Topics at
+    // bytes 8-9), DescribeProducers (first-partition ErrorCode at bytes 12-13), or
+    // DescribeTopicPartitions first-partition (bytes 27-28).
     const REQ: &[u8] = &[
         0x00, 0x00, 0x00, 0x07, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00,
     ];
@@ -335,7 +323,7 @@ fn assign_replicas_to_dirs_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn assign_replicas_to_dirs_v0_roundtrip_is_leftover_empty() {
+fn assign_replicas_to_dirs_v0_roundtrip_reads_every_byte() {
     let req = AssignReplicasToDirsRequest::new(
         7,
         -1,
@@ -356,7 +344,7 @@ fn assign_replicas_to_dirs_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AssignReplicasToDirs v0 request must be leftover-empty"
+        "AssignReplicasToDirs v0 request must be read in full"
     );
 
     let resp = AssignReplicasToDirsResponse::new(
@@ -378,38 +366,25 @@ fn assign_replicas_to_dirs_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AssignReplicasToDirs v0 response must be leftover-empty"
+        "AssignReplicasToDirs v0 response must be read in full"
     );
 }
 
 #[test]
 fn assign_replicas_to_dirs_top_level_error_code_is_at_bytes_4_5() {
-    // Official v0 body: throttle INT32, then top-level ErrorCode
-    // INT16, then compact Directories, then tagged. There is no
-    // first-directory ErrorCode (directory Id is a UUID) and the
-    // leftover-empty fixture has no first-partition ErrorCode.
-    // Measured independently from Apache
-    // AssignReplicasToDirsResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture throttle 0, error NOT_CONTROLLER (41). Do not
-    // assume bytes 4-5 from PushTelemetry /
-    // GetTelemetrySubscriptions / ListConfigResources / ListGroups,
-    // bytes 5-6 from DescribeTopicPartitions / ShareGroupDescribe /
-    // DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
-    // DeleteGroups after GroupId, bytes 8-9 from
-    // DescribeShareGroupOffsets first-group, bytes 12-13 from
-    // DescribeProducers, or bytes 27-28 from DescribeTopicPartitions
-    // first-partition. Official JSON lists no errorCodes; official
-    // getErrorResponse writes NOT_CONTROLLER (41) via
-    // NotControllerException from ControllerWriteEvent when the
-    // node is not the active controller.
+    // Do not assume bytes 4-5 from PushTelemetry / GetTelemetrySubscriptions /
+    // ListConfigResources / ListGroups, bytes 5-6 from DescribeTopicPartitions /
+    // ShareGroupDescribe / DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
+    // DeleteGroups after GroupId, bytes 8-9 from DescribeShareGroupOffsets
+    // first-group, bytes 12-13 from DescribeProducers, or bytes 27-28 from
+    // DescribeTopicPartitions first-partition.
     let resp = AssignReplicasToDirsResponse::new(crate::error::NOT_CONTROLLER, vec![]);
     let mut buf = BytesMut::new();
     encode_assign_replicas_to_dirs_response(&mut buf, &resp).unwrap();
     assert_eq!(
         buf.len(),
         8,
-        "v0 leftover-empty ErrorCode body is throttle + INT16 + empty dirs + tagged"
+        "v0 ErrorCode body is throttle + INT16 + empty dirs + tagged"
     );
     let b4 = buf.get(4).copied().unwrap();
     let b5 = buf.get(5).copied().unwrap();
@@ -427,19 +402,19 @@ fn assign_replicas_to_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         buf.get(8).is_none(),
-        "v0 leftover-empty ErrorCode is not at DeleteGroups after-GroupId bytes 7-8 as a 2-byte field past the body"
+        "v0 ErrorCode is not at DeleteGroups after-GroupId bytes 7-8 as a 2-byte field past the body"
     );
     assert!(
         buf.get(8).is_none(),
-        "v0 leftover-empty ErrorCode is not at DescribeShareGroupOffsets first-group bytes 8-9"
+        "v0 ErrorCode is not at DescribeShareGroupOffsets first-group bytes 8-9"
     );
     assert!(
         buf.get(12).is_none(),
-        "v0 leftover-empty ErrorCode is not at DescribeProducers first-partition bytes 12-13"
+        "v0 ErrorCode is not at DescribeProducers first-partition bytes 12-13"
     );
     assert!(
         buf.get(27).is_none(),
-        "v0 leftover-empty ErrorCode is not at DescribeTopicPartitions first-partition bytes 27-28"
+        "v0 ErrorCode is not at DescribeTopicPartitions first-partition bytes 27-28"
     );
     let mut cur = &buf[..];
     assert_eq!(
@@ -448,7 +423,7 @@ fn assign_replicas_to_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "AssignReplicasToDirs v0 ErrorCode body must be leftover-empty"
+        "AssignReplicasToDirs v0 ErrorCode body must be read in full"
     );
 
     // One-directory fixture: first-partition ErrorCode is at
@@ -489,7 +464,7 @@ fn assign_replicas_to_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "AssignReplicasToDirs v0 one-directory body must be leftover-empty"
+        "AssignReplicasToDirs v0 one-directory body must be read in full"
     );
 }
 
@@ -520,15 +495,9 @@ fn assign_replicas_to_dirs_response_error_counts_matches_java() {
 
 #[test]
 fn assign_replicas_to_dirs_request_error_response_matches_java() {
-    // Java 4.0 AssignReplicasToDirsRequest.getErrorResponse:
-    // Errors.forException then setErrorCode / setThrottleTimeMs.
-    // Directories stay empty. Request BrokerId / BrokerEpoch /
-    // Directories are not copied. Official Java
-    // AssignReplicasToDirsRequest.getErrorResponse. Official Java
-    // sets throttleTimeMs from the argument;
-    // AssignReplicasToDirsResponse::new fills 0. This crate speaks
-    // 0. This is not errorCounts / PushTelemetry getErrorResponse /
-    // GetTelemetrySubscriptions getErrorResponse.
+    // Java 4.0 AssignReplicasToDirsRequest.getErrorResponse: Errors.forException
+    // then setErrorCode / setThrottleTimeMs. Directories stay empty. Request
+    // BrokerId / BrokerEpoch / Directories are not copied.
     let req = AssignReplicasToDirsRequest::new(
         7,
         -1,
@@ -567,11 +536,7 @@ fn assign_replicas_to_dirs_request_error_response_matches_java() {
     let mut cur = &resp[..];
     let decoded = decode_assign_replicas_to_dirs_response(&mut cur).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "AssignReplicasToDirs v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
     let mut with_buf = BytesMut::new();
@@ -594,11 +559,9 @@ fn assign_replicas_to_dirs_request_error_response_matches_java() {
 
 #[test]
 fn assign_replicas_to_dirs_max_assignments_per_request_matches_java() {
-    // Java 4.0 AssignReplicasToDirsRequest.MAX_ASSIGNMENTS_PER_REQUEST
-    // is 2250 (a request with 10 directory IDs still fits in 64KB).
-    // Official Java AssignReplicasToDirsRequest.MAX_ASSIGNMENTS_PER_REQUEST.
-    // Encode does not enforce the cap. This crate speaks 0. This is
-    // not getErrorResponse / errorCounts.
+    // Java 4.0 AssignReplicasToDirsRequest.MAX_ASSIGNMENTS_PER_REQUEST is 2250 (a
+    // request with 10 directory IDs still fits in 64KB). Encode does not enforce
+    // the cap.
     assert_eq!(
         AssignReplicasToDirsRequest::MAX_ASSIGNMENTS_PER_REQUEST,
         2250
@@ -609,23 +572,16 @@ fn assign_replicas_to_dirs_max_assignments_per_request_matches_java() {
     let mut cur = buf.as_ref();
     let decoded = decode_assign_replicas_to_dirs_request(&mut cur).unwrap();
     assert_eq!(decoded, req);
-    assert!(
-        cur.is_empty(),
-        "AssignReplicasToDirs v0 MAX_ASSIGNMENTS_PER_REQUEST leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn alter_replica_log_dirs_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AlterReplicaLogDirsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v1–v2). Kafka 4.0 removed v0.
-    // Official Java AlterReplicaLogDirsRequest.getErrorResponse /
-    // AlterReplicaLogDirsResponse.throttleTimeMs set / read it.
-    // Encode writes AlterReplicaLogDirsResponse.throttle_time_ms
-    // (JSON default 0; AlterReplicaLogDirsResponse::new fills 0).
-    // KIP-219 only changes shouldClientThrottle (v1+). This crate
-    // speaks 1–2. This is not AssignReplicasToDirs ThrottleTimeMs.
+    // Kafka 4.0.0 AlterReplicaLogDirsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v1–v2). Kafka 4.0 removed v0. Encode writes
+    // AlterReplicaLogDirsResponse.throttle_time_ms (JSON default 0;
+    // AlterReplicaLogDirsResponse::new fills 0). KIP-219 only changes
+    // shouldClientThrottle (v1+).
     let zero = AlterReplicaLogDirsResponse::new(vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -639,7 +595,7 @@ fn alter_replica_log_dirs_response_throttle_time_ms_matches_java() {
         assert_eq!(got.throttle_time_ms(), 3_600_000);
         assert!(
             cur.is_empty(),
-            "AlterReplicaLogDirs v{version} ThrottleTimeMs leftover-empty"
+            "AlterReplicaLogDirs v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -715,20 +671,15 @@ fn alter_replica_log_dirs_response_round_trips() {
 fn alter_replica_log_dirs_v2_matches_kafka_protocol_0_18() {
     assert!(!AlterReplicaLogDirsResponse::should_client_throttle(0));
     assert!(AlterReplicaLogDirsResponse::should_client_throttle(1));
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 34
-    // validVersions 1-2, flexibleVersions 2+, listeners broker only.
-    // This crate speaks 1–2. Not copied from
-    // AssignReplicasToDirs / PushTelemetry /
-    // GetTelemetrySubscriptions / ListConfigResources / ListGroups
-    // (top-level ErrorCode at bytes 4-5),
-    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups
-    // (first-topic / first-group ErrorCode at bytes 5-6),
-    // DeleteGroups (after GroupId at bytes 7-8),
-    // DescribeShareGroupOffsets (first-group after GroupId and
-    // Topics at bytes 8-9), DescribeProducers (first-partition
-    // ErrorCode at bytes 12-13), or DescribeTopicPartitions
-    // first-partition (bytes 27-28).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from AssignReplicasToDirs /
+    // PushTelemetry / GetTelemetrySubscriptions / ListConfigResources / ListGroups
+    // (top-level ErrorCode at bytes 4-5), DescribeTopicPartitions /
+    // ShareGroupDescribe / DescribeGroups (first-topic / first-group ErrorCode at
+    // bytes 5-6), DeleteGroups (after GroupId at bytes 7-8),
+    // DescribeShareGroupOffsets (first-group after GroupId and Topics at bytes
+    // 8-9), DescribeProducers (first-partition ErrorCode at bytes 12-13), or
+    // DescribeTopicPartitions first-partition (bytes 27-28).
     const REQ: &[u8] = &[
         0x02, 0x03, 0x2f, 0x64, 0x02, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ];
@@ -802,7 +753,7 @@ fn alter_replica_log_dirs_v2_matches_kafka_protocol_0_18() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterReplicaLogDirs getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -851,7 +802,7 @@ fn alter_replica_log_dirs_partition_dirs_matches_java() {
     assert_eq!(decoded.partition_dirs(), two.partition_dirs());
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v1 partitionDirs leftover-empty; leftover {} bytes",
+        "AlterReplicaLogDirs v1 partitionDirs {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -861,7 +812,7 @@ fn alter_replica_log_dirs_partition_dirs_matches_java() {
     assert_eq!(decoded.partition_dirs(), two.partition_dirs());
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 partitionDirs leftover-empty; leftover {} bytes",
+        "AlterReplicaLogDirs v2 partitionDirs {} bytes left over",
         cur.remaining()
     );
 }
@@ -896,7 +847,7 @@ fn alter_replica_log_dirs_v1_is_classic() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v1 request leftover-empty"
+        "AlterReplicaLogDirs v1 request has unread bytes"
     );
     let resp = AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
         "t",
@@ -934,7 +885,7 @@ fn alter_replica_log_dirs_v1_is_classic() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v1 response leftover-empty"
+        "AlterReplicaLogDirs v1 response has unread bytes"
     );
     buf.clear();
     encode_alter_replica_log_dirs_response(&mut buf, 1, &AlterReplicaLogDirsResponse::new(vec![]))
@@ -974,7 +925,7 @@ fn alter_replica_log_dirs_v0_and_v3_are_not_spoken() {
 }
 
 #[test]
-fn alter_replica_log_dirs_v2_roundtrip_is_leftover_empty() {
+fn alter_replica_log_dirs_v2_roundtrip_reads_every_byte() {
     let req = AlterReplicaLogDirsRequest::new(vec![AlterReplicaLogDirsDirectory::new(
         "/d",
         vec![AlterReplicaLogDirsTopic::new("t", vec![0])],
@@ -988,7 +939,7 @@ fn alter_replica_log_dirs_v2_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 request must be leftover-empty"
+        "AlterReplicaLogDirs v2 request must be read in full"
     );
 
     let resp = AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
@@ -1004,7 +955,7 @@ fn alter_replica_log_dirs_v2_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 response must be leftover-empty"
+        "AlterReplicaLogDirs v2 response must be read in full"
     );
 
     buf.clear();
@@ -1017,55 +968,43 @@ fn alter_replica_log_dirs_v2_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 empty request must be leftover-empty"
+        "AlterReplicaLogDirs v2 empty request must be read in full"
     );
 }
 
 #[test]
 fn alter_replica_log_dirs_first_partition_error_code_is_at_bytes_12_13() {
-    // Official v2 body: throttle INT32, then compact Results of
-    // {TopicName, Partitions of {PartitionIndex INT32, ErrorCode
-    // INT16, tagged}}. There is no top-level ErrorCode and no
-    // first-directory ErrorCode (the response has no directory
-    // array). Leftover-empty empty Results has no ErrorCode.
-    // Measured independently from Apache
-    // AlterReplicaLogDirsResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture throttle 0, topic "t", partition 0, error
-    // CLUSTER_AUTHORIZATION_FAILED (31). Do not assume bytes 4-5
-    // from AssignReplicasToDirs / PushTelemetry /
-    // GetTelemetrySubscriptions / ListConfigResources / ListGroups,
-    // bytes 5-6 from DescribeTopicPartitions / ShareGroupDescribe /
-    // DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
-    // DeleteGroups after GroupId, bytes 8-9 from
-    // DescribeShareGroupOffsets first-group, bytes 12-13 from
-    // DescribeProducers, bytes 27-28 from DescribeTopicPartitions
-    // first-partition, or bytes 45-46 from AssignReplicasToDirs
-    // first-partition. Official JSON lists no errorCodes; official
-    // getErrorResponse writes CLUSTER_AUTHORIZATION_FAILED (31)
-    // onto each partition when KafkaApis authorization fails.
+    // There is no top-level ErrorCode and no first-directory ErrorCode (the
+    // response has no directory array). Leftover-empty empty Results has no
+    // ErrorCode. Do not assume bytes 4-5 from AssignReplicasToDirs / PushTelemetry
+    // / GetTelemetrySubscriptions / ListConfigResources / ListGroups, bytes 5-6
+    // from DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups /
+    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after GroupId, bytes 8-9
+    // from DescribeShareGroupOffsets first-group, bytes 12-13 from
+    // DescribeProducers, bytes 27-28 from DescribeTopicPartitions first-partition,
+    // or bytes 45-46 from AssignReplicasToDirs first-partition.
     let empty = AlterReplicaLogDirsResponse::new(vec![]);
     let mut buf = BytesMut::new();
     encode_alter_replica_log_dirs_response(&mut buf, 2, &empty).unwrap();
     assert_eq!(
         buf.len(),
         6,
-        "v2 leftover-empty empty-Results body is throttle + compact empty + tagged"
+        "v2 empty-Results body is throttle + compact empty + tagged"
     );
     assert!(
         buf.get(4).zip(buf.get(5)).is_some(),
-        "v2 leftover-empty body reaches bytes 4-5 as compact empty + tagged, not ErrorCode"
+        "v2 body reaches bytes 4-5 as compact empty + tagged, not ErrorCode"
     );
     let b4 = buf.get(4).copied().unwrap();
     let b5 = buf.get(5).copied().unwrap();
     assert_ne!(
         i16::from_be_bytes([b4, b5]),
         crate::error::CLUSTER_AUTHORIZATION_FAILED,
-        "v2 leftover-empty has no top-level ErrorCode at bytes 4-5"
+        "v2 has no top-level ErrorCode at bytes 4-5"
     );
     assert!(
         buf.get(12).is_none(),
-        "v2 leftover-empty empty-Results has no first-partition ErrorCode"
+        "v2 empty-Results has no first-partition ErrorCode"
     );
     let mut cur = &buf[..];
     assert_eq!(
@@ -1074,7 +1013,7 @@ fn alter_replica_log_dirs_first_partition_error_code_is_at_bytes_12_13() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 empty-Results body must be leftover-empty"
+        "AlterReplicaLogDirs v2 empty-Results body must be read in full"
     );
 
     let resp = AlterReplicaLogDirsResponse::new(vec![AlterReplicaLogDirsResponseTopic::new(
@@ -1156,22 +1095,18 @@ fn alter_replica_log_dirs_first_partition_error_code_is_at_bytes_12_13() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterReplicaLogDirs v2 one-partition body must be leftover-empty"
+        "AlterReplicaLogDirs v2 one-partition body must be read in full"
     );
 }
 
 #[test]
 fn describe_log_dirs_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DescribeLogDirsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v1–v4). Kafka 4.0 removed v0.
-    // Official Java DescribeLogDirsRequest.getErrorResponse /
-    // DescribeLogDirsResponse.throttleTimeMs set / read it. Encode
-    // writes DescribeLogDirsResponse.throttle_time_ms (JSON default
-    // 0; DescribeLogDirsResponse::new fills 0). KIP-219 only
-    // changes shouldClientThrottle (v1+). Empty-result v3 == v4
-    // (TotalBytes / UsableBytes are per-result). This crate speaks
-    // 1–4. v5 is a named STATUS hole. This is not AlterReplicaLogDirs
-    // ThrottleTimeMs.
+    // Kafka 4.0.0 DescribeLogDirsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v1–v4). Kafka 4.0 removed v0. Encode writes
+    // DescribeLogDirsResponse.throttle_time_ms (JSON default 0;
+    // DescribeLogDirsResponse::new fills 0). KIP-219 only changes
+    // shouldClientThrottle (v1+). Empty-result v3 == v4 (TotalBytes / UsableBytes
+    // are per-result). v5 is a named STATUS hole.
     let zero = DescribeLogDirsResponse::new(crate::error::CLUSTER_AUTHORIZATION_FAILED, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -1190,7 +1125,7 @@ fn describe_log_dirs_response_throttle_time_ms_matches_java() {
         }
         assert!(
             cur.is_empty(),
-            "DescribeLogDirs v{version} ThrottleTimeMs leftover-empty"
+            "DescribeLogDirs v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1228,15 +1163,10 @@ fn describe_log_dirs_response_throttle_time_ms_matches_java() {
 
 #[test]
 fn describe_log_dirs_request_error_response_matches_java() {
-    // Java 4.0 DescribeLogDirsRequest.getErrorResponse:
-    // Errors.forException then setErrorCode / setThrottleTimeMs.
-    // Results stay empty. Request Topics are not copied. Official
-    // Java DescribeLogDirsRequest.getErrorResponse. Official Java
-    // sets throttleTimeMs from the argument;
-    // DescribeLogDirsResponse::new fills 0. Encode omits ErrorCode
-    // below v3 (KIP-784; decode fills 0). This crate speaks 1-4. v5
-    // is a named STATUS hole. This is not isAllTopicPartitions /
-    // errorCounts / AssignReplicasToDirs getErrorResponse.
+    // Java 4.0 DescribeLogDirsRequest.getErrorResponse: Errors.forException then
+    // setErrorCode / setThrottleTimeMs. Results stay empty. Request Topics are not
+    // copied. Encode omits ErrorCode below v3 (KIP-784; decode fills 0). v5 is a
+    // named STATUS hole.
     let req = DescribeLogDirsRequest::new(Some(vec![DescribableLogDirTopic::new("t", vec![0])]));
     assert!(
         req.topics.as_ref().is_some_and(|topics| !topics.is_empty()),
@@ -1286,11 +1216,7 @@ fn describe_log_dirs_request_error_response_matches_java() {
             assert!(decoded.results.is_empty());
             assert_eq!(decoded.throttle_time_ms, 0);
         }
-        assert!(
-            cur.is_empty(),
-            "DescribeLogDirs v{version} getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
@@ -1368,18 +1294,15 @@ fn describe_log_dirs_response_round_trips() {
 
 #[test]
 fn describe_log_dirs_v4_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 35
-    // listeners broker only. This crate speaks 1–4. v5 is a named
-    // STATUS hole. Not copied from AssignReplicasToDirs / PushTelemetry /
-    // GetTelemetrySubscriptions / ListConfigResources / ListGroups
-    // (top-level ErrorCode at bytes 4-5),
-    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups
-    // (first-topic / first-group ErrorCode at bytes 5-6),
-    // DeleteGroups (after GroupId at bytes 7-8),
-    // DescribeShareGroupOffsets (first-group after GroupId and
-    // Topics at bytes 8-9), AlterReplicaLogDirs / DescribeProducers
-    // (first-partition ErrorCode at bytes 12-13), or
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Apache JSON api 35 listeners broker only. v5
+    // is a named STATUS hole. Not copied from AssignReplicasToDirs / PushTelemetry
+    // / GetTelemetrySubscriptions / ListConfigResources / ListGroups (top-level
+    // ErrorCode at bytes 4-5), DescribeTopicPartitions / ShareGroupDescribe /
+    // DescribeGroups (first-topic / first-group ErrorCode at bytes 5-6),
+    // DeleteGroups (after GroupId at bytes 7-8), DescribeShareGroupOffsets
+    // (first-group after GroupId and Topics at bytes 8-9), AlterReplicaLogDirs /
+    // DescribeProducers (first-partition ErrorCode at bytes 12-13), or
     // DescribeTopicPartitions first-partition (bytes 27-28).
     const REQ: &[u8] = &[0x02, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
     const REQ_EMPTY: &[u8] = &[0x01, 0x00];
@@ -1432,7 +1355,7 @@ fn describe_log_dirs_v1_is_classic_v2_omits_error_code() {
     assert_eq!(decode_describe_log_dirs_request(&mut cur, 1).unwrap(), req);
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v1 request leftover-empty"
+        "DescribeLogDirs v1 request has unread bytes"
     );
     buf.clear();
     encode_describe_log_dirs_request(&mut buf, 1, &DescribeLogDirsRequest::new(Some(vec![])))
@@ -1461,7 +1384,7 @@ fn describe_log_dirs_v1_is_classic_v2_omits_error_code() {
     assert_eq!(
         buf.len(),
         6,
-        "v2 leftover-empty empty-Results is throttle + compact empty + tagged"
+        "v2 empty-Results is throttle + compact empty + tagged"
     );
     let b4 = buf.get(4).copied().unwrap();
     let b5 = buf.get(5).copied().unwrap();
@@ -1539,7 +1462,7 @@ fn describe_log_dirs_v3_omits_total_bytes() {
 }
 
 #[test]
-fn describe_log_dirs_v4_roundtrip_is_leftover_empty() {
+fn describe_log_dirs_v4_roundtrip_reads_every_byte() {
     let req = DescribeLogDirsRequest::new(Some(vec![DescribableLogDirTopic::new("t", vec![0])]));
     let mut buf = BytesMut::new();
     encode_describe_log_dirs_request(&mut buf, 4, &req).unwrap();
@@ -1547,7 +1470,7 @@ fn describe_log_dirs_v4_roundtrip_is_leftover_empty() {
     assert_eq!(decode_describe_log_dirs_request(&mut cur, 4).unwrap(), req);
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v4 request must be leftover-empty"
+        "DescribeLogDirs v4 request must be read in full"
     );
 
     let resp = DescribeLogDirsResponse::new(
@@ -1572,7 +1495,7 @@ fn describe_log_dirs_v4_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v4 response must be leftover-empty"
+        "DescribeLogDirs v4 response must be read in full"
     );
 
     buf.clear();
@@ -1584,38 +1507,27 @@ fn describe_log_dirs_v4_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v4 null-Topics request must be leftover-empty"
+        "DescribeLogDirs v4 null-Topics request must be read in full"
     );
 }
 
 #[test]
 fn describe_log_dirs_top_level_error_code_is_at_bytes_4_5() {
-    // Official v4 body: throttle INT32, then top-level ErrorCode
-    // INT16 (versions 3+), then compact Results of {ErrorCode
-    // INT16, LogDir, Topics, TotalBytes, UsableBytes, tagged}.
-    // Measured independently from Apache DescribeLogDirsResponse.json
-    // and a kafka-protocol 0.18.0 broker encode (`features =
-    // ["broker"]`) on leftover-empty fixture throttle 0, empty
-    // Results, error CLUSTER_AUTHORIZATION_FAILED (31). Do not
-    // assume bytes 4-5 from AssignReplicasToDirs / PushTelemetry /
-    // GetTelemetrySubscriptions / ListConfigResources / ListGroups,
-    // bytes 5-6 from DescribeTopicPartitions / ShareGroupDescribe /
-    // DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
-    // DeleteGroups after GroupId, bytes 8-9 from
-    // DescribeShareGroupOffsets first-group, bytes 12-13 from
-    // AlterReplicaLogDirs / DescribeProducers first-partition,
-    // bytes 27-28 from DescribeTopicPartitions first-partition, or
-    // bytes 45-46 from AssignReplicasToDirs first-partition.
-    // Official JSON lists no errorCodes; official handler writes
-    // CLUSTER_AUTHORIZATION_FAILED (31) onto the top-level field
-    // when KafkaApis authorization fails.
+    // Do not assume bytes 4-5 from AssignReplicasToDirs / PushTelemetry /
+    // GetTelemetrySubscriptions / ListConfigResources / ListGroups, bytes 5-6 from
+    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups /
+    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after GroupId, bytes 8-9
+    // from DescribeShareGroupOffsets first-group, bytes 12-13 from
+    // AlterReplicaLogDirs / DescribeProducers first-partition, bytes 27-28 from
+    // DescribeTopicPartitions first-partition, or bytes 45-46 from
+    // AssignReplicasToDirs first-partition.
     let empty = DescribeLogDirsResponse::new(crate::error::CLUSTER_AUTHORIZATION_FAILED, vec![]);
     let mut buf = BytesMut::new();
     encode_describe_log_dirs_response(&mut buf, 4, &empty).unwrap();
     assert_eq!(
         buf.len(),
         8,
-        "v4 leftover-empty empty-Results body is throttle + top-level INT16 + compact empty + tagged"
+        "v4 empty-Results body is throttle + top-level INT16 + compact empty + tagged"
     );
     let b4 = buf.get(4).copied().unwrap();
     let b5 = buf.get(5).copied().unwrap();
@@ -1633,11 +1545,11 @@ fn describe_log_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         buf.get(8).is_none(),
-        "v4 leftover-empty empty-Results has no first-directory ErrorCode at bytes 7-8"
+        "v4 empty-Results has no first-directory ErrorCode at bytes 7-8"
     );
     assert!(
         buf.get(12).is_none(),
-        "v4 leftover-empty empty-Results is shorter than AlterReplicaLogDirs first-partition bytes 12-13"
+        "v4 empty-Results is shorter than AlterReplicaLogDirs first-partition bytes 12-13"
     );
     let mut hits = 0u32;
     if buf.len() >= 2 {
@@ -1661,7 +1573,7 @@ fn describe_log_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v4 empty-Results body must be leftover-empty"
+        "DescribeLogDirs v4 empty-Results body must be read in full"
     );
 
     let resp = DescribeLogDirsResponse::new(
@@ -1763,7 +1675,7 @@ fn describe_log_dirs_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeLogDirs v4 one-directory body must be leftover-empty"
+        "DescribeLogDirs v4 one-directory body must be read in full"
     );
 }
 
@@ -1805,7 +1717,7 @@ fn describe_log_dirs_version_bounds_preserve_v4_layout() {
     assert_eq!(
         buf.len(),
         57,
-        "v4 one-directory leftover-empty has no extra directory field after UsableBytes"
+        "v4 one-directory has no extra directory field after UsableBytes"
     );
     let mut cur = &buf[..];
     assert_eq!(
@@ -1814,6 +1726,6 @@ fn describe_log_dirs_version_bounds_preserve_v4_layout() {
     );
     assert!(
         !cur.has_remaining(),
-        "v4 body must be leftover-empty; a later-version directory field would leave leftover"
+        "v4 body must be read in full; a later-version directory field would leave leftover"
     );
 }

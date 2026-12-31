@@ -99,6 +99,21 @@ pub fn check_parse_response_correlation(
     request.check_correlation(response)
 }
 
+/// The instant `timeout` from now.
+pub(crate) fn deadline_after(timeout: Duration) -> Result<Instant> {
+    Instant::now().checked_add(timeout).ok_or(Error::Timeout)
+}
+
+/// Time left before `deadline`, or [`Error::Timeout`] once it has passed.
+pub(crate) fn time_left(deadline: Instant) -> Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        Err(Error::Timeout)
+    } else {
+        Ok(left)
+    }
+}
+
 /// An absolute deadline for network operations.
 ///
 /// Shared remaining-time contract for request write, header/body read,

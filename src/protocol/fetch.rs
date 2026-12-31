@@ -235,20 +235,18 @@ pub struct FetchPartition {
     pub last_fetched_epoch: i32,
     /// Earliest available offset of the follower replica (v5+).
     ///
-    /// JSON `5+` INT64 after LastFetchedEpoch. Only used when the request
-    /// is sent by a follower. Consumers send [`INVALID_LOG_START_OFFSET`].
-    /// Below v5 encode omits the field even when the body is non-default;
-    /// decode fills [`INVALID_LOG_START_OFFSET`]. Official Java
-    /// `FetchRequest.PartitionData.logStartOffset`.
+    /// JSON `5+` INT64 after LastFetchedEpoch. Only used when the request is sent
+    /// by a follower. Consumers send [`INVALID_LOG_START_OFFSET`]. Below v5 encode
+    /// omits the field even when the body is non-default; decode fills
+    /// [`INVALID_LOG_START_OFFSET`].
     pub log_start_offset: i64,
     /// Max bytes for this partition.
     pub partition_max_bytes: i32,
     /// Fetch v17+ ReplicaDirectoryId (partition tagged field 0).
     ///
     /// Kafka 4.0.0 FetchRequest.json `17+` UUID, default zeros, ignorable.
-    /// Official Java `FetchRequestData.FetchPartition.replicaDirectoryId`.
-    /// Consumers omit the tag (zeros). Below v17 encode omits the field
-    /// even when non-zero; decode fills zeros.
+    /// Consumers omit the tag (zeros). Below v17 encode omits the field even when
+    /// non-zero; decode fills zeros.
     pub replica_directory_id: [u8; 16],
 }
 
@@ -525,16 +523,13 @@ impl FetchRequest {
 
     /// Java `FetchRequest.getErrorResponse`.
     ///
-    /// Below v13 each request topic is [`FetchTopic::error_result`]. v13+
-    /// Responses is empty (top-level error only; unlike `error_result`,
-    /// which still keeps a topic with empty partitions). Official Java
-    /// also sets `throttleTimeMs`, top-level `ErrorCode`, and `SessionId`
-    /// from the request; this helper is the Responses body. Encode with
-    /// those fields through [`Self::encode_error_response`]. Convenience
-    /// encode still writes ThrottleTimeMs `0`, ErrorCode `0`, and SessionId
-    /// [`FetchMetadata::INVALID_SESSION_ID`]. ErrorCode / SessionId are
-    /// v7+; below v7 encode omits them even when the body is non-zero and
-    /// decode fills `0`.
+    /// Below v13 each request topic is [`FetchTopic::error_result`]. v13+ Responses
+    /// is empty (top-level error only; unlike `error_result`, which still keeps a
+    /// topic with empty partitions). Encode with those fields through
+    /// [`Self::encode_error_response`]. Convenience encode still writes
+    /// ThrottleTimeMs `0`, ErrorCode `0`, and SessionId
+    /// [`FetchMetadata::INVALID_SESSION_ID`]. ErrorCode / SessionId are v7+; below
+    /// v7 encode omits them even when the body is non-zero and decode fills `0`.
     #[must_use]
     pub fn error_response(
         version: i16,
@@ -553,20 +548,15 @@ impl FetchRequest {
 
     /// Java `FetchRequest.getErrorResponse` encode.
     ///
-    /// Each topic name and partition index is written from the caller
-    /// below v13. v13+ writes an empty Responses array. Partition bodies
-    /// use the invalid watermark sentinels and null records. ThrottleTimeMs
-    /// is written on every spoken version from `throttle_time_ms` (JSON
-    /// `1+`; this crate speaks 4–18). ErrorCode and SessionId are written
-    /// on v7+ from `error_code` / `session_id`; below v7 they are omitted
-    /// even when non-zero and decode fills `0` /
-    /// [`FetchMetadata::INVALID_SESSION_ID`]. NodeEndpoints stay empty.
-    /// Convenience encode still writes throttle `0`, ErrorCode `0`, and
-    /// SessionId [`FetchMetadata::INVALID_SESSION_ID`]. This crate speaks
-    /// 4–18. This is not [`Self::error_response`] leftover /
-    /// [`encode_fetch_response_with_throttle`] leftover /
-    /// [`encode_fetch_response_with_endpoints`] leftover / SimpleBuilder
-    /// leftover.
+    /// Each topic name and partition index is written from the caller below v13.
+    /// v13+ writes an empty Responses array. Partition bodies use the invalid
+    /// watermark sentinels and null records. ThrottleTimeMs is written on every
+    /// spoken version from `throttle_time_ms` (JSON `1+`; this crate speaks 4–18).
+    /// ErrorCode and SessionId are written on v7+ from `error_code` / `session_id`;
+    /// below v7 they are omitted even when non-zero and decode fills `0` /
+    /// [`FetchMetadata::INVALID_SESSION_ID`]. NodeEndpoints stay empty. Convenience
+    /// encode still writes throttle `0`, ErrorCode `0`, and SessionId
+    /// [`FetchMetadata::INVALID_SESSION_ID`]. This crate speaks 4–18.
     pub fn encode_error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1152,8 +1142,7 @@ pub fn encode_fetch_request(
 ///
 /// SessionId / SessionEpoch are v7+. Below v7 they are omitted even when
 /// `session` is not [`FetchMetadata::LEGACY`]. Decode fills
-/// [`FetchMetadata::LEGACY`]. ForgottenTopicsData stays empty. Kafka 4.0
-/// `validVersions` is `4-17`.
+/// [`FetchMetadata::LEGACY`]. ForgottenTopicsData stays empty.
 #[expect(
     clippy::too_many_arguments,
     reason = "Fetch request body needs version, wait/min/max bytes, isolation, topics, rack, and session together"
@@ -1185,11 +1174,10 @@ pub fn encode_fetch_request_with_session(
 
 /// Encode Fetch v4–v18 with [`FetchMetadata`] and ForgottenTopicsData.
 ///
-/// SessionId / SessionEpoch / ForgottenTopicsData are v7+. Below v7 they
-/// are omitted even when `session` is not [`FetchMetadata::LEGACY`] or
-/// `forgotten` is non-empty. Decode fills [`FetchMetadata::LEGACY`] and
-/// an empty forgotten list. v13+ ForgottenTopics use TopicId. Kafka 4.0
-/// `validVersions` is `4-17`.
+/// SessionId / SessionEpoch / ForgottenTopicsData are v7+. Below v7 they are
+/// omitted even when `session` is not [`FetchMetadata::LEGACY`] or `forgotten`
+/// is non-empty. Decode fills [`FetchMetadata::LEGACY`] and an empty forgotten
+/// list. v13+ ForgottenTopics use TopicId.
 #[expect(
     clippy::too_many_arguments,
     reason = "Fetch request body needs version, wait/min/max bytes, isolation, topics, rack, session, and forgotten together"
@@ -1261,13 +1249,12 @@ where
 
 /// Encode Fetch v4–v18 with ReplicaId.
 ///
-/// ReplicaId is JSON `0-14` (untagged INT32; default `-1`). Official Java
-/// `FetchRequestData.replicaId` / `FetchRequest.replicaId()`. v15+ omits
-/// the untagged field even when `replica_id` is not [`CONSUMER_REPLICA_ID`]
+/// ReplicaId is JSON `0-14` (untagged INT32; default `-1`). v15+ omits the
+/// untagged field even when `replica_id` is not [`CONSUMER_REPLICA_ID`]
 /// (ReplicaState tagged field 1 is not written). Decode fills
 /// [`CONSUMER_REPLICA_ID`]. [`encode_fetch_request`] still writes
-/// [`CONSUMER_REPLICA_ID`]. This is not ReplicaState / ListOffsets ReplicaId
-/// / OffsetForLeaderEpoch ReplicaId.
+/// [`CONSUMER_REPLICA_ID`]. This is not ReplicaState / ListOffsets ReplicaId /
+/// OffsetForLeaderEpoch ReplicaId.
 #[expect(
     clippy::too_many_arguments,
     reason = "Fetch request body needs version, wait/min/max bytes, isolation, topics, rack, and replica id together"
@@ -1304,14 +1291,13 @@ pub fn encode_fetch_request_with_replica_id(
 
 /// Encode Fetch v4–v18 with ReplicaId / ReplicaState.
 ///
-/// Below v15 this is untagged ReplicaId (JSON `0-14`). v15+ omits the
-/// untagged field and writes ReplicaState tagged field 1 when ReplicaId
-/// or ReplicaEpoch is not the JSON default (`-1` / `-1`). Official Java
-/// `FetchRequest.Builder.build` ReplicaId / ReplicaState (KIP-903).
+/// Below v15 this is untagged ReplicaId (JSON `0-14`). v15+ omits the untagged
+/// field and writes ReplicaState tagged field 1 when ReplicaId or ReplicaEpoch
+/// is not the JSON default (`-1` / `-1`).
 /// [`encode_fetch_request_with_replica_id`] still omits ReplicaState.
-/// [`encode_fetch_request`] still writes consumer defaults. This crate
-/// speaks 4–17. This is not ClusterId tagged field 0 / partition
-/// ReplicaDirectoryId / ListOffsets ReplicaId.
+/// [`encode_fetch_request`] still writes consumer defaults. This crate speaks
+/// 4–17. This is not ClusterId tagged field 0 / partition ReplicaDirectoryId /
+/// ListOffsets ReplicaId.
 #[expect(
     clippy::too_many_arguments,
     reason = "Fetch request body needs version, wait/min/max bytes, isolation, topics, rack, replica id, and replica epoch together"
@@ -1351,14 +1337,13 @@ pub fn encode_fetch_request_with_replica_state(
 
 /// Encode Fetch v4–v18 with ClusterId and ReplicaId / ReplicaState.
 ///
-/// Kafka 4.0.0 FetchRequest.json ClusterId is versions `12+` tagged
-/// field 0 (nullable compact STRING, default `null`, ignorable). Official
-/// Java `FetchRequestData.clusterId`. Consumers omit it. Below v12 the
-/// field is omitted even when `Some`. [`encode_fetch_request`] /
+/// Kafka 4.0.0 FetchRequest.json ClusterId is versions `12+` tagged field 0
+/// (nullable compact STRING, default `null`, ignorable). Consumers omit it.
+/// Below v12 the field is omitted even when `Some`. [`encode_fetch_request`] /
 /// [`encode_fetch_request_with_replica_id`] /
-/// [`encode_fetch_request_with_replica_state`] still omit ClusterId.
-/// ReplicaId / ReplicaState match [`encode_fetch_request_with_replica_state`].
-/// This crate speaks 4–18. This is not partition ReplicaDirectoryId.
+/// [`encode_fetch_request_with_replica_state`] still omit ClusterId. ReplicaId
+/// / ReplicaState match [`encode_fetch_request_with_replica_state`]. This crate
+/// speaks 4–18. This is not partition ReplicaDirectoryId.
 #[expect(
     clippy::too_many_arguments,
     reason = "Fetch request body needs version, wait/min/max bytes, isolation, topics, rack, replica id, replica epoch, and cluster id together"
@@ -2280,13 +2265,11 @@ pub fn encode_fetch_response(
 
 /// Encode Fetch v4–v18 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `1+`: written first on every spoken version
-/// (this crate speaks 4–18). v4–v11 are classic. v12–v18 are flexible.
-/// Kafka 4.0 `validVersions` is `4-17`. v19+ is not spoken. Official Java
-/// `getErrorResponse` sets `throttleTimeMs` from the argument. Convenience
-/// encode still writes `0`. Top-level ErrorCode is at bytes 4–5 on v7+.
-/// ErrorCode / SessionId stay `0` / [`FetchMetadata::INVALID_SESSION_ID`]
-/// (use [`encode_fetch_response_with_endpoints`]).
+/// ThrottleTimeMs is JSON `1+`: written first on every spoken version (this
+/// crate speaks 4–18). v4–v11 are classic. v12–v18 are flexible. Convenience
+/// encode still writes `0`. ErrorCode / SessionId stay `0` /
+/// [`FetchMetadata::INVALID_SESSION_ID`] (use
+/// [`encode_fetch_response_with_endpoints`]).
 pub fn encode_fetch_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -3432,7 +3415,7 @@ mod tests {
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 12).unwrap();
         assert!(
             !cur.has_remaining(),
-            "Fetch getErrorResponse v12 leftover-empty; leftover {} bytes",
+            "Fetch getErrorResponse v12 {} bytes left over",
             cur.remaining()
         );
         assert_eq!(decoded.len(), 1);
@@ -3445,7 +3428,7 @@ mod tests {
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 13).unwrap();
         assert!(
             !cur.has_remaining(),
-            "Fetch getErrorResponse v13 leftover-empty; leftover {} bytes",
+            "Fetch getErrorResponse v13 {} bytes left over",
             cur.remaining()
         );
         assert_eq!(decoded.len(), 1);
@@ -3503,7 +3486,7 @@ mod tests {
             let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} recordsSize leftover-empty; leftover {} bytes",
+                "Fetch v{version} recordsSize {} bytes left over",
                 cur.remaining()
             );
             let got = decoded
@@ -3612,10 +3595,9 @@ mod tests {
 
     #[test]
     fn fetch_request_replica_id_matches_java() {
-        // Java FetchRequest.replicaId() uses untagged ReplicaId below v15
-        // and ReplicaState.ReplicaId on v15+. Static replicaId(data) uses
-        // untagged when it is not -1. Encode still writes CONSUMER_REPLICA_ID
-        // through v14 and omits ReplicaState for consumers.
+        // Java FetchRequest.replicaId() uses untagged ReplicaId below v15 and
+        // ReplicaState.ReplicaId on v15+. Static replicaId(data) uses untagged when it
+        // is not -1.
         assert_eq!(replica_id(14, CONSUMER_REPLICA_ID, 7), CONSUMER_REPLICA_ID);
         assert_eq!(replica_id(15, CONSUMER_REPLICA_ID, 7), 7);
         assert_eq!(replica_id(14, 3, 7), 3);
@@ -3655,7 +3637,7 @@ mod tests {
             assert_eq!(decoded.len(), 1);
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} replicaId leftover-empty; leftover {} bytes",
+                "Fetch v{version} replicaId {} bytes left over",
                 cur.remaining()
             );
         }
@@ -3669,18 +3651,15 @@ mod tests {
             assert!(decoded.is_empty());
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} replicaId empty leftover-empty; leftover {} bytes",
+                "Fetch v{version} replicaId empty {} bytes left over",
                 cur.remaining()
             );
         }
 
-        // Kafka 4.0 FetchRequest.json ReplicaId is versions 0-14 (untagged
-        // INT32; default -1). Official Java FetchRequestData.replicaId /
-        // FetchRequest.replicaId() read it. Encode previously always wrote
-        // CONSUMER_REPLICA_ID; decode discarded it. v15+ omits the untagged
-        // field even when non-default (ReplicaState tagged field 1 is not
-        // written). This crate speaks 4–18. This is not ReplicaState /
-        // ListOffsets ReplicaId / OffsetForLeaderEpoch ReplicaId.
+        // Kafka 4.0 FetchRequest.json ReplicaId is versions 0-14 (untagged INT32;
+        // default -1). Encode previously always wrote CONSUMER_REPLICA_ID; decode
+        // discarded it. v15+ omits the untagged field even when non-default
+        // (ReplicaState tagged field 1 is not written).
         for version in [4_i16, 11, 12, 14, 15, 17] {
             let mut buf = BytesMut::new();
             encode_fetch_request_with_replica_id(
@@ -3696,7 +3675,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "Fetch request v{version} ReplicaId leftover-empty"
+                "Fetch request v{version} ReplicaId has unread bytes"
             );
         }
 
@@ -3727,11 +3706,9 @@ mod tests {
 
     #[test]
     fn fetch_request_max_wait_ms_matches_java() {
-        // Kafka 4.0 FetchRequest.json MaxWaitMs is versions 0+ (INT32 after
-        // ReplicaId on v0–v14; first untagged field on v15+). Official Java
-        // FetchRequest.maxWait reads it. Encode already takes max_wait_ms;
-        // decode previously discarded it. This crate speaks 4–18. This is
-        // not MinBytes / MaxBytes / ShareFetch MaxWaitMs.
+        // Kafka 4.0 FetchRequest.json MaxWaitMs is versions 0+ (INT32 after ReplicaId
+        // on v0–v14; first untagged field on v15+). Encode already takes max_wait_ms;
+        // decode previously discarded it.
         let topics = vec![FetchTopic {
             topic: "t".into(),
             topic_id: [7u8; 16],
@@ -3764,7 +3741,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "Fetch request v{version} MaxWaitMs leftover-empty"
+                "Fetch request v{version} MaxWaitMs has unread bytes"
             );
         }
 
@@ -3788,11 +3765,8 @@ mod tests {
 
     #[test]
     fn fetch_request_min_bytes_matches_java() {
-        // Kafka 4.0 FetchRequest.json MinBytes is versions 0+ (INT32 after
-        // MaxWaitMs). Official Java FetchRequest.minBytes reads it. Encode
-        // already takes min_bytes; decode previously discarded it. This
-        // crate speaks 4–18. This is not MaxBytes / MaxWaitMs / ShareFetch
-        // MinBytes.
+        // Kafka 4.0 FetchRequest.json MinBytes is versions 0+ (INT32 after MaxWaitMs).
+        // Encode already takes min_bytes; decode previously discarded it.
         let topics = vec![FetchTopic {
             topic: "t".into(),
             topic_id: [7u8; 16],
@@ -3826,7 +3800,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "Fetch request v{version} MinBytes leftover-empty"
+                "Fetch request v{version} MinBytes has unread bytes"
             );
         }
 
@@ -3850,13 +3824,9 @@ mod tests {
 
     #[test]
     fn fetch_request_log_start_offset_matches_java() {
-        // Kafka 4.0 FetchRequest.json partition LogStartOffset is versions
-        // 5+ (INT64 after LastFetchedEpoch; default -1; ignorable). Official
-        // Java FetchRequest.PartitionData.logStartOffset / Builder.build
-        // setLogStartOffset. Encode previously hardcoded
-        // INVALID_LOG_START_OFFSET; decode discarded it. This crate speaks
-        // 4–17. This is not response LogStartOffset / Produce LogStartOffset
-        // / ReplicaId.
+        // Kafka 4.0 FetchRequest.json partition LogStartOffset is versions 5+ (INT64
+        // after LastFetchedEpoch; default -1; ignorable). Encode previously hardcoded
+        // INVALID_LOG_START_OFFSET; decode discarded it.
         let topics = vec![FetchTopic {
             topic: "t".into(),
             topic_id: [7u8; 16],
@@ -3897,7 +3867,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "Fetch request v{version} LogStartOffset leftover-empty"
+                "Fetch request v{version} LogStartOffset has unread bytes"
             );
         }
 
@@ -4006,11 +3976,7 @@ mod tests {
         encode_fetch_response(&mut buf, 11, &named).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 11).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v11 responseData leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let decoded_map = FetchResponse::response_data(11, &decoded, &empty_names);
         assert_eq!(decoded_map.len(), 2);
         assert_eq!(
@@ -4021,11 +3987,7 @@ mod tests {
         encode_fetch_response(&mut buf, 13, &id_topics).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 13).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v13 responseData leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let decoded_map = FetchResponse::response_data(13, &decoded, &names);
         assert_eq!(decoded_map.len(), 2);
         assert_eq!(
@@ -4142,11 +4104,7 @@ mod tests {
         encode_fetch_response(&mut buf, 11, &by_name).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 11).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v11 toMessage leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded.len(), 2);
         assert_eq!(decoded.first().map(|topic| topic.topic.as_str()), Some("t"));
         assert_eq!(decoded.get(1).map(|topic| topic.topic.as_str()), Some("u"));
@@ -4154,11 +4112,7 @@ mod tests {
         encode_fetch_response(&mut buf, 13, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, _endpoints, ..) = decode_fetch_response(&mut cur, 13).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v13 toMessage leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded.first().map(|topic| topic.topic_id), Some(a));
         assert_eq!(decoded.get(1).map(|topic| topic.topic_id), Some(b));
@@ -4174,19 +4128,16 @@ mod tests {
 
     #[test]
     fn fetch_response_size_of_matches_java() {
-        // Java 4.0 FetchResponse.sizeOf: 4 plus
-        // toMessage(NONE, 0, INVALID_SESSION_ID, iterator, empty).size.
-        // Official Java FetchResponse.sizeOf. Convenience encode still
-        // writes throttle 0, ErrorCode 0, SessionId INVALID. This crate
-        // speaks 4-17. This is not toMessage leftover / recordsSize
-        // leftover / Request.getErrorResponse leftover.
+        // Java 4.0 FetchResponse.sizeOf: 4 plus toMessage(NONE, 0, INVALID_SESSION_ID,
+        // iterator, empty).size. Convenience encode still writes throttle 0, ErrorCode
+        // 0, SessionId INVALID.
         let empty = FetchResponse::size_of(4, &[]).unwrap();
         let mut buf = BytesMut::new();
         encode_fetch_response(&mut buf, 4, &[]).unwrap();
         let body_len = buf::i32_from_usize(buf.len()).unwrap();
         assert_eq!(empty, body_len + 4, "sizeOf is 4 plus the encoded body");
         assert_ne!(empty, body_len);
-        leftover_fetch_size_of(4, &[]);
+        check_fetch_size_of(4, &[]);
 
         let a = [1u8; 16];
         let b = [2u8; 16];
@@ -4206,18 +4157,18 @@ mod tests {
             assert_eq!(size, encoded_len + 4);
             let mut cur = buf.as_ref();
             let (decoded, ..) = decode_fetch_response(&mut cur, version).unwrap();
-            leftover_fetch_size_of_cur(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded.len(), 3);
         }
 
-        leftover_fetch_size_of(4, &[]);
-        leftover_fetch_size_of(7, &[]);
-        leftover_fetch_size_of(12, &[]);
-        leftover_fetch_size_of(13, &[]);
-        leftover_fetch_size_of(4, &topics);
-        leftover_fetch_size_of(7, &topics);
-        leftover_fetch_size_of(12, &topics);
-        leftover_fetch_size_of(13, &topics);
+        check_fetch_size_of(4, &[]);
+        check_fetch_size_of(7, &[]);
+        check_fetch_size_of(12, &[]);
+        check_fetch_size_of(13, &[]);
+        check_fetch_size_of(4, &topics);
+        check_fetch_size_of(7, &topics);
+        check_fetch_size_of(12, &topics);
+        check_fetch_size_of(13, &topics);
 
         let consecutive = [(a, "alpha", 0, body.clone()), (a, "alpha", 3, body.clone())];
         let split = FetchResponse::size_of(12, &entries).unwrap();
@@ -4253,34 +4204,19 @@ mod tests {
         );
     }
 
-    fn leftover_fetch_size_of(version: i16, topics: &[FetchedTopic]) {
+    fn check_fetch_size_of(version: i16, topics: &[FetchedTopic]) {
         let mut buf = BytesMut::new();
         encode_fetch_response(&mut buf, version, topics).unwrap();
         let mut cur = buf.as_ref();
         drop(decode_fetch_response(&mut cur, version).unwrap());
-        leftover_fetch_size_of_cur(version, cur);
-    }
-
-    fn leftover_fetch_size_of_cur(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (4, true) => "Fetch v4 Response.sizeOf leftover-empty",
-            (7, true) => "Fetch v7 Response.sizeOf leftover-empty",
-            (12, true) => "Fetch v12 Response.sizeOf leftover-empty",
-            (13, true) => "Fetch v13 Response.sizeOf leftover-empty",
-            _ => "Fetch Response.sizeOf leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_response_of_matches_java() {
-        // Java 4.0 FetchResponse.of: toMessage(error, throttleTimeMs,
-        // sessionId, iterator, empty). Official Java FetchResponse.of
-        // (empty NodeEndpoints). Convenience encode still writes throttle
-        // 0, ErrorCode 0, SessionId INVALID. This crate speaks 4-18. This
-        // is not toMessage leftover / sizeOf leftover / with_throttle
-        // leftover / with_endpoints leftover / Request.getErrorResponse
-        // leftover.
+        // Java 4.0 FetchResponse.of: toMessage(error, throttleTimeMs, sessionId,
+        // iterator, empty). Convenience encode still writes throttle 0, ErrorCode 0,
+        // SessionId INVALID.
         let a = [1u8; 16];
         let b = [2u8; 16];
         let body = FetchedPartition::partition_response(99, 0);
@@ -4318,7 +4254,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, endpoints, error_code, session_id, throttle_time_ms) =
                 decode_fetch_response(&mut cur, version).unwrap();
-            leftover_fetch_of(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded.len(), 3);
             assert!(endpoints.is_empty());
             assert_eq!(throttle_time_ms, throttle);
@@ -4331,14 +4267,14 @@ mod tests {
             }
         }
 
-        leftover_fetch_of_encode(4, err, throttle, session, &entries);
-        leftover_fetch_of_encode(7, err, throttle, session, &entries);
-        leftover_fetch_of_encode(12, err, throttle, session, &entries);
-        leftover_fetch_of_encode(13, err, throttle, session, &entries);
-        leftover_fetch_of_encode(4, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
-        leftover_fetch_of_encode(7, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
-        leftover_fetch_of_encode(12, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
-        leftover_fetch_of_encode(13, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
+        check_fetch_of_encode(4, err, throttle, session, &entries);
+        check_fetch_of_encode(7, err, throttle, session, &entries);
+        check_fetch_of_encode(12, err, throttle, session, &entries);
+        check_fetch_of_encode(13, err, throttle, session, &entries);
+        check_fetch_of_encode(4, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
+        check_fetch_of_encode(7, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
+        check_fetch_of_encode(12, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
+        check_fetch_of_encode(13, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[]);
 
         let mut of_buf = BytesMut::new();
         FetchResponse::of(&mut of_buf, 7, err, throttle, session, &entries).unwrap();
@@ -4381,7 +4317,7 @@ mod tests {
         );
     }
 
-    fn leftover_fetch_of_encode(
+    fn check_fetch_of_encode(
         version: i16,
         error_code: i16,
         throttle_time_ms: i32,
@@ -4400,30 +4336,15 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         drop(decode_fetch_response(&mut cur, version).unwrap());
-        leftover_fetch_of(version, cur);
-    }
-
-    fn leftover_fetch_of(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (4, true) => "Fetch v4 Response.of leftover-empty",
-            (7, true) => "Fetch v7 Response.of leftover-empty",
-            (12, true) => "Fetch v12 Response.of leftover-empty",
-            (13, true) => "Fetch v13 Response.of leftover-empty",
-            _ => "Fetch Response.of leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_response_of_with_endpoints_matches_java() {
-        // Java 4.0 FetchResponse.of(error, throttleTimeMs, sessionId,
-        // responseData, nodeEndpoints). Official Java FetchResponse.of
-        // with NodeEndpoints. The four-argument of is this helper with
-        // empty endpoints. NodeEndpoints are v16+ tagged field 0; below
-        // v16 encode omits them even when non-empty. This crate speaks
-        // 4-17. This is not of leftover / toMessage leftover / sizeOf
-        // leftover / with_throttle leftover / with_endpoints leftover /
-        // Request.getErrorResponse leftover.
+        // Java 4.0 FetchResponse.of(error, throttleTimeMs, sessionId, responseData,
+        // nodeEndpoints). The four-argument of is this helper with empty endpoints.
+        // NodeEndpoints are v16+ tagged field 0; below v16 encode omits them even when
+        // non-empty.
         let a = [1u8; 16];
         let b = [2u8; 16];
         let body = FetchedPartition::partition_response(99, 0);
@@ -4471,12 +4392,12 @@ mod tests {
             v12, v12_of,
             "Fetch v12 omits NodeEndpoints even when non-empty"
         );
-        leftover_fetch_of_endpoints_encode(4, err, throttle, session, &entries, endpoints);
-        leftover_fetch_of_endpoints_encode(12, err, throttle, session, &entries, endpoints);
-        leftover_fetch_of_endpoints_encode(16, err, throttle, session, &entries, endpoints);
-        leftover_fetch_of_endpoints_encode(17, err, throttle, session, &entries, endpoints);
-        leftover_fetch_of_endpoints_encode(16, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[], &[]);
-        leftover_fetch_of_endpoints_encode(17, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[], &[]);
+        check_fetch_of_endpoints_encode(4, err, throttle, session, &entries, endpoints);
+        check_fetch_of_endpoints_encode(12, err, throttle, session, &entries, endpoints);
+        check_fetch_of_endpoints_encode(16, err, throttle, session, &entries, endpoints);
+        check_fetch_of_endpoints_encode(17, err, throttle, session, &entries, endpoints);
+        check_fetch_of_endpoints_encode(16, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[], &[]);
+        check_fetch_of_endpoints_encode(17, 0, 0, FetchMetadata::INVALID_SESSION_ID, &[], &[]);
 
         for version in [16_i16, 17] {
             let mut buf = BytesMut::new();
@@ -4487,7 +4408,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, got_endpoints, error_code, session_id, throttle_time_ms) =
                 decode_fetch_response(&mut cur, version).unwrap();
-            leftover_fetch_of_endpoints(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded.len(), 3);
             assert_eq!(got_endpoints, endpoints);
             assert_eq!(error_code, err);
@@ -4521,7 +4442,7 @@ mod tests {
         );
     }
 
-    fn leftover_fetch_of_endpoints_encode(
+    fn check_fetch_of_endpoints_encode(
         version: i16,
         error_code: i16,
         throttle_time_ms: i32,
@@ -4542,18 +4463,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         drop(decode_fetch_response(&mut cur, version).unwrap());
-        leftover_fetch_of_endpoints(version, cur);
-    }
-
-    fn leftover_fetch_of_endpoints(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (4, true) => "Fetch v4 Response.of endpoints leftover-empty",
-            (12, true) => "Fetch v12 Response.of endpoints leftover-empty",
-            (16, true) => "Fetch v16 Response.of endpoints leftover-empty",
-            (17, true) => "Fetch v17 Response.of endpoints leftover-empty",
-            _ => "Fetch Response.of endpoints leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4631,11 +4541,7 @@ mod tests {
         encode_fetch_request(&mut buf, 11, 10, 1, 1024, 0, &named, None).unwrap();
         let mut cur = buf.as_ref();
         let (_iso, _max, decoded, ..) = decode_fetch_request(&mut cur, 11).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v11 fetchData leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let decoded_map = FetchRequest::fetch_data(11, &decoded, &empty_names);
         assert_eq!(decoded_map.len(), 2);
         assert_eq!(
@@ -4648,11 +4554,7 @@ mod tests {
         encode_fetch_request(&mut buf, 13, 10, 1, 1024, 0, &id_topics, None).unwrap();
         let mut cur = buf.as_ref();
         let (_iso, _max, decoded, ..) = decode_fetch_request(&mut cur, 13).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Fetch v13 fetchData leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let decoded_map = FetchRequest::fetch_data(13, &decoded, &names);
         assert_eq!(decoded_map.len(), 2);
         assert_eq!(
@@ -4752,7 +4654,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} forgottenTopics leftover-empty; leftover {} bytes",
+                "Fetch v{version} forgottenTopics {} bytes left over",
                 cur.remaining()
             );
         }
@@ -4765,7 +4667,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} forgottenTopics empty leftover-empty; leftover {} bytes",
+                "Fetch v{version} forgottenTopics empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -4773,10 +4675,9 @@ mod tests {
 
     #[test]
     fn fetch_request_forgotten_from_removed_matches_java() {
-        // Java FetchRequest.Builder.build ForgottenTopicsData: LinkedHashMap
-        // keyed by topic name; first topicId for that name wins; partitions
-        // append (duplicates kept). replaced is included only on v13+.
-        // Encode still writes empty ForgottenTopicsData.
+        // Java FetchRequest.Builder.build ForgottenTopicsData: LinkedHashMap keyed by
+        // topic name; first topicId for that name wins; partitions append (duplicates
+        // kept). replaced is included only on v13+.
         let none: Vec<([u8; 16], &str, i32)> = Vec::new();
         assert!(FetchRequest::forgotten_from_removed(12, none.clone(), none.clone()).is_empty());
         assert!(FetchRequest::forgotten_from_removed(13, none.clone(), none.clone()).is_empty());
@@ -4859,7 +4760,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Builder.build forgotten leftover-empty; leftover {} bytes",
+                "Fetch v{version} Builder.build forgotten {} bytes left over",
                 cur.remaining()
             );
         }
@@ -4873,7 +4774,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Builder.build forgotten empty leftover-empty; leftover {} bytes",
+                "Fetch v{version} Builder.build forgotten empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -4881,10 +4782,9 @@ mod tests {
 
     #[test]
     fn fetch_request_topics_from_fetch_data_matches_java() {
-        // Java FetchRequest.Builder.build Topics: consecutive same topic()
-        // share one FetchTopic (first topicId kept). An intervening name
-        // starts a new topic even when a later entry repeats an earlier
-        // name. Encode still writes the caller's Topics as-is.
+        // Java FetchRequest.Builder.build Topics: consecutive same topic() share one
+        // FetchTopic (first topicId kept). An intervening name starts a new topic even
+        // when a later entry repeats an earlier name.
         assert!(FetchRequest::topics_from_fetch_data(std::iter::empty::<(
             &str,
             [u8; 16],
@@ -4977,7 +4877,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Builder.build Topics leftover-empty; leftover {} bytes",
+                "Fetch v{version} Builder.build Topics {} bytes left over",
                 cur.remaining()
             );
         }
@@ -4994,7 +4894,7 @@ mod tests {
             let (_iso, _max, ..) = decode_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Builder.build Topics empty leftover-empty; leftover {} bytes",
+                "Fetch v{version} Builder.build Topics empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -5002,18 +4902,12 @@ mod tests {
 
     #[test]
     fn fetch_request_for_consumer_matches_java() {
-        // Java 4.0 FetchRequest.Builder.forConsumer: oldest allowed
-        // version is ApiKeys.FETCH.oldestVersion() (4 on Kafka 4.0);
-        // latest is maxVersion; ReplicaId is CONSUMER_REPLICA_ID;
-        // ReplicaEpoch is -1. Isolation defaults to READ_UNCOMMITTED
-        // (0) and MaxBytes to DEFAULT_RESPONSE_MAX_BYTES. Official Java
-        // FetchRequest.Builder.forConsumer. MaxWaitMs, MinBytes, and
-        // Topics are the caller's values. Replica epoch lives on Java
+        // Java 4.0 FetchRequest.Builder.forConsumer: oldest allowed version is
+        // ApiKeys.FETCH.oldestVersion() (4 on Kafka 4.0); latest is maxVersion;
+        // ReplicaId is CONSUMER_REPLICA_ID; ReplicaEpoch is -1. Isolation defaults to
+        // READ_UNCOMMITTED (0) and MaxBytes to DEFAULT_RESPONSE_MAX_BYTES. MaxWaitMs,
+        // MinBytes, and Topics are the caller's values. Replica epoch lives on Java
         // ReplicaState (v15+ tagged field 1); consumers omit that field.
-        // Encode still writes ReplicaId independently. This crate speaks
-        // 4-17. This is not forgotten_from_removed /
-        // topics_from_fetch_data / replicaId encode / ShareFetch
-        // forConsumer.
         let (oldest, latest, replica_id, replica_epoch) = FetchRequest::for_consumer(17);
         assert_eq!(oldest, 4);
         assert_eq!(latest, 17);
@@ -5038,15 +4932,15 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_for_consumer(oldest, replica_id, &topics);
-        leftover_for_consumer(oldest, replica_id, &[]);
-        leftover_for_consumer(12, replica_id, &topics);
-        leftover_for_consumer(12, replica_id, &[]);
-        leftover_for_consumer(latest, replica_id, &topics);
-        leftover_for_consumer(latest, replica_id, &[]);
+        check_for_consumer(oldest, replica_id, &topics);
+        check_for_consumer(oldest, replica_id, &[]);
+        check_for_consumer(12, replica_id, &topics);
+        check_for_consumer(12, replica_id, &[]);
+        check_for_consumer(latest, replica_id, &topics);
+        check_for_consumer(latest, replica_id, &[]);
     }
 
-    fn leftover_for_consumer(version: i16, replica_id: i32, topics: &[FetchTopic]) {
+    fn check_for_consumer(version: i16, replica_id: i32, topics: &[FetchTopic]) {
         let max_wait_ms = 500;
         let min_bytes = 1;
         let mut buf = BytesMut::new();
@@ -5104,28 +4998,17 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} Builder.forConsumer {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_for_replica_matches_java() {
-        // Java 4.0 FetchRequest.Builder.forReplica: oldest and latest
-        // allowed versions are both allowedVersion; ReplicaId and
-        // ReplicaEpoch are the arguments. Isolation defaults to
-        // READ_UNCOMMITTED (0) and MaxBytes to
-        // DEFAULT_RESPONSE_MAX_BYTES. Official Java
-        // FetchRequest.Builder.forReplica. MaxWaitMs, MinBytes, and
-        // Topics are the caller's values. Replica epoch lives on Java
-        // ReplicaState (v15+ tagged field 1); this crate does not write
-        // that field. Encode still writes ReplicaId independently on
-        // v4-v14. This crate speaks 4-18. This is not forConsumer /
-        // forgotten_from_removed / topics_from_fetch_data / replicaId
-        // encode / ListOffsets forReplica.
+        // Java 4.0 FetchRequest.Builder.forReplica: oldest and latest allowed versions
+        // are both allowedVersion; ReplicaId and ReplicaEpoch are the arguments.
+        // Isolation defaults to READ_UNCOMMITTED (0) and MaxBytes to
+        // DEFAULT_RESPONSE_MAX_BYTES. MaxWaitMs, MinBytes, and Topics are the caller's
+        // values. Replica epoch lives on Java ReplicaState (v15+ tagged field 1); this
+        // crate does not write that field.
         let (oldest, latest, replica_id, replica_epoch) = FetchRequest::for_replica(17, 7, 3);
         assert_eq!(oldest, 17);
         assert_eq!(latest, 17);
@@ -5151,28 +5034,20 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_for_replica(4, replica_id, &topics);
-        leftover_for_replica(4, replica_id, &[]);
-        leftover_for_replica(12, replica_id, &topics);
-        leftover_for_replica(12, replica_id, &[]);
-        leftover_for_replica(latest, replica_id, &topics);
-        leftover_for_replica(latest, replica_id, &[]);
+        check_for_replica(4, replica_id, &topics);
+        check_for_replica(4, replica_id, &[]);
+        check_for_replica(12, replica_id, &topics);
+        check_for_replica(12, replica_id, &[]);
+        check_for_replica(latest, replica_id, &topics);
+        check_for_replica(latest, replica_id, &[]);
     }
 
     #[test]
     fn fetch_request_builder_matches_java() {
-        // Java 4.0 FetchRequest.Builder(short minVersion, short maxVersion,
-        // int replicaId, long replicaEpoch, ...): oldest is minVersion;
-        // latest is maxVersion; ReplicaId and ReplicaEpoch are the
-        // arguments. Isolation defaults to READ_UNCOMMITTED (0) and
-        // MaxBytes to DEFAULT_RESPONSE_MAX_BYTES. Official Java
-        // FetchRequest.Builder(short, short, int, long, ...). forConsumer
-        // is this helper with oldest 4, ReplicaId CONSUMER_REPLICA_ID,
-        // ReplicaEpoch -1. forReplica is this helper with min=max.
-        // Encode still writes ReplicaId independently of this Builder
-        // range. This crate speaks 4-18. This is not forConsumer /
-        // forReplica / SimpleBuilder.build / replica_for_build /
-        // forgotten_from_removed / topics_from_fetch_data.
+        // Java 4.0 FetchRequest.Builder(short minVersion, short maxVersion, int
+        // replicaId, long replicaEpoch, ...): oldest is minVersion; latest is
+        // maxVersion; ReplicaId and ReplicaEpoch are the arguments. Isolation defaults
+        // to READ_UNCOMMITTED (0) and MaxBytes to DEFAULT_RESPONSE_MAX_BYTES.
         let (oldest, latest, replica_id, replica_epoch) = FetchRequest::builder(4, 17, 7, 3);
         assert_eq!(oldest, 4);
         assert_eq!(latest, 17);
@@ -5205,15 +5080,15 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_fetch_builder(4, replica_id, &topics);
-        leftover_fetch_builder(4, replica_id, &[]);
-        leftover_fetch_builder(12, replica_id, &topics);
-        leftover_fetch_builder(12, replica_id, &[]);
-        leftover_fetch_builder(latest, replica_id, &topics);
-        leftover_fetch_builder(latest, replica_id, &[]);
+        check_fetch_builder(4, replica_id, &topics);
+        check_fetch_builder(4, replica_id, &[]);
+        check_fetch_builder(12, replica_id, &topics);
+        check_fetch_builder(12, replica_id, &[]);
+        check_fetch_builder(latest, replica_id, &topics);
+        check_fetch_builder(latest, replica_id, &[]);
     }
 
-    fn leftover_fetch_builder(version: i16, replica_id: i32, topics: &[FetchTopic]) {
+    fn check_fetch_builder(version: i16, replica_id: i32, topics: &[FetchTopic]) {
         let max_wait_ms = 500;
         let min_bytes = 1;
         let mut buf = BytesMut::new();
@@ -5276,29 +5151,16 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} Builder.minVersion.maxVersion {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_partition_data_matches_java() {
-        // Java 4.0 FetchRequest.PartitionData(Uuid, long, long, int,
-        // Optional, Optional): fetchOffset / logStartOffset / maxBytes /
-        // currentLeaderEpoch / lastFetchedEpoch from the arguments.
-        // Official Java FetchRequest.PartitionData. This type stores
-        // partitionIndex; Java topicId lives on FetchTopic. ReplicaDirectoryId
-        // stays zeros. The five-argument Java constructor is this helper
-        // with empty lastFetchedEpoch. Encode still writes independently
-        // (below v5 omits LogStartOffset; decode fills
-        // INVALID_LOG_START_OFFSET; below v9 omits CurrentLeaderEpoch;
-        // decode fills NO_PARTITION_LEADER_EPOCH; below v12 omits
-        // LastFetchedEpoch; decode fills NO_PARTITION_LEADER_EPOCH). This
-        // crate speaks 4-18. This is not fetch_data /
-        // topics_from_fetch_data / ReplicaDirectoryId / replicaId encode.
+        // Java 4.0 FetchRequest.PartitionData(Uuid, long, long, int, Optional,
+        // Optional): fetchOffset / logStartOffset / maxBytes / currentLeaderEpoch /
+        // lastFetchedEpoch from the arguments. This type stores partitionIndex; Java
+        // topicId lives on FetchTopic. ReplicaDirectoryId stays zeros. The
+        // five-argument Java constructor is this helper with empty lastFetchedEpoch.
         let none = FetchPartition::partition_data(0, 0, INVALID_LOG_START_OFFSET, 1, None, None);
         assert_eq!(none.partition, 0);
         assert_eq!(none.fetch_offset, 0);
@@ -5337,17 +5199,17 @@ mod tests {
             topic_id: [7u8; 16],
             partitions: vec![with],
         }];
-        leftover_fetch_partition_data(4, &topics);
-        leftover_fetch_partition_data(4, &[]);
-        leftover_fetch_partition_data(9, &topics);
-        leftover_fetch_partition_data(9, &[]);
-        leftover_fetch_partition_data(12, &topics);
-        leftover_fetch_partition_data(12, &[]);
-        leftover_fetch_partition_data(17, &topics);
-        leftover_fetch_partition_data(17, &[]);
+        check_fetch_partition_data(4, &topics);
+        check_fetch_partition_data(4, &[]);
+        check_fetch_partition_data(9, &topics);
+        check_fetch_partition_data(9, &[]);
+        check_fetch_partition_data(12, &topics);
+        check_fetch_partition_data(12, &[]);
+        check_fetch_partition_data(17, &topics);
+        check_fetch_partition_data(17, &[]);
     }
 
-    fn leftover_fetch_partition_data(version: i16, topics: &[FetchTopic]) {
+    fn check_fetch_partition_data(version: i16, topics: &[FetchTopic]) {
         let max_wait_ms = 500;
         let min_bytes = 1;
         let mut buf = BytesMut::new();
@@ -5408,15 +5270,10 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} PartitionData {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_for_replica(version: i16, replica_id: i32, topics: &[FetchTopic]) {
+    fn check_for_replica(version: i16, replica_id: i32, topics: &[FetchTopic]) {
         let max_wait_ms = 500;
         let min_bytes = 1;
         let mut buf = BytesMut::new();
@@ -5479,25 +5336,15 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} Builder.forReplica {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_simple_builder_build_matches_java() {
-        // Java 4.0 FetchRequest.SimpleBuilder.build: untagged ReplicaId
-        // must be < 0 (IllegalStateException otherwise). Below v15 the
-        // untagged ReplicaId becomes ReplicaState.ReplicaId and
-        // ReplicaState is reset to new ReplicaState() (ReplicaId -1).
-        // v15+ leaves both as passed. Official Java
-        // FetchRequest.SimpleBuilder.build. Encode still writes untagged
-        // ReplicaId on v4-v14 and omits ReplicaState on v15+. This crate
-        // speaks 4-17. This is not replicaId() / replicaId(data) /
-        // forConsumer / forReplica.
+        // Java 4.0 FetchRequest.SimpleBuilder.build: untagged ReplicaId must be < 0
+        // (IllegalStateException otherwise). Below v15 the untagged ReplicaId becomes
+        // ReplicaState.ReplicaId and ReplicaState is reset to new ReplicaState()
+        // (ReplicaId -1). v15+ leaves both as passed.
         let placed = FetchRequest::simple_build(14, 0, 7).unwrap_err();
         assert!(
             matches!(placed, Error::Protocol(_)),
@@ -5543,15 +5390,15 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_simple_build(4, CONSUMER_REPLICA_ID, 7, &topics);
-        leftover_simple_build(4, CONSUMER_REPLICA_ID, 7, &[]);
-        leftover_simple_build(14, DEBUGGING_CONSUMER_ID, 7, &topics);
-        leftover_simple_build(14, DEBUGGING_CONSUMER_ID, 7, &[]);
-        leftover_simple_build(17, CONSUMER_REPLICA_ID, 7, &topics);
-        leftover_simple_build(17, CONSUMER_REPLICA_ID, 7, &[]);
+        check_simple_build(4, CONSUMER_REPLICA_ID, 7, &topics);
+        check_simple_build(4, CONSUMER_REPLICA_ID, 7, &[]);
+        check_simple_build(14, DEBUGGING_CONSUMER_ID, 7, &topics);
+        check_simple_build(14, DEBUGGING_CONSUMER_ID, 7, &[]);
+        check_simple_build(17, CONSUMER_REPLICA_ID, 7, &topics);
+        check_simple_build(17, CONSUMER_REPLICA_ID, 7, &[]);
     }
 
-    fn leftover_simple_build(
+    fn check_simple_build(
         version: i16,
         replica_id: i32,
         replica_state_replica_id: i32,
@@ -5621,26 +5468,16 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} SimpleBuilder.build {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_replica_for_build_matches_java() {
-        // Java 4.0 FetchRequest.Builder.build ReplicaId / ReplicaState:
-        // below v15 untagged ReplicaId is the builder replica id and
-        // ReplicaState stays at JSON defaults (-1, -1). v15+ untagged
-        // ReplicaId stays -1 and ReplicaState takes replicaId and
-        // replicaEpoch. Official Java FetchRequest.Builder.build.
-        // MaxBytes below v3 is DEFAULT_RESPONSE_MAX_BYTES (crate speaks
-        // v4+). Encode still writes untagged ReplicaId on v4-v14 and
-        // omits ReplicaState on v15+. This crate speaks 4-18. This is
-        // not replicaId() / replicaId(data) / SimpleBuilder.build /
-        // forConsumer / forReplica.
+        // Java 4.0 FetchRequest.Builder.build ReplicaId / ReplicaState: below v15
+        // untagged ReplicaId is the builder replica id and ReplicaState stays at JSON
+        // defaults (-1, -1). v15+ untagged ReplicaId stays -1 and ReplicaState takes
+        // replicaId and replicaEpoch. MaxBytes below v3 is DEFAULT_RESPONSE_MAX_BYTES
+        // (crate speaks v4+).
         assert_eq!(
             FetchRequest::replica_for_build(4, CONSUMER_REPLICA_ID, -1),
             (CONSUMER_REPLICA_ID, CONSUMER_REPLICA_ID, -1)
@@ -5670,15 +5507,15 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_replica_for_build(4, 7, 3, &topics);
-        leftover_replica_for_build(4, 7, 3, &[]);
-        leftover_replica_for_build(14, 7, 3, &topics);
-        leftover_replica_for_build(14, 7, 3, &[]);
-        leftover_replica_for_build(17, 7, 3, &topics);
-        leftover_replica_for_build(17, 7, 3, &[]);
+        check_replica_for_build(4, 7, 3, &topics);
+        check_replica_for_build(4, 7, 3, &[]);
+        check_replica_for_build(14, 7, 3, &topics);
+        check_replica_for_build(14, 7, 3, &[]);
+        check_replica_for_build(17, 7, 3, &topics);
+        check_replica_for_build(17, 7, 3, &[]);
     }
 
-    fn leftover_replica_for_build(
+    fn check_replica_for_build(
         version: i16,
         replica_id: i32,
         replica_epoch: i64,
@@ -5747,24 +5584,15 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} Builder.build replica {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_replica_state_matches_java() {
-        // Kafka 4.0.0 FetchRequest.json ReplicaState is versions 15+
-        // tagged field 1 (ReplicaId INT32 default -1, ReplicaEpoch INT64
-        // default -1). Official Java FetchRequest.Builder.build writes
-        // ReplicaState on v15+ and untagged ReplicaId below v15. Encode
+        // Kafka 4.0.0 FetchRequest.json ReplicaState is versions 15+ tagged field 1
+        // (ReplicaId INT32 default -1, ReplicaEpoch INT64 default -1). Encode
         // previously omitted the tag even when ReplicaId was not -1.
         // encode_fetch_request_with_replica_id still omits ReplicaState.
-        // This crate speaks 4-18. This is not ClusterId tagged field 0 /
-        // partition ReplicaDirectoryId / replicaId() / forReplica leftover.
         let replica_id = 7;
         let replica_epoch = 3i64;
         assert_eq!(
@@ -5788,16 +5616,16 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_replica_state(4, replica_id, replica_epoch, &topics);
-        leftover_replica_state(4, replica_id, replica_epoch, &[]);
-        leftover_replica_state(14, replica_id, replica_epoch, &topics);
-        leftover_replica_state(14, replica_id, replica_epoch, &[]);
-        leftover_replica_state(15, replica_id, replica_epoch, &topics);
-        leftover_replica_state(15, replica_id, replica_epoch, &[]);
-        leftover_replica_state(17, replica_id, replica_epoch, &topics);
-        leftover_replica_state(17, replica_id, replica_epoch, &[]);
-        leftover_replica_state(15, CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_replica_state(15, CONSUMER_REPLICA_ID, -1, &[]);
+        check_replica_state(4, replica_id, replica_epoch, &topics);
+        check_replica_state(4, replica_id, replica_epoch, &[]);
+        check_replica_state(14, replica_id, replica_epoch, &topics);
+        check_replica_state(14, replica_id, replica_epoch, &[]);
+        check_replica_state(15, replica_id, replica_epoch, &topics);
+        check_replica_state(15, replica_id, replica_epoch, &[]);
+        check_replica_state(17, replica_id, replica_epoch, &topics);
+        check_replica_state(17, replica_id, replica_epoch, &[]);
+        check_replica_state(15, CONSUMER_REPLICA_ID, -1, &topics);
+        check_replica_state(15, CONSUMER_REPLICA_ID, -1, &[]);
 
         let mut with = BytesMut::new();
         encode_fetch_request_with_replica_state(
@@ -5840,7 +5668,7 @@ mod tests {
         );
     }
 
-    fn leftover_replica_state(
+    fn check_replica_state(
         version: i16,
         replica_id: i32,
         replica_epoch: i64,
@@ -5909,23 +5737,15 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} ReplicaState {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_cluster_id_matches_java() {
-        // Kafka 4.0.0 FetchRequest.json ClusterId is versions 12+ tagged
-        // field 0 (nullable compact STRING, default null, ignorable).
-        // Official Java FetchRequestData.clusterId. Consumers omit it.
-        // encode_fetch_request and encode_fetch_request_with_replica_state
-        // still omit ClusterId. This crate speaks 4-18. This is not
-        // ReplicaState tagged field 1 / partition ReplicaDirectoryId /
-        // replicaId encode leftover.
+        // Kafka 4.0.0 FetchRequest.json ClusterId is versions 12+ tagged field 0
+        // (nullable compact STRING, default null, ignorable). Consumers omit it.
+        // encode_fetch_request and encode_fetch_request_with_replica_state still omit
+        // ClusterId.
         let replica_id = 7;
         let replica_epoch = 3i64;
         let topics = [FetchTopic {
@@ -5941,20 +5761,20 @@ mod tests {
                 replica_directory_id: [0; 16],
             }],
         }];
-        leftover_cluster_id(4, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_cluster_id(4, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
-        leftover_cluster_id(11, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_cluster_id(11, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
-        leftover_cluster_id(12, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_cluster_id(12, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
-        leftover_cluster_id(12, None, CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_cluster_id(12, Some(""), CONSUMER_REPLICA_ID, -1, &topics);
-        leftover_cluster_id(15, Some("mk"), replica_id, replica_epoch, &topics);
-        leftover_cluster_id(15, Some("mk"), replica_id, replica_epoch, &[]);
-        leftover_cluster_id(15, None, replica_id, replica_epoch, &topics);
-        leftover_cluster_id(17, Some("mk"), replica_id, replica_epoch, &topics);
-        leftover_cluster_id(17, Some("mk"), replica_id, replica_epoch, &[]);
-        leftover_cluster_id(17, None, CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(4, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(4, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
+        check_cluster_id(11, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(11, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
+        check_cluster_id(12, Some("mk"), CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(12, Some("mk"), CONSUMER_REPLICA_ID, -1, &[]);
+        check_cluster_id(12, None, CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(12, Some(""), CONSUMER_REPLICA_ID, -1, &topics);
+        check_cluster_id(15, Some("mk"), replica_id, replica_epoch, &topics);
+        check_cluster_id(15, Some("mk"), replica_id, replica_epoch, &[]);
+        check_cluster_id(15, None, replica_id, replica_epoch, &topics);
+        check_cluster_id(17, Some("mk"), replica_id, replica_epoch, &topics);
+        check_cluster_id(17, Some("mk"), replica_id, replica_epoch, &[]);
+        check_cluster_id(17, None, CONSUMER_REPLICA_ID, -1, &topics);
 
         let mut with = BytesMut::new();
         encode_fetch_request_with_cluster_id(
@@ -6056,7 +5876,7 @@ mod tests {
         );
     }
 
-    fn leftover_cluster_id(
+    fn check_cluster_id(
         version: i16,
         cluster_id: Option<&str>,
         replica_id: i32,
@@ -6131,23 +5951,14 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} ClusterId {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn fetch_request_replica_directory_id_matches_java() {
-        // Kafka 4.0.0 FetchRequest.json ReplicaDirectoryId is versions 17+
-        // partition tagged field 0 (UUID, default zeros, ignorable).
-        // Official Java FetchRequestData.FetchPartition.replicaDirectoryId
-        // (KIP-853). Consumers omit the tag. Below v17 encode omits even
-        // when non-zero; decode fills zeros. This crate speaks 4-18. This
-        // is not ClusterId tagged field 0 / ReplicaState tagged field 1 /
-        // response DivergingEpoch tagged field 0.
+        // Kafka 4.0.0 FetchRequest.json ReplicaDirectoryId is versions 17+ partition
+        // tagged field 0 (UUID, default zeros, ignorable). Consumers omit the tag.
+        // Below v17 encode omits even when non-zero; decode fills zeros.
         let directory = [9u8; 16];
         let zeros = [0u8; 16];
         let mut topics = [FetchTopic {
@@ -6163,14 +5974,14 @@ mod tests {
                 replica_directory_id: directory,
             }],
         }];
-        leftover_replica_directory_id(4, directory, &topics);
-        leftover_replica_directory_id(4, directory, &[]);
-        leftover_replica_directory_id(16, directory, &topics);
-        leftover_replica_directory_id(16, directory, &[]);
-        leftover_replica_directory_id(17, directory, &topics);
-        leftover_replica_directory_id(17, directory, &[]);
-        leftover_replica_directory_id(17, zeros, &topics);
-        leftover_replica_directory_id(17, zeros, &[]);
+        check_replica_directory_id(4, directory, &topics);
+        check_replica_directory_id(4, directory, &[]);
+        check_replica_directory_id(16, directory, &topics);
+        check_replica_directory_id(16, directory, &[]);
+        check_replica_directory_id(17, directory, &topics);
+        check_replica_directory_id(17, directory, &[]);
+        check_replica_directory_id(17, zeros, &topics);
+        check_replica_directory_id(17, zeros, &[]);
 
         let mut with = BytesMut::new();
         encode_fetch_request(&mut with, 17, 10, 1, 1024, 0, &topics, None).unwrap();
@@ -6211,7 +6022,7 @@ mod tests {
         );
     }
 
-    fn leftover_replica_directory_id(
+    fn check_replica_directory_id(
         version: i16,
         replica_directory_id: [u8; 16],
         topics: &[FetchTopic],
@@ -6272,12 +6083,7 @@ mod tests {
         if version >= 11 {
             assert!(rack.is_empty());
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Fetch v{version} ReplicaDirectoryId {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -6352,7 +6158,7 @@ mod tests {
             assert_eq!(session, FetchMetadata::INVALID_SESSION_ID);
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Request.getErrorResponse leftover-empty; leftover {} bytes",
+                "Fetch v{version} Request.getErrorResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6378,7 +6184,7 @@ mod tests {
             assert_eq!(session, FetchMetadata::INVALID_SESSION_ID);
             assert!(
                 !cur.has_remaining(),
-                "Fetch v{version} Request.getErrorResponse empty leftover-empty; leftover {} bytes",
+                "Fetch v{version} Request.getErrorResponse empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6452,14 +6258,10 @@ mod tests {
 
     #[test]
     fn fetch_request_encode_error_response_matches_java() {
-        // Java 4.0 FetchRequest.getErrorResponse writes Responses from
-        // the request (empty on v13+), ThrottleTimeMs from the argument,
-        // and v7+ ErrorCode / SessionId. NodeEndpoints stay empty.
-        // Official Java FetchRequest.getErrorResponse. Convenience encode
-        // still writes throttle 0, ErrorCode 0, SessionId INVALID.
-        // This crate speaks 4–18. This is not error_response leftover /
-        // with_throttle leftover / with_endpoints leftover / ErrorCode
-        // leftover / SessionId leftover / ThrottleTimeMs leftover.
+        // Java 4.0 FetchRequest.getErrorResponse writes Responses from the request
+        // (empty on v13+), ThrottleTimeMs from the argument, and v7+ ErrorCode /
+        // SessionId. NodeEndpoints stay empty. Convenience encode still writes
+        // throttle 0, ErrorCode 0, SessionId INVALID.
         let topic = FetchTopic {
             topic: "t".into(),
             topic_id: [1u8; 16],
@@ -6503,7 +6305,7 @@ mod tests {
                 assert_eq!(error_code, 0);
                 assert_eq!(session_id, FetchMetadata::INVALID_SESSION_ID);
             }
-            leftover_fetch_encode_error_response(version, cur);
+            check_fetch_encode_error_response(version, cur);
         }
 
         let responses = FetchRequest::error_response(7, std::slice::from_ref(&topic), err);
@@ -6553,15 +6355,15 @@ mod tests {
         );
     }
 
-    fn leftover_fetch_encode_error_response(version: i16, cur: &[u8]) {
+    fn check_fetch_encode_error_response(version: i16, cur: &[u8]) {
         let msg = match version {
-            4 => "Fetch v4 Request.getErrorResponse encode leftover-empty",
-            7 => "Fetch v7 Request.getErrorResponse encode leftover-empty",
-            12 => "Fetch v12 Request.getErrorResponse encode leftover-empty",
-            13 => "Fetch v13 Request.getErrorResponse encode leftover-empty",
-            _ => "Fetch Request.getErrorResponse encode leftover-empty",
+            4 => "Fetch v4 Request.getErrorResponse encode has unread bytes",
+            7 => "Fetch v7 Request.getErrorResponse encode has unread bytes",
+            12 => "Fetch v12 Request.getErrorResponse encode has unread bytes",
+            13 => "Fetch v13 Request.getErrorResponse encode has unread bytes",
+            _ => "Fetch Request.getErrorResponse encode has unread bytes",
         };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{msg}; {} bytes left over", cur.len());
     }
 
     #[test]
@@ -6579,14 +6381,17 @@ mod tests {
             assert!(endpoints.is_empty());
             assert_eq!(error_code, err);
             assert_eq!(session_id, session);
-            assert!(cur.is_empty(), "Fetch v{version} ErrorCode leftover-empty");
+            assert!(
+                cur.is_empty(),
+                "Fetch v{version} ErrorCode has unread bytes"
+            );
         }
 
         let mut buf = BytesMut::new();
         encode_fetch_response_with_endpoints(&mut buf, 4, &[], err, session, &[]).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, error_code, session_id, ..) = decode_fetch_response(&mut cur, 4).unwrap();
-        assert!(cur.is_empty(), "Fetch v4 ErrorCode leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             error_code, 0,
             "Fetch v4 omits ErrorCode even when the body has a non-zero value"
@@ -6647,19 +6452,13 @@ mod tests {
 
     #[test]
     fn fetch_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 FetchResponse.json ThrottleTimeMs is versions 1+
-        // (INT32 first field; ignorable). Crate speaks 4–18 so the field
-        // is on the wire for every spoken version. Official Java
-        // FetchRequest.getErrorResponse sets throttleTimeMs from the
-        // argument. encode_fetch_response still writes 0.
-        // Empty-Responses v4 == v5 == v6 (classic; ErrorCode / SessionId
-        // are v7+; LogStartOffset / PreferredReadReplica are on
-        // partitions); v7 == v8 == v9 == v10 == v11 (ErrorCode / SessionId
-        // after throttle); v12 == v13 == v14 == v15 == v16 == v17
-        // (compact; NodeEndpoints tagged field 0 is omitted when empty).
-        // Top-level ErrorCode is at bytes 4–5 on v7+. This crate speaks
-        // 4–17. This is not Produce / Metadata / OffsetForLeaderEpoch
-        // ThrottleTimeMs.
+        // Kafka 4.0.0 FetchResponse.json ThrottleTimeMs is versions 1+ (INT32 first
+        // field; ignorable). Crate speaks 4–18 so the field is on the wire for every
+        // spoken version. Empty-Responses v4 == v5 == v6 (classic; ErrorCode /
+        // SessionId are v7+; LogStartOffset / PreferredReadReplica are on partitions);
+        // v7 == v8 == v9 == v10 == v11 (ErrorCode / SessionId after throttle); v12 ==
+        // v13 == v14 == v15 == v16 == v17 (compact; NodeEndpoints tagged field 0 is
+        // omitted when empty). Top-level ErrorCode is at bytes 4–5 on v7+.
         let topics: Vec<FetchedTopic> = vec![];
         for version in 4..=17 {
             let mut buf = BytesMut::new();
@@ -6674,7 +6473,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} ThrottleTimeMs leftover-empty"
+                "Fetch v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -6796,7 +6595,7 @@ mod tests {
             RecordBatch::NO_PARTITION_LEADER_EPOCH
         );
         assert!(rack.is_empty());
-        assert!(cur.is_empty(), "Fetch v8 CurrentLeaderEpoch leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v9 = BytesMut::new();
         encode_fetch_request(&mut v9, 9, 10, 1, 1024, 0, &req, Some("az1")).unwrap();
@@ -6804,7 +6603,7 @@ mod tests {
         let (_, _, decoded, rack, ..) = decode_fetch_request(&mut cur, 9).unwrap();
         assert_eq!(decoded[0].partitions[0].current_leader_epoch, 7);
         assert!(rack.is_empty());
-        assert!(cur.is_empty(), "Fetch v9 CurrentLeaderEpoch leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &v8[..],
             &v9[..],
@@ -6823,7 +6622,7 @@ mod tests {
         let mut cur = v10.as_ref();
         let (_, _, _, rack, ..) = decode_fetch_request(&mut cur, 10).unwrap();
         assert!(rack.is_empty());
-        assert!(cur.is_empty(), "Fetch v10 RackId leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v11 = BytesMut::new();
         encode_fetch_request(&mut v11, 11, 10, 1, 1024, 0, &req, Some("az1")).unwrap();
@@ -6831,7 +6630,7 @@ mod tests {
         let (_, _, decoded, rack, ..) = decode_fetch_request(&mut cur, 11).unwrap();
         assert_eq!(decoded[0].partitions[0].current_leader_epoch, 7);
         assert_eq!(rack, "az1");
-        assert!(cur.is_empty(), "Fetch v11 RackId leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &v10[..],
             &v11[..],
@@ -6852,7 +6651,7 @@ mod tests {
             decoded[0].partitions[0].current_leader_epoch,
             RecordBatch::NO_PARTITION_LEADER_EPOCH
         );
-        assert!(cur.is_empty(), "Fetch v4 SessionId leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &v4[..],
             &v5[..],
@@ -6874,7 +6673,7 @@ mod tests {
             decoded[0].partitions[0].current_leader_epoch,
             RecordBatch::NO_PARTITION_LEADER_EPOCH
         );
-        assert!(cur.is_empty(), "Fetch v7 SessionId leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let part = |log_start: i64, replica: i32| FetchedTopic {
             topic: "t".into(),
@@ -6920,7 +6719,7 @@ mod tests {
             decoded[0].partitions[0].preferred_read_replica,
             FetchedPartition::INVALID_PREFERRED_REPLICA_ID
         );
-        assert!(cur.is_empty(), "Fetch v4 LogStartOffset leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v5_resp = BytesMut::new();
         encode_fetch_response(&mut v5_resp, 5, &with).unwrap();
@@ -6931,7 +6730,7 @@ mod tests {
             decoded[0].partitions[0].preferred_read_replica,
             FetchedPartition::INVALID_PREFERRED_REPLICA_ID
         );
-        assert!(cur.is_empty(), "Fetch v5 LogStartOffset leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &v4_resp[..],
             &v5_resp[..],
@@ -6958,10 +6757,7 @@ mod tests {
         let (decoded, ..) = decode_fetch_response(&mut cur, 11).unwrap();
         assert_eq!(decoded[0].partitions[0].log_start_offset, 5);
         assert_eq!(decoded[0].partitions[0].preferred_read_replica, 3);
-        assert!(
-            cur.is_empty(),
-            "Fetch v11 PreferredReadReplica leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &v10_resp[..],
             &v11_resp[..],
@@ -7038,7 +6834,7 @@ mod tests {
             assert_eq!(got, session);
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} SessionId / SessionEpoch leftover-empty"
+                "Fetch v{version} SessionId / SessionEpoch has unread bytes"
             );
         }
 
@@ -7057,7 +6853,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} SessionId / SessionEpoch leftover-empty"
+                "Fetch v{version} SessionId / SessionEpoch has unread bytes"
             );
         }
 
@@ -7159,7 +6955,7 @@ mod tests {
             assert_eq!(forgotten.as_slice(), named.as_slice());
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} ForgottenTopicsData leftover-empty"
+                "Fetch v{version} ForgottenTopicsData has unread bytes"
             );
         }
         for version in [13_i16, 15, 17] {
@@ -7182,7 +6978,7 @@ mod tests {
             assert_eq!(forgotten.as_slice(), by_id.as_slice());
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} ForgottenTopicsData leftover-empty"
+                "Fetch v{version} ForgottenTopicsData has unread bytes"
             );
         }
 
@@ -7209,7 +7005,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "Fetch v{version} ForgottenTopicsData leftover-empty"
+                "Fetch v{version} ForgottenTopicsData has unread bytes"
             );
         }
 
@@ -7748,7 +7544,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v12_roundtrip_is_leftover_empty() {
+    fn fetch_v12_roundtrip_reads_every_byte() {
         let req_topics = vec![FetchTopic {
             topic: "t".into(),
             topic_id: [0; 16],
@@ -7772,10 +7568,7 @@ mod tests {
         assert_eq!(decoded[0].partitions[0].fetch_offset, 3);
         assert_eq!(decoded[0].partitions[0].last_fetched_epoch, 4);
         assert_eq!(rack, "az1");
-        assert!(
-            cur.is_empty(),
-            "Fetch v12 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let rec = Record {
             offset: 0,
@@ -7814,10 +7607,7 @@ mod tests {
             Some(&b"f"[..])
         );
         assert_eq!(got[0].partitions[0].aborted_transactions, vec![(1000, 1)]);
-        assert!(
-            cur.is_empty(),
-            "Fetch v12 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         req.clear();
         assert!(
             encode_fetch_request(&mut req, 19, 10, 1, 1024, 0, &req_topics, None).is_err(),
@@ -7878,7 +7668,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v14_roundtrip_is_leftover_empty() {
+    fn fetch_v14_roundtrip_reads_every_byte() {
         let req_topics = vec![sample_v13_topic()];
         let mut req = BytesMut::new();
         encode_fetch_request(&mut req, 14, 10, 1, 1024, 1, &req_topics, Some("az1")).unwrap();
@@ -7892,10 +7682,7 @@ mod tests {
         assert_eq!(decoded[0].partitions[0].fetch_offset, 3);
         assert_eq!(decoded[0].partitions[0].last_fetched_epoch, -1);
         assert_eq!(rack, "az1");
-        assert!(
-            cur.is_empty(),
-            "Fetch v14 request must consume TopicId plus compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let rec = Record {
             offset: 0,
@@ -7935,10 +7722,7 @@ mod tests {
             Some(&b"f"[..])
         );
         assert_eq!(got[0].partitions[0].aborted_transactions, vec![(1000, 1)]);
-        assert!(
-            cur.is_empty(),
-            "Fetch v14 response must consume TopicId plus compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut v13 = BytesMut::new();
         encode_fetch_request(&mut v13, 13, 10, 1, 1024, 1, &req_topics, Some("az1")).unwrap();
         assert_eq!(
@@ -7991,7 +7775,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v14_forgotten_topic_id_is_leftover_empty() {
+    fn fetch_v14_forgotten_topic_id_reads_every_byte() {
         let mut buf = BytesMut::new();
         buf.put_i32(-1);
         buf.put_i32(10);
@@ -8014,14 +7798,11 @@ mod tests {
         assert_eq!(max_bytes, 1024);
         assert!(topics.is_empty());
         assert!(rack.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Fetch v14 forgotten TopicId must be consumed"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
-    fn fetch_v15_roundtrip_is_leftover_empty() {
+    fn fetch_v15_roundtrip_reads_every_byte() {
         let req_topics = vec![sample_v13_topic()];
         let mut req = BytesMut::new();
         encode_fetch_request(&mut req, 15, 10, 1, 1024, 1, &req_topics, Some("az1")).unwrap();
@@ -8035,10 +7816,7 @@ mod tests {
         assert_eq!(decoded[0].partitions[0].fetch_offset, 3);
         assert_eq!(decoded[0].partitions[0].last_fetched_epoch, -1);
         assert_eq!(rack, "az1");
-        assert!(
-            cur.is_empty(),
-            "Fetch v15 request must omit untagged ReplicaId and consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let rec = Record {
             offset: 0,
@@ -8128,7 +7906,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v16_roundtrip_is_leftover_empty() {
+    fn fetch_v16_roundtrip_reads_every_byte() {
         let req_topics = vec![sample_v13_topic()];
         let mut v15 = BytesMut::new();
         encode_fetch_request(&mut v15, 15, 10, 1, 1024, 1, &req_topics, Some("az1")).unwrap();
@@ -8145,10 +7923,7 @@ mod tests {
         assert_eq!(max_bytes, 1024);
         assert_eq!(decoded[0].topic_id, SAMPLE_TOPIC_ID);
         assert_eq!(rack, "az1");
-        assert!(
-            cur.is_empty(),
-            "Fetch v16 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let rec = Record {
             offset: 0,
@@ -8202,10 +7977,7 @@ mod tests {
             got[0].partitions[0].records[0].records[0].value.as_deref(),
             Some(&b"f"[..])
         );
-        assert!(
-            cur.is_empty(),
-            "Fetch v16 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         v16.clear();
         assert!(
             encode_fetch_request(&mut v16, 19, 10, 1, 1024, 0, &req_topics, None).is_err(),
@@ -8214,7 +7986,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v16_current_leader_tagged_is_leftover_empty() {
+    fn fetch_v16_current_leader_tagged_reads_every_byte() {
         let rec = Record {
             offset: 0,
             timestamp: 1,
@@ -8258,10 +8030,7 @@ mod tests {
             EpochEndOffset::UNDEFINED_EPOCH_OFFSET
         );
         assert!(endpoints.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Fetch CurrentLeader tagged field 1 must consume nested tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut v15 = BytesMut::new();
         encode_fetch_response(&mut v15, 15, &topics).unwrap();
         assert_eq!(
@@ -8281,7 +8050,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v16_diverging_epoch_tagged_is_leftover_empty() {
+    fn fetch_v16_diverging_epoch_tagged_reads_every_byte() {
         let rec = Record {
             offset: 0,
             timestamp: 1,
@@ -8323,10 +8092,7 @@ mod tests {
             MetadataResponse::NO_LEADER_ID
         );
         assert!(endpoints.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Fetch DivergingEpoch tagged field 0 must consume nested tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut v15 = BytesMut::new();
         encode_fetch_response(&mut v15, 15, &topics).unwrap();
         assert_eq!(
@@ -8347,11 +8113,10 @@ mod tests {
 
     #[test]
     fn fetch_response_snapshot_id_matches_java() {
-        // Kafka 4.0.0 FetchResponse.json SnapshotId is partition tagged
-        // field 2 on v12+ (`taggedVersions: "12+"`). Nested order is
-        // EndOffset INT64 then Epoch INT32 (the reverse of DivergingEpoch
-        // tag 0). Apache FetchResponse.java has no snapshotId helper.
-        // This is not the FetchSnapshot API and does not start those RPCs.
+        // Kafka 4.0.0 FetchResponse.json SnapshotId is partition tagged field 2 on
+        // v12+ (`taggedVersions: "12+"`). Nested order is EndOffset INT64 then Epoch
+        // INT32 (the reverse of DivergingEpoch tag 0). Apache FetchResponse.java has
+        // no snapshotId helper.
         let snapshot_topic = |end_offset: i64, epoch: i32| FetchedTopic {
             topic: "t".into(),
             topic_id: SAMPLE_TOPIC_ID,
@@ -8408,7 +8173,10 @@ mod tests {
             assert_eq!(part.current_leader_id, MetadataResponse::NO_LEADER_ID);
             assert!(!part.is_diverging_epoch());
             assert!(endpoints.is_empty());
-            assert!(cur.is_empty(), "Fetch v{version} SnapshotId leftover-empty");
+            assert!(
+                cur.is_empty(),
+                "Fetch v{version} SnapshotId has unread bytes"
+            );
         }
 
         for version in [4_i16, 5, 6, 7, 8, 11] {
@@ -8434,7 +8202,10 @@ mod tests {
             assert_eq!(part.snapshot_epoch, EpochEndOffset::UNDEFINED_EPOCH);
             assert_eq!(part.snapshot_id(), None);
             assert!(!part.is_snapshot_id());
-            assert!(cur.is_empty(), "Fetch v{version} SnapshotId leftover-empty");
+            assert!(
+                cur.is_empty(),
+                "Fetch v{version} SnapshotId has unread bytes"
+            );
         }
 
         let mut v12_with = BytesMut::new();
@@ -8496,7 +8267,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_v16_node_endpoints_tagged_is_leftover_empty() {
+    fn fetch_v16_node_endpoints_tagged_reads_every_byte() {
         let rec = Record {
             offset: 0,
             timestamp: 1,
@@ -8544,10 +8315,7 @@ mod tests {
         let (got, eps, ..) = decode_fetch_response(&mut cur, 16).unwrap();
         assert_eq!(got[0].partitions[0].current_leader_id, 3);
         assert_eq!(eps, endpoints);
-        assert!(
-            cur.is_empty(),
-            "Fetch NodeEndpoints tagged field 0 must consume nested tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut omitted = BytesMut::new();
         encode_fetch_response(&mut omitted, 16, &topics).unwrap();
         assert_ne!(
@@ -8588,10 +8356,7 @@ mod tests {
         assert_eq!(max_bytes, 1024);
         assert_eq!(decoded[0].topic_id, SAMPLE_TOPIC_ID);
         assert_eq!(rack, "az1");
-        assert!(
-            cur.is_empty(),
-            "Fetch v17 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let rec = Record {
             offset: 0,
@@ -8637,10 +8402,7 @@ mod tests {
             got[0].partitions[0].records[0].records[0].value.as_deref(),
             Some(&b"f"[..])
         );
-        assert!(
-            cur.is_empty(),
-            "Fetch v17 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         v17.clear();
         assert!(
             encode_fetch_request(&mut v17, 19, 10, 1, 1024, 0, &req_topics, None).is_err(),

@@ -42,17 +42,12 @@ fn update_features_response_error_counts_matches_java() {
 
 #[test]
 fn update_features_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 UpdateFeaturesResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0–v2; first field). Official
-    // Java UpdateFeaturesRequest.getErrorResponse /
-    // UpdateFeaturesResponse.createWithErrors /
-    // UpdateFeaturesResponse.throttleTimeMs set / read it.
-    // Encode writes UpdateFeaturesResponse.throttle_time_ms
-    // (JSON default 0; UpdateFeaturesResponse::new /
-    // UpdateFeaturesResponse::error / create_with_errors fill 0).
-    // Results are v0–v1; v2 omits them. Empty-Results v0 == v1; v2
-    // differs. This crate speaks 0–2. This is not
-    // ListPartitionReassignments ThrottleTimeMs.
+    // Kafka 4.0.0 UpdateFeaturesResponse.json ThrottleTimeMs is versions 0+ (INT32
+    // on spoken v0–v2; first field). Encode writes
+    // UpdateFeaturesResponse.throttle_time_ms (JSON default 0;
+    // UpdateFeaturesResponse::new / UpdateFeaturesResponse::error /
+    // create_with_errors fill 0). Results are v0–v1; v2 omits them. Empty-Results
+    // v0 == v1; v2 differs.
     let zero = UpdateFeaturesResponse::new(0, None, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -68,7 +63,7 @@ fn update_features_response_throttle_time_ms_matches_java() {
         assert!(got.results.is_empty());
         assert!(
             cur.is_empty(),
-            "UpdateFeatures v{version} ThrottleTimeMs leftover-empty"
+            "UpdateFeatures v{version} ThrottleTimeMs has unread bytes"
         );
         if version == 0 {
             v0.extend_from_slice(&buf);
@@ -210,7 +205,7 @@ fn update_features_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn update_features_v0_roundtrip_is_leftover_empty() {
+fn update_features_v0_roundtrip_reads_every_byte() {
     let updates = vec![
         FeatureUpdateKey::new("metadata.version", 17, false),
         FeatureUpdateKey::new("group.version", 1, true),
@@ -224,7 +219,7 @@ fn update_features_v0_roundtrip_is_leftover_empty() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "UpdateFeatures v0 request must be leftover-empty"
+        "UpdateFeatures v0 request must be read in full"
     );
 
     let resp = UpdateFeaturesResponse::new(
@@ -249,15 +244,14 @@ fn update_features_v0_roundtrip_is_leftover_empty() {
     assert_eq!(decode_update_features_response(&mut cur, 0).unwrap(), resp);
     assert!(
         !cur.has_remaining(),
-        "UpdateFeatures v0 response must be leftover-empty"
+        "UpdateFeatures v0 response must be read in full"
     );
 }
 
 #[test]
 fn update_features_not_controller_is_at_byte_four() {
-    // Official v0 body: throttle_time_ms INT32, then error_code INT16.
-    // Verified from Apache UpdateFeaturesResponse.json and
-    // kafka-protocol 0.18.0 (not copied from List/Alter).
+    // Verified from Apache UpdateFeaturesResponse.json and kafka-protocol 0.18.0
+    // (not copied from List/Alter).
     let resp = UpdateFeaturesResponse::new(
         crate::error::NOT_CONTROLLER,
         Some("Not controller".into()),
@@ -276,7 +270,7 @@ fn update_features_not_controller_is_at_byte_four() {
     assert_eq!(decode_update_features_response(&mut cur, 0).unwrap(), resp);
     assert!(
         !cur.has_remaining(),
-        "UpdateFeatures v0 NOT_CONTROLLER must be leftover-empty"
+        "UpdateFeatures v0 NOT_CONTROLLER must be read in full"
     );
 }
 
@@ -345,7 +339,7 @@ fn update_features_v2_compact_layout_matches_independent_encode() {
     assert!(got.results.is_empty(), "UpdateFeatures v2 omits Results");
     assert!(
         !cur.has_remaining(),
-        "UpdateFeatures v2 response must be leftover-empty"
+        "UpdateFeatures v2 response must be read in full"
     );
     let mut v1r = BytesMut::new();
     encode_update_features_response(&mut v1r, 1, &resp).unwrap();
@@ -363,7 +357,7 @@ fn update_features_v2_compact_layout_matches_independent_encode() {
 }
 
 #[test]
-fn update_features_create_with_errors_is_leftover_empty() {
+fn update_features_create_with_errors_reads_every_byte() {
     let names = ["metadata.version", "group.version"];
     let top_level = UpdateFeaturesResponse::error(crate::error::NOT_CONTROLLER);
     assert_eq!(
@@ -383,7 +377,7 @@ fn update_features_create_with_errors_is_leftover_empty() {
         );
         assert!(
             !cur.has_remaining(),
-            "UpdateFeatures v{version} getErrorResponse leftover-empty; leftover {} bytes",
+            "UpdateFeatures v{version} getErrorResponse {} bytes left over",
             cur.remaining()
         );
     }
@@ -412,7 +406,7 @@ fn update_features_create_with_errors_is_leftover_empty() {
         );
         assert!(
             !cur.has_remaining(),
-            "UpdateFeatures v{version} createWithErrors NONE leftover-empty; leftover {} bytes",
+            "UpdateFeatures v{version} createWithErrors NONE {} bytes left over",
             cur.remaining()
         );
     }
@@ -427,7 +421,7 @@ fn update_features_create_with_errors_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "UpdateFeatures v2 createWithErrors NONE leftover-empty; leftover {} bytes",
+        "UpdateFeatures v2 createWithErrors NONE {} bytes left over",
         cur.remaining()
     );
 
@@ -450,7 +444,7 @@ fn update_features_create_with_errors_is_leftover_empty() {
         );
         assert!(
             !cur.has_remaining(),
-            "UpdateFeatures v{version} empty createWithErrors leftover-empty; leftover {} bytes",
+            "UpdateFeatures v{version} empty createWithErrors {} bytes left over",
             cur.remaining()
         );
     }
@@ -458,12 +452,10 @@ fn update_features_create_with_errors_is_leftover_empty() {
 
 #[test]
 fn update_features_request_get_feature_matches_java() {
-    // Java UpdateFeaturesRequest.getFeature: first matching Feature
-    // name (find). Missing is NPE. v0 rewrites UpgradeType from
-    // AllowDowngrade. v1+ is UpgradeType.fromCode (unknown → 0).
-    // featureUpdates maps each name through getFeature, so duplicate
-    // names all become the first match. Encode still writes
-    // FeatureUpdates as-is.
+    // Java UpdateFeaturesRequest.getFeature: first matching Feature name (find).
+    // Missing is NPE. v0 rewrites UpgradeType from AllowDowngrade. v1+ is
+    // UpgradeType.fromCode (unknown → 0). featureUpdates maps each name through
+    // getFeature, so duplicate names all become the first match.
     assert!(UpdateFeaturesRequest::feature_updates(0, &[]).is_empty());
     assert!(UpdateFeaturesRequest::feature_updates(1, &[]).is_empty());
     let missing = UpdateFeaturesRequest::get_feature(0, &[], "f").unwrap_err();
@@ -550,7 +542,7 @@ fn update_features_request_get_feature_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "UpdateFeatures v{version} getFeature leftover-empty; leftover {} bytes",
+            "UpdateFeatures v{version} getFeature {} bytes left over",
             cur.remaining()
         );
     }
@@ -568,7 +560,7 @@ fn update_features_request_get_feature_matches_java() {
         assert!(UpdateFeaturesRequest::feature_updates(version, &decoded).is_empty());
         assert!(
             !cur.has_remaining(),
-            "UpdateFeatures v{version} getFeature empty leftover-empty; leftover {} bytes",
+            "UpdateFeatures v{version} getFeature empty {} bytes left over",
             cur.remaining()
         );
     }

@@ -1,10 +1,10 @@
 //! Find group and transaction coordinators and send requests to them.
 
-use super::connection::startup_remaining;
 use super::helpers::{open_result_slots, pending_indexes, unique_in_order};
 use super::leaders::LeaderFrame;
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     DeletableGroupResult, DescribedConsumerGroup, DescribedGroup, DescribedShareGroup,
     DescribedShareGroupOffsetsWithLag, TransactionState,
@@ -382,7 +382,7 @@ impl Admin {
                 buf.extend_from_slice(payload);
                 Ok(())
             },
-            startup_remaining(deadline)?,
+            time_left(deadline)?,
         )
         .await
     }

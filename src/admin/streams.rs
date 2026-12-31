@@ -1,4 +1,5 @@
 use super::{Admin, AdminConfig};
+use crate::net::deadline_after;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -245,11 +246,7 @@ impl Admin {
     #[doc(hidden)]
     pub async fn test_race_streams_bootstrap(&mut self, extra: String) -> Result<()> {
         self.cfg.bootstrap.push(extra);
-        let deadline = Deadline::from_std(
-            Instant::now()
-                .checked_add(self.cfg.request_timeout)
-                .ok_or(Error::Timeout)?,
-        );
+        let deadline = Deadline::from_std(deadline_after(self.cfg.request_timeout)?);
         let _opened = self.streams_bootstrap(deadline).await?;
         Ok(())
     }

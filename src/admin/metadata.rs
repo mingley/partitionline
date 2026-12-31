@@ -1,8 +1,8 @@
 //! Fetch and refresh cluster metadata.
 
-use super::connection::startup_remaining;
 use super::Admin;
 use crate::error::{Error, Result};
+use crate::net::{deadline_after, time_left};
 use crate::protocol::api::{
     decode_metadata_response_into, encode_metadata_request_ref, encode_metadata_request_topics,
     MetadataRequestTopic,
@@ -19,7 +19,7 @@ impl Admin {
         include_topic_authorized_operations: bool,
         timeout: Duration,
     ) -> Result<()> {
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         self.fetch_metadata_request_until(topics, include_topic_authorized_operations, deadline)
             .await
     }
@@ -102,11 +102,8 @@ impl Admin {
         topics: Option<&[T]>,
         deadline: Instant,
     ) -> Result<()> {
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Err(Error::Timeout);
-        }
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let timeout = time_left(deadline)?;
+        let deadline = deadline_after(timeout)?;
         self.ensure_bootstrap(deadline).await?;
         let version = self.metadata_version;
         let mut encoded = BytesMut::new();
@@ -141,7 +138,7 @@ impl Admin {
                     buf.extend_from_slice(encoded);
                     Ok(())
                 },
-                startup_remaining(deadline)?,
+                time_left(deadline)?,
             )
             .await?;
         decode_metadata_response_into(&mut body, version, &mut self.metadata_image)?;

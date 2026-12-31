@@ -13,14 +13,9 @@ use crate::protocol::admin::{
 
 #[test]
 fn list_config_resources_response_config_resources_matches_java() {
-    // Java 4.1.0 ListConfigResourcesResponse.configResources maps
-    // each ConfigResource (Type.forId, resourceName). Unknown ids
-    // are UNKNOWN (0). Official Java
-    // ListConfigResourcesResponse.configResources (4.1.0; 4.0.0 404
-    // as the current name). ListedConfigResource::to_config_resource
-    // keeps the wire id. This crate speaks 0-1. This is not error()
-    // / errorCounts / getErrorResponse / supportedResourceTypes /
-    // Builder.build.
+    // Java 4.1.0 ListConfigResourcesResponse.configResources maps each
+    // ConfigResource (Type.forId, resourceName). Unknown ids are UNKNOWN (0).
+    // ListedConfigResource::to_config_resource keeps the wire id.
     assert!(ListConfigResourcesResponse::new(0, Vec::new())
         .config_resources()
         .is_empty());
@@ -74,11 +69,7 @@ fn list_config_resources_response_config_resources_matches_java() {
             vec![ConfigResource::of(ConfigResourceType::ClientMetrics, "r")],
             "ListConfigResources v{version} configResources must convert the decoded listing"
         );
-        assert!(
-            cur.is_empty(),
-            "ListConfigResources v{version} configResources leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     let unknown = ListConfigResourcesResponse::new(0, vec![ListedConfigResource::new("x", 99)]);
@@ -98,11 +89,7 @@ fn list_config_resources_response_config_resources_matches_java() {
             keys: None,
         }]
     );
-    assert!(
-        cur.is_empty(),
-        "ListConfigResources v1 configResources leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]

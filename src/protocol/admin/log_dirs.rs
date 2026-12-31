@@ -83,9 +83,7 @@ impl AssignReplicasToDirsDirectory {
 
 /// AssignReplicasToDirs (api 73) v0 request body.
 ///
-/// Official Apache JSON (`apiKey: 73`, request `listeners: ["controller"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Official JSON lists
-/// no `errorCodes`. Request has no ErrorCode field.
+/// Request has no ErrorCode field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssignReplicasToDirsRequest {
     /// Broker id.
@@ -137,12 +135,10 @@ impl AssignReplicasToDirsRequest {
 
     /// Java `AssignReplicasToDirsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Directories stay empty (JSON
-    /// default). Request BrokerId / BrokerEpoch / Directories are not
-    /// copied. ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`AssignReplicasToDirsResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument. This
-    /// is not [`AssignReplicasToDirsResponse::error_counts`] /
+    /// Sets the top-level `ErrorCode`. Directories stay empty (JSON default).
+    /// Request BrokerId / BrokerEpoch / Directories are not copied. ThrottleTimeMs
+    /// is JSON `0+` (JSON default `0`; [`AssignReplicasToDirsResponse::new`] fills
+    /// `0`). This is not [`AssignReplicasToDirsResponse::error_counts`] /
     /// PushTelemetry `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> AssignReplicasToDirsResponse {
@@ -236,9 +232,8 @@ impl AssignReplicasToDirsResponseDirectory {
 
 /// AssignReplicasToDirs (api 73) v0 response body.
 ///
-/// **ErrorCode is top-level**, after throttle — not a first-directory
-/// field and not a first-partition field. Official JSON then lists
-/// compact `Directories` with a nested per-partition ErrorCode.
+/// **ErrorCode is top-level**, after throttle — not a first-directory field and
+/// not a first-partition field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssignReplicasToDirsResponse {
     /// AssignReplicasToDirs `ThrottleTimeMs` (JSON `0+`). JSON default is `0`.
@@ -289,54 +284,23 @@ impl AssignReplicasToDirsResponse {
 
 /// AssignReplicasToDirs v0 (flexible from v0; KIP-858).
 ///
-/// Official Apache JSON (`apiKey: 73`, request `listeners: ["controller"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java
-/// `AssignReplicasToDirsRequest.getErrorResponse` writes
-/// `Errors.forException(e).code()` onto the top-level `ErrorCode`.
-/// Official Java `QuorumController.assignReplicasToDirs` is an
-/// `appendWriteEvent`; `ControllerWriteEvent.run` throws
-/// `ControllerExceptions.newWrongControllerException` (a
-/// `NotControllerException`) when the node is not the active
-/// controller, which `getErrorResponse` writes as `NOT_CONTROLLER`
-/// (41) on the top-level ErrorCode. Official Java
-/// `ReplicationControlManager.handleAssignReplicasToDirs` does not
-/// write 41 or `NOT_COORDINATOR` (16); handler-observed per-partition
-/// codes are `UNKNOWN_TOPIC_ID`, `UNKNOWN_TOPIC_OR_PARTITION`, and
-/// `NOT_LEADER_OR_FOLLOWER` (6) when the broker is not a replica.
-/// kafka-protocol 0.18.0 (`AssignReplicasToDirsRequest` /
-/// `AssignReplicasToDirsResponse`, `VERSIONS` min=0 max=0). This crate
-/// targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: `BrokerId` INT32, `BrokerEpoch` INT64, compact
-/// `Directories` of `{Id UUID, Topics compact [{TopicId UUID,
-/// Partitions compact [{PartitionIndex INT32, tagged}], tagged}],
-/// tagged}`, tagged. Response: `ThrottleTimeMs` INT32, top-level
-/// `ErrorCode` INT16, compact `Directories` of `{Id UUID, Topics
-/// compact [{TopicId UUID, Partitions compact [{PartitionIndex INT32,
-/// ErrorCode INT16, tagged}], tagged}], tagged}`, tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-directory
-/// field (directory `Id` is a UUID) and not a first-partition field.
-/// Measured independently from kafka-protocol 0.18.0 (`broker` encodes
-/// the response) on leftover-empty fixture throttle `0`, error
-/// `NOT_CONTROLLER` (41), empty `Directories`: the top-level ErrorCode
-/// is the INT16 at **bytes 4–5**. The leftover-empty body is 8 bytes
-/// (throttle + INT16 + compact empty array + tagged), so there is no
-/// first-directory ErrorCode and no first-partition ErrorCode and no
-/// INT16 at bytes 7–8 (DeleteGroups), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (DescribeProducers), or 27–28
-/// (DescribeTopicPartitions first-partition). i16=41 hits only at
-/// byte 4. A one-directory / one-topic / one-partition fixture still
-/// has 41 only at bytes 4–5; the first-partition ErrorCode is at
-/// bytes 45–46. This offset happens to match PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources / ListGroups
-/// top-level INT16; it was measured on this API's official top-level
-/// field, not copied. Because 41 is the hop written by
-/// `getErrorResponse` on `NotControllerException` and listeners are
-/// controller only, this is a controller hop via Metadata
-/// `controller_id`. No FindCoordinator, no `key_type`, no
-/// partition-leader hop on 6 (6 is a per-partition handler code and
-/// is not listed in the official JSON).
+/// This crate targets v0, the version a client encodes (`VERSIONS.max`).
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// Request: `BrokerId` INT32, `BrokerEpoch` INT64, compact `Directories` of
+/// `{Id UUID, Topics compact [{TopicId UUID, Partitions compact
+/// [{PartitionIndex INT32, tagged}], tagged}], tagged}`, tagged. Response:
+/// `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16, compact `Directories`
+/// of `{Id UUID, Topics compact [{TopicId UUID, Partitions compact
+/// [{PartitionIndex INT32, ErrorCode INT16, tagged}], tagged}], tagged}`,
+/// tagged. **ErrorCode is top-level**, after throttle — not a first-directory
+/// field (directory `Id` is a UUID) and not a first-partition field. This
+/// offset happens to match PushTelemetry / GetTelemetrySubscriptions /
+/// ListConfigResources / ListGroups top-level INT16; it was measured on this
+/// API's official top-level field, not copied. Because 41 is the hop written by
+/// `getErrorResponse` on `NotControllerException` and listeners are controller
+/// only, this is a controller hop via Metadata `controller_id`. No
+/// FindCoordinator, no `key_type`, no partition-leader hop on 6 (6 is a
+/// per-partition handler code and is not listed in the official JSON).
 pub fn encode_assign_replicas_to_dirs_request(
     buf: &mut BytesMut,
     req: &AssignReplicasToDirsRequest,
@@ -556,9 +520,7 @@ impl AlterReplicaLogDirsDirectory {
 
 /// AlterReplicaLogDirs (api 34) v1–v2 request body.
 ///
-/// Official Apache JSON (`apiKey: 34`, request `listeners: ["broker"]`,
-/// `validVersions: "1-2"`, `flexibleVersions: "2+"`). Official JSON lists
-/// no `errorCodes`. Request has no ErrorCode field.
+/// Request has no ErrorCode field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlterReplicaLogDirsRequest {
     /// Log directories in this request.
@@ -687,10 +649,8 @@ impl AlterReplicaLogDirsResponseTopic {
 
 /// AlterReplicaLogDirs (api 34) v1–v2 response body.
 ///
-/// **ErrorCode is first-partition**, not top-level and not a
-/// first-directory field. Official JSON has no top-level ErrorCode;
-/// throttle is followed by compact `Results` of `{TopicName,
-/// Partitions of {PartitionIndex, ErrorCode}}`.
+/// **ErrorCode is first-partition**, not top-level and not a first-directory
+/// field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlterReplicaLogDirsResponse {
     /// AlterReplicaLogDirs `ThrottleTimeMs` (JSON `0+`). JSON default is `0`.
@@ -728,8 +688,7 @@ impl AlterReplicaLogDirsResponse {
 
     /// Java `AlterReplicaLogDirsResponse.errorCounts`.
     ///
-    /// Counts partition-level error codes (including `NONE`). Official
-    /// JSON has no top-level `errorCode`.
+    /// Counts partition-level error codes (including `NONE`).
     #[must_use]
     pub fn error_counts(&self) -> HashMap<i16, i32> {
         let mut counts = HashMap::new();
@@ -745,9 +704,8 @@ impl AlterReplicaLogDirsResponse {
 
 /// `true` when AlterReplicaLogDirs `version` is flexible.
 ///
-/// v1 is classic. v2 is the first flexible version. Kafka 4.0
-/// `validVersions` is `1-2` (v0 removed). This crate speaks 1–2.
-/// v0 and v3+ are not spoken.
+/// v1 is classic. v2 is the first flexible version. This crate speaks 1–2. v0
+/// and v3+ are not spoken.
 fn alter_replica_log_dirs_flexible(version: i16) -> Result<bool> {
     match version {
         1 => Ok(false),
@@ -760,59 +718,25 @@ fn alter_replica_log_dirs_flexible(version: i16) -> Result<bool> {
 
 /// AlterReplicaLogDirs v1–2 (classic at v1; flexible from v2; KIP-113).
 ///
-/// Official Apache JSON (`apiKey: 34`, request `listeners: ["broker"]`,
-/// `validVersions: "1-2"`, `flexibleVersions: "2+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java
-/// `AlterReplicaLogDirsRequest.getErrorResponse` writes
-/// `Errors.forException(e).code()` onto each **partition** ErrorCode
-/// (no top-level field). Official Java
-/// `KafkaApis.handleAlterReplicaLogDirsRequest` answers from the
-/// connected broker (`replicaManager.alterReplicaLogDirs`); it does
-/// not look up a controller or a coordinator. Auth failure uses
-/// `getErrorResponse` with `CLUSTER_AUTHORIZATION_FAILED` (31).
-/// Official `ReplicaManager.alterReplicaLogDirs` handler-observed
-/// codes: `INVALID_TOPIC_EXCEPTION` (17) on a too-long topic name,
-/// `KAFKA_STORAGE_ERROR` (56) when the destination dir or partition
-/// is offline, `INVALID_REPLICA_ASSIGNMENT` (39) when the dir is
-/// cordoned, `LOG_DIR_NOT_FOUND` (57), `REPLICA_NOT_AVAILABLE` (9)
-/// when `getPartitionOrException` throws
-/// `NotLeaderOrFollowerException` (retained as 9 for compatibility;
-/// 6 is **not** written). `NOT_COORDINATOR` (16) is **not** listed.
-/// `NOT_CONTROLLER` (41) is **not** listed. kafka-protocol 0.18.0
-/// (`AlterReplicaLogDirsRequest` / `AlterReplicaLogDirsResponse`,
-/// `VERSIONS` min=1 max=2). Kafka 4.0 max is 2; this crate speaks 1–2.
-/// v0 was removed in Kafka 4.0. v3+ is not spoken. Request encode
-/// used `features = ["client"]`; response encode used `broker`. Same
-/// fields on v1 and v2. Request: `Dirs` of `{Path STRING, Topics
-/// [{Name STRING, Partitions INT32[], tagged (v2+)}], tagged (v2+)}`,
-/// tagged (v2+). Response: `ThrottleTimeMs` INT32, `Results` of
-/// `{TopicName STRING, Partitions [{PartitionIndex INT32, ErrorCode
-/// INT16, tagged (v2+)}], tagged (v2+)}`, tagged (v2+).
-/// **ErrorCode is first-partition**, after throttle, results length,
-/// topic name, partitions length, and PartitionIndex — not a
-/// top-level field and not a first-directory field (request
-/// directories are paths; the response has no directory array).
-/// Measured independently from kafka-protocol 0.18.0 (`broker`
-/// encodes the response) on leftover-empty fixture throttle `0`,
-/// empty `Results` at **v2**: the leftover-empty body is **6 bytes**
-/// (throttle + compact empty array + tagged) and has **no
-/// ErrorCode**. On leftover-empty fixture topic `"t"` partition `0`,
-/// error `CLUSTER_AUTHORIZATION_FAILED` (31) at **v2**: the
-/// first-partition ErrorCode is the INT16 at **bytes 12–13**. Classic
-/// **v1** places that ErrorCode later (bytes 19–20 on the same
-/// fixture). i16=31 hits only at byte 12 on v2. There is no top-level
-/// ErrorCode and no INT16 at bytes 4–5 (AssignReplicasToDirs /
-/// PushTelemetry / GetTelemetrySubscriptions / ListConfigResources),
-/// 5–6 (DescribeTopicPartitions / ShareGroupDescribe), 7–8
-/// (DeleteGroups), 8–9 (DescribeShareGroupOffsets), 27–28
-/// (DescribeTopicPartitions first-partition), or 45–46
-/// (AssignReplicasToDirs first-partition). This offset happens to
-/// match DescribeProducers first-partition INT16; it was measured
-/// on this API's official first-partition field, not copied.
-/// Because 41 is not listed, 16 is not listed, and 6 is converted
-/// to 9 as a per-partition handler code (not a client hop), this is
-/// broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop.
+/// Auth failure uses `getErrorResponse` with `CLUSTER_AUTHORIZATION_FAILED`
+/// (31). `NOT_COORDINATOR` (16) is **not** listed. `NOT_CONTROLLER` (41) is
+/// **not** listed. kafka-protocol 0.18.0 (`AlterReplicaLogDirsRequest` /
+/// `AlterReplicaLogDirsResponse`, `VERSIONS` min=1 max=2). Kafka 4.0 max is 2;
+/// this crate speaks 1–2. v0 was removed in Kafka 4.0. Request encode used
+/// `features = ["client"]`; response encode used `broker`. Same fields on v1
+/// and v2. Request: `Dirs` of `{Path STRING, Topics [{Name STRING, Partitions
+/// INT32[], tagged (v2+)}], tagged (v2+)}`, tagged (v2+). Response:
+/// `ThrottleTimeMs` INT32, `Results` of `{TopicName STRING, Partitions
+/// [{PartitionIndex INT32, ErrorCode INT16, tagged (v2+)}], tagged (v2+)}`,
+/// tagged (v2+). **ErrorCode is first-partition**, after throttle, results
+/// length, topic name, partitions length, and PartitionIndex — not a top-level
+/// field and not a first-directory field (request directories are paths; the
+/// response has no directory array). This offset happens to match
+/// DescribeProducers first-partition INT16; it was measured on this API's
+/// official first-partition field, not copied. Because 41 is not listed, 16 is
+/// not listed, and 6 is converted to 9 as a per-partition handler code (not a
+/// client hop), this is broker-only: no FindCoordinator, no `key_type`, no
+/// controller hop, no partition-leader hop.
 pub fn encode_alter_replica_log_dirs_request(
     buf: &mut BytesMut,
     version: i16,
@@ -978,11 +902,7 @@ impl DescribableLogDirTopic {
 
 /// DescribeLogDirs (api 35) v1–v4 request body.
 ///
-/// Official Apache JSON (`apiKey: 35`, request `listeners: ["broker"]`,
-/// `validVersions: "1-4"`, `flexibleVersions: "2+"`). Official JSON
-/// lists no `errorCodes`. Request has no ErrorCode field. `Topics` is
-/// nullable: null means all topics. v5 is a named STATUS hole and is
-/// not spoken.
+/// Request has no ErrorCode field. `Topics` is nullable: null means all topics.
 /// [`Self::is_all_topic_partitions`] is Java
 /// `DescribeLogDirsRequest.isAllTopicPartitions`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1008,12 +928,10 @@ impl DescribeLogDirsRequest {
 
     /// Java `DescribeLogDirsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Results stay empty (JSON
-    /// default). Request Topics are not copied. ThrottleTimeMs is JSON
-    /// `0+` (JSON default `0`; [`DescribeLogDirsResponse::new`] fills
-    /// `0`). Official Java `getErrorResponse` sets `throttleTimeMs` from
-    /// the argument. Encode omits ErrorCode below v3 (KIP-784; decode
-    /// fills `0`). This is not [`Self::is_all_topic_partitions`] /
+    /// Sets the top-level `ErrorCode`. Results stay empty (JSON default). Request
+    /// Topics are not copied. ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`DescribeLogDirsResponse::new`] fills `0`). Encode omits ErrorCode below v3
+    /// (KIP-784; decode fills `0`). This is not [`Self::is_all_topic_partitions`] /
     /// [`DescribeLogDirsResponse::error_counts`] / AssignReplicasToDirs
     /// `getErrorResponse`.
     #[must_use]
@@ -1030,11 +948,11 @@ pub const INVALID_OFFSET_LAG: i64 = -1;
 
 /// One partition in a DescribeLogDirs (api 35) response.
 ///
-/// Java `ReplicaInfo`. Official JSON has no partition ErrorCode. Fields
-/// are PartitionIndex, PartitionSize, OffsetLag, IsFutureKey.
+/// Java `ReplicaInfo`. Fields are PartitionIndex, PartitionSize, OffsetLag,
+/// IsFutureKey.
 ///
-/// [`std::fmt::Display`] is Java `ReplicaInfo.toString` (no partition index; that
-/// is the `replicaInfos` map key).
+/// [`std::fmt::Display`] is Java `ReplicaInfo.toString` (no partition index;
+/// that is the `replicaInfos` map key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescribeLogDirsPartition {
     /// Partition index.
@@ -1220,8 +1138,7 @@ impl DescribeLogDirsResult {
 
 /// DescribeLogDirs (api 35) v1–v5 response body.
 ///
-/// **ErrorCode is top-level**, after throttle. Official JSON adds
-/// top-level ErrorCode at versions `3+`. Each result also has a
+/// **ErrorCode is top-level**, after throttle. Each result also has a
 /// first-directory ErrorCode. There is no first-partition ErrorCode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescribeLogDirsResponse {
@@ -1292,9 +1209,8 @@ impl DescribeLogDirsResponse {
 
 /// `true` when DescribeLogDirs `version` is flexible.
 ///
-/// v1 is classic. v2–v5 are flexible. Kafka 4.0 `validVersions` is
-/// `1-4` (v0 removed). This crate speaks 1–5. v0 and v6+ are not spoken.
-/// Kafka 4.3.1 adds IsCordoned at v5; older versions default false.
+/// v1 is classic. v2–v5 are flexible. This crate speaks 1–5. v0 and v6+ are not
+/// spoken. Kafka 4.3.1 adds IsCordoned at v5; older versions default false.
 fn describe_log_dirs_flexible(version: i16) -> Result<bool> {
     match version {
         1 => Ok(false),
@@ -1305,61 +1221,30 @@ fn describe_log_dirs_flexible(version: i16) -> Result<bool> {
     }
 }
 
-/// DescribeLogDirs v1–5 (classic at v1; flexible from v2; KIP-113 /
-/// KIP-784 / KIP-827).
+/// DescribeLogDirs v1–5 (classic at v1; flexible from v2; KIP-113 / KIP-784 /
+/// KIP-827).
 ///
-/// Official Apache JSON (`apiKey: 35`, request `listeners: ["broker"]`,
-/// `validVersions: "1-5"`, `flexibleVersions: "2+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java `KafkaApis.handleDescribeLogDirsRequest`
-/// answers from the connected broker (`replicaManager.describeLogDirs`);
-/// it does not look up a controller or a coordinator. Auth failure
-/// writes `CLUSTER_AUTHORIZATION_FAILED` (31) onto the **top-level**
-/// ErrorCode (KIP-784, v3+). Official `ReplicaManager.describeLogDirs`
-/// writes `KAFKA_STORAGE_ERROR` (56) onto a **first-directory**
-/// ErrorCode when that dir is offline, or `Errors.forException(t).code()`
-/// for other throwables. `NOT_COORDINATOR` (16) is **not** listed.
-/// `NOT_CONTROLLER` (41) is **not** listed. `NOT_LEADER_OR_FOLLOWER`
-/// (6) is **not** a client hop. Apache Kafka 4.3.1 source and independent
-/// Java serializers pin the v5 IsCordoned field. Kafka 4.0–4.2 max is 4;
-/// this crate speaks 1–5. v0 was removed in Kafka 4.0. Older versions
-/// omit IsCordoned and decode its Apache default false.
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: nullable `Topics` of `{Topic STRING, Partitions
-/// INT32[], tagged (v2+)}`, tagged (v2+). Same request fields on
-/// v1–v5. Response: `ThrottleTimeMs` INT32, **top-level `ErrorCode`
-/// INT16 (v3+)**, `Results` of `{ErrorCode INT16, LogDir STRING,
-/// Topics [{Name STRING, Partitions [{PartitionIndex INT32,
-/// PartitionSize INT64, OffsetLag INT64, IsFutureKey BOOLEAN, tagged
-/// (v2+)}], tagged (v2+)}], TotalBytes INT64 (v4+), UsableBytes INT64
-/// (v4+), tagged (v2+)}`, tagged (v2+). v4 directory fields are
-/// TotalBytes and UsableBytes (official JSON default `-1`; decode
-/// fills `-1` on v1–v3). v1–v2 omit the top-level ErrorCode (decode
-/// fills `0`). **ErrorCode is top-level on v3+**, after throttle —
-/// not a first-directory field and not a first-partition field.
-/// Measured independently from kafka-protocol 0.18.0 (`broker`
-/// encodes the response) on leftover-empty fixture throttle `0`,
-/// empty `Results`, error `CLUSTER_AUTHORIZATION_FAILED` (31) at
-/// **v4**: the leftover-empty body is **8 bytes** (throttle +
-/// top-level INT16 + compact empty array + tagged) and the top-level
-/// ErrorCode is the INT16 at **bytes 4–5**. i16=31 hits only at byte
-/// 4. v3 empty-Results matches v4 (TotalBytes/UsableBytes are
-/// per-directory). v2 leftover-empty empty-Results is **6 bytes** and
-/// has no top-level ErrorCode. Classic **v1** empty-Results is **8
-/// bytes** (throttle + INT32 0) with no ErrorCode. On leftover-empty
-/// fixture directory `"/d"` topic `"t"` partition `0`, top-level 31
-/// and first-directory 0 at **v4**: the first-directory ErrorCode is
-/// the INT16 at **bytes 7–8**. There is no first-partition ErrorCode.
-/// Do not assume bytes 4–5 from AssignReplicasToDirs / PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources: this offset was
-/// measured on this API's official top-level field (versions 3+).
-/// Not bytes 5–6 (DescribeTopicPartitions / ShareGroupDescribe), 7–8
-/// as the hop/auth code (DeleteGroups after GroupId; 7–8 here is
-/// first-directory, not the top-level hop field), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (AlterReplicaLogDirs /
-/// DescribeProducers first-partition), 27–28, or 45–46. Because 41
-/// is not listed, 16 is not listed, and 6 is not a client hop, this
-/// is broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop.
+/// Auth failure writes `CLUSTER_AUTHORIZATION_FAILED` (31) onto the
+/// **top-level** ErrorCode (KIP-784, v3+). `NOT_COORDINATOR` (16) is **not**
+/// listed. `NOT_CONTROLLER` (41) is **not** listed. `NOT_LEADER_OR_FOLLOWER`
+/// (6) is **not** a client hop. Apache Kafka 4.3.1 source and independent Java
+/// serializers pin the v5 IsCordoned field. Kafka 4.0–4.2 max is 4; this crate
+/// speaks 1–5. v0 was removed in Kafka 4.0. Older versions omit IsCordoned and
+/// decode its Apache default false. Request encode used `features =
+/// ["client"]`; response encode used `broker`. Request: nullable `Topics` of
+/// `{Topic STRING, Partitions INT32[], tagged (v2+)}`, tagged (v2+). Same
+/// request fields on v1–v5. Response: `ThrottleTimeMs` INT32, **top-level
+/// `ErrorCode` INT16 (v3+)**, `Results` of `{ErrorCode INT16, LogDir STRING,
+/// Topics [{Name STRING, Partitions [{PartitionIndex INT32, PartitionSize
+/// INT64, OffsetLag INT64, IsFutureKey BOOLEAN, tagged (v2+)}], tagged (v2+)}],
+/// TotalBytes INT64 (v4+), UsableBytes INT64 (v4+), tagged (v2+)}`, tagged
+/// (v2+). v4 directory fields are TotalBytes and UsableBytes (official JSON
+/// default `-1`; decode fills `-1` on v1–v3). v1–v2 omit the top-level
+/// ErrorCode (decode fills `0`). **ErrorCode is top-level on v3+**, after
+/// throttle — not a first-directory field and not a first-partition field. v3
+/// empty-Results matches v4 (TotalBytes/UsableBytes are per-directory). Classic
+/// **v1** empty-Results is **8 bytes** (throttle + INT32 0) with no ErrorCode.
+/// There is no first-partition ErrorCode.
 pub fn encode_describe_log_dirs_request(
     buf: &mut BytesMut,
     version: i16,

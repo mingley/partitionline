@@ -86,15 +86,12 @@ fn share_group_describe_request_round_trips() {
 
 #[test]
 fn share_group_describe_v1_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 77
-    // Kafka 4.0 validVersions "0" / Kafka 4.1 "1", flexibleVersions
-    // 0+, listeners broker only. This crate speaks 0–1. Not copied
-    // from ListGroups (top-level ErrorCode at bytes 4-5),
-    // DescribeGroups / ConsumerGroupDescribe (first-group ErrorCode
-    // at bytes 5-6 on a different member layout), DeleteGroups
-    // (after GroupId at bytes 7-8), or DescribeProducers
-    // (first-partition ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from ListGroups (top-level
+    // ErrorCode at bytes 4-5), DescribeGroups / ConsumerGroupDescribe (first-group
+    // ErrorCode at bytes 5-6 on a different member layout), DeleteGroups (after
+    // GroupId at bytes 7-8), or DescribeProducers (first-partition ErrorCode at
+    // bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x02, 0x67, 0x00, 0x00];
     const RESP_16: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x10, 0x00, 0x02, 0x67, 0x01, 0x00, 0x00, 0x00, 0x00,
@@ -120,7 +117,7 @@ fn share_group_describe_v1_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn share_group_describe_v1_roundtrip_is_leftover_empty() {
+fn share_group_describe_v1_roundtrip_reads_every_byte() {
     let ids = vec!["g".to_string(), "g2".to_string()];
     let mut buf = BytesMut::new();
     encode_share_group_describe_request(&mut buf, 1, &ids, true).unwrap();
@@ -130,7 +127,7 @@ fn share_group_describe_v1_roundtrip_is_leftover_empty() {
     assert!(include);
     assert!(
         !cur.has_remaining(),
-        "ShareGroupDescribe v1 request must be leftover-empty"
+        "ShareGroupDescribe v1 request must be read in full"
     );
 
     let mut member = ShareGroupMember::new("m1", 1, "c", "h");
@@ -157,20 +154,15 @@ fn share_group_describe_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ShareGroupDescribe v1 response must be leftover-empty"
+        "ShareGroupDescribe v1 response must be read in full"
     );
 }
 
 #[test]
 fn share_group_describe_first_group_error_code_is_at_bytes_5_6() {
-    // Official v1 body: throttle INT32, compact Groups of
-    // {ErrorCode, ...}. Measured independently from Apache
-    // ShareGroupDescribeResponse.json and a kafka-protocol 0.18.0
-    // broker encode (`features = ["broker"]`) on leftover-empty
-    // fixture group "g". Do not assume bytes 4-5 from ListGroups /
-    // DescribeClientQuotas, bytes 5-6 from DescribeGroups /
-    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after
-    // GroupId, or bytes 12-13 from DescribeProducers.
+    // Do not assume bytes 4-5 from ListGroups / DescribeClientQuotas, bytes 5-6
+    // from DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from DeleteGroups
+    // after GroupId, or bytes 12-13 from DescribeProducers.
     let resp = vec![DescribedShareGroup::new("g", crate::error::NOT_COORDINATOR)];
     let mut buf = BytesMut::new();
     encode_share_group_describe_response(&mut buf, 1, &resp).unwrap();
@@ -209,15 +201,13 @@ fn share_group_describe_first_group_error_code_is_at_bytes_5_6() {
     );
     assert!(
         !cur.has_remaining(),
-        "ShareGroupDescribe v1 ErrorCode body must be leftover-empty"
+        "ShareGroupDescribe v1 ErrorCode body must be read in full"
     );
 }
 
 #[test]
 fn share_group_describe_v0_matches_v1_and_does_not_speak_v2() {
-    // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+",
-    // latestVersionUnstable. Official Kafka 4.1 JSON: validVersions "1"
-    // (v0 removed). Same request/response fields. This crate speaks 0–1.
+    // Same request/response fields.
     let ids = vec!["g".to_string()];
     let mut v0 = BytesMut::new();
     encode_share_group_describe_request(&mut v0, 0, &ids, false).unwrap();
@@ -228,7 +218,7 @@ fn share_group_describe_v0_matches_v1_and_does_not_speak_v2() {
     let (got, include) = decode_share_group_describe_request(&mut cur, 0).unwrap();
     assert_eq!(got, ids);
     assert!(!include);
-    assert!(!cur.has_remaining(), "v0 request leftover-empty");
+    assert!(!cur.has_remaining(), "v0 request has unread bytes");
     let err =
         encode_share_group_describe_request(&mut BytesMut::new(), 2, &ids, false).unwrap_err();
     assert!(
@@ -257,7 +247,7 @@ fn share_group_describe_v0_matches_v1_and_does_not_speak_v2() {
         decode_share_group_describe_response(&mut cur, 0).unwrap().0,
         resp
     );
-    assert!(!cur.has_remaining(), "v0 response leftover-empty");
+    assert!(!cur.has_remaining(), "v0 response has unread bytes");
     v0.clear();
     let err = encode_share_group_describe_response(&mut v0, 2, &resp).unwrap_err();
     assert!(
@@ -268,13 +258,8 @@ fn share_group_describe_v0_matches_v1_and_does_not_speak_v2() {
 
 #[test]
 fn share_group_describe_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 / 4.1 ShareGroupDescribeResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on every spoken version). Official Java
-    // ShareGroupDescribeRequest.getErrorResponse /
-    // ShareGroupDescribeResponse.throttleTimeMs set / read it.
-    // encode_share_group_describe_response still writes the JSON
-    // default 0. v0 and v1 bodies match. This is not
-    // ConsumerGroupDescribe ThrottleTimeMs.
+    // Kafka 4.0.0 / 4.1 ShareGroupDescribeResponse.json ThrottleTimeMs is versions
+    // 0+ (INT32 on every spoken version). v0 and v1 bodies match.
     let groups =
         ShareGroupDescribeRequest::error_described_group_list(["g"], crate::error::NOT_COORDINATOR);
     for version in [0_i16, 1] {
@@ -287,7 +272,7 @@ fn share_group_describe_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "ShareGroupDescribe v{version} ThrottleTimeMs leftover-empty"
+            "ShareGroupDescribe v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -320,17 +305,11 @@ fn share_group_describe_response_throttle_time_ms_matches_java() {
 
 #[test]
 fn share_group_describe_request_error_response_matches_java() {
-    // Java 4.0 ShareGroupDescribeRequest.getErrorResponse:
-    // setThrottleTimeMs, then for each request groupId add a
-    // DescribedGroup with GroupId + ErrorCode. ErrorMessage stays
-    // the JSON default (null). IncludeAuthorizedOperations is not
-    // copied. Official Java ShareGroupDescribeRequest.getErrorResponse
-    // (same on 4.1.0). Official Java sets throttleTimeMs from the
-    // argument; convenience encode still writes 0. v0 == v1 bodies
-    // (same fields). This crate speaks 0-1. First-group ErrorCode
-    // is at bytes 5-6. This is not errorCounts /
-    // getErrorDescribedGroupList / ConsumerGroupDescribe
-    // getErrorResponse / DescribeGroups getErrorResponse.
+    // Java 4.0 ShareGroupDescribeRequest.getErrorResponse: setThrottleTimeMs, then
+    // for each request groupId add a DescribedGroup with GroupId + ErrorCode.
+    // ErrorMessage stays the JSON default (null). IncludeAuthorizedOperations is
+    // not copied. v0 == v1 bodies (same fields). First-group ErrorCode is at bytes
+    // 5-6.
     let err = crate::error::INVALID_REQUEST;
     let empty = ShareGroupDescribeRequest::error_described_group_list(Vec::<String>::new(), err);
     assert!(empty.is_empty(), "empty request copies no groups");
@@ -355,11 +334,7 @@ fn share_group_describe_request_error_response_matches_java() {
                 decode_share_group_describe_response(&mut cur, version).unwrap();
             assert_eq!(decoded, *groups);
             assert_eq!(throttle, 0);
-            assert!(
-                cur.is_empty(),
-                "ShareGroupDescribe v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut buf = BytesMut::new();
         ShareGroupDescribeRequest::error_response(&mut buf, version, ["g"], err, 0).unwrap();

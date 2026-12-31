@@ -430,17 +430,14 @@ impl ListOffsetsRequest {
 
     /// Java `ListOffsetsRequest.Builder.forConsumer`.
     ///
-    /// Oldest ListOffsets version a consumer builder will negotiate.
-    /// Else-if first match: tiered storage (v9) wins over earliest-local
-    /// (v8) over max-timestamp (v7) over `READ_COMMITTED` (v2) over
-    /// timestamp (v1). All false is `0` (Java still returns `0` even
-    /// though Kafka 4.0 `validVersions` is `1-10`; this crate speaks
-    /// 1–11). Isolation is a `bool` (`true` is `READ_COMMITTED`) so
-    /// this module does not import [`crate::IsolationLevel`]. ReplicaId
-    /// is always [`CONSUMER_REPLICA_ID`]. Java then calls
-    /// [`Self::builder`] with this oldest, latest 11, that replica id,
-    /// and isolation. The two-argument Java `forConsumer` is this call
-    /// with the last three flags `false`. This is not [`Self::for_replica`].
+    /// Oldest ListOffsets version a consumer builder will negotiate. Else-if first
+    /// match: tiered storage (v9) wins over earliest-local (v8) over max-timestamp
+    /// (v7) over `READ_COMMITTED` (v2) over timestamp (v1). Isolation is a `bool`
+    /// (`true` is `READ_COMMITTED`) so this module does not import
+    /// [`crate::IsolationLevel`]. ReplicaId is always [`CONSUMER_REPLICA_ID`]. Java
+    /// then calls [`Self::builder`] with this oldest, latest 11, that replica id,
+    /// and isolation. The two-argument Java `forConsumer` is this call with the
+    /// last three flags `false`. This is not [`Self::for_replica`].
     #[must_use]
     pub const fn for_consumer(
         require_timestamp: bool,
@@ -499,14 +496,12 @@ impl ListOffsetsRequest {
 
     /// Java `ListOffsetsRequest.Builder.forReplica`.
     ///
-    /// Oldest allowed version is `0` (Java still uses `0` even though
-    /// Kafka 4.0 `validVersions` is `1-10`; this crate speaks 1–11).
-    /// Latest is `allowed_version`. ReplicaId is the argument. Isolation
-    /// is `READ_UNCOMMITTED` (`0`) so this module does not import
-    /// [`crate::IsolationLevel`]. This is [`Self::builder`] with those
-    /// values. Encode still writes ReplicaId independently of this
-    /// Builder range. This is not [`Self::for_consumer`] /
-    /// [`Self::error_response`] / replicaId encode / Fetch `forReplica`.
+    /// Latest is `allowed_version`. ReplicaId is the argument. Isolation is
+    /// `READ_UNCOMMITTED` (`0`) so this module does not import
+    /// [`crate::IsolationLevel`]. This is [`Self::builder`] with those values.
+    /// Encode still writes ReplicaId independently of this Builder range. This is
+    /// not [`Self::for_consumer`] / [`Self::error_response`] / replicaId encode /
+    /// Fetch `forReplica`.
     #[must_use]
     pub const fn for_replica(allowed_version: i16, replica_id: i32) -> (i16, i16, i32, i8) {
         Self::builder(0, allowed_version, replica_id, 0)
@@ -616,11 +611,10 @@ pub fn encode_list_offsets_request(
 
 /// `true` when ListOffsets `version` is flexible (v6+).
 ///
-/// v0–v5 are classic. v6–v11 are compact arrays/strings plus tagged
-/// fields (Apache JSON `flexibleVersions: "6+"`). v7 is MAX_TIMESTAMP
-/// (KIP-734). v8 is EARLIEST_LOCAL (KIP-405). v9 is LATEST_TIERED
-/// (KIP-1005). v10 adds TimeoutMs after Topics (KIP-1075). Kafka 4.0
-/// `validVersions` is `1-10`. This crate speaks 1–11. v11 adds EARLIEST_PENDING_UPLOAD (KIP-1023); v12+ is not spoken.
+/// v0–v5 are classic. v6–v11 are compact arrays/strings plus tagged fields
+/// (Apache JSON `flexibleVersions: "6+"`). v7 is MAX_TIMESTAMP (KIP-734). v8 is
+/// EARLIEST_LOCAL (KIP-405). v9 is LATEST_TIERED (KIP-1005). v10 adds TimeoutMs
+/// after Topics (KIP-1075). This crate speaks 1–11.
 fn list_offsets_flexible(version: i16) -> Result<bool> {
     match version {
         0..=5 => Ok(false),
@@ -689,11 +683,9 @@ impl ListOffsetsTopicView for (&str, &[ListOffsetsPartitionRequest]) {
 
 /// Encode ListOffsets with ReplicaId.
 ///
-/// ReplicaId is JSON `0+` (INT32 first field). Official Java
-/// `ListOffsetsRequest.replicaId()` / `ListOffsetsRequestData.replicaId`.
-/// [`encode_list_offsets_topics_request`] still writes
-/// [`CONSUMER_REPLICA_ID`]. This is not Fetch ReplicaId /
-/// OffsetForLeaderEpoch ReplicaId.
+/// ReplicaId is JSON `0+` (INT32 first field).
+/// [`encode_list_offsets_topics_request`] still writes [`CONSUMER_REPLICA_ID`].
+/// This is not Fetch ReplicaId / OffsetForLeaderEpoch ReplicaId.
 pub fn encode_list_offsets_topics_request_with_replica_id(
     buf: &mut BytesMut,
     version: i16,
@@ -1191,11 +1183,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_list_offsets_topics_response(&mut cur, 6).unwrap();
         assert_eq!(decoded, vec![result]);
-        assert!(
-            cur.is_empty(),
-            "error-response leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let ok = ListOffsetsResponse::singleton_list_offsets_topic_response(
             "events",
             1,
@@ -1295,7 +1283,7 @@ mod tests {
         );
         assert!(
             cur.is_empty(),
-            "v2 request has no current_leader_epoch; leftover {} bytes",
+            "v2 request has no current_leader_epoch; {} bytes left over",
             cur.len()
         );
         let mut resp = BytesMut::new();
@@ -1316,7 +1304,7 @@ mod tests {
         assert_eq!((iso, topic.as_str(), part, epoch, ts), (1, "t", 0, 7, -1));
         assert!(
             cur.is_empty(),
-            "v4 request must place current_leader_epoch before timestamp; leftover {} bytes",
+            "v4 request must place current_leader_epoch before timestamp; {} bytes left over",
             cur.len()
         );
 
@@ -1328,7 +1316,7 @@ mod tests {
         assert_eq!(got, ListOffsetsPartition::ok(-1, 12, 3));
         assert!(
             cur.is_empty(),
-            "v4 decoder must consume leader_epoch after offset; leftover {} bytes",
+            "v4 decoder must consume leader_epoch after offset; {} bytes left over",
             cur.len()
         );
     }
@@ -1361,7 +1349,7 @@ mod tests {
     }
 
     #[test]
-    fn list_offsets_v4_two_partitions_roundtrip_is_leftover_empty() {
+    fn list_offsets_v4_two_partitions_roundtrip_reads_every_byte() {
         let req_topics = [ListOffsetsTopicRequest::new(
             "t",
             vec![
@@ -1402,16 +1390,13 @@ mod tests {
     }
 
     #[test]
-    fn list_offsets_v6_roundtrip_is_leftover_empty() {
+    fn list_offsets_v6_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_list_offsets_request(&mut req, 6, 1, "t", 0, 7, LATEST_TIMESTAMP, 0).unwrap();
         let mut cur = &req[..];
         let (iso, topic, part, epoch, ts) = decode_list_offsets_request(&mut cur, 6).unwrap();
         assert_eq!((iso, topic.as_str(), part, epoch, ts), (1, "t", 0, 7, -1));
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v6 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_list_offsets_response(&mut resp, 6, "t", 0, ListOffsetsPartition::ok(-1, 12, 3))
@@ -1419,10 +1404,7 @@ mod tests {
         let mut cur = &resp[..];
         let got = decode_list_offsets_response(&mut cur, 6).unwrap();
         assert_eq!(got, ListOffsetsPartition::ok(-1, 12, 3));
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v6 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         req.clear();
         encode_list_offsets_request(&mut req, 9, 1, "t", 0, 7, MAX_TIMESTAMP, 0).unwrap();
         let mut cur = &req[..];
@@ -1437,10 +1419,7 @@ mod tests {
         let mut cur = &req[..];
         let (iso, topic, part, epoch, ts) = decode_list_offsets_request(&mut cur, 10).unwrap();
         assert_eq!((iso, topic.as_str(), part, epoch, ts), (0, "t", 0, 0, -1));
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v10 request must consume TimeoutMs before tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = &req[..];
         let (_, _, timeout, ..) = decode_list_offsets_topics_request(&mut cur, 10).unwrap();
         assert_eq!(timeout, Some(1500));
@@ -1477,10 +1456,7 @@ mod tests {
         assert_eq!(&buf[..], REQ_V10);
         let mut cur = &buf[..];
         let _ = decode_list_offsets_request(&mut cur, 10).unwrap();
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v10 compact must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_list_offsets_response(&mut buf, 10, "t", 0, ListOffsetsPartition::ok(-1, 12, 3))
             .unwrap();
@@ -1537,11 +1513,7 @@ mod tests {
             ListOffsetsRequest::duplicate_partitions(&decoded),
             ListOffsetsRequest::duplicate_partitions(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v1 duplicatePartitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_list_offsets_topics_request(&mut buf, 6, 0, &two, 0).unwrap();
         let mut cur = buf.as_ref();
@@ -1551,11 +1523,7 @@ mod tests {
             ListOffsetsRequest::duplicate_partitions(&decoded),
             ListOffsetsRequest::duplicate_partitions(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v6 duplicatePartitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -1625,11 +1593,7 @@ mod tests {
             ]),
             decoded
         );
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v1 toListOffsetsTopics leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let epoch4 = 4;
         let with_epoch = ListOffsetsRequest::to_list_offsets_topics([
             ("t", ListOffsetsPartitionRequest::new(3, epoch4, -3)),
@@ -1643,11 +1607,7 @@ mod tests {
         let first = decoded.first().expect("one topic");
         let part = first.partitions.first().expect("one partition");
         assert_eq!(part.current_leader_epoch, epoch4);
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v6 toListOffsetsTopics leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -1685,11 +1645,9 @@ mod tests {
 
     #[test]
     fn list_offsets_request_for_consumer_matches_java() {
-        // Java ListOffsetsRequest.Builder.forConsumer: else-if first
-        // match among flags. All false is 0 even though Kafka 4.0
-        // validVersions is 1-10. Isolation is independent of min
-        // version (READ_COMMITTED still writes isolation 1 when a
-        // higher flag wins). ReplicaId is CONSUMER_REPLICA_ID.
+        // Java ListOffsetsRequest.Builder.forConsumer: else-if first match among
+        // flags. Isolation is independent of min version (READ_COMMITTED still writes
+        // isolation 1 when a higher flag wins). ReplicaId is CONSUMER_REPLICA_ID.
         assert_eq!(
             ListOffsetsRequest::for_consumer(false, false, false, false, false),
             0
@@ -1749,18 +1707,18 @@ mod tests {
             )],
         )];
 
-        // min 0 is not spoken; leftover-empty at v1. Isolation is
+        // min 0 is not spoken; at v1. Isolation is
         // omitted below v2 (decode fills 0).
-        leftover_for_consumer(1, 0, &topics);
-        leftover_for_consumer(1, 0, &[]);
-        leftover_for_consumer(2, 1, &topics);
-        leftover_for_consumer(2, 1, &[]);
-        leftover_for_consumer(7, 0, &topics);
-        leftover_for_consumer(7, 0, &[]);
-        leftover_for_consumer(8, 0, &topics);
-        leftover_for_consumer(8, 0, &[]);
-        leftover_for_consumer(9, 1, &topics);
-        leftover_for_consumer(9, 1, &[]);
+        check_for_consumer(1, 0, &topics);
+        check_for_consumer(1, 0, &[]);
+        check_for_consumer(2, 1, &topics);
+        check_for_consumer(2, 1, &[]);
+        check_for_consumer(7, 0, &topics);
+        check_for_consumer(7, 0, &[]);
+        check_for_consumer(8, 0, &topics);
+        check_for_consumer(8, 0, &[]);
+        check_for_consumer(9, 1, &topics);
+        check_for_consumer(9, 1, &[]);
     }
 
     #[test]
@@ -1835,7 +1793,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "ListOffsets v{version} ThrottleTimeMs leftover-empty"
+                "ListOffsets v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -1844,10 +1802,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, throttle) = decode_list_offsets_topics_response(&mut cur, 1).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v1 ThrottleTimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             throttle, 0,
             "ListOffsets v1 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -1910,19 +1865,16 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ListOffsets v{version} getErrorResponse leftover-empty"
+                "ListOffsets v{version} getErrorResponse has unread bytes"
             );
         }
     }
 
     #[test]
     fn list_offsets_request_replica_id_matches_java() {
-        // Kafka 4.0 ListOffsetsRequest.json ReplicaId is versions 0+
-        // (INT32 first field). Official Java ListOffsetsRequest.replicaId()
-        // / ListOffsetsRequestData.replicaId read it. Encode previously
-        // always wrote CONSUMER_REPLICA_ID; decode discarded it. This crate
-        // speaks 1–11. This is not Fetch ReplicaId / OffsetForLeaderEpoch
-        // ReplicaId.
+        // Kafka 4.0 ListOffsetsRequest.json ReplicaId is versions 0+ (INT32 first
+        // field). Encode previously always wrote CONSUMER_REPLICA_ID; decode discarded
+        // it.
         let topics = [ListOffsetsTopicRequest::new(
             "t",
             vec![ListOffsetsPartitionRequest::new(0, 0, LATEST_TIMESTAMP)],
@@ -1936,7 +1888,7 @@ mod tests {
             assert_eq!(replica_id, 7);
             assert!(
                 cur.is_empty(),
-                "ListOffsets request v{version} ReplicaId leftover-empty"
+                "ListOffsets request v{version} ReplicaId has unread bytes"
             );
         }
 
@@ -1965,7 +1917,7 @@ mod tests {
         );
     }
 
-    fn leftover_for_consumer(version: i16, isolation: i8, topics: &[ListOffsetsTopicRequest]) {
+    fn check_for_consumer(version: i16, isolation: i8, topics: &[ListOffsetsTopicRequest]) {
         let mut buf = BytesMut::new();
         encode_list_offsets_topics_request(&mut buf, version, isolation, topics, 0).unwrap();
         let mut cur = buf.as_ref();
@@ -1978,24 +1930,11 @@ mod tests {
         }
         assert_eq!(decoded.as_slice(), topics);
         assert!(timeout.is_none(), "forConsumer does not set TimeoutMs");
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v{version} Builder.forConsumer {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn list_offsets_request_for_replica_matches_java() {
-        // Java 4.0 ListOffsetsRequest.Builder.forReplica: oldest allowed
-        // version is 0 even though Kafka 4.0 validVersions is 1-10;
-        // latest is allowedVersion; ReplicaId is the argument; isolation
-        // is READ_UNCOMMITTED (0). Official Java
-        // ListOffsetsRequest.Builder.forReplica. Encode still writes
-        // ReplicaId independently. This crate speaks 1-10. This is not
-        // forConsumer / getErrorResponse / replicaId encode / Fetch
-        // forReplica.
         let (oldest, latest, replica_id, isolation) = ListOffsetsRequest::for_replica(10, 7);
         assert_eq!(oldest, 0);
         assert_eq!(latest, 10);
@@ -2014,27 +1953,19 @@ mod tests {
                 EARLIEST_TIMESTAMP,
             )],
         )];
-        leftover_for_replica(1, replica_id, isolation, &topics);
-        leftover_for_replica(1, replica_id, isolation, &[]);
-        leftover_for_replica(6, replica_id, isolation, &topics);
-        leftover_for_replica(6, replica_id, isolation, &[]);
-        leftover_for_replica(10, replica_id, isolation, &topics);
-        leftover_for_replica(10, replica_id, isolation, &[]);
+        check_for_replica(1, replica_id, isolation, &topics);
+        check_for_replica(1, replica_id, isolation, &[]);
+        check_for_replica(6, replica_id, isolation, &topics);
+        check_for_replica(6, replica_id, isolation, &[]);
+        check_for_replica(10, replica_id, isolation, &topics);
+        check_for_replica(10, replica_id, isolation, &[]);
     }
 
     #[test]
     fn list_offsets_request_builder_matches_java() {
-        // Java 4.0 ListOffsetsRequest.Builder(short oldest, short latest,
-        // int replicaId, IsolationLevel isolation): oldest and latest
-        // from the arguments; ReplicaId from the argument; isolation
-        // from IsolationLevel.id(). Official Java
-        // ListOffsetsRequest.Builder(short, short, int, IsolationLevel).
-        // forConsumer is the oldest-version half, then this helper with
-        // latest 11, CONSUMER_REPLICA_ID, and isolation. forReplica is
-        // this helper with oldest 0 and isolation 0. Encode still writes
-        // ReplicaId and isolation independently. This crate speaks 1-10.
-        // This is not forConsumer / forReplica / getErrorResponse /
-        // replicaId encode / Fetch Builder.
+        // Java 4.0 ListOffsetsRequest.Builder(short oldest, short latest, int
+        // replicaId, IsolationLevel isolation): oldest and latest from the arguments;
+        // ReplicaId from the argument; isolation from IsolationLevel.id().
         let (oldest, latest, replica_id, isolation) = ListOffsetsRequest::builder(2, 10, 7, 1);
         assert_eq!(oldest, 2);
         assert_eq!(latest, 10);
@@ -2066,17 +1997,17 @@ mod tests {
                 EARLIEST_TIMESTAMP,
             )],
         )];
-        leftover_list_offsets_builder(1, replica_id, isolation, &topics);
-        leftover_list_offsets_builder(1, replica_id, isolation, &[]);
-        leftover_list_offsets_builder(2, replica_id, isolation, &topics);
-        leftover_list_offsets_builder(2, replica_id, isolation, &[]);
-        leftover_list_offsets_builder(6, replica_id, isolation, &topics);
-        leftover_list_offsets_builder(6, replica_id, isolation, &[]);
-        leftover_list_offsets_builder(latest, replica_id, isolation, &topics);
-        leftover_list_offsets_builder(latest, replica_id, isolation, &[]);
+        check_list_offsets_builder(1, replica_id, isolation, &topics);
+        check_list_offsets_builder(1, replica_id, isolation, &[]);
+        check_list_offsets_builder(2, replica_id, isolation, &topics);
+        check_list_offsets_builder(2, replica_id, isolation, &[]);
+        check_list_offsets_builder(6, replica_id, isolation, &topics);
+        check_list_offsets_builder(6, replica_id, isolation, &[]);
+        check_list_offsets_builder(latest, replica_id, isolation, &topics);
+        check_list_offsets_builder(latest, replica_id, isolation, &[]);
     }
 
-    fn leftover_list_offsets_builder(
+    fn check_list_offsets_builder(
         version: i16,
         replica_id: i32,
         isolation: i8,
@@ -2105,15 +2036,10 @@ mod tests {
                 "Builder does not set TimeoutMs below v10"
             );
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v{version} Builder.oldestAllowedVersion.latestAllowedVersion {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_for_replica(
+    fn check_for_replica(
         version: i16,
         replica_id: i32,
         isolation: i8,
@@ -2142,11 +2068,6 @@ mod tests {
                 "forReplica does not set TimeoutMs below v10"
             );
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "ListOffsets v{version} Builder.forReplica {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }

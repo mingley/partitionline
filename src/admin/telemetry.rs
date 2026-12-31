@@ -1,17 +1,17 @@
 //! Client telemetry and client instance IDs.
 
-use super::connection::startup_remaining;
 use super::uuid::Uuid;
 use super::Admin;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
+use crate::net::{deadline_after, time_left};
 use crate::protocol::admin::{
     decode_get_telemetry_subscriptions_response, decode_push_telemetry_response,
     encode_get_telemetry_subscriptions_request, encode_push_telemetry_metrics,
     GetTelemetrySubscriptionsResponse, PushTelemetryRequest, PushTelemetryResponse,
 };
 use crate::protocol::api_keys::{GET_TELEMETRY_SUBSCRIPTIONS, PUSH_TELEMETRY};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 impl GetTelemetrySubscriptionsResponse {
     /// Java `clientInstanceId` (KIP-714). Wire field stays `[u8; 16]`.
@@ -70,18 +70,13 @@ impl Admin {
         if let Some(id) = self.cached_client_instance_id {
             return Ok(Uuid::from_bytes(id));
         }
-        let deadline = Instant::now().checked_add(timeout).ok_or(Error::Timeout)?;
+        let deadline = deadline_after(timeout)?;
         self.ensure_bootstrap(deadline).await?;
         let version = self.get_telemetry_subscriptions_version.ok_or_else(|| {
             Error::Unsupported("broker does not support GetTelemetrySubscriptions".into())
         })?;
-        let id = fetch_client_instance_id(
-            &mut self.conn,
-            version,
-            startup_remaining(deadline)?,
-            [0; 16],
-        )
-        .await?;
+        let id = fetch_client_instance_id(&mut self.conn, version, time_left(deadline)?, [0; 16])
+            .await?;
         self.cached_client_instance_id = Some(id);
         Ok(Uuid::from_bytes(id))
     }

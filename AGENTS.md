@@ -26,9 +26,9 @@ Three Cargo packages, each with its own manifest and lockfile:
 | Behavior | Code | Tests |
 |---|---|---|
 | Producing and transactions | `src/producer.rs` | `tests/produce_cancel.rs`, `tests/producer_close_errors.rs` |
-| Fetching and buffering | `src/consumer.rs` | `tests/fetch_buffer_budget.rs` |
-| Groups | `src/group.rs` | `tests/consumer_close_commit.rs` |
-| Share groups | `src/share.rs` | `tests/full_surface.rs` |
+| Fetching and buffering | `src/consumer/` | `tests/fetch_buffer_budget.rs` |
+| Groups | `src/group/` | `tests/consumer_close_commit.rs` |
+| Share groups | `src/share/` | `tests/full_surface.rs` |
 | Admin | `src/admin/` | `tests/list_transactions_routing.rs`, `tests/offset_client.rs` |
 | Connections, TLS and SASL | `src/net.rs` | `tests/bootstrap_handshake.rs`, `tests/credential_redact.rs` |
 | Wire formats | `src/protocol/` | `tests/protocol_oracles.rs` |

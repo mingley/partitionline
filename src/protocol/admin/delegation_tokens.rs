@@ -62,11 +62,9 @@ fn write_java_delegation_token<T: fmt::Display>(
 
 /// One renewer principal in a CreateDelegationToken (api 38) request.
 ///
-/// Official JSON `CreatableRenewers` has PrincipalType and
-/// PrincipalName only. There is no per-renewer ErrorCode.
-/// [`std::fmt::Display`] is Java `KafkaPrincipal.toString` (`type:name`).
-/// [`Self::USER_TYPE`] / [`Self::anonymous`] are Java
-/// `KafkaPrincipal.USER_TYPE` / `ANONYMOUS`.
+/// There is no per-renewer ErrorCode. [`std::fmt::Display`] is Java
+/// `KafkaPrincipal.toString` (`type:name`). [`Self::USER_TYPE`] /
+/// [`Self::anonymous`] are Java `KafkaPrincipal.USER_TYPE` / `ANONYMOUS`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatableRenewer {
     /// Principal type (for example `User`).
@@ -114,11 +112,8 @@ impl fmt::Display for CreatableRenewer {
 
 /// CreateDelegationToken (api 38) v1–v3 request body.
 ///
-/// Official Apache JSON (`apiKey: 38`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-3"`, `flexibleVersions: "2+"`).
-/// Official JSON lists no `errorCodes`. Request has no ErrorCode
-/// field. `OwnerPrincipalType` / `OwnerPrincipalName` are nullable
-/// (v3+); null means the token request principal. `MaxLifetimeMs`
+/// Request has no ErrorCode field. `OwnerPrincipalType` / `OwnerPrincipalName`
+/// are nullable (v3+); null means the token request principal. `MaxLifetimeMs`
 /// `-1` uses the server default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateDelegationTokenRequest {
@@ -188,21 +183,19 @@ impl CreateDelegationTokenRequest {
 
 /// CreateDelegationToken (api 38) v1–v3 response body.
 ///
-/// Java `DelegationToken` plus `TokenInformation` (no `renewers` on
-/// create). **ErrorCode is top-level**, first field — not after throttle.
-/// Official JSON places `ThrottleTimeMs` last (`0+` INT32; encode writes
-/// [`Self::throttle_time_ms`]; [`Self::new`] fills `0`). This is a single token,
-/// not a token array: there is no first-token ErrorCode and no
+/// Java `DelegationToken` plus `TokenInformation` (no `renewers` on create).
+/// **ErrorCode is top-level**, first field — not after throttle. This is a
+/// single token, not a token array: there is no first-token ErrorCode and no
 /// first-renewer ErrorCode (renewers are request-only).
 ///
 /// [`Self::error`] is Java `CreateDelegationTokenRequest.getErrorResponse`
-/// (`prepareResponse` with `KafkaPrincipal.ANONYMOUS` owner and
-/// requester). [`Self::prepare_response`] is the five-argument Java
-/// `CreateDelegationTokenResponse.prepareResponse` overload (timestamps
-/// `-1`, empty TokenId / Hmac).
+/// (`prepareResponse` with `KafkaPrincipal.ANONYMOUS` owner and requester).
+/// [`Self::prepare_response`] is the five-argument Java
+/// `CreateDelegationTokenResponse.prepareResponse` overload (timestamps `-1`,
+/// empty TokenId / Hmac).
 ///
-/// [`Debug`] redacts [`Self::hmac`] (Java `DelegationToken.toString`
-/// prints `hmac=[*******]`).
+/// [`Debug`] redacts [`Self::hmac`] (Java `DelegationToken.toString` prints
+/// `hmac=[*******]`).
 #[derive(Clone, PartialEq, Eq)]
 pub struct CreateDelegationTokenResponse {
     /// Kafka error code (`0` is success).
@@ -456,9 +449,7 @@ impl fmt::Debug for CreateDelegationTokenResponse {
     }
 }
 
-///
-/// v1 is classic. v2–v3 are flexible. Kafka 4.0 `validVersions` is
-/// `1-3` (v0 removed). This crate speaks 1–3. v0 and v4+ are not
+/// v1 is classic. v2–v3 are flexible. This crate speaks 1–3. v0 and v4+ are not
 /// spoken.
 fn create_delegation_token_flexible(version: i16) -> Result<bool> {
     match version {
@@ -470,58 +461,25 @@ fn create_delegation_token_flexible(version: i16) -> Result<bool> {
     }
 }
 
-/// CreateDelegationToken v1–3 (classic at v1; flexible from v2;
-/// KIP-48 / KIP-373).
+/// CreateDelegationToken v1–3 (classic at v1; flexible from v2; KIP-48 /
+/// KIP-373).
 ///
-/// Official Apache JSON (`apiKey: 38`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-3"`, `flexibleVersions: "2+"`).
-/// Official JSON lists **no** `errorCodes`. Official Java
-/// `KafkaApis.handleCreateTokenRequest` validates the connection
-/// (`allowTokenRequests` → `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED`
-/// (64)), owner `CREATE_TOKENS`
-/// (`DELEGATION_TOKEN_AUTHORIZATION_FAILED` (65)), and renewer
-/// principal type (`INVALID_PRINCIPAL_TYPE` (67)), then
-/// `forwardToController` — broker-side envelope forwarding, not a
-/// client hop. Official Java `CreateDelegationTokenRequest.getErrorResponse`
-/// writes `Errors.forException(e).code()` onto the **top-level**
-/// ErrorCode. Official Java `KafkaAdminClient.createDelegationToken`
-/// uses `LeastLoadedNodeProvider` (any broker). `NOT_COORDINATOR`
-/// (16) is **not** listed. `NOT_CONTROLLER` (41) is **not** listed.
-/// `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop.
-/// kafka-protocol 0.18.0 (`CreateDelegationTokenRequest` /
-/// `CreateDelegationTokenResponse`, `VERSIONS` min=1 max=3). Kafka
-/// 4.0 max is 3; this crate speaks 1–3. v0 was removed in Kafka 4.0.
-/// v4+ is not spoken. Request encode used `features = ["client"]`;
-/// response encode used `broker`. Request: compact nullable
-/// `OwnerPrincipalType` / `OwnerPrincipalName` (v3+), `Renewers` of
-/// `{PrincipalType STRING, PrincipalName STRING, tagged (v2+)}`,
-/// `MaxLifetimeMs` INT64, tagged (v2+). Response: **top-level
-/// `ErrorCode` INT16 first**, `PrincipalType`, `PrincipalName`,
-/// `TokenRequesterPrincipalType` / `TokenRequesterPrincipalName`
-/// (v3+), `IssueTimestampMs` INT64, `ExpiryTimestampMs` INT64,
-/// `MaxTimestampMs` INT64, `TokenId`, `Hmac` BYTES, `ThrottleTimeMs`
-/// INT32 last, tagged (v2+). v1–v2 omit owner and requester fields
-/// (decode fills `None` / empty). **ErrorCode is top-level**, first
-/// field — not after throttle, not a first-renewer field, and not a
-/// first-token field. Measured independently from kafka-protocol
-/// 0.18.0 (`broker` encodes the response) on leftover-empty fixture
-/// throttle `0`, empty principals / token / hmac, error
-/// `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED` (64) at **v3**: the
-/// leftover-empty body is **37 bytes** and the top-level ErrorCode is
-/// the INT16 at **bytes 0–1**. i16=64 hits only at byte 0. v2
-/// leftover-empty is **35 bytes** (no requester strings). Classic
-/// **v1** leftover-empty is **40 bytes**. There is no first-renewer
-/// ErrorCode and no first-token ErrorCode. Do not assume bytes 4–5
-/// from DescribeLogDirs / AssignReplicasToDirs / PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources: this offset was
-/// measured on this API's official first field. Not bytes 5–6
-/// (DescribeTopicPartitions / ShareGroupDescribe), 7–8 (DeleteGroups
-/// after GroupId; DescribeLogDirs first-directory), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (AlterReplicaLogDirs /
-/// DescribeProducers first-partition), 27–28, or 45–46. Because 41
-/// is not listed, 16 is not listed, and 6 is not a client hop, this
-/// is broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop. This is not a token store.
+/// `NOT_COORDINATOR` (16) is **not** listed. `NOT_CONTROLLER` (41) is **not**
+/// listed. `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop. kafka-protocol
+/// 0.18.0 (`CreateDelegationTokenRequest` / `CreateDelegationTokenResponse`,
+/// `VERSIONS` min=1 max=3). Kafka 4.0 max is 3; this crate speaks 1–3. v0 was
+/// removed in Kafka 4.0. Request encode used `features = ["client"]`; response
+/// encode used `broker`. Request: compact nullable `OwnerPrincipalType` /
+/// `OwnerPrincipalName` (v3+), `Renewers` of `{PrincipalType STRING,
+/// PrincipalName STRING, tagged (v2+)}`, `MaxLifetimeMs` INT64, tagged (v2+).
+/// Response: **top-level `ErrorCode` INT16 first**, `PrincipalType`,
+/// `PrincipalName`, `TokenRequesterPrincipalType` /
+/// `TokenRequesterPrincipalName` (v3+), `IssueTimestampMs` INT64,
+/// `ExpiryTimestampMs` INT64, `MaxTimestampMs` INT64, `TokenId`, `Hmac` BYTES,
+/// `ThrottleTimeMs` INT32 last, tagged (v2+). v1–v2 omit owner and requester
+/// fields (decode fills `None` / empty). **ErrorCode is top-level**, first
+/// field — not after throttle, not a first-renewer field, and not a first-token
+/// field. There is no first-renewer ErrorCode and no first-token ErrorCode.
 pub fn encode_create_delegation_token_request(
     buf: &mut BytesMut,
     version: i16,
@@ -656,11 +614,8 @@ pub fn decode_create_delegation_token_response<B: Buf>(
 
 /// RenewDelegationToken (api 39) v1–v2 request body.
 ///
-/// Official Apache JSON (`apiKey: 39`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-2"`, `flexibleVersions: "2+"`).
-/// Official JSON lists no `errorCodes`. Request has no ErrorCode
-/// field. `Hmac` is the token HMAC (non-null BYTES). `RenewPeriodMs`
-/// `-1` uses the server default.
+/// Request has no ErrorCode field. `Hmac` is the token HMAC (non-null BYTES).
+/// `RenewPeriodMs` `-1` uses the server default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenewDelegationTokenRequest {
     /// Token HMAC bytes.
@@ -693,16 +648,13 @@ impl RenewDelegationTokenRequest {
 
     /// Java `RenewDelegationTokenRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. `ExpiryTimestampMs` stays the JSON
-    /// default (`0`). Request HMAC / RenewPeriodMs are not copied.
-    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`RenewDelegationTokenResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument.
+    /// Sets the top-level `ErrorCode`. `ExpiryTimestampMs` stays the JSON default
+    /// (`0`). Request HMAC / RenewPeriodMs are not copied. ThrottleTimeMs is JSON
+    /// `0+` (JSON default `0`; [`RenewDelegationTokenResponse::new`] fills `0`).
     /// ErrorCode is the first field; throttle is last. Java `error()` is
     /// `Errors.forCode` only (identity on i16; not mapped). This is not
-    /// [`RenewDelegationTokenResponse::error_counts`] /
-    /// CreateDelegationToken `getErrorResponse` / DescribeLogDirs
-    /// `getErrorResponse`.
+    /// [`RenewDelegationTokenResponse::error_counts`] / CreateDelegationToken
+    /// `getErrorResponse` / DescribeLogDirs `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> RenewDelegationTokenResponse {
         RenewDelegationTokenResponse::new(error_code, 0)
@@ -711,10 +663,8 @@ impl RenewDelegationTokenRequest {
 
 /// RenewDelegationToken (api 39) v1–v2 response body.
 ///
-/// **ErrorCode is top-level**, first field — not after throttle.
-/// Official JSON places `ThrottleTimeMs` last (`0+` INT32; encode writes
-/// [`Self::throttle_time_ms`]; [`Self::new`] fills `0`). This is a single token
-/// expiry, not a token array: there is no first-token ErrorCode.
+/// **ErrorCode is top-level**, first field — not after throttle. This is a
+/// single token expiry, not a token array: there is no first-token ErrorCode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenewDelegationTokenResponse {
     /// Kafka error code (`0` is success).
@@ -786,8 +736,8 @@ impl RenewDelegationTokenResponse {
 
 /// `true` when RenewDelegationToken `version` is flexible.
 ///
-/// v1 is classic. v2 is flexible. Kafka 4.0 `validVersions` is `1-2`
-/// (v0 removed). This crate speaks 1–2. v0 and v3+ are not spoken.
+/// v1 is classic. v2 is flexible. This crate speaks 1–2. v0 and v3+ are not
+/// spoken.
 fn renew_delegation_token_flexible(version: i16) -> Result<bool> {
     match version {
         1 => Ok(false),
@@ -798,52 +748,20 @@ fn renew_delegation_token_flexible(version: i16) -> Result<bool> {
     }
 }
 
-/// RenewDelegationToken v1–2 (classic at v1; flexible from v2;
-/// KIP-48 / KIP-373).
+/// RenewDelegationToken v1–2 (classic at v1; flexible from v2; KIP-48 /
+/// KIP-373).
 ///
-/// Official Apache JSON (`apiKey: 39`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-2"`, `flexibleVersions: "2+"`).
-/// Official JSON lists **no** `errorCodes`. Official Java
-/// `KafkaApis.handleRenewTokenRequest` validates the connection
-/// (`allowTokenRequests` → `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED`
-/// (64)), then `forwardToController` — broker-side envelope
-/// forwarding, not a client hop. Official Java
-/// `RenewDelegationTokenResponseData` writes `Errors.forException` /
-/// handler `setErrorCode` onto the **top-level** ErrorCode. Official
-/// Java `KafkaAdminClient.renewDelegationToken` uses
-/// `LeastLoadedNodeProvider` (any broker). `NOT_COORDINATOR` (16) is
-/// **not** listed. `NOT_CONTROLLER` (41) is **not** listed.
-/// `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop.
-/// kafka-protocol 0.18.0 (`RenewDelegationTokenRequest` /
-/// `RenewDelegationTokenResponse`, `VERSIONS` min=1 max=2). Kafka
-/// 4.0 max is 2; this crate speaks 1–2. v0 was removed in Kafka 4.0.
-/// v3+ is not spoken. Same fields on v1 and v2. Request encode used
-/// `features = ["client"]`; response encode used `broker`. Request:
-/// `Hmac` BYTES, `RenewPeriodMs` INT64, tagged (v2+). Response:
-/// **top-level `ErrorCode` INT16 first**, `ExpiryTimestampMs` INT64,
-/// `ThrottleTimeMs` INT32 last, tagged (v2+). **ErrorCode is
-/// top-level**, first field — not after throttle and not a
-/// first-token field. Measured independently from kafka-protocol
-/// 0.18.0 (`broker` encodes the response) on leftover-empty fixture
-/// throttle `0`, expiry `0`, error
-/// `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED` (64) at **v2**: the
-/// leftover-empty body is **15 bytes** and the top-level ErrorCode is
-/// the INT16 at **bytes 0–1**. i16=64 hits only at byte 0. Classic
-/// **v1** leftover-empty is **14 bytes**. There is no first-token
-/// ErrorCode. Do not assume bytes 0–1 from CreateDelegationToken
-/// (different response, 37-byte empty-token body at v3): this offset
-/// was measured on this API's official first field. Not bytes 4–5
-/// from DescribeLogDirs / AssignReplicasToDirs / PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources: this offset was
-/// measured on this API's official first field. Not bytes 5–6
-/// (DescribeTopicPartitions / ShareGroupDescribe), 7–8 (DeleteGroups
-/// after GroupId; DescribeLogDirs first-directory), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (AlterReplicaLogDirs /
-/// DescribeProducers first-partition), 27–28, or 45–46. Because 41
-/// is not listed, 16 is not listed, and 6 is not a client hop, this
-/// is broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop. This is not a token store. Do not
-/// copy CreateDelegationToken just because it is the previous slice.
+/// `NOT_COORDINATOR` (16) is **not** listed. `NOT_CONTROLLER` (41) is **not**
+/// listed. `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop. kafka-protocol
+/// 0.18.0 (`RenewDelegationTokenRequest` / `RenewDelegationTokenResponse`,
+/// `VERSIONS` min=1 max=2). Kafka 4.0 max is 2; this crate speaks 1–2. v0 was
+/// removed in Kafka 4.0. Same fields on v1 and v2. Request encode used
+/// `features = ["client"]`; response encode used `broker`. Request: `Hmac`
+/// BYTES, `RenewPeriodMs` INT64, tagged (v2+). Response: **top-level
+/// `ErrorCode` INT16 first**, `ExpiryTimestampMs` INT64, `ThrottleTimeMs` INT32
+/// last, tagged (v2+). **ErrorCode is top-level**, first field — not after
+/// throttle and not a first-token field. There is no first-token ErrorCode. Do
+/// not copy CreateDelegationToken just because it is the previous slice.
 pub fn encode_renew_delegation_token_request(
     buf: &mut BytesMut,
     version: i16,
@@ -931,10 +849,7 @@ pub fn decode_renew_delegation_token_response<B: Buf>(
 
 /// ExpireDelegationToken (api 40) v1–v2 request body.
 ///
-/// Official Apache JSON (`apiKey: 40`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-2"`, `flexibleVersions: "2+"`).
-/// Official JSON lists no `errorCodes`. Request has no ErrorCode
-/// field. `Hmac` is the token HMAC (non-null BYTES).
+/// Request has no ErrorCode field. `Hmac` is the token HMAC (non-null BYTES).
 /// `ExpiryTimePeriodMs` `-1` expires immediately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpireDelegationTokenRequest {
@@ -968,16 +883,13 @@ impl ExpireDelegationTokenRequest {
 
     /// Java `ExpireDelegationTokenRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. `ExpiryTimestampMs` stays the JSON
-    /// default (`0`). Request HMAC / ExpiryTimePeriodMs are not copied.
-    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`ExpireDelegationTokenResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument.
-    /// ErrorCode is the first field; throttle is last. Java `error()` is
+    /// Sets the top-level `ErrorCode`. `ExpiryTimestampMs` stays the JSON default
+    /// (`0`). Request HMAC / ExpiryTimePeriodMs are not copied. ThrottleTimeMs is
+    /// JSON `0+` (JSON default `0`; [`ExpireDelegationTokenResponse::new`] fills
+    /// `0`). ErrorCode is the first field; throttle is last. Java `error()` is
     /// `Errors.forCode` only (identity on i16; not mapped). This is not
-    /// [`ExpireDelegationTokenResponse::error_counts`] /
-    /// RenewDelegationToken `getErrorResponse` / CreateDelegationToken
-    /// `getErrorResponse`.
+    /// [`ExpireDelegationTokenResponse::error_counts`] / RenewDelegationToken
+    /// `getErrorResponse` / CreateDelegationToken `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> ExpireDelegationTokenResponse {
         ExpireDelegationTokenResponse::new(error_code, 0)
@@ -986,10 +898,8 @@ impl ExpireDelegationTokenRequest {
 
 /// ExpireDelegationToken (api 40) v1–v2 response body.
 ///
-/// **ErrorCode is top-level**, first field — not after throttle.
-/// Official JSON places `ThrottleTimeMs` last (`0+` INT32; encode writes
-/// [`Self::throttle_time_ms`]; [`Self::new`] fills `0`). This is a single token
-/// expiry, not a token array: there is no first-token ErrorCode.
+/// **ErrorCode is top-level**, first field — not after throttle. This is a
+/// single token expiry, not a token array: there is no first-token ErrorCode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpireDelegationTokenResponse {
     /// Kafka error code (`0` is success).
@@ -1061,8 +971,8 @@ impl ExpireDelegationTokenResponse {
 
 /// `true` when ExpireDelegationToken `version` is flexible.
 ///
-/// v1 is classic. v2 is flexible. Kafka 4.0 `validVersions` is `1-2`
-/// (v0 removed). This crate speaks 1–2. v0 and v3+ are not spoken.
+/// v1 is classic. v2 is flexible. This crate speaks 1–2. v0 and v3+ are not
+/// spoken.
 fn expire_delegation_token_flexible(version: i16) -> Result<bool> {
     match version {
         1 => Ok(false),
@@ -1073,53 +983,20 @@ fn expire_delegation_token_flexible(version: i16) -> Result<bool> {
     }
 }
 
-/// ExpireDelegationToken v1–2 (classic at v1; flexible from v2;
-/// KIP-48 / KIP-373).
+/// ExpireDelegationToken v1–2 (classic at v1; flexible from v2; KIP-48 /
+/// KIP-373).
 ///
-/// Official Apache JSON (`apiKey: 40`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-2"`, `flexibleVersions: "2+"`).
-/// Official JSON lists **no** `errorCodes`. Official Java
-/// `KafkaApis.handleExpireTokenRequest` validates the connection
-/// (`allowTokenRequests` → `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED`
-/// (64)), then `forwardToController` — broker-side envelope
-/// forwarding, not a client hop. Official Java
-/// `ExpireDelegationTokenRequest.getErrorResponse` writes
-/// `Errors.forException(e).code()` onto the **top-level** ErrorCode.
-/// Official Java `KafkaAdminClient.expireDelegationToken` uses
-/// `LeastLoadedNodeProvider` (any broker). `NOT_COORDINATOR` (16) is
-/// **not** listed. `NOT_CONTROLLER` (41) is **not** listed.
-/// `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop.
-/// kafka-protocol 0.18.0 (`ExpireDelegationTokenRequest` /
-/// `ExpireDelegationTokenResponse`, `VERSIONS` min=1 max=2). Kafka
-/// 4.0 max is 2; this crate speaks 1–2. v0 was removed in Kafka 4.0.
-/// v3+ is not spoken. Same fields on v1 and v2. Request encode used
-/// `features = ["client"]`; response encode used `broker`. Request:
-/// `Hmac` BYTES, `ExpiryTimePeriodMs` INT64, tagged (v2+). Response:
-/// **top-level `ErrorCode` INT16 first**, `ExpiryTimestampMs` INT64,
-/// `ThrottleTimeMs` INT32 last, tagged (v2+). **ErrorCode is
-/// top-level**, first field — not after throttle and not a
-/// first-token field. Measured independently from kafka-protocol
-/// 0.18.0 (`broker` encodes the response) on leftover-empty fixture
-/// throttle `0`, expiry `0`, error
-/// `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED` (64) at **v2**: the
-/// leftover-empty body is **15 bytes** and the top-level ErrorCode is
-/// the INT16 at **bytes 0–1**. i16=64 hits only at byte 0. Classic
-/// **v1** leftover-empty is **14 bytes**. There is no first-token
-/// ErrorCode. Do not assume bytes 0–1 from CreateDelegationToken
-/// (different response, 37-byte empty-token body at v3) or
-/// RenewDelegationToken (sibling API, independently measured): this
-/// offset was measured on this API's official first field. Not bytes
-/// 4–5 from DescribeLogDirs / AssignReplicasToDirs / PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources: this offset was
-/// measured on this API's official first field. Not bytes 5–6
-/// (DescribeTopicPartitions / ShareGroupDescribe), 7–8 (DeleteGroups
-/// after GroupId; DescribeLogDirs first-directory), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (AlterReplicaLogDirs /
-/// DescribeProducers first-partition), 27–28, or 45–46. Because 41
-/// is not listed, 16 is not listed, and 6 is not a client hop, this
-/// is broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop. This is not a token store. Do not
-/// copy RenewDelegationToken just because it is the previous slice.
+/// `NOT_COORDINATOR` (16) is **not** listed. `NOT_CONTROLLER` (41) is **not**
+/// listed. `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop. kafka-protocol
+/// 0.18.0 (`ExpireDelegationTokenRequest` / `ExpireDelegationTokenResponse`,
+/// `VERSIONS` min=1 max=2). Kafka 4.0 max is 2; this crate speaks 1–2. v0 was
+/// removed in Kafka 4.0. Same fields on v1 and v2. Request encode used
+/// `features = ["client"]`; response encode used `broker`. Request: `Hmac`
+/// BYTES, `ExpiryTimePeriodMs` INT64, tagged (v2+). Response: **top-level
+/// `ErrorCode` INT16 first**, `ExpiryTimestampMs` INT64, `ThrottleTimeMs` INT32
+/// last, tagged (v2+). **ErrorCode is top-level**, first field — not after
+/// throttle and not a first-token field. There is no first-token ErrorCode. Do
+/// not copy RenewDelegationToken just because it is the previous slice.
 pub fn encode_expire_delegation_token_request(
     buf: &mut BytesMut,
     version: i16,
@@ -1193,7 +1070,6 @@ pub fn decode_expire_delegation_token_response<B: Buf>(
 
 /// One owner principal in a DescribeDelegationToken (api 41) request.
 ///
-/// Official JSON `Owners` has PrincipalType and PrincipalName only.
 /// There is no per-owner ErrorCode. [`std::fmt::Display`] is Java
 /// `KafkaPrincipal.toString` (`type:name`). [`Self::USER_TYPE`] /
 /// [`Self::anonymous`] are Java `KafkaPrincipal.USER_TYPE` / `ANONYMOUS`.
@@ -1244,15 +1120,11 @@ impl fmt::Display for DescribeDelegationTokenOwner {
 
 /// DescribeDelegationToken (api 41) v1–v3 request body.
 ///
-/// Official Apache JSON (`apiKey: 41`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-3"`, `flexibleVersions: "2+"`).
-/// Official JSON lists no `errorCodes`. Request has no ErrorCode
-/// field. `Owners` is a nullable array: null describes all tokens the
-/// caller may see; empty describes none. Request layout is the same
-/// on v1–v3 (classic at v1; compact plus tagged from v2).
+/// Request has no ErrorCode field. `Owners` is a nullable array: null describes
+/// all tokens the caller may see; empty describes none.
 /// [`Self::owners_list_empty`] is Java
-/// `DescribeDelegationTokenRequest.ownersListEmpty` (`Some` empty is
-/// true; `None` is every token).
+/// `DescribeDelegationTokenRequest.ownersListEmpty` (`Some` empty is true;
+/// `None` is every token).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescribeDelegationTokenRequest {
     /// Owner filter, or `None` for every token.
@@ -1284,17 +1156,15 @@ impl DescribeDelegationTokenRequest {
     /// Java `DescribeDelegationTokenRequest.getErrorResponse`.
     ///
     /// Sets the top-level `ErrorCode`. Tokens stay empty (Java
-    /// `DescribeDelegationTokenResponse(version, throttleTimeMs, error)`
-    /// passes an empty list). Request Owners are not copied.
-    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`DescribeDelegationTokenResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument.
+    /// `DescribeDelegationTokenResponse(version, throttleTimeMs, error)` passes an
+    /// empty list). Request Owners are not copied. ThrottleTimeMs is JSON `0+`
+    /// (JSON default `0`; [`DescribeDelegationTokenResponse::new`] fills `0`).
     /// ErrorCode is the first field; throttle is last. Java `error()` is
-    /// `Errors.forCode` only (identity on i16; not mapped). Empty Tokens
-    /// means v3 TokenRequester fields are not on the wire. This is not
+    /// `Errors.forCode` only (identity on i16; not mapped). Empty Tokens means v3
+    /// TokenRequester fields are not on the wire. This is not
     /// [`Self::owners_list_empty`] /
-    /// [`DescribeDelegationTokenResponse::error_counts`] /
-    /// ExpireDelegationToken `getErrorResponse`.
+    /// [`DescribeDelegationTokenResponse::error_counts`] / ExpireDelegationToken
+    /// `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> DescribeDelegationTokenResponse {
         DescribeDelegationTokenResponse::new(error_code, Vec::new())
@@ -1311,7 +1181,6 @@ impl Default for DescribeDelegationTokenRequest {
 
 /// One renewer principal on a described delegation token.
 ///
-/// Official JSON `Renewers` has PrincipalType and PrincipalName only.
 /// There is no per-renewer ErrorCode. [`std::fmt::Display`] is Java
 /// `KafkaPrincipal.toString` (`type:name`). [`Self::USER_TYPE`] /
 /// [`Self::anonymous`] are Java `KafkaPrincipal.USER_TYPE` / `ANONYMOUS`.
@@ -1362,13 +1231,13 @@ impl fmt::Display for DescribedDelegationTokenRenewer {
 
 /// One token in a DescribeDelegationToken (api 41) v1–v3 response.
 ///
-/// Java `DelegationToken` plus `TokenInformation`. Official JSON `Tokens`
-/// has no per-token ErrorCode. v3 adds TokenRequesterPrincipalType /
-/// TokenRequesterPrincipalName (decode fills empty on v1–v2).
+/// Java `DelegationToken` plus `TokenInformation`. v3 adds
+/// TokenRequesterPrincipalType / TokenRequesterPrincipalName (decode fills
+/// empty on v1–v2).
 ///
 /// [`std::fmt::Display`] is Java `DelegationToken.toString` (nested
-/// `TokenInformation.toString`; `hmac=[*******]`). [`Debug`] also
-/// redacts [`Self::hmac`].
+/// `TokenInformation.toString`; `hmac=[*******]`). [`Debug`] also redacts
+/// [`Self::hmac`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct DescribedDelegationToken {
     /// Principal type (for example `User`).
@@ -1567,12 +1436,8 @@ impl fmt::Debug for DescribedDelegationToken {
     }
 }
 
-///
-/// **ErrorCode is top-level**, first field — not after throttle and
-/// not a first-token field. Official JSON places `Tokens` next and
-/// `ThrottleTimeMs` last (`0+` INT32; encode writes
-/// [`Self::throttle_time_ms`]; [`Self::new`] fills `0`). Empty Tokens is
-/// not a first-token ErrorCode.
+/// **ErrorCode is top-level**, first field — not after throttle and not a
+/// first-token field. Empty Tokens is not a first-token ErrorCode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescribeDelegationTokenResponse {
     /// Kafka error code (`0` is success).
@@ -1644,8 +1509,7 @@ impl DescribeDelegationTokenResponse {
 
 /// `true` when DescribeDelegationToken `version` is flexible.
 ///
-/// v1 is classic. v2–v3 are flexible. Kafka 4.0 `validVersions` is
-/// `1-3` (v0 removed). This crate speaks 1–3. v0 and v4+ are not
+/// v1 is classic. v2–v3 are flexible. This crate speaks 1–3. v0 and v4+ are not
 /// spoken.
 fn describe_delegation_token_flexible(version: i16) -> Result<bool> {
     match version {
@@ -1660,57 +1524,20 @@ fn describe_delegation_token_flexible(version: i16) -> Result<bool> {
 /// DescribeDelegationToken v1–3 (classic at v1; flexible from v2;
 /// TokenRequester v3; KIP-48 / KIP-373).
 ///
-/// Official Apache JSON (`apiKey: 41`, request `listeners: ["broker",
-/// "controller"]`, `validVersions: "1-3"`, `flexibleVersions: "2+"`).
-/// Official JSON lists **no** `errorCodes`. Official Java
-/// `KafkaApis.handleDescribeTokensRequest` answers on the connected
-/// broker: `allowTokenRequests` →
-/// `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED` (64), disabled manager →
-/// `DELEGATION_TOKEN_AUTH_DISABLED`, empty owners → empty Tokens,
-/// otherwise `tokenManager.getTokens`. It does **not** call
-/// `forwardToController`. Official Java
-/// `DescribeDelegationTokenRequest.getErrorResponse` writes
-/// `Errors.forException(e).code()` onto the **top-level** ErrorCode.
-/// Official Java `KafkaAdminClient.describeDelegationToken` uses
-/// `LeastLoadedNodeProvider` (any broker). Official `ApiKeys` marks
-/// Create/Renew/Expire forwardable; DescribeDelegationToken is **not**
-/// forwardable. `NOT_COORDINATOR` (16) is **not** listed.
-/// `NOT_CONTROLLER` (41) is **not** listed. apiKey 41 and error code
-/// 41 collide numerically; the apiKey is not a hop.
-/// `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop.
-/// kafka-protocol 0.18.0 (`DescribeDelegationTokenRequest` /
-/// `DescribeDelegationTokenResponse`, `VERSIONS` min=1 max=3). Kafka
-/// 4.0 max is 3; this crate speaks 1–3. v0 was removed in Kafka 4.0.
-/// v4+ is not spoken. Request encode used `features = ["client"]`;
-/// response encode used `broker`. Request: nullable `Owners` of
-/// `{PrincipalType STRING, PrincipalName STRING, tagged (v2+)}`,
-/// tagged (v2+). Response: **top-level `ErrorCode` INT16 first**,
-/// `Tokens` of principals / requester (v3+) / timestamps / TokenId /
-/// Hmac / Renewers, `ThrottleTimeMs` INT32 last, tagged (v2+).
-/// **ErrorCode is top-level**, first field — not after throttle and
-/// not a first-token field. Measured independently from
-/// kafka-protocol 0.18.0 (`broker` encodes the response) on
-/// leftover-empty fixture throttle `0`, empty Tokens, error
-/// `DELEGATION_TOKEN_REQUEST_NOT_ALLOWED` (64) at **v3**: the
-/// leftover-empty body is **8 bytes** and the top-level ErrorCode is
-/// the INT16 at **bytes 0–1**. i16=64 hits only at byte 0. v2
-/// leftover-empty empty-Tokens is also **8 bytes**. Classic **v1**
-/// leftover-empty is **10 bytes**. There is no first-token ErrorCode.
-/// Do not assume bytes 0–1 from CreateDelegationToken (37-byte
-/// empty-token body), RenewDelegationToken, or ExpireDelegationToken
-/// (15-byte leftover-empty body): this offset was measured on this
-/// API's official first field. Not bytes 4–5 from DescribeLogDirs /
-/// AssignReplicasToDirs / PushTelemetry /
-/// GetTelemetrySubscriptions / ListConfigResources: this offset was
-/// measured on this API's official first field. Not bytes 5–6
-/// (DescribeTopicPartitions / ShareGroupDescribe), 7–8 (DeleteGroups
-/// after GroupId; DescribeLogDirs first-directory), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (AlterReplicaLogDirs /
-/// DescribeProducers first-partition), 27–28, or 45–46. Because 41
-/// is not listed, 16 is not listed, and 6 is not a client hop, this
-/// is broker-only: no FindCoordinator, no `key_type`, no controller
-/// hop, no partition-leader hop. This is not a token store. Do not
-/// copy ExpireDelegationToken just because it is the previous slice.
+/// It does **not** call `forwardToController`. `NOT_COORDINATOR` (16) is
+/// **not** listed. `NOT_CONTROLLER` (41) is **not** listed. apiKey 41 and error
+/// code 41 collide numerically; the apiKey is not a hop.
+/// `NOT_LEADER_OR_FOLLOWER` (6) is **not** a client hop. kafka-protocol 0.18.0
+/// (`DescribeDelegationTokenRequest` / `DescribeDelegationTokenResponse`,
+/// `VERSIONS` min=1 max=3). Kafka 4.0 max is 3; this crate speaks 1–3. v0 was
+/// removed in Kafka 4.0. Request encode used `features = ["client"]`; response
+/// encode used `broker`. Request: nullable `Owners` of `{PrincipalType STRING,
+/// PrincipalName STRING, tagged (v2+)}`, tagged (v2+). Response: **top-level
+/// `ErrorCode` INT16 first**, `Tokens` of principals / requester (v3+) /
+/// timestamps / TokenId / Hmac / Renewers, `ThrottleTimeMs` INT32 last, tagged
+/// (v2+). **ErrorCode is top-level**, first field — not after throttle and not
+/// a first-token field. There is no first-token ErrorCode. Do not copy
+/// ExpireDelegationToken just because it is the previous slice.
 pub fn encode_describe_delegation_token_request(
     buf: &mut BytesMut,
     version: i16,

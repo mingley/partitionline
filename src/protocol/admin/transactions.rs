@@ -113,9 +113,6 @@ impl TransactionState {
     }
 
     /// Java `TransactionDescription.state` as the broker string.
-    ///
-    /// This is not a parsed Java `TransactionState` enum (`TransactionState`
-    /// is this describe result).
     #[must_use]
     pub fn state(&self) -> &str {
         self.transaction_state.as_str()
@@ -173,18 +170,12 @@ impl DescribeTransactionsResponse {
 
 /// DescribeTransactions v0 (flexible from v0; KIP-664).
 ///
-/// Official Apache JSON (`apiKey: 65`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`) and kafka-protocol 0.18.0: this crate
-/// targets v0, the only version a client encodes (`VERSIONS` min=max=0).
-/// v0 is flexible. Request: compact `TransactionalIds` `[]string`,
-/// tagged. No timeout field. Response: `ThrottleTimeMs` INT32, compact
-/// `TransactionStates` of `{ErrorCode INT16, TransactionalId compact,
-/// TransactionState compact, TransactionTimeoutMs INT32,
-/// TransactionStartTimeMs INT64, ProducerId INT64, ProducerEpoch INT16,
-/// Topics compact [{Topic compact, Partitions compact []INT32, tagged}],
-/// tagged}`, tagged. There is no top-level `error_code` — 16 is the
-/// first result ErrorCode, after throttle and the compact states length
-/// (bytes 5–6 for a one-result fixture). Fixture transactional ids only.
+/// v0 is flexible. Request: compact `TransactionalIds` `[]string`, tagged. No
+/// timeout field. Response: `ThrottleTimeMs` INT32, compact `TransactionStates`
+/// of `{ErrorCode INT16, TransactionalId compact, TransactionState compact,
+/// TransactionTimeoutMs INT32, TransactionStartTimeMs INT64, ProducerId INT64,
+/// ProducerEpoch INT16, Topics compact [{Topic compact, Partitions compact
+/// []INT32, tagged}], tagged}`, tagged.
 pub fn encode_describe_transactions_request(
     buf: &mut BytesMut,
     transactional_ids: &[String],
@@ -228,8 +219,7 @@ pub fn encode_describe_transactions_response(
 
 /// Encode DescribeTransactions v0 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on spoken v0. Kafka 4.0
-/// `validVersions` is `"0"`. This crate speaks 0. v1+ is not spoken.
+/// ThrottleTimeMs is JSON `0+`: written on spoken v0. This crate speaks 0.
 /// There is no top-level ErrorCode.
 pub fn encode_describe_transactions_response_with_throttle(
     buf: &mut BytesMut,
@@ -372,18 +362,13 @@ impl fmt::Display for TransactionListing {
 
 /// ListTransactions v0–v2 body (api 66).
 ///
-/// Official Apache JSON (`apiKey: 66`, `validVersions: "0-1"`,
-/// `flexibleVersions: "0+"`). This crate speaks 0–2. v1 is DurationFilter
-/// (KIP-994); v2 adds TransactionalIdPattern. v0–v2 are flexible.
-/// Request: compact `StateFilters` `[]string`, compact
-/// `ProducerIdFilters` `[]INT64`, `DurationFilter` INT64 on v1, tagged.
-/// Response: `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16,
-/// compact `UnknownStateFilters` `[]string`, compact
-/// `TransactionStates` of `{TransactionalId compact, ProducerId INT64,
-/// TransactionState compact, tagged}`, tagged. v1 response matches v0.
-/// Measured: **16 is the top-level ErrorCode at bytes 4–5**, after
-/// throttle. Not a first-result field (DescribeTransactions puts 16
-/// at bytes 5–6). Fixture transactional ids only.
+/// This crate speaks 0–2. v1 is DurationFilter (KIP-994); v2 adds
+/// TransactionalIdPattern. v0–v2 are flexible. Request: compact `StateFilters`
+/// `[]string`, compact `ProducerIdFilters` `[]INT64`, `DurationFilter` INT64 on
+/// v1, tagged. Response: `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16,
+/// compact `UnknownStateFilters` `[]string`, compact `TransactionStates` of
+/// `{TransactionalId compact, ProducerId INT64, TransactionState compact,
+/// tagged}`, tagged. v1 response matches v0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListTransactionsResponse {
     /// ListTransactions `ThrottleTimeMs` (JSON `0+`). First field.
@@ -483,13 +468,11 @@ impl Default for ListTransactionsRequestData {
 impl ListTransactionsRequest {
     /// Java `ListTransactionsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. UnknownStateFilters and
-    /// TransactionStates stay empty. Request StateFilters /
-    /// ProducerIdFilters / DurationFilter are not copied.
-    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`ListTransactionsResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument. This
-    /// is not [`ListTransactionsResponse::error_counts`] / DescribeCluster
+    /// Sets the top-level `ErrorCode`. UnknownStateFilters and TransactionStates
+    /// stay empty. Request StateFilters / ProducerIdFilters / DurationFilter are
+    /// not copied. ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`ListTransactionsResponse::new`] fills `0`). This is not
+    /// [`ListTransactionsResponse::error_counts`] / DescribeCluster
     /// `getErrorResponse` / UnregisterBroker `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> ListTransactionsResponse {
@@ -726,10 +709,8 @@ pub fn decode_list_transactions_request_data<B: Buf>(
 
 /// Encode a ListTransactions v0–v2 response.
 ///
-/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default
-/// `0`). v0, v1 and v2 response bodies match. Kafka 4.0 `validVersions` is
-/// `0-1`. This crate speaks 0–2. Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default `0`). v0,
+/// v1 and v2 response bodies match. This crate speaks 0–2.
 pub fn encode_list_transactions_response(
     buf: &mut BytesMut,
     version: i16,
@@ -755,8 +736,7 @@ pub fn encode_list_transactions_response(
 
 /// Decode a ListTransactions response.
 ///
-/// ThrottleTimeMs is JSON `0+` (always on the wire). Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_list_transactions_response<B: Buf>(
     buf: &mut B,
     version: i16,

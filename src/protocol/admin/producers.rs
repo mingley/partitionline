@@ -321,26 +321,16 @@ impl DescribeProducersRequest {
 
 /// DescribeProducers v0 (flexible from v0; KIP-360).
 ///
-/// Official Apache JSON (`apiKey: 61`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`, listeners `broker` only) and
-/// kafka-protocol 0.18.0 (`DescribeProducersRequest` /
-/// `DescribeProducersResponse`, `VERSIONS` min=max=0). This crate
-/// targets v0, the only version. Request encode used
-/// `features = ["client"]`; response encode used `broker`.
-/// Request: compact `Topics` of `{Name, compact PartitionIndexes
-/// INT32[], tagged}`, tagged. Response: `ThrottleTimeMs` INT32,
-/// compact `Topics` of `{Name, compact Partitions of
-/// {PartitionIndex INT32, ErrorCode INT16, compact nullable
-/// ErrorMessage, compact ActiveProducers of {ProducerId INT64,
-/// ProducerEpoch INT32, LastSequence INT32, LastTimestamp INT64,
-/// CoordinatorEpoch INT32, CurrentTxnStartOffset INT64, tagged},
-/// tagged}, tagged}`, tagged. **ErrorCode is per-partition**, not
-/// top-level. Measured independently on leftover-empty fixture topic
-/// `"t"` partition `0`: the first-partition ErrorCode is the INT16
-/// at **bytes 12–13**, after throttle, compact topics len, compact
-/// name `"t"`, compact partitions len, and PartitionIndex — not
-/// bytes 4–5. This is a partition-leader hop, not a controller hop
-/// and not a transaction-coordinator hop.
+/// This crate targets v0, the only version. Request encode used `features =
+/// ["client"]`; response encode used `broker`. Request: compact `Topics` of
+/// `{Name, compact PartitionIndexes INT32[], tagged}`, tagged. Response:
+/// `ThrottleTimeMs` INT32, compact `Topics` of `{Name, compact Partitions of
+/// {PartitionIndex INT32, ErrorCode INT16, compact nullable ErrorMessage,
+/// compact ActiveProducers of {ProducerId INT64, ProducerEpoch INT32,
+/// LastSequence INT32, LastTimestamp INT64, CoordinatorEpoch INT32,
+/// CurrentTxnStartOffset INT64, tagged}, tagged}, tagged}`, tagged. **ErrorCode
+/// is per-partition**, not top-level. This is a partition-leader hop, not a
+/// controller hop and not a transaction-coordinator hop.
 pub fn encode_describe_producers_request(
     buf: &mut BytesMut,
     topic: &str,
@@ -410,9 +400,8 @@ pub fn decode_describe_producers_topics_request<B: Buf>(
 
 /// Encode a DescribeProducers response.
 ///
-/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default
-/// `0`). Kafka 4.0 `validVersions` is `"0"`. This crate speaks 0. v1+
-/// is not spoken. There is no top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default `0`).
+/// This crate speaks 0. There is no top-level ErrorCode.
 pub fn encode_describe_producers_response(
     buf: &mut BytesMut,
     resp: &DescribeProducersResponse,
@@ -543,15 +532,13 @@ pub struct AllocateProducerIdsRequest;
 impl AllocateProducerIdsRequest {
     /// Java `AllocateProducerIdsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. ProducerIdStart / ProducerIdLen
-    /// stay the JSON default (`0`). Request BrokerId / BrokerEpoch are
-    /// not copied. ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`AllocateProducerIdsResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument.
-    /// Java `error()` is `Errors.forCode` only (identity on i16; not
-    /// mapped). This is not [`AllocateProducerIdsResponse::error_counts`] /
-    /// DescribeDelegationToken `getErrorResponse` / UnregisterBroker
-    /// `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. ProducerIdStart / ProducerIdLen stay the
+    /// JSON default (`0`). Request BrokerId / BrokerEpoch are not copied.
+    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`AllocateProducerIdsResponse::new`] fills `0`). Java `error()` is
+    /// `Errors.forCode` only (identity on i16; not mapped). This is not
+    /// [`AllocateProducerIdsResponse::error_counts`] / DescribeDelegationToken
+    /// `getErrorResponse` / UnregisterBroker `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> AllocateProducerIdsResponse {
         AllocateProducerIdsResponse::new(error_code, 0, 0)
@@ -560,15 +547,9 @@ impl AllocateProducerIdsRequest {
 
 /// AllocateProducerIds v0 (flexible from v0; KIP-730).
 ///
-/// Official Apache JSON (`apiKey: 67`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`) and kafka-protocol 0.18.0: this crate
-/// targets v0, the only version a client encodes (`VERSIONS` min=max=0).
-/// v0 is flexible. Request: `BrokerId` INT32, `BrokerEpoch` INT64,
-/// tagged. No timeout field. Response: `ThrottleTimeMs` INT32,
-/// `ErrorCode` INT16, `ProducerIdStart` INT64, `ProducerIdLen` INT32,
-/// tagged. There is a top-level `error_code` — 41 is that INT16 after
-/// throttle (bytes 4–5). Fixture broker id/epoch only; not a live
-/// cluster PID allocator.
+/// v0 is flexible. Request: `BrokerId` INT32, `BrokerEpoch` INT64, tagged. No
+/// timeout field. Response: `ThrottleTimeMs` INT32, `ErrorCode` INT16,
+/// `ProducerIdStart` INT64, `ProducerIdLen` INT32, tagged.
 pub fn encode_allocate_producer_ids_request(
     buf: &mut BytesMut,
     broker_id: i32,
@@ -590,9 +571,8 @@ pub fn decode_allocate_producer_ids_request<B: Buf>(buf: &mut B) -> Result<(i32,
 
 /// Encode an AllocateProducerIds response.
 ///
-/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default
-/// `0`). Kafka 4.0 `validVersions` is `"0"`. This crate speaks 0. v1+
-/// is not spoken. Top-level ErrorCode is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default `0`).
+/// This crate speaks 0.
 pub fn encode_allocate_producer_ids_response(
     buf: &mut BytesMut,
     resp: &AllocateProducerIdsResponse,
@@ -607,8 +587,7 @@ pub fn encode_allocate_producer_ids_response(
 
 /// Decode an AllocateProducerIds response.
 ///
-/// ThrottleTimeMs is JSON `0+` (always on the wire). Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_allocate_producer_ids_response<B: Buf>(
     buf: &mut B,
 ) -> Result<AllocateProducerIdsResponse> {

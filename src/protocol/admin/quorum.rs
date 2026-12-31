@@ -454,10 +454,10 @@ fn quorum_response_budget(version: i16, response: &DescribeQuorumResponse) -> Re
 /// `true` when DescribeQuorum `version` is flexible.
 ///
 /// All versions are flexible (Apache JSON `validVersions: "0-2"`,
-/// `flexibleVersions: "0+"`; identical in Kafka 3.9.1 and 4.1.0). The
-/// request is unchanged across versions; v1 adds the `ReplicaState`
-/// fetch/catch-up timestamps (KIP-836) and v2 adds the error messages,
-/// `Nodes` and `ReplicaDirectoryId` (KIP-853). v3+ is not spoken.
+/// `flexibleVersions: "0+"`; identical in Kafka 3.9.1 and 4.1.0). The request
+/// is unchanged across versions; v1 adds the `ReplicaState` fetch/catch-up
+/// timestamps (KIP-836) and v2 adds the error messages, `Nodes` and
+/// `ReplicaDirectoryId` (KIP-853).
 fn describe_quorum_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(true),

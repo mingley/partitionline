@@ -729,10 +729,8 @@ impl ListReassignmentTopic {
 
     /// Java `ListPartitionReassignmentsRequest.getErrorResponse` one topic.
     ///
-    /// Each partition is [`OngoingPartitionReassignment::new`]. Replica
-    /// lists stay JSON default empty. Official Java also sets a
-    /// top-level English `ErrorMessage`; this helper fills only the
-    /// nested Topics body.
+    /// Each partition is [`OngoingPartitionReassignment::new`]. Replica lists stay
+    /// JSON default empty.
     #[must_use]
     pub fn error_result(&self) -> OngoingTopicReassignment {
         OngoingTopicReassignment::new(

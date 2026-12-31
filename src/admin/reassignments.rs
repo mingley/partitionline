@@ -3,6 +3,7 @@
 use super::helpers::{group_by_name, write_java_int_list};
 use super::Admin;
 use crate::error::{self, Error, Result};
+use crate::net::time_left;
 use crate::protocol::admin::{
     decode_alter_partition_reassignments_response_data,
     decode_list_partition_reassignments_response,
@@ -402,10 +403,7 @@ impl Admin {
                 if version == 0 && !allow {
                     return Err(Error::Unsupported("AllowReplicationFactorChange=false requires AlterPartitionReassignments v1".into()));
                 }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(Error::Timeout);
-                }
+                let remaining = time_left(deadline)?;
                 let timeout_ms =
                     original_timeout_ms.min(crate::consumer::duration_millis_i32(remaining));
                 let body = self.roundtrip_known_node(

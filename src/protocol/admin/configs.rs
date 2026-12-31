@@ -563,13 +563,11 @@ impl DescribeConfigsResult {
 
 /// `true` when DescribeConfigs `version` is flexible.
 ///
-/// v0–v3 are classic. ThrottleTimeMs is JSON `0+` (on the wire for
-/// v0–v4). v1 adds IncludeSynonyms / ConfigSource / Synonyms.
-/// v2 is the same layout as v1 (quota throttle timing; KIP-219
-/// `shouldClientThrottle` is v2+). v3 adds IncludeDocumentation,
-/// ConfigType, and Documentation (KIP-226). v4 is the first flexible
-/// version. Kafka 4.0 `validVersions` is `1-4` (v0 removed). This crate
-/// speaks 0–4. v5+ is not spoken.
+/// v0–v3 are classic. ThrottleTimeMs is JSON `0+` (on the wire for v0–v4). v1
+/// adds IncludeSynonyms / ConfigSource / Synonyms. v2 is the same layout as v1
+/// (quota throttle timing; KIP-219 `shouldClientThrottle` is v2+). v3 adds
+/// IncludeDocumentation, ConfigType, and Documentation (KIP-226). v4 is the
+/// first flexible version. This crate speaks 0–4.
 fn describe_configs_flexible(version: i16) -> Result<bool> {
     match version {
         0..=3 => Ok(false),
@@ -714,11 +712,9 @@ pub fn encode_describe_configs_response(
 
 /// Encode DescribeConfigs v0–v4 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version,
-/// including v0. KIP-219 only changes
-/// [`DescribeConfigsResponse::should_client_throttle`] (v2+). v4 is
-/// flexible. Kafka 4.0 `validVersions` is `1-4` (v0 removed); this crate
-/// still speaks 0–4.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version, including v0.
+/// KIP-219 only changes [`DescribeConfigsResponse::should_client_throttle`]
+/// (v2+). v4 is flexible.
 pub fn encode_describe_configs_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1162,8 +1158,7 @@ impl AlterConfigsResourceResult {
 
 /// `true` when IncrementalAlterConfigs `version` is flexible.
 ///
-/// v0 is classic. v1 is the first flexible version. Kafka 4.0
-/// `validVersions` is `0-1`. This crate speaks 0–1. v2+ is not spoken.
+/// v0 is classic. v1 is the first flexible version. This crate speaks 0–1.
 fn incremental_alter_configs_flexible(version: i16) -> Result<bool> {
     match version {
         0 => Ok(false),
@@ -1323,14 +1318,12 @@ impl IncrementalAlterConfigsRequest {
 
     /// Java `IncrementalAlterConfigsRequest.getErrorResponse`.
     ///
-    /// Each resource name and type is written from the caller.
-    /// `ErrorMessage` stays the JSON default (null); official Java also
-    /// sets the English `Errors.message` string. Request configs are not
-    /// written. ThrottleTimeMs stays the JSON default (`0`); official
-    /// Java does not set `ThrottleTimeMs` from the argument. Convenience
-    /// encode still writes `0`. This crate speaks 0–1. This is not
-    /// [`Self::from_configs`] / [`AlterableResource::error_result`]
-    /// leftover / [`IncrementalAlterConfigsResponse::from_errors`].
+    /// Each resource name and type is written from the caller. `ErrorMessage` stays
+    /// the JSON default (null); official Java also sets the English
+    /// `Errors.message` string. Request configs are not written. ThrottleTimeMs
+    /// stays the JSON default (`0`); official Java does not set `ThrottleTimeMs`
+    /// from the argument. Convenience encode still writes `0`. This crate speaks
+    /// 0–1.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1489,9 +1482,8 @@ pub fn encode_incremental_alter_configs_resource_results(
 
 /// Encode IncrementalAlterConfigs v0–v1 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0 is
-/// classic. v1 is flexible. Kafka 4.0 `validVersions` is `0-1`. This
-/// crate speaks 0–1. v2+ is not spoken.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0 is classic.
+/// v1 is flexible. This crate speaks 0–1.
 pub fn encode_incremental_alter_configs_resource_results_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1585,10 +1577,9 @@ pub fn decode_incremental_alter_configs_resource_results<B: Buf>(
 
 /// `true` when AlterConfigs `version` is flexible.
 ///
-/// v0–v1 are classic. ThrottleTimeMs is JSON `0+` (on the wire for every
-/// spoken version). [`AlterConfigsResponse::should_client_throttle`] is
-/// v1+ (KIP-219). v2 is the first flexible version. Kafka 4.0
-/// `validVersions` is `0-2`. This crate speaks 0–2. v3+ is not spoken.
+/// v0–v1 are classic. ThrottleTimeMs is JSON `0+` (on the wire for every spoken
+/// version). [`AlterConfigsResponse::should_client_throttle`] is v1+ (KIP-219).
+/// v2 is the first flexible version. This crate speaks 0–2.
 fn alter_configs_flexible(version: i16) -> Result<bool> {
     match version {
         0 | 1 => Ok(false),
@@ -2026,8 +2017,8 @@ impl ListedConfigResource {
 
 /// ListConfigResources (api 74) response body.
 ///
-/// **ErrorCode is top-level**, after throttle — not a first-resource
-/// field and not a first-config field. Resources have no ErrorCode.
+/// **ErrorCode is top-level**, after throttle — not a first-resource field and
+/// not a first-config field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListConfigResourcesResponse {
     /// ListConfigResources `ThrottleTimeMs` (JSON `0+`). JSON default is `0`.
@@ -2064,11 +2055,9 @@ impl ListConfigResourcesResponse {
     /// Java `ListConfigResourcesResponse.error`.
     ///
     /// `ApiError(Errors.forCode(errorCode))`. Unknown codes become
-    /// [`crate::error::UNKNOWN_SERVER_ERROR`]. The JSON has no
-    /// ErrorMessage; this crate fills a null message. Official Java's
-    /// one-arg `ApiError(Errors)` also sets the English `Errors.message`
-    /// string. This is not [`Self::error_counts`] / DescribeAcls `error`
-    /// / DescribeConfigs `error`.
+    /// [`crate::error::UNKNOWN_SERVER_ERROR`]. The JSON has no ErrorMessage; this
+    /// crate fills a null message. This is not [`Self::error_counts`] /
+    /// DescribeAcls `error` / DescribeConfigs `error`.
     #[must_use]
     pub fn error(&self) -> ApiError {
         ApiError::from_code(self.error_code, None)
@@ -2082,12 +2071,11 @@ impl ListConfigResourcesRequest {
     /// Java `ListConfigResourcesRequest.getErrorResponse`.
     ///
     /// ConfigResources stay empty (request ResourceTypes are not copied).
-    /// `ErrorCode` is the argument. ThrottleTimeMs is JSON `0+` (JSON
-    /// default `0`; [`ListConfigResourcesResponse::new`] fills `0`).
-    /// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-    /// argument. This is not [`ListConfigResourcesResponse::error`] /
-    /// [`ListConfigResourcesResponse::error_counts`] /
-    /// DescribeTopicPartitions `getErrorResponse`.
+    /// `ErrorCode` is the argument. ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`ListConfigResourcesResponse::new`] fills `0`). This is not
+    /// [`ListConfigResourcesResponse::error`] /
+    /// [`ListConfigResourcesResponse::error_counts`] / DescribeTopicPartitions
+    /// `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> ListConfigResourcesResponse {
         ListConfigResourcesResponse::new(error_code, Vec::new())
@@ -2138,10 +2126,8 @@ impl ListConfigResourcesRequest {
 
 /// Reject ListConfigResources versions this crate does not speak.
 ///
-/// Flexible from v0. Kafka 4.0 api 74 is ListClientMetricsResources
-/// `validVersions` `0`. Kafka 4.1 renames the key and adds v1
-/// ResourceTypes / ResourceType (KIP-1142). This crate speaks 0–1.
-/// v2+ is not spoken.
+/// Flexible from v0. Kafka 4.1 renames the key and adds v1 ResourceTypes /
+/// ResourceType (KIP-1142). This crate speaks 0–1.
 fn list_config_resources_spoken(version: i16) -> Result<()> {
     match version {
         0..=1 => Ok(()),
@@ -2154,40 +2140,21 @@ fn list_config_resources_spoken(version: i16) -> Result<()> {
 /// ListConfigResources v0–1 (flexible from v0; KIP-1142, formerly
 /// ListClientMetricsResources).
 ///
-/// Official Apache JSON (`apiKey: 74`, request `listeners: ["broker"]`,
-/// `validVersions: "0-1"`, `flexibleVersions: "0+"`). Official JSON
-/// lists **no** `errorCodes`. Official Java
-/// `KafkaApis.handleListConfigResources` answers from the connected
-/// broker (`DESCRIBE_CONFIGS` on `CLUSTER`, then
-/// `groupConfigManager` / `clientMetricsManager` / `metadataCache`).
-/// Official Java `ListConfigResourcesRequest.getErrorResponse` writes
-/// the exception onto the top-level `ErrorCode`. Handler-observed
-/// codes: `CLUSTER_AUTHORIZATION_FAILED` (31), `UNSUPPORTED_VERSION`
-/// (35). `NOT_COORDINATOR` (16) is **not** listed. kafka-protocol
-/// 0.18.0 (`ListConfigResourcesRequest` /
-/// `ListConfigResourcesResponse`, `VERSIONS` min=0 max=1). This crate
-/// speaks 0–1. v0 is Kafka 4.0 ListClientMetricsResources (empty
-/// request; response names only). v1 adds ResourceTypes / ResourceType.
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: compact `ResourceTypes` of INT8 (v1+), tagged.
-/// Response: `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16,
-/// compact `ConfigResources` of `{compact ResourceName, ResourceType
-/// INT8 (v1+), tagged}`, tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-resource
-/// field. Resources have no ErrorCode. Measured independently from
-/// kafka-protocol 0.18.0 (`broker` encodes the response) on leftover-
-/// empty fixture resource `"r"` type `CLIENT_METRICS` (16): the top-
-/// level ErrorCode is the INT16 at **bytes 4–5** — not bytes 5–6
-/// (DescribeTopicPartitions / ShareGroupDescribe first-topic / first-
-/// group), 7–8 (DeleteGroups after GroupId), 8–9
-/// (DescribeShareGroupOffsets first-group after GroupId and Topics),
-/// or 12–13 (DescribeProducers first partition). The leftover-empty
-/// body is 12 bytes, so those later offsets are not a first ErrorCode
-/// here. This offset happens to match DeleteShareGroupOffsets /
-/// AlterShareGroupOffsets / ListGroups top-level INT16; it was
-/// measured on this API's official top-level field, not copied.
-/// Because 16 is not listed, this is broker-only: no FindCoordinator,
-/// no controller hop, no partition-leader hop.
+/// Handler-observed codes: `CLUSTER_AUTHORIZATION_FAILED` (31),
+/// `UNSUPPORTED_VERSION` (35). `NOT_COORDINATOR` (16) is **not** listed.
+/// kafka-protocol 0.18.0 (`ListConfigResourcesRequest` /
+/// `ListConfigResourcesResponse`, `VERSIONS` min=0 max=1). This crate speaks
+/// 0–1. v0 is Kafka 4.0 ListClientMetricsResources (empty request; response
+/// names only). v1 adds ResourceTypes / ResourceType. Request encode used
+/// `features = ["client"]`; response encode used `broker`. Request: compact
+/// `ResourceTypes` of INT8 (v1+), tagged. Response: `ThrottleTimeMs` INT32,
+/// top-level `ErrorCode` INT16, compact `ConfigResources` of `{compact
+/// ResourceName, ResourceType INT8 (v1+), tagged}`, tagged. **ErrorCode is
+/// top-level**, after throttle — not a first-resource field. This offset
+/// happens to match DeleteShareGroupOffsets / AlterShareGroupOffsets /
+/// ListGroups top-level INT16; it was measured on this API's official top-level
+/// field, not copied. Because 16 is not listed, this is broker-only: no
+/// FindCoordinator, no controller hop, no partition-leader hop.
 pub fn encode_list_config_resources_request(
     buf: &mut BytesMut,
     version: i16,

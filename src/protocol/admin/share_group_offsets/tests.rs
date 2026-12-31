@@ -217,13 +217,11 @@ fn describe_share_group_offsets_response_with_lag_round_trips() {
 
 #[test]
 fn describe_share_group_offsets_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 90
-    // validVersions 0-1, flexibleVersions 0+, listeners broker only.
-    // This crate targets v0 (VERSIONS.max). Not copied from
-    // ListGroups (top-level ErrorCode at bytes 4-5), ShareGroupDescribe
-    // / DescribeGroups / ConsumerGroupDescribe (first-group ErrorCode
-    // at bytes 5-6), DeleteGroups (after GroupId at bytes 7-8), or
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0 (VERSIONS.max). Not
+    // copied from ListGroups (top-level ErrorCode at bytes 4-5),
+    // ShareGroupDescribe / DescribeGroups / ConsumerGroupDescribe (first-group
+    // ErrorCode at bytes 5-6), DeleteGroups (after GroupId at bytes 7-8), or
     // DescribeProducers (first-partition ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x02, 0x67, 0x01, 0x00, 0x00];
     const RESP_16: &[u8] = &[
@@ -243,7 +241,7 @@ fn describe_share_group_offsets_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn describe_share_group_offsets_v0_roundtrip_is_leftover_empty() {
+fn describe_share_group_offsets_v0_roundtrip_reads_every_byte() {
     let groups = vec![
         DescribeShareGroupOffsetsGroup {
             group_id: "g".into(),
@@ -260,7 +258,7 @@ fn describe_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeShareGroupOffsets v0 request must be leftover-empty"
+        "DescribeShareGroupOffsets v0 request must be read in full"
     );
 
     let resp = vec![DescribedShareGroupOffsets {
@@ -290,21 +288,15 @@ fn describe_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeShareGroupOffsets v0 response must be leftover-empty"
+        "DescribeShareGroupOffsets v0 response must be read in full"
     );
 }
 
 #[test]
 fn describe_share_group_offsets_first_group_error_code_is_at_bytes_8_9() {
-    // Official v0 body: throttle INT32, compact Groups of
-    // {GroupId, Topics, ErrorCode, ...}. Measured independently
-    // from Apache DescribeShareGroupOffsetsResponse.json and a
-    // kafka-protocol 0.18.0 broker encode (`features = ["broker"]`)
-    // on leftover-empty fixture group "g" (empty Topics). Do not
-    // assume bytes 4-5 from ListGroups / DescribeClientQuotas,
-    // bytes 5-6 from ShareGroupDescribe / DescribeGroups /
-    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after
-    // GroupId, or bytes 12-13 from DescribeProducers.
+    // Do not assume bytes 4-5 from ListGroups / DescribeClientQuotas, bytes 5-6
+    // from ShareGroupDescribe / DescribeGroups / ConsumerGroupDescribe, bytes 7-8
+    // from DeleteGroups after GroupId, or bytes 12-13 from DescribeProducers.
     let resp = vec![DescribedShareGroupOffsets::new(
         "g",
         crate::error::NOT_COORDINATOR,
@@ -352,21 +344,14 @@ fn describe_share_group_offsets_first_group_error_code_is_at_bytes_8_9() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeShareGroupOffsets v0 ErrorCode body must be leftover-empty"
+        "DescribeShareGroupOffsets v0 ErrorCode body must be read in full"
     );
 }
 
 #[test]
 fn describe_share_group_offsets_response_throttle_time_ms_matches_java() {
-    // Kafka 4.1.0 DescribeShareGroupOffsetsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0). Official Java
-    // DescribeShareGroupOffsetsRequest.getErrorResponse /
-    // DescribeShareGroupOffsetsResponse.throttleTimeMs set / read it
-    // (the (throttleTimeMs, groupIds, exception) constructor calls
-    // setThrottleTimeMs). encode_describe_share_group_offsets_response
-    // still writes the JSON default 0. This crate speaks v0 only
-    // (v1 Lag is not spoken). This is not AlterShareGroupOffsets /
-    // DeleteShareGroupOffsets ThrottleTimeMs.
+    // Kafka 4.1.0 DescribeShareGroupOffsetsResponse.json ThrottleTimeMs is
+    // versions 0+ (INT32 on the spoken v0).
     let groups = vec![DescribedShareGroupOffsets::new(
         "g",
         crate::error::NOT_COORDINATOR,
@@ -378,10 +363,7 @@ fn describe_share_group_offsets_response_throttle_time_ms_matches_java() {
     let (decoded, throttle) = decode_describe_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, groups);
     assert_eq!(throttle, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with = BytesMut::new();
     encode_describe_share_group_offsets_response_with_throttle(&mut with, &groups, 3_600_000)
@@ -404,16 +386,11 @@ fn describe_share_group_offsets_response_throttle_time_ms_matches_java() {
 
 #[test]
 fn describe_share_group_offsets_response_error_counts_matches_java() {
-    // Java 4.1.0 DescribeShareGroupOffsetsResponse.errorCounts:
-    // groupLevelErrors is filled only when group.errorCode() != NONE
-    // (HashMap.put last-wins on groupId), then every partition
-    // errorCode including NONE. Official Java
-    // DescribeShareGroupOffsetsResponse.errorCounts (4.1.0; 4.0.0
-    // 404 as the current name). There is no top-level errorCode.
-    // Java DescribeShareGroupOffsetsResponse has no error() helper.
-    // This crate speaks 0. This is not AlterShareGroupOffsets
-    // errorCounts / DeleteShareGroupOffsets errorCounts /
-    // ShareGroupDescribe errorCounts / OffsetFetch errorCounts.
+    // Java 4.1.0 DescribeShareGroupOffsetsResponse.errorCounts: groupLevelErrors
+    // is filled only when group.errorCode() != NONE (HashMap.put last-wins on
+    // groupId), then every partition errorCode including NONE. There is no
+    // top-level errorCode. Java DescribeShareGroupOffsetsResponse has no error()
+    // helper.
     assert!(DescribeShareGroupOffsetsResponse::error_counts(&[]).is_empty());
     assert!(
         DescribeShareGroupOffsetsResponse::error_counts(&[DescribedShareGroupOffsets::new(
@@ -528,26 +505,17 @@ fn describe_share_group_offsets_response_error_counts_matches_java() {
         HashMap::from([(crate::error::GROUP_ID_NOT_FOUND, 1), (0, 1)]),
         "DescribeShareGroupOffsets v0 errorCounts must count group-level non-NONE plus partitions"
     );
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 errorCounts leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn describe_share_group_offsets_response_has_group_error_matches_java() {
     // Java 4.1.0 DescribeShareGroupOffsetsResponse.hasGroupError:
-    // groupLevelErrors.containsKey(groupId). The data constructor
-    // puts only when group.errorCode() != NONE (HashMap.put
-    // last-wins the exception; NONE does not put). Partition-level
-    // codes are ignored. Official Java
-    // DescribeShareGroupOffsetsResponse.hasGroupError (4.1.0;
-    // 4.0.0 404 as the current name). Java groupError returns
+    // groupLevelErrors.containsKey(groupId). The data constructor puts only when
+    // group.errorCode() != NONE (HashMap.put last-wins the exception; NONE does
+    // not put). Partition-level codes are ignored. Java groupError returns
     // Throwable (not mapped). Java getErrorDescribedGroup is
-    // Request.error_described_group. This crate speaks 0. This is
-    // not errorCounts / getErrorResponse / AlterShareGroupOffsets /
-    // DeleteShareGroupOffsets.
+    // Request.error_described_group.
     assert!(
         !DescribeShareGroupOffsetsResponse::has_group_error(&[], "g"),
         "empty Groups is not hasGroupError"
@@ -632,31 +600,18 @@ fn describe_share_group_offsets_response_has_group_error_matches_java() {
         DescribeShareGroupOffsetsResponse::has_group_error(&decoded, "g"),
         "DescribeShareGroupOffsets v0 hasGroupError must follow the decoded group-level ErrorCode"
     );
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 hasGroupError leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn describe_share_group_offsets_request_error_response_matches_java() {
-    // Java 4.1.0 DescribeShareGroupOffsetsRequest.getErrorResponse:
-    // new DescribeShareGroupOffsetsResponse(throttleTimeMs,
-    // groupIds(), e). Copies group ids. Topics stay empty.
-    // Group-level ErrorCode is Errors.forException. ErrorMessage is
-    // exception.getMessage() except UNKNOWN_SERVER_ERROR (English
-    // Errors.message); this crate fills the JSON default null.
-    // Request Topics are not copied. Official Java
-    // DescribeShareGroupOffsetsRequest.getErrorResponse (4.1.0;
-    // 4.0.0 404 as the current name). Official Java sets
-    // throttleTimeMs from the argument; convenience encode writes
-    // 0. Java groupError (Throwable) is not mapped.
-    // getErrorDescribedGroup is mapped separately. This crate
-    // speaks 0. Group-level ErrorCode
-    // is per-group at bytes 8-9 on leftover-empty empty-Topics
-    // fixture "g". This is not errorCounts / ListTransactions
-    // getErrorResponse / AlterShareGroupOffsets getErrorResponse.
+    // Java 4.1.0 DescribeShareGroupOffsetsRequest.getErrorResponse: new
+    // DescribeShareGroupOffsetsResponse(throttleTimeMs, groupIds(), e). Copies
+    // group ids. Topics stay empty. Group-level ErrorCode is Errors.forException.
+    // ErrorMessage is exception.getMessage() except UNKNOWN_SERVER_ERROR (English
+    // Errors.message); this crate fills the JSON default null. Request Topics are
+    // not copied. Java groupError (Throwable) is not mapped.
+    // getErrorDescribedGroup is mapped separately.
     let err = crate::error::INVALID_REQUEST;
     let empty = DescribeShareGroupOffsetsRequest::error_response(Vec::<String>::new(), err);
     assert!(empty.is_empty(), "empty request copies no groups");
@@ -666,11 +621,7 @@ fn describe_share_group_offsets_request_error_response_matches_java() {
     let (decoded, throttle) = decode_describe_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, empty);
     assert_eq!(throttle, 0);
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let one = DescribeShareGroupOffsetsRequest::error_response(["g"], err);
     assert_eq!(one, vec![DescribedShareGroupOffsets::new("g", err)]);
@@ -694,11 +645,7 @@ fn describe_share_group_offsets_request_error_response_matches_java() {
     let (decoded, throttle) = decode_describe_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, one);
     assert_eq!(throttle, 0);
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let two = DescribeShareGroupOffsetsRequest::error_response(["g", "g2"], err);
     assert_eq!(
@@ -714,11 +661,7 @@ fn describe_share_group_offsets_request_error_response_matches_java() {
     let (decoded, throttle) = decode_describe_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, two);
     assert_eq!(throttle, 0);
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with = BytesMut::new();
     encode_describe_share_group_offsets_response_with_throttle(&mut with, &one, 3_600_000).unwrap();
@@ -740,18 +683,11 @@ fn describe_share_group_offsets_request_error_response_matches_java() {
 
 #[test]
 fn describe_share_group_offsets_request_error_described_group_matches_java() {
-    // Java 4.1.0 DescribeShareGroupOffsetsRequest.getErrorDescribedGroup:
-    // new DescribeShareGroupOffsetsResponseGroup().setGroupId
-    // .setErrorCode(error.code()).setErrorMessage(error.message()).
-    // Topics stay empty (JSON default). This crate fills ErrorMessage
-    // as the JSON default null, not the English Errors.message.
-    // Official Java
-    // DescribeShareGroupOffsetsRequest.getErrorDescribedGroup
-    // (4.1.0; 4.0.0 404 as the current name). This crate speaks 0.
-    // This is not getErrorResponse / hasGroupError /
-    // DescribeGroups getErrorDescribedGroupList /
-    // ConsumerGroupDescribe getErrorDescribedGroupList /
-    // ShareGroupDescribe getErrorDescribedGroupList.
+    // Java 4.1.0 DescribeShareGroupOffsetsRequest.getErrorDescribedGroup: new
+    // DescribeShareGroupOffsetsResponseGroup().setGroupId
+    // .setErrorCode(error.code()).setErrorMessage(error.message()). Topics stay
+    // empty (JSON default). This crate fills ErrorMessage as the JSON default
+    // null, not the English Errors.message.
     let err = crate::error::COORDINATOR_LOAD_IN_PROGRESS;
     let one = DescribeShareGroupOffsetsRequest::error_described_group("g", err);
     assert_eq!(one, DescribedShareGroupOffsets::new("g", err));
@@ -779,11 +715,7 @@ fn describe_share_group_offsets_request_error_described_group_matches_java() {
         DescribeShareGroupOffsetsResponse::has_group_error(&decoded, "g"),
         "getErrorDescribedGroup non-NONE must be hasGroupError"
     );
-    assert!(
-        cur.is_empty(),
-        "DescribeShareGroupOffsets v0 getErrorDescribedGroup leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     let none = DescribeShareGroupOffsetsRequest::error_described_group("ok", 0);
     assert_eq!(none, DescribedShareGroupOffsets::new("ok", 0));
     assert!(
@@ -843,16 +775,13 @@ fn alter_share_group_offsets_response_round_trips() {
 
 #[test]
 fn alter_share_group_offsets_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 91
-    // validVersions 0, flexibleVersions 0+, listeners broker only.
-    // This crate targets v0 (VERSIONS.max). Not copied from
-    // ListGroups (top-level ErrorCode at bytes 4-5, different
-    // fields after the INT16), ShareGroupDescribe / DescribeGroups
-    // / ConsumerGroupDescribe (first-group ErrorCode at bytes 5-6),
-    // DeleteGroups (after GroupId at bytes 7-8),
-    // DescribeShareGroupOffsets (first-group after GroupId and
-    // Topics at bytes 8-9), or DescribeProducers (first-partition
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0 (VERSIONS.max). Not
+    // copied from ListGroups (top-level ErrorCode at bytes 4-5, different fields
+    // after the INT16), ShareGroupDescribe / DescribeGroups /
+    // ConsumerGroupDescribe (first-group ErrorCode at bytes 5-6), DeleteGroups
+    // (after GroupId at bytes 7-8), DescribeShareGroupOffsets (first-group after
+    // GroupId and Topics at bytes 8-9), or DescribeProducers (first-partition
     // ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x67, 0x01, 0x00];
     const RESP_16: &[u8] = &[0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00];
@@ -866,7 +795,7 @@ fn alter_share_group_offsets_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn alter_share_group_offsets_v0_roundtrip_is_leftover_empty() {
+fn alter_share_group_offsets_v0_roundtrip_reads_every_byte() {
     let topics = vec![
         AlterShareGroupOffsetsTopic::new(
             "t",
@@ -886,7 +815,7 @@ fn alter_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterShareGroupOffsets v0 request must be leftover-empty"
+        "AlterShareGroupOffsets v0 request must be read in full"
     );
 
     let resp = AlteredShareGroupOffsets {
@@ -912,26 +841,16 @@ fn alter_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterShareGroupOffsets v0 response must be leftover-empty"
+        "AlterShareGroupOffsets v0 response must be read in full"
     );
 }
 
 #[test]
 fn alter_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
-    // Official v0 body: throttle INT32, then top-level ErrorCode
-    // INT16, then compact nullable ErrorMessage, then compact
-    // Responses. Measured independently from Apache
-    // AlterShareGroupOffsetsResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture group "g" (empty Responses). Do not assume
-    // bytes 4-5 from ListGroups / DescribeClientQuotas, bytes 5-6
-    // from ShareGroupDescribe / DescribeGroups /
-    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after
-    // GroupId, bytes 8-9 from DescribeShareGroupOffsets first-
-    // group, or bytes 12-13 from DescribeProducers. The hop code
-    // is this top-level INT16, not the first-partition ErrorCode
-    // (bytes 31-32 when leftover-empty topic "t" partition 0 is
-    // present).
+    // Do not assume bytes 4-5 from ListGroups / DescribeClientQuotas, bytes 5-6
+    // from ShareGroupDescribe / DescribeGroups / ConsumerGroupDescribe, bytes 7-8
+    // from DeleteGroups after GroupId, bytes 8-9 from DescribeShareGroupOffsets
+    // first- group, or bytes 12-13 from DescribeProducers.
     let resp = AlteredShareGroupOffsets::new(crate::error::NOT_COORDINATOR);
     let mut buf = BytesMut::new();
     encode_alter_share_group_offsets_response(&mut buf, &resp).unwrap();
@@ -970,7 +889,7 @@ fn alter_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterShareGroupOffsets v0 ErrorCode body must be leftover-empty"
+        "AlterShareGroupOffsets v0 ErrorCode body must be read in full"
     );
 
     let with_part = AlteredShareGroupOffsets {
@@ -1010,21 +929,16 @@ fn alter_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterShareGroupOffsets v0 first-partition body must be leftover-empty"
+        "AlterShareGroupOffsets v0 first-partition body must be read in full"
     );
 }
 
 #[test]
 fn alter_share_group_offsets_response_throttle_time_ms_matches_java() {
-    // Kafka 4.1.0 AlterShareGroupOffsetsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0). Official Java
-    // AlterShareGroupOffsetsRequest.getErrorResponse /
-    // AlterShareGroupOffsetsResponse.throttleTimeMs set / read it.
-    // Encode writes AlteredShareGroupOffsets.throttle_time_ms
-    // (JSON default 0; AlteredShareGroupOffsets::new fills 0).
-    // This crate speaks v0 only. This is not
-    // DescribeShareGroupOffsets / DeleteShareGroupOffsets
-    // ThrottleTimeMs.
+    // Kafka 4.1.0 AlterShareGroupOffsetsResponse.json ThrottleTimeMs is versions
+    // 0+ (INT32 on the spoken v0). Encode writes
+    // AlteredShareGroupOffsets.throttle_time_ms (JSON default 0;
+    // AlteredShareGroupOffsets::new fills 0).
     let zero = AlteredShareGroupOffsets::new(crate::error::NOT_COORDINATOR);
     let with = AlteredShareGroupOffsets {
         throttle_time_ms: 3_600_000,
@@ -1038,10 +952,7 @@ fn alter_share_group_offsets_response_throttle_time_ms_matches_java() {
     let got = decode_alter_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "AlterShareGroupOffsets v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_alter_share_group_offsets_response(&mut with_buf, &with).unwrap();
@@ -1062,15 +973,9 @@ fn alter_share_group_offsets_response_throttle_time_ms_matches_java() {
 #[test]
 fn alter_share_group_offsets_response_error_counts_matches_java() {
     // Java 4.1.0 AlterShareGroupOffsetsResponse.errorCounts:
-    // updateErrorCounts(map, Errors.forCode(data.errorCode())) then
-    // each partition errorCode, including NONE. Official Java
-    // AlterShareGroupOffsetsResponse.errorCounts (4.1.0; 4.0.0 404
-    // as the current name). Topics have no errorCode. Java
-    // AlterShareGroupOffsetsResponse has no error() helper. This
-    // crate speaks 0. This is not DeleteShareGroupOffsets
-    // errorCounts / DescribeShareGroupOffsets errorCounts /
-    // ShareAcknowledge errorCounts / AlterPartitionReassignments
-    // errorCounts.
+    // updateErrorCounts(map, Errors.forCode(data.errorCode())) then each partition
+    // errorCode, including NONE. Topics have no errorCode. Java
+    // AlterShareGroupOffsetsResponse has no error() helper.
     assert_eq!(
         AlteredShareGroupOffsets::new(0).error_counts(),
         HashMap::from([(0, 1)]),
@@ -1118,30 +1023,17 @@ fn alter_share_group_offsets_response_error_counts_matches_java() {
         ]),
         "AlterShareGroupOffsets v0 errorCounts must count top-level plus partitions"
     );
-    assert!(
-        cur.is_empty(),
-        "AlterShareGroupOffsets v0 errorCounts leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn alter_share_group_offsets_request_error_response_matches_java() {
     // Java 4.1.0 AlterShareGroupOffsetsRequest.getErrorResponse:
-    // Errors.forException then getErrorResponse(throttleTimeMs,
-    // error) which setErrorCode / setThrottleTimeMs /
-    // setErrorMessage(error.message()). Responses stay empty.
-    // Request GroupId / Topics are not copied. Official Java
-    // AlterShareGroupOffsetsRequest.getErrorResponse (4.1.0; 4.0.0
-    // 404 as the current name). Official Java sets throttleTimeMs
-    // from the argument; AlteredShareGroupOffsets::new fills 0.
-    // Official Java also sets the English Errors.message; this
-    // crate fills the JSON default null. Static overloads
-    // getErrorResponse(Errors) / getErrorResponse(short, String)
-    // are not mapped. This crate speaks 0. Top-level ErrorCode is
-    // at bytes 4-5. This is not errorCounts /
-    // DescribeShareGroupOffsets getErrorResponse /
-    // DeleteShareGroupOffsets getErrorResponse.
+    // Errors.forException then getErrorResponse(throttleTimeMs, error) which
+    // setErrorCode / setThrottleTimeMs / setErrorMessage(error.message()).
+    // Responses stay empty. Request GroupId / Topics are not copied. Static
+    // overloads getErrorResponse(Errors) / getErrorResponse(short, String) are not
+    // mapped. Top-level ErrorCode is at bytes 4-5.
     assert_eq!(
         AlterShareGroupOffsetsRequest::error_response(0),
         AlteredShareGroupOffsets::new(0)
@@ -1173,11 +1065,7 @@ fn alter_share_group_offsets_request_error_response_matches_java() {
     let mut cur = &resp[..];
     let decoded = decode_alter_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "AlterShareGroupOffsets v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
     let mut with_buf = BytesMut::new();
@@ -1244,16 +1132,13 @@ fn delete_share_group_offsets_response_round_trips() {
 
 #[test]
 fn delete_share_group_offsets_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 92
-    // validVersions 0, flexibleVersions 0+, listeners broker only.
-    // This crate targets v0 (VERSIONS.max). Not copied from
-    // AlterShareGroupOffsets / ListGroups (top-level ErrorCode at
-    // bytes 4-5, different fields after the INT16),
-    // ShareGroupDescribe / DescribeGroups / ConsumerGroupDescribe
-    // (first-group ErrorCode at bytes 5-6), DeleteGroups (after
-    // GroupId at bytes 7-8), DescribeShareGroupOffsets (first-group
-    // after GroupId and Topics at bytes 8-9), or DescribeProducers
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0 (VERSIONS.max). Not
+    // copied from AlterShareGroupOffsets / ListGroups (top-level ErrorCode at
+    // bytes 4-5, different fields after the INT16), ShareGroupDescribe /
+    // DescribeGroups / ConsumerGroupDescribe (first-group ErrorCode at bytes 5-6),
+    // DeleteGroups (after GroupId at bytes 7-8), DescribeShareGroupOffsets
+    // (first-group after GroupId and Topics at bytes 8-9), or DescribeProducers
     // (first-partition ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x67, 0x01, 0x00];
     const RESP_16: &[u8] = &[0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00];
@@ -1267,7 +1152,7 @@ fn delete_share_group_offsets_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn delete_share_group_offsets_v0_roundtrip_is_leftover_empty() {
+fn delete_share_group_offsets_v0_roundtrip_reads_every_byte() {
     let topics = vec![
         DeleteShareGroupOffsetsTopic::new("t"),
         DeleteShareGroupOffsetsTopic::new("t2"),
@@ -1281,7 +1166,7 @@ fn delete_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteShareGroupOffsets v0 request must be leftover-empty"
+        "DeleteShareGroupOffsets v0 request must be read in full"
     );
 
     let resp = DeletedShareGroupOffsets {
@@ -1304,27 +1189,17 @@ fn delete_share_group_offsets_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteShareGroupOffsets v0 response must be leftover-empty"
+        "DeleteShareGroupOffsets v0 response must be read in full"
     );
 }
 
 #[test]
 fn delete_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
-    // Official v0 body: throttle INT32, then top-level ErrorCode
-    // INT16, then compact nullable ErrorMessage, then compact
-    // Responses. Measured independently from Apache
-    // DeleteShareGroupOffsetsResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture group "g" (empty Responses). Do not assume
-    // bytes 4-5 from AlterShareGroupOffsets / ListGroups /
-    // DescribeClientQuotas, bytes 5-6 from ShareGroupDescribe /
-    // DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
-    // DeleteGroups after GroupId, bytes 8-9 from
-    // DescribeShareGroupOffsets first-group, or bytes 12-13 from
-    // DescribeProducers. The hop code is this top-level INT16, not
-    // the first-topic ErrorCode (bytes 26-27 when leftover-empty
-    // topic "t" is present). This API has no first-partition
-    // ErrorCode.
+    // Do not assume bytes 4-5 from AlterShareGroupOffsets / ListGroups /
+    // DescribeClientQuotas, bytes 5-6 from ShareGroupDescribe / DescribeGroups /
+    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after GroupId, bytes 8-9
+    // from DescribeShareGroupOffsets first-group, or bytes 12-13 from
+    // DescribeProducers. This API has no first-partition ErrorCode.
     let resp = DeletedShareGroupOffsets::new(crate::error::NOT_COORDINATOR);
     let mut buf = BytesMut::new();
     encode_delete_share_group_offsets_response(&mut buf, &resp).unwrap();
@@ -1363,7 +1238,7 @@ fn delete_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteShareGroupOffsets v0 ErrorCode body must be leftover-empty"
+        "DeleteShareGroupOffsets v0 ErrorCode body must be read in full"
     );
 
     let with_topic = DeletedShareGroupOffsets {
@@ -1400,22 +1275,16 @@ fn delete_share_group_offsets_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteShareGroupOffsets v0 first-topic body must be leftover-empty"
+        "DeleteShareGroupOffsets v0 first-topic body must be read in full"
     );
 }
 
 #[test]
 fn delete_share_group_offsets_response_throttle_time_ms_matches_java() {
-    // Kafka 4.1.0 DeleteShareGroupOffsetsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0). Official Java
-    // DeleteShareGroupOffsetsRequest.getErrorResponse /
-    // DeleteShareGroupOffsetsResponse.throttleTimeMs set / read it.
-    // Encode writes DeletedShareGroupOffsets.throttle_time_ms
-    // (JSON default 0; DeletedShareGroupOffsets::new fills 0).
-    // Official getErrorDeleteResponseData leaves ThrottleTimeMs at
-    // the JSON default. This crate speaks v0 only. This is not
-    // AlterShareGroupOffsets / DescribeShareGroupOffsets
-    // ThrottleTimeMs.
+    // Kafka 4.1.0 DeleteShareGroupOffsetsResponse.json ThrottleTimeMs is versions
+    // 0+ (INT32 on the spoken v0). Encode writes
+    // DeletedShareGroupOffsets.throttle_time_ms (JSON default 0;
+    // DeletedShareGroupOffsets::new fills 0).
     let zero = DeletedShareGroupOffsets::new(crate::error::NOT_COORDINATOR);
     let with = DeletedShareGroupOffsets {
         throttle_time_ms: 3_600_000,
@@ -1429,10 +1298,7 @@ fn delete_share_group_offsets_response_throttle_time_ms_matches_java() {
     let got = decode_delete_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "DeleteShareGroupOffsets v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_delete_share_group_offsets_response(&mut with_buf, &with).unwrap();
@@ -1453,14 +1319,9 @@ fn delete_share_group_offsets_response_throttle_time_ms_matches_java() {
 #[test]
 fn delete_share_group_offsets_response_error_counts_matches_java() {
     // Java 4.1.0 DeleteShareGroupOffsetsResponse.errorCounts:
-    // updateErrorCounts(map, Errors.forCode(data.errorCode())) then
-    // each topic errorCode, including NONE. Official Java
-    // DeleteShareGroupOffsetsResponse.errorCounts (4.1.0; 4.0.0 404
-    // as the current name). There is no partition errorCode. Java
-    // DeleteShareGroupOffsetsResponse has no error() helper. This
-    // crate speaks 0. This is not AlterShareGroupOffsets
-    // errorCounts / DescribeShareGroupOffsets errorCounts /
-    // OffsetDelete errorCounts / DeleteTopics errorCounts.
+    // updateErrorCounts(map, Errors.forCode(data.errorCode())) then each topic
+    // errorCode, including NONE. There is no partition errorCode. Java
+    // DeleteShareGroupOffsetsResponse has no error() helper.
     assert_eq!(
         DeletedShareGroupOffsets::new(0).error_counts(),
         HashMap::from([(0, 1)]),
@@ -1506,30 +1367,17 @@ fn delete_share_group_offsets_response_error_counts_matches_java() {
         ]),
         "DeleteShareGroupOffsets v0 errorCounts must count top-level plus topics"
     );
-    assert!(
-        cur.is_empty(),
-        "DeleteShareGroupOffsets v0 errorCounts leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn delete_share_group_offsets_request_error_response_matches_java() {
     // Java 4.1.0 DeleteShareGroupOffsetsRequest.getErrorResponse:
-    // Errors.forException then getErrorResponse(throttleTimeMs,
-    // error) which setErrorCode / setThrottleTimeMs /
-    // setErrorMessage(error.message()). Responses stay empty.
-    // Request GroupId / Topics are not copied. Official Java
-    // DeleteShareGroupOffsetsRequest.getErrorResponse (4.1.0; 4.0.0
-    // 404 as the current name). Official Java sets throttleTimeMs
-    // from the argument; DeletedShareGroupOffsets::new fills 0.
-    // Official Java also sets the English Errors.message; this
-    // crate fills the JSON default null. Overloads
-    // getErrorResponse(int, short, String) /
-    // getErrorDeleteResponseData are not mapped. This crate
-    // speaks 0. Top-level ErrorCode is at bytes 4-5. This is not
-    // errorCounts / AlterShareGroupOffsets getErrorResponse /
-    // DescribeShareGroupOffsets getErrorResponse.
+    // Errors.forException then getErrorResponse(throttleTimeMs, error) which
+    // setErrorCode / setThrottleTimeMs / setErrorMessage(error.message()).
+    // Responses stay empty. Request GroupId / Topics are not copied. Overloads
+    // getErrorResponse(int, short, String) / getErrorDeleteResponseData are not
+    // mapped. Top-level ErrorCode is at bytes 4-5.
     assert_eq!(
         DeleteShareGroupOffsetsRequest::error_response(0),
         DeletedShareGroupOffsets::new(0)
@@ -1561,11 +1409,7 @@ fn delete_share_group_offsets_request_error_response_matches_java() {
     let mut cur = &resp[..];
     let decoded = decode_delete_share_group_offsets_response(&mut cur).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "DeleteShareGroupOffsets v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
     let mut with_buf = BytesMut::new();

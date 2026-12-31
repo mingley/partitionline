@@ -33,11 +33,8 @@ fn describe_groups_response_error_counts_matches_java() {
 fn list_groups_response_error_counts_matches_java() {
     // Java ListGroupsResponse.errorCounts:
     // errorCounts(Errors.forCode(data.errorCode())), including NONE
-    // (AbstractResponse.errorCounts is Collections.singletonMap).
-    // Official Java ListGroupsResponse.errorCounts. Java
-    // ListGroupsResponse has no error() helper. Listed groups are
-    // not counted. This is not DeleteGroups errorCounts /
-    // DescribeGroups errorCounts / SaslHandshake errorCounts.
+    // (AbstractResponse.errorCounts is Collections.singletonMap). Java
+    // ListGroupsResponse has no error() helper. Listed groups are not counted.
     assert_eq!(
         ListGroupsResponse {
             error_code: 0,
@@ -73,11 +70,7 @@ fn list_groups_response_error_counts_matches_java() {
             HashMap::from([(crate::error::COORDINATOR_NOT_AVAILABLE, 1)]),
             "ListGroups v{version} errorCounts must count the decoded code"
         );
-        assert!(
-            cur.is_empty(),
-            "ListGroups v{version} errorCounts leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -172,13 +165,11 @@ fn borrowed_coordinator_ids_match_owned_ids() {
 
 #[test]
 fn describe_groups_v6_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 15
-    // validVersions 0-6, flexibleVersions 5+, listeners broker only.
-    // This crate speaks 0–6; this fixture is v6. Not copied from
-    // DescribeClientQuotas (top-level ErrorCode at bytes 4-5),
-    // ConsumerGroupDescribe (first-group ErrorCode at bytes 5-6),
-    // or DescribeProducers (first-partition ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from DescribeClientQuotas
+    // (top-level ErrorCode at bytes 4-5), ConsumerGroupDescribe (first-group
+    // ErrorCode at bytes 5-6), or DescribeProducers (first-partition ErrorCode at
+    // bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x02, 0x67, 0x00, 0x00];
     const RESP_16: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x10, 0x00, 0x02, 0x67, 0x01, 0x01, 0x01, 0x01, 0x80,
@@ -306,7 +297,7 @@ fn describe_groups_v2_request_omits_include_authorized_operations() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v2 request leftover-empty"
+        "DescribeGroups v2 request has unread bytes"
     );
     buf.clear();
     encode_describe_groups_request(&mut buf, 3, &ids, true).unwrap();
@@ -377,7 +368,7 @@ fn describe_groups_v4_sends_group_instance_id_v3_does_not() {
     let (got, ..) = decode_describe_groups_response(&mut cur, 3).unwrap();
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v3 response leftover-empty"
+        "DescribeGroups v3 response has unread bytes"
     );
     assert!(
         got[0].members[0].group_instance_id.is_none(),
@@ -393,7 +384,7 @@ fn describe_groups_v4_sends_group_instance_id_v3_does_not() {
     let (got, ..) = decode_describe_groups_response(&mut cur, 4).unwrap();
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v4 response leftover-empty"
+        "DescribeGroups v4 response has unread bytes"
     );
     assert_eq!(got[0].members[0].group_instance_id.as_deref(), Some("i1"));
     assert!(
@@ -403,7 +394,7 @@ fn describe_groups_v4_sends_group_instance_id_v3_does_not() {
 }
 
 #[test]
-fn describe_groups_v6_roundtrip_is_leftover_empty() {
+fn describe_groups_v6_roundtrip_reads_every_byte() {
     let ids = vec!["g".to_string(), "g2".to_string()];
     let mut buf = BytesMut::new();
     encode_describe_groups_request(&mut buf, 6, &ids, true).unwrap();
@@ -413,7 +404,7 @@ fn describe_groups_v6_roundtrip_is_leftover_empty() {
     assert!(include);
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v6 request must be leftover-empty"
+        "DescribeGroups v6 request must be read in full"
     );
 
     let mut member = DescribedGroupMember::new("m1", "c", "h");
@@ -439,7 +430,7 @@ fn describe_groups_v6_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v6 response must be leftover-empty"
+        "DescribeGroups v6 response must be read in full"
     );
 }
 
@@ -455,13 +446,8 @@ fn describe_groups_v7_is_not_spoken() {
 
 #[test]
 fn describe_groups_first_group_error_code_is_at_bytes_5_6() {
-    // Official v6 body: throttle INT32, compact Groups of
-    // {ErrorCode, ...}. Measured independently from Apache
-    // DescribeGroupsResponse.json and a kafka-protocol 0.18.0
-    // broker encode (`features = ["broker"]`) on leftover-empty
-    // fixture group "g". Do not assume bytes 4-5 from
-    // DescribeClientQuotas, bytes 5-6 from ConsumerGroupDescribe,
-    // or bytes 12-13 from DescribeProducers.
+    // Do not assume bytes 4-5 from DescribeClientQuotas, bytes 5-6 from
+    // ConsumerGroupDescribe, or bytes 12-13 from DescribeProducers.
     let resp = vec![DescribedGroup::new("g", crate::error::NOT_COORDINATOR)];
     let mut buf = BytesMut::new();
     encode_describe_groups_response(&mut buf, 6, &resp).unwrap();
@@ -493,7 +479,7 @@ fn describe_groups_first_group_error_code_is_at_bytes_5_6() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeGroups v6 ErrorCode body must be leftover-empty"
+        "DescribeGroups v6 ErrorCode body must be read in full"
     );
 }
 
@@ -509,7 +495,7 @@ fn describe_groups_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DescribeGroups v{version} ThrottleTimeMs leftover-empty"
+            "DescribeGroups v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -518,10 +504,7 @@ fn describe_groups_throttle_time_ms_matches_java() {
     let mut cur = buf.as_ref();
     let (decoded, throttle) = decode_describe_groups_response(&mut cur, 0).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "DescribeGroups v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     assert_eq!(
         throttle, 0,
         "DescribeGroups v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -578,21 +561,18 @@ fn describe_groups_throttle_time_ms_matches_java() {
         }
         assert!(
             cur.is_empty(),
-            "DescribeGroups v{version} getErrorResponse leftover-empty"
+            "DescribeGroups v{version} getErrorResponse has unread bytes"
         );
     }
 }
 
 #[test]
 fn list_groups_v5_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 16
-    // validVersions 0-5, flexibleVersions 3+, listeners broker only.
-    // This crate speaks 0–5; this fixture is v5. Not copied from
-    // DescribeGroups (first-group ErrorCode at bytes 5-6),
-    // DescribeClientQuotas (top-level ErrorCode at bytes 4-5,
-    // different fields after), or DescribeProducers
-    // (first-partition ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from DescribeGroups (first-group
+    // ErrorCode at bytes 5-6), DescribeClientQuotas (top-level ErrorCode at bytes
+    // 4-5, different fields after), or DescribeProducers (first-partition
+    // ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[
         0x02, 0x07, 0x53, 0x74, 0x61, 0x62, 0x6c, 0x65, 0x02, 0x08, 0x63, 0x6c, 0x61, 0x73, 0x73,
         0x69, 0x63, 0x00,
@@ -642,11 +622,7 @@ fn list_groups_error_response_matches_java() {
         let (decoded, ..) = decode_list_groups_response(&mut cur, version).unwrap();
         assert_eq!(decoded.error_code, 16);
         assert!(decoded.groups.is_empty(), "v{version} Groups must be empty");
-        assert!(
-            cur.is_empty(),
-            "ListGroups v{version} getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
     let mut v0 = BytesMut::new();
     ListGroupsRequest::error_response(&mut v0, 0, 16, 0).unwrap();
@@ -684,7 +660,7 @@ fn list_groups_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "ListGroups v{version} ThrottleTimeMs leftover-empty"
+            "ListGroups v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -694,10 +670,7 @@ fn list_groups_throttle_time_ms_matches_java() {
     let (decoded, throttle) = decode_list_groups_response(&mut cur, 0).unwrap();
     assert_eq!(decoded.error_code, 16);
     assert!(decoded.groups.is_empty());
-    assert!(
-        cur.is_empty(),
-        "ListGroups v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     assert_eq!(
         throttle, 0,
         "ListGroups v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -758,7 +731,7 @@ fn list_groups_throttle_time_ms_matches_java() {
         }
         assert!(
             cur.is_empty(),
-            "ListGroups v{version} getErrorResponse leftover-empty"
+            "ListGroups v{version} getErrorResponse has unread bytes"
         );
     }
 }
@@ -792,7 +765,10 @@ fn list_groups_v0_v3_v4_omit_later_fields() {
     let mut cur = &buf[..];
     let (got_s, got_t) = decode_list_groups_request(&mut cur, 0).unwrap();
     assert!(got_s.is_empty() && got_t.is_empty());
-    assert!(!cur.has_remaining(), "ListGroups v0 request leftover-empty");
+    assert!(
+        !cur.has_remaining(),
+        "ListGroups v0 request has unread bytes"
+    );
     buf.clear();
     encode_list_groups_request(&mut buf, 3, &states, &types).unwrap();
     assert_eq!(&buf[..], REQ_V3);
@@ -803,7 +779,10 @@ fn list_groups_v0_v3_v4_omit_later_fields() {
     let (got_s, got_t) = decode_list_groups_request(&mut cur, 4).unwrap();
     assert_eq!(got_s, states);
     assert!(got_t.is_empty(), "v4 must not send TypesFilter");
-    assert!(!cur.has_remaining(), "ListGroups v4 request leftover-empty");
+    assert!(
+        !cur.has_remaining(),
+        "ListGroups v4 request has unread bytes"
+    );
     buf.clear();
     encode_list_groups_response(&mut buf, 0, &resp).unwrap();
     assert_eq!(&buf[..], RESP_V0_15);
@@ -874,7 +853,7 @@ fn list_groups_request_build_matches_java() {
         assert!(got_t.is_empty());
         assert!(
             !cur.has_remaining(),
-            "ListGroups v{version} Builder.build leftover-empty; leftover {} bytes",
+            "ListGroups v{version} Builder.build {} bytes left over",
             cur.remaining()
         );
     }
@@ -887,14 +866,14 @@ fn list_groups_request_build_matches_java() {
         assert!(got_s.is_empty() && got_t.is_empty());
         assert!(
             !cur.has_remaining(),
-            "ListGroups v{version} Builder.build empty leftover-empty; leftover {} bytes",
+            "ListGroups v{version} Builder.build empty {} bytes left over",
             cur.remaining()
         );
     }
 }
 
 #[test]
-fn list_groups_v5_roundtrip_is_leftover_empty() {
+fn list_groups_v5_roundtrip_reads_every_byte() {
     let states = vec!["Stable".to_string(), "Empty".to_string()];
     let types = vec!["classic".to_string(), "consumer".to_string()];
     let mut buf = BytesMut::new();
@@ -905,7 +884,7 @@ fn list_groups_v5_roundtrip_is_leftover_empty() {
     assert_eq!(got_types, types);
     assert!(
         !cur.has_remaining(),
-        "ListGroups v5 request must be leftover-empty"
+        "ListGroups v5 request must be read in full"
     );
 
     let resp = ListGroupsResponse {
@@ -923,7 +902,7 @@ fn list_groups_v5_roundtrip_is_leftover_empty() {
     assert_eq!(decode_list_groups_response(&mut cur, 5).unwrap().0, resp);
     assert!(
         !cur.has_remaining(),
-        "ListGroups v5 response must be leftover-empty"
+        "ListGroups v5 response must be read in full"
     );
 }
 
@@ -939,15 +918,8 @@ fn list_groups_v6_is_not_spoken() {
 
 #[test]
 fn list_groups_error_code_is_at_bytes_4_5() {
-    // Official v5 body: throttle INT32, then top-level ErrorCode
-    // INT16, then compact Groups. Measured independently from
-    // Apache ListGroupsResponse.json and a kafka-protocol 0.18.0
-    // broker encode (`features = ["broker"]`) on leftover-empty
-    // fixture group "g". Do not assume bytes 5-6 from
-    // DescribeGroups / ConsumerGroupDescribe first-group, or
-    // bytes 12-13 from DescribeProducers first partition. Official
-    // listed errors include COORDINATOR_NOT_AVAILABLE (15), not
-    // NOT_COORDINATOR (16).
+    // Do not assume bytes 5-6 from DescribeGroups / ConsumerGroupDescribe
+    // first-group, or bytes 12-13 from DescribeProducers first partition.
     let resp = ListGroupsResponse {
         error_code: crate::error::COORDINATOR_NOT_AVAILABLE,
         groups: vec![ListedGroup::new("g")],
@@ -978,21 +950,16 @@ fn list_groups_error_code_is_at_bytes_4_5() {
     assert_eq!(decode_list_groups_response(&mut cur, 5).unwrap().0, resp);
     assert!(
         !cur.has_remaining(),
-        "ListGroups v5 ErrorCode body must be leftover-empty"
+        "ListGroups v5 ErrorCode body must be read in full"
     );
 }
 
 #[test]
 fn delete_groups_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DeleteGroupsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0–v2; first field). Official
-    // Java DeleteGroupsRequest.getErrorResponse /
-    // DeleteGroupsResponse.throttleTimeMs set / read it.
-    // encode_delete_groups_response still writes the JSON default
-    // 0. KIP-219 only changes shouldClientThrottle (v1+).
-    // Empty-Results v0 == v1 (classic); v2 is flexible. There is no
-    // top-level ErrorCode. This crate speaks 0–2. This is not
-    // DescribeCluster ThrottleTimeMs.
+    // Kafka 4.0.0 DeleteGroupsResponse.json ThrottleTimeMs is versions 0+ (INT32
+    // on spoken v0–v2; first field). KIP-219 only changes shouldClientThrottle
+    // (v1+). Empty-Results v0 == v1 (classic); v2 is flexible. There is no
+    // top-level ErrorCode.
     let results: Vec<DeletableGroupResult> = vec![];
     for version in [0, 1, 2] {
         let mut buf = BytesMut::new();
@@ -1004,7 +971,7 @@ fn delete_groups_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DeleteGroups v{version} ThrottleTimeMs leftover-empty"
+            "DeleteGroups v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1044,14 +1011,10 @@ fn delete_groups_response_throttle_time_ms_matches_java() {
 #[test]
 fn delete_groups_request_error_response_matches_java() {
     // Java 4.0 DeleteGroupsRequest.getErrorResponse:
-    // getErrorResultCollection(data.groupsNames(), Errors.forException)
-    // then setThrottleTimeMs. Copies group ids. There is no top-level
-    // ErrorCode. Official Java DeleteGroupsRequest.getErrorResponse.
-    // Official Java sets throttleTimeMs from the argument; convenience
-    // encode still writes 0. ThrottleTimeMs is JSON 0+ (on v0 too).
-    // Empty-Results v0 == v1; v2 is compact. This crate speaks 0-2.
-    // This is not errorCounts / error_result_collection leftover /
-    // ListGroups getErrorResponse / DescribeGroups getErrorResponse.
+    // getErrorResultCollection(data.groupsNames(), Errors.forException) then
+    // setThrottleTimeMs. Copies group ids. There is no top-level ErrorCode.
+    // ThrottleTimeMs is JSON 0+ (on v0 too). Empty-Results v0 == v1; v2 is
+    // compact.
     let err = crate::error::INVALID_REQUEST;
     let empty = DeleteGroupsRequest::error_result_collection(Vec::<String>::new(), err);
     assert!(empty.is_empty(), "empty request copies no groups");
@@ -1075,11 +1038,7 @@ fn delete_groups_request_error_response_matches_java() {
             let (decoded, throttle) = decode_delete_groups_response(&mut cur, version).unwrap();
             assert_eq!(decoded, *groups);
             assert_eq!(throttle, 0);
-            assert!(
-                cur.is_empty(),
-                "DeleteGroups v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut buf = BytesMut::new();
         DeleteGroupsRequest::error_response(&mut buf, version, ["g"], err, 0).unwrap();
@@ -1129,13 +1088,11 @@ fn delete_groups_request_error_response_matches_java() {
 
 #[test]
 fn delete_groups_v2_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 42
-    // validVersions 0-2, flexibleVersions 2+, listeners broker only.
-    // This crate speaks 0–2; this fixture is v2. Not copied from
-    // ListGroups (top-level ErrorCode at bytes 4-5), DescribeGroups
-    // / ConsumerGroupDescribe (first-group ErrorCode at bytes 5-6),
-    // or DescribeProducers (first-partition ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from ListGroups (top-level
+    // ErrorCode at bytes 4-5), DescribeGroups / ConsumerGroupDescribe (first-group
+    // ErrorCode at bytes 5-6), or DescribeProducers (first-partition ErrorCode at
+    // bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x02, 0x67, 0x00];
     const RESP_16: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x67, 0x00, 0x10, 0x00, 0x00,
@@ -1181,7 +1138,7 @@ fn delete_groups_v0_is_classic_v1_matches_v0() {
     assert_eq!(decode_delete_groups_request(&mut cur, 0).unwrap(), ids);
     assert!(
         !cur.has_remaining(),
-        "DeleteGroups v0 request leftover-empty"
+        "DeleteGroups v0 request has unread bytes"
     );
     buf.clear();
     encode_delete_groups_request(&mut buf, 1, &ids).unwrap();
@@ -1200,7 +1157,7 @@ fn delete_groups_v0_is_classic_v1_matches_v0() {
 }
 
 #[test]
-fn delete_groups_v2_roundtrip_is_leftover_empty() {
+fn delete_groups_v2_roundtrip_reads_every_byte() {
     let ids = vec!["g".to_string(), "g2".to_string()];
     let mut buf = BytesMut::new();
     encode_delete_groups_request(&mut buf, 2, &ids).unwrap();
@@ -1208,7 +1165,7 @@ fn delete_groups_v2_roundtrip_is_leftover_empty() {
     assert_eq!(decode_delete_groups_request(&mut cur, 2).unwrap(), ids);
     assert!(
         !cur.has_remaining(),
-        "DeleteGroups v2 request must be leftover-empty"
+        "DeleteGroups v2 request must be read in full"
     );
 
     let resp = vec![
@@ -1221,7 +1178,7 @@ fn delete_groups_v2_roundtrip_is_leftover_empty() {
     assert_eq!(decode_delete_groups_response(&mut cur, 2).unwrap().0, resp);
     assert!(
         !cur.has_remaining(),
-        "DeleteGroups v2 response must be leftover-empty"
+        "DeleteGroups v2 response must be read in full"
     );
 }
 
@@ -1237,13 +1194,8 @@ fn delete_groups_v3_is_not_spoken() {
 
 #[test]
 fn delete_groups_first_group_error_code_is_at_bytes_7_8() {
-    // Official v2 body: throttle INT32, compact Results of
-    // {GroupId, ErrorCode, tagged}. Measured independently from
-    // Apache DeleteGroupsResponse.json and a kafka-protocol 0.18.0
-    // broker encode (`features = ["broker"]`) on leftover-empty
-    // fixture group "g". Do not assume bytes 4-5 from ListGroups /
-    // DescribeClientQuotas, bytes 5-6 from DescribeGroups /
-    // ConsumerGroupDescribe first-group, or bytes 12-13 from
+    // Do not assume bytes 4-5 from ListGroups / DescribeClientQuotas, bytes 5-6
+    // from DescribeGroups / ConsumerGroupDescribe first-group, or bytes 12-13 from
     // DescribeProducers first partition.
     let resp = vec![DeletableGroupResult::new(
         "g",
@@ -1281,6 +1233,6 @@ fn delete_groups_first_group_error_code_is_at_bytes_7_8() {
     assert_eq!(decode_delete_groups_response(&mut cur, 2).unwrap().0, resp);
     assert!(
         !cur.has_remaining(),
-        "DeleteGroups v2 ErrorCode body must be leftover-empty"
+        "DeleteGroups v2 ErrorCode body must be read in full"
     );
 }

@@ -419,20 +419,13 @@ pub struct DescribeClusterRequest;
 impl DescribeClusterRequest {
     /// Java `DescribeClusterRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Official Java also calls
-    /// `setErrorMessage` from `ApiError.fromThrowable` (`null` when the
-    /// exception uses the generic `Errors.message`, or
-    /// `UNKNOWN_SERVER_ERROR`); this crate fills the JSON default
-    /// (`null`). Brokers stay empty. ClusterId stays the JSON default
-    /// (empty string). ControllerId stays `-1`. EndpointType stays
-    /// [`ENDPOINT_TYPE_BROKERS`] (JSON default `1`; v0 omits it and
-    /// decode fills this). ClusterAuthorizedOperations stays
-    /// [`AUTHORIZED_OPERATIONS_OMITTED`]. Request
-    /// IncludeClusterAuthorizedOperations / EndpointType /
-    /// IncludeFencedBrokers are not copied. ThrottleTimeMs is JSON `0+`
-    /// (JSON default `0`; [`ClusterDescription::new`] fills `0`).
-    /// Official Java `getErrorResponse` does **not** set
-    /// `throttleTimeMs` from the argument. This is not
+    /// Sets the top-level `ErrorCode`. Brokers stay empty. ClusterId stays the JSON
+    /// default (empty string). ControllerId stays `-1`. EndpointType stays
+    /// [`ENDPOINT_TYPE_BROKERS`] (JSON default `1`; v0 omits it and decode fills
+    /// this). ClusterAuthorizedOperations stays [`AUTHORIZED_OPERATIONS_OMITTED`].
+    /// Request IncludeClusterAuthorizedOperations / EndpointType /
+    /// IncludeFencedBrokers are not copied. ThrottleTimeMs is JSON `0+` (JSON
+    /// default `0`; [`ClusterDescription::new`] fills `0`). This is not
     /// [`DescribeClusterResponse::error_counts`] / UnregisterBroker
     /// `getErrorResponse` / AllocateProducerIds `getErrorResponse`.
     #[must_use]
@@ -452,8 +445,7 @@ impl DescribeClusterRequest {
 /// Check that DescribeCluster `version` is spoken (0–2).
 ///
 /// Flexible from v0. v1 adds EndpointType (KIP-919). v2 adds
-/// IncludeFencedBrokers / IsFenced (KIP-1073). Kafka 4.0 `validVersions`
-/// is `0-2`. This crate speaks 0–2. v3+ is not spoken.
+/// IncludeFencedBrokers / IsFenced (KIP-1073). This crate speaks 0–2.
 fn describe_cluster_spoken(version: i16) -> Result<i16> {
     match version {
         0..=2 => Ok(version),
@@ -509,9 +501,8 @@ pub fn decode_describe_cluster_request<B: Buf>(
 
 /// Encode a DescribeCluster response (v0–2; flexible from v0).
 ///
-/// ThrottleTimeMs is JSON `0+` (`desc.throttle_time_ms`; JSON default
-/// `0`). Kafka 4.0 `validVersions` is `0-2`. This crate speaks 0–2.
-/// v3+ is not spoken. Top-level ErrorCode is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (`desc.throttle_time_ms`; JSON default `0`).
+/// This crate speaks 0–2.
 pub fn encode_describe_cluster_response(
     buf: &mut BytesMut,
     version: i16,
@@ -544,18 +535,9 @@ pub fn encode_describe_cluster_response(
 
 /// UnregisterBroker v0 body (api 64, KIP-500).
 ///
-/// Official Apache JSON (`apiKey: 64`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`, listeners `broker` and `controller`) and
-/// kafka-protocol 0.18.0: this crate targets v0, the only version a
-/// client encodes (`VERSIONS` min=max=0). v0 is flexible. Request:
-/// `BrokerId` INT32, tagged. Response: `ThrottleTimeMs` INT32, top-level
-/// `ErrorCode` INT16, compact nullable `ErrorMessage`, tagged.
-/// Measured independently from kafka-protocol 0.18.0 (`client` encodes
-/// the request; `broker` encodes the response): **41 is the top-level
-/// ErrorCode at bytes 4–5**, after throttle. Not a first-result field
-/// (AlterUserScramCredentials puts 41 after compact User at bytes
-/// 11–12; DescribeTransactions puts the first-result code at bytes
-/// 5–6). Fixture broker id only; not a live KRaft unregistration.
+/// v0 is flexible. Request: `BrokerId` INT32, tagged. Response:
+/// `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16, compact nullable
+/// `ErrorMessage`, tagged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnregisterBrokerResponse {
     /// UnregisterBroker `ThrottleTimeMs` (JSON `0+`). First field.
@@ -621,14 +603,11 @@ pub struct UnregisterBrokerRequest;
 impl UnregisterBrokerRequest {
     /// Java `UnregisterBrokerRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. ErrorMessage stays the JSON
-    /// default (`null`). Request BrokerId is not copied. ThrottleTimeMs
-    /// is JSON `0+` (JSON default `0`; [`UnregisterBrokerResponse::new`]
-    /// fills `0`). Official Java `getErrorResponse` sets
-    /// `throttleTimeMs` from the argument. This is not
-    /// [`UnregisterBrokerResponse::error_counts`] /
-    /// AllocateProducerIds `getErrorResponse` / DescribeCluster
-    /// `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. ErrorMessage stays the JSON default
+    /// (`null`). Request BrokerId is not copied. ThrottleTimeMs is JSON `0+` (JSON
+    /// default `0`; [`UnregisterBrokerResponse::new`] fills `0`). This is not
+    /// [`UnregisterBrokerResponse::error_counts`] / AllocateProducerIds
+    /// `getErrorResponse` / DescribeCluster `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> UnregisterBrokerResponse {
         UnregisterBrokerResponse::new(error_code, None)
@@ -654,9 +633,8 @@ pub fn decode_unregister_broker_request<B: Buf>(buf: &mut B) -> Result<i32> {
 
 /// Encode an UnregisterBroker response.
 ///
-/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default
-/// `0`). Kafka 4.0 `validVersions` is `"0"`. This crate speaks v0 only.
-/// Top-level ErrorCode is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default `0`).
+/// This crate speaks v0 only.
 pub fn encode_unregister_broker_response(
     buf: &mut BytesMut,
     resp: &UnregisterBrokerResponse,
@@ -670,8 +648,7 @@ pub fn encode_unregister_broker_response(
 
 /// Decode an UnregisterBroker response.
 ///
-/// ThrottleTimeMs is JSON `0+` (always on the wire). Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_unregister_broker_response<B: Buf>(buf: &mut B) -> Result<UnregisterBrokerResponse> {
     let throttle_time_ms = buf::get_i32(buf)?;
     let error_code = buf::get_i16(buf)?;
@@ -686,9 +663,8 @@ pub fn decode_unregister_broker_response<B: Buf>(buf: &mut B) -> Result<Unregist
 
 /// Decode a DescribeCluster response (v0–2; flexible from v0).
 ///
-/// v0 fills `endpoint_type` = [`ENDPOINT_TYPE_BROKERS`]. v0–v1 fill
-/// `is_fenced` = `false`. ThrottleTimeMs is JSON `0+` (always on the
-/// wire). Top-level ErrorCode is at bytes 4–5.
+/// v0 fills `endpoint_type` = [`ENDPOINT_TYPE_BROKERS`]. v0–v1 fill `is_fenced`
+/// = `false`. ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_describe_cluster_response<B: Buf>(
     buf: &mut B,
     version: i16,

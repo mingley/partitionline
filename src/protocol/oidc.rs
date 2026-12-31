@@ -2,6 +2,7 @@
 //!
 //! HTTP/1.1 POST over `tokio::net::TcpStream`. `https://` uses rustls.
 
+use crate::net::time_left;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::{poll_fn, Future};
@@ -415,13 +416,6 @@ async fn fetch_client_credentials_token_response_once(
     // Yield so the endpoint observes that close before the result returns.
     crate::net::settle_closed_socket().await;
     fetched
-}
-
-fn time_left(deadline: Instant) -> Result<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|d| !d.is_zero())
-        .ok_or(Error::Timeout)
 }
 
 fn connect_addr(host: &str, port: u16) -> String {

@@ -346,9 +346,8 @@ impl DescribeGroupsRequest {
 
 /// `true` when DescribeGroups `version` is flexible.
 ///
-/// v0–v4 are classic. v5 is the first flexible version. v6 adds
-/// ErrorMessage and GROUP_ID_NOT_FOUND (KIP-1043). Kafka 4.0
-/// `validVersions` is `0-6`. This crate speaks 0–6. v7+ is not spoken.
+/// v0–v4 are classic. v5 is the first flexible version. v6 adds ErrorMessage
+/// and GROUP_ID_NOT_FOUND (KIP-1043). This crate speaks 0–6.
 fn describe_groups_flexible(version: i16) -> Result<bool> {
     match version {
         0..=4 => Ok(false),
@@ -361,30 +360,17 @@ fn describe_groups_flexible(version: i16) -> Result<bool> {
 
 /// DescribeGroups v0–6 (classic through v4; flexible from v5; KIP-1043).
 ///
-/// Official Apache JSON (`apiKey: 15`, request `listeners: ["broker"]`,
-/// `validVersions: "0-6"`, `flexibleVersions: "5+"`) and
-/// kafka-protocol 0.18.0 (`DescribeGroupsRequest` /
-/// `DescribeGroupsResponse`, `VERSIONS` min=0 max=6). Request encode
-/// used `features = ["client"]`; response encode used `broker`.
+/// Request encode used `features = ["client"]`; response encode used `broker`.
 /// Request: `Groups` (classic STRING[] through v4; compact v5+),
-/// `IncludeAuthorizedOperations` BOOLEAN (v3+), tagged (v5+).
-/// Response: `ThrottleTimeMs` INT32 (v1+), `Groups` of `{ErrorCode INT16,
-/// nullable ErrorMessage (v6+), GroupId, GroupState, ProtocolType,
-/// ProtocolData, Members of {MemberId, nullable GroupInstanceId (v4+),
-/// ClientId, ClientHost, MemberMetadata BYTES, MemberAssignment BYTES,
-/// tagged (v5+)}, AuthorizedOperations INT32 (v3+), tagged (v5+)}`,
-/// tagged (v5+). **ErrorCode is per-group**, the first field of each
-/// DescribedGroup — not a top-level code after throttle. Measured
-/// independently on leftover-empty fixture group `"g"` at **v6**: the
-/// first-group ErrorCode is the INT16 at **bytes 5–6**, after throttle
-/// and the compact groups length — not bytes 4–5 (DescribeClientQuotas
-/// / v0 first-group after a classic array length) or 12–13
-/// (DescribeProducers first partition). Official listed per-group
-/// errors include `COORDINATOR_LOAD_IN_PROGRESS` (14),
-/// `COORDINATOR_NOT_AVAILABLE` (15), `NOT_COORDINATOR` (16),
-/// `AUTHORIZATION_FAILED` (29); version 6 also returns
-/// `GROUP_ID_NOT_FOUND`. This is a group-coordinator hop, not a
-/// controller hop and not a partition-leader hop.
+/// `IncludeAuthorizedOperations` BOOLEAN (v3+), tagged (v5+). Response:
+/// `ThrottleTimeMs` INT32 (v1+), `Groups` of `{ErrorCode INT16, nullable
+/// ErrorMessage (v6+), GroupId, GroupState, ProtocolType, ProtocolData, Members
+/// of {MemberId, nullable GroupInstanceId (v4+), ClientId, ClientHost,
+/// MemberMetadata BYTES, MemberAssignment BYTES, tagged (v5+)},
+/// AuthorizedOperations INT32 (v3+), tagged (v5+)}`, tagged (v5+). **ErrorCode
+/// is per-group**, the first field of each DescribedGroup — not a top-level
+/// code after throttle. This is a group-coordinator hop, not a controller hop
+/// and not a partition-leader hop.
 pub fn encode_describe_groups_request(
     buf: &mut BytesMut,
     version: i16,
@@ -597,7 +583,7 @@ pub fn decode_describe_groups_response<B: Buf>(
 /// Java `org.apache.kafka.common.GroupType` (ListGroups TypesFilter).
 ///
 /// Wire strings match Java `toString` (`Classic`, `Consumer`, `Share`).
-/// [`Self::parse`] is case-insensitive. Kafka 4.1 `Streams` is not spoken.
+/// [`Self::parse`] is case-insensitive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GroupType {
     /// Java `UNKNOWN`.
@@ -833,10 +819,9 @@ impl fmt::Display for ListedGroup {
 
 /// `true` when ListGroups `version` is flexible.
 ///
-/// v0–v2 are classic. v3 is the first flexible version. v4 adds
-/// StatesFilter / GroupState (KIP-518). v5 adds TypesFilter / GroupType
-/// (KIP-848). Kafka 4.0 `validVersions` is `0-5`. This crate speaks
-/// 0–5. v6+ is not spoken.
+/// v0–v2 are classic. v3 is the first flexible version. v4 adds StatesFilter /
+/// GroupState (KIP-518). v5 adds TypesFilter / GroupType (KIP-848). This crate
+/// speaks 0–5.
 fn list_groups_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -849,24 +834,14 @@ fn list_groups_flexible(version: i16) -> Result<bool> {
 
 /// ListGroups v0–5 (classic through v2; flexible from v3; KIP-518 / KIP-848).
 ///
-/// Official Apache JSON (`apiKey: 16`, request `listeners: ["broker"]`,
-/// `validVersions: "0-5"`, `flexibleVersions: "3+"`) and
-/// kafka-protocol 0.18.0 (`ListGroupsRequest` /
-/// `ListGroupsResponse`, `VERSIONS` min=0 max=5). Request encode used
-/// `features = ["client"]`; response encode used `broker`. Official
-/// listed errors (`ListGroupsRequest.java`):
-/// `COORDINATOR_LOAD_IN_PROGRESS` (14), `COORDINATOR_NOT_AVAILABLE`
-/// (15), `AUTHORIZATION_FAILED` (29). `NOT_COORDINATOR` (16) is **not**
-/// listed. Request: empty through v2; tagged only at v3; `StatesFilter`
-/// (v4+); `TypesFilter` (v5+). Response: `ThrottleTimeMs` INT32 (v1+),
-/// top-level `ErrorCode` INT16, `Groups` of `{GroupId, ProtocolType,
-/// GroupState (v4+), GroupType (v5+), tagged (v3+)}`, tagged (v3+).
-/// **ErrorCode is top-level**, after throttle on v1+ — not a first-group
-/// field. Measured independently on leftover-empty fixture group `"g"`
-/// at **v5**: the top-level ErrorCode is the INT16 at **bytes 4–5** —
-/// not bytes 5–6 (DescribeGroups / ConsumerGroupDescribe first-group)
-/// or 12–13 (DescribeProducers first partition). This is broker-only:
-/// no FindCoordinator hop, no controller hop, no partition-leader hop.
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// `NOT_COORDINATOR` (16) is **not** listed. Request: empty through v2; tagged
+/// only at v3; `StatesFilter` (v4+); `TypesFilter` (v5+). Response:
+/// `ThrottleTimeMs` INT32 (v1+), top-level `ErrorCode` INT16, `Groups` of
+/// `{GroupId, ProtocolType, GroupState (v4+), GroupType (v5+), tagged (v3+)}`,
+/// tagged (v3+). **ErrorCode is top-level**, after throttle on v1+ — not a
+/// first-group field. This is broker-only: no FindCoordinator hop, no
+/// controller hop, no partition-leader hop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListGroupsResponse {
     /// Kafka error code (`0` is success).
@@ -1159,12 +1134,11 @@ impl DeleteGroupsRequest {
 
     /// Java `DeleteGroupsRequest.getErrorResponse`.
     ///
-    /// Groups copy ids through [`Self::error_result_collection`].
-    /// ThrottleTimeMs is JSON `0+` (written on every spoken version from
-    /// `throttle_time_ms`). Convenience encode still writes `0`. Official
-    /// Java `getErrorResponse` sets `throttleTimeMs` from the argument.
-    /// This is not [`DeleteGroupsResponse::error_counts`] / ListGroups
-    /// `getErrorResponse` / DescribeGroups `getErrorResponse`.
+    /// Groups copy ids through [`Self::error_result_collection`]. ThrottleTimeMs is
+    /// JSON `0+` (written on every spoken version from `throttle_time_ms`).
+    /// Convenience encode still writes `0`. This is not
+    /// [`DeleteGroupsResponse::error_counts`] / ListGroups `getErrorResponse` /
+    /// DescribeGroups `getErrorResponse`.
     pub fn error_response<I>(
         buf: &mut BytesMut,
         version: i16,
@@ -1187,9 +1161,8 @@ impl DeleteGroupsRequest {
 
 /// `true` when DeleteGroups `version` is flexible.
 ///
-/// v0–v1 are classic (same request/response layout). v2 is the first
-/// flexible version. Kafka 4.0 `validVersions` is `0-2`. This crate
-/// speaks 0–2. v3+ is not spoken.
+/// v0–v1 are classic (same request/response layout). v2 is the first flexible
+/// version. This crate speaks 0–2.
 fn delete_groups_flexible(version: i16) -> Result<bool> {
     match version {
         0..=1 => Ok(false),
@@ -1253,29 +1226,14 @@ impl DeleteGroupsResponse {
 
 /// DeleteGroups v0–2 (classic through v1; flexible from v2).
 ///
-/// Official Apache JSON (`apiKey: 42`, request `listeners: ["broker"]`,
-/// `validVersions: "0-2"`, `flexibleVersions: "2+"`) and
-/// kafka-protocol 0.18.0 (`DeleteGroupsRequest` /
-/// `DeleteGroupsResponse`, `VERSIONS` min=0 max=2). Request encode
-/// used `features = ["client"]`; response encode used `broker`.
-/// Official listed errors (`DeleteGroupsResponse.java`):
-/// `COORDINATOR_LOAD_IN_PROGRESS` (14), `COORDINATOR_NOT_AVAILABLE`
-/// (15), `NOT_COORDINATOR` (16), `INVALID_GROUP_ID` (24),
-/// `GROUP_AUTHORIZATION_FAILED` (30), `NON_EMPTY_GROUP` (68),
-/// `GROUP_ID_NOT_FOUND` (69). Request: `GroupsNames` (classic STRING[]
-/// through v1; compact v2+), tagged (v2+). Response: `ThrottleTimeMs`
-/// INT32 (v0+), `Results` of `{GroupId, ErrorCode INT16, tagged
-/// (v2+)}`, tagged (v2+). **ErrorCode is per-group**, the second field
-/// of each DeletableGroupResult after GroupId — not a top-level code
-/// after throttle. Measured independently on leftover-empty fixture
-/// group `"g"` at **v2**: the first-group ErrorCode is the INT16 at
-/// **bytes 7–8**, after throttle, the compact results length, and
-/// compact GroupId `"g"` — not bytes 4–5 (ListGroups /
-/// DescribeClientQuotas top-level) or 5–6 (DescribeGroups /
-/// ConsumerGroupDescribe first-group first field) or 12–13
-/// (DescribeProducers first partition). Because `NOT_COORDINATOR` (16)
-/// is listed, this is a group-coordinator hop, not a controller hop
-/// and not a partition-leader hop.
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// Request: `GroupsNames` (classic STRING[] through v1; compact v2+), tagged
+/// (v2+). Response: `ThrottleTimeMs` INT32 (v0+), `Results` of `{GroupId,
+/// ErrorCode INT16, tagged (v2+)}`, tagged (v2+). **ErrorCode is per-group**,
+/// the second field of each DeletableGroupResult after GroupId — not a
+/// top-level code after throttle. Because `NOT_COORDINATOR` (16) is listed,
+/// this is a group-coordinator hop, not a controller hop and not a
+/// partition-leader hop.
 pub fn encode_delete_groups_request(
     buf: &mut BytesMut,
     version: i16,
@@ -1329,10 +1287,9 @@ pub fn encode_delete_groups_response(
 
 /// Encode DeleteGroups v0–v2 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v1 are classic. v2 is flexible. Kafka 4.0 `validVersions` is
-/// `0-2`. This crate speaks 0–2. v3+ is not spoken. There is no
-/// top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v1 are
+/// classic. v2 is flexible. This crate speaks 0–2. There is no top-level
+/// ErrorCode.
 pub fn encode_delete_groups_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,

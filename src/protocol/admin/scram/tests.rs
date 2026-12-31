@@ -54,16 +54,12 @@ fn alter_user_scram_credentials_response_error_counts_matches_java() {
 
 #[test]
 fn alter_user_scram_credentials_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AlterUserScramCredentialsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v0; first field). Official Java
-    // AlterUserScramCredentialsResponse.throttleTimeMs /
-    // maybeSetThrottleTimeMs set / read it.
-    // AlterUserScramCredentialsRequest.getErrorResponse leaves
-    // ThrottleTimeMs at the JSON default (does not set the
-    // argument). encode_alter_user_scram_credentials_response still
-    // writes 0. There is no top-level ErrorCode. Empty-Results only
-    // one version. This crate speaks v0 only. This is not
-    // UpdateFeatures ThrottleTimeMs.
+    // Kafka 4.0.0 AlterUserScramCredentialsResponse.json ThrottleTimeMs is
+    // versions 0+ (INT32 on spoken v0; first field).
+    // AlterUserScramCredentialsRequest.getErrorResponse leaves ThrottleTimeMs at
+    // the JSON default (does not set the argument).
+    // encode_alter_user_scram_credentials_response still writes 0. There is no
+    // top-level ErrorCode. Empty-Results only one version.
     let results: Vec<AlterUserScramCredentialsResult> = vec![];
     let mut buf = BytesMut::new();
     encode_alter_user_scram_credentials_response_with_throttle(&mut buf, &results, 3_600_000)
@@ -72,10 +68,7 @@ fn alter_user_scram_credentials_response_throttle_time_ms_matches_java() {
     let (decoded, throttle) = decode_alter_user_scram_credentials_response(&mut cur).unwrap();
     assert_eq!(decoded, results);
     assert_eq!(throttle, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "AlterUserScramCredentials v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with = BytesMut::new();
     encode_alter_user_scram_credentials_response_with_throttle(&mut with, &results, 3_600_000)
@@ -182,7 +175,7 @@ fn alter_user_scram_credentials_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn alter_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
+fn alter_user_scram_credentials_v0_roundtrip_reads_every_byte() {
     let deletions = vec![ScramCredentialDeletion {
         name: "olduser".into(),
         mechanism: SCRAM_SHA_512,
@@ -202,7 +195,7 @@ fn alter_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     assert_eq!(got_up, upsertions);
     assert!(
         !cur.has_remaining(),
-        "AlterUserScramCredentials v0 request must be leftover-empty"
+        "AlterUserScramCredentials v0 request must be read in full"
     );
 
     let resp = vec![
@@ -224,7 +217,7 @@ fn alter_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     assert_eq!(decoded, resp);
     assert!(
         !cur.has_remaining(),
-        "AlterUserScramCredentials v0 response must be leftover-empty"
+        "AlterUserScramCredentials v0 response must be read in full"
     );
 
     let results = AlterUserScramCredentialsResult::error_results(
@@ -279,17 +272,16 @@ fn alter_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     assert_eq!(decoded, results);
     assert!(
         !cur.has_remaining(),
-        "AlterUserScramCredentials getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterUserScramCredentials getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
 
 #[test]
 fn alter_user_scram_credentials_not_controller_is_after_user() {
-    // Official v0 body: throttle INT32, compact Results[], then each
-    // result is compact User then ErrorCode INT16. Verified from Apache
-    // AlterUserScramCredentialsResponse.json and kafka-protocol 0.18.0.
-    // Not copied from UpdateFeatures (top-level 41 at bytes 4-5).
+    // Verified from Apache AlterUserScramCredentialsResponse.json and
+    // kafka-protocol 0.18.0. Not copied from UpdateFeatures (top-level 41 at bytes
+    // 4-5).
     let resp = vec![AlterUserScramCredentialsResult {
         user: "alice".into(),
         error_code: crate::error::NOT_CONTROLLER,
@@ -316,7 +308,7 @@ fn alter_user_scram_credentials_not_controller_is_after_user() {
     assert_eq!(decoded, resp);
     assert!(
         !cur.has_remaining(),
-        "AlterUserScramCredentials v0 NOT_CONTROLLER must be leftover-empty"
+        "AlterUserScramCredentials v0 NOT_CONTROLLER must be read in full"
     );
 }
 
@@ -375,19 +367,13 @@ fn borrowed_filter_names_match_owned_names() {
 
 #[test]
 fn describe_user_scram_credentials_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DescribeUserScramCredentialsResponse.json
-    // ThrottleTimeMs is versions 0+ (INT32 on spoken v0; first
-    // field). Official Java
-    // DescribeUserScramCredentialsRequest.getErrorResponse /
-    // DescribeUserScramCredentialsResponse.throttleTimeMs set / read
-    // it. Encode writes
-    // DescribeUserScramCredentialsResponse.throttle_time_ms (JSON
-    // default 0; DescribeUserScramCredentialsResponse::new /
-    // DescribeUserScramCredentialsResponse::error fill 0).
-    // shouldClientThrottle is always true. Empty-Results only one
-    // version. Top-level ErrorCode is at bytes 4–5. This crate
-    // speaks v0 only. This is not AlterUserScramCredentials
-    // ThrottleTimeMs.
+    // Kafka 4.0.0 DescribeUserScramCredentialsResponse.json ThrottleTimeMs is
+    // versions 0+ (INT32 on spoken v0; first field). Encode writes
+    // DescribeUserScramCredentialsResponse.throttle_time_ms (JSON default 0;
+    // DescribeUserScramCredentialsResponse::new /
+    // DescribeUserScramCredentialsResponse::error fill 0). shouldClientThrottle is
+    // always true. Empty-Results only one version. Top-level ErrorCode is at bytes
+    // 4–5.
     let zero = DescribeUserScramCredentialsResponse::new(0, None, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -398,10 +384,7 @@ fn describe_user_scram_credentials_response_throttle_time_ms_matches_java() {
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
     assert_eq!(got.throttle_time_ms(), 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "DescribeUserScramCredentials v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_describe_user_scram_credentials_response(&mut with_buf, &with).unwrap();
@@ -470,12 +453,11 @@ fn describe_user_scram_credentials_response_round_trips() {
 
 #[test]
 fn describe_user_scram_credentials_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache JSON api 50
-    // validVersions 0, flexibleVersions 0+. This crate targets v0.
-    // Not copied from AlterUserScramCredentials (no top-level error;
-    // 41 after compact User at 11-12) or ListTransactions (16 at
-    // bytes 4-5, different fields after the INT16).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0. Not copied from
+    // AlterUserScramCredentials (no top-level error; 41 after compact User at
+    // 11-12) or ListTransactions (16 at bytes 4-5, different fields after the
+    // INT16).
     const REQ: &[u8] = &[0x02, 0x06, 0x61, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x00];
     const RESP_41: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x00, 0x29, 0x0f, 0x4e, 0x6f, 0x74, 0x20, 0x63, 0x6f, 0x6e, 0x74,
@@ -496,7 +478,7 @@ fn describe_user_scram_credentials_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn describe_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
+fn describe_user_scram_credentials_v0_roundtrip_reads_every_byte() {
     let users = vec!["alice".to_string(), "bob".to_string()];
     let mut buf = BytesMut::new();
     encode_describe_user_scram_credentials_request(&mut buf, Some(&users)).unwrap();
@@ -507,7 +489,7 @@ fn describe_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials v0 request must be leftover-empty"
+        "DescribeUserScramCredentials v0 request must be read in full"
     );
 
     buf.clear();
@@ -519,7 +501,7 @@ fn describe_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials v0 null Users request must be leftover-empty"
+        "DescribeUserScramCredentials v0 null Users request must be read in full"
     );
 
     let resp = DescribeUserScramCredentialsResponse::new(
@@ -544,18 +526,16 @@ fn describe_user_scram_credentials_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials v0 response must be leftover-empty"
+        "DescribeUserScramCredentials v0 response must be read in full"
     );
 }
 
 #[test]
 fn describe_user_scram_credentials_not_controller_is_at_bytes_4_5() {
-    // Official v0 body: throttle INT32, then top-level ErrorCode
-    // INT16. Measured from Apache DescribeUserScramCredentialsResponse.json
-    // and an independent kafka-protocol 0.18.0 broker encode.
-    // Not copied from AlterUserScramCredentials (41 after compact
-    // User at 11-12) or ListTransactions (same byte offset, different
-    // fields after the INT16).
+    // Measured from Apache DescribeUserScramCredentialsResponse.json and an
+    // independent kafka-protocol 0.18.0 broker encode. Not copied from
+    // AlterUserScramCredentials (41 after compact User at 11-12) or
+    // ListTransactions (same byte offset, different fields after the INT16).
     let resp = DescribeUserScramCredentialsResponse::new(
         crate::error::NOT_CONTROLLER,
         Some("Not controller".into()),
@@ -584,7 +564,7 @@ fn describe_user_scram_credentials_not_controller_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials v0 NOT_CONTROLLER must be leftover-empty"
+        "DescribeUserScramCredentials v0 NOT_CONTROLLER must be read in full"
     );
 }
 
@@ -623,7 +603,7 @@ fn describe_user_scram_credentials_get_error_response_does_not_copy_names() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeUserScramCredentials getErrorResponse {} bytes left over",
         cur.remaining()
     );
     let empty =
@@ -638,7 +618,7 @@ fn describe_user_scram_credentials_get_error_response_does_not_copy_names() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeUserScramCredentials n=0 getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeUserScramCredentials n=0 getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
