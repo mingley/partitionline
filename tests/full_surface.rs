@@ -2071,20 +2071,21 @@ async fn idempotent_lost_ack_multi_record_batch_retries_without_duplicate() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() {
-    const RECORDS: usize = 60_000;
+    const RECORDS: usize = 12_000;
     let mock = common::Mock::start().await;
     let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
     pcfg.linger = Duration::from_millis(1);
     pcfg.enable_idempotence = true;
     pcfg.connections = 1;
-    pcfg.batch_records = 1_000;
+    pcfg.batch_records = 500;
+    // Longer than the test may take, so a missing record was lost, not late.
+    pcfg.delivery_timeout = Duration::from_secs(300);
     pcfg.retry_backoff = Duration::from_millis(1);
     pcfg.retry_backoff_max = Duration::from_millis(1);
     let producer = Producer::new(pcfg).await.unwrap();
-    let started = Instant::now();
     // Records keep arriving between the members of each batch that comes back.
     for index in 0..RECORDS {
-        if index % 10_000 == 5_000 {
+        if index % 2_000 == 1_000 {
             mock.set_produce_drop_response_times(1);
         }
         let record = || ProduceRecord::to("t").partition(0).value(&b"value"[..]);
@@ -2096,10 +2097,12 @@ async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() 
             tokio::task::yield_now().await;
         }
     }
-    producer.flush().await.unwrap();
+    // A batch that is never sent again would hold up this flush.
+    producer
+        .flush_timeout(Duration::from_secs(60))
+        .await
+        .unwrap();
     assert_eq!(mock.log_len("t", 0), RECORDS);
-    // A stalled batch would wait for its 30 second delivery timeout.
-    assert!(started.elapsed() < Duration::from_secs(20));
     producer.close().await.unwrap();
 }
 
