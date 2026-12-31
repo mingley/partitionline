@@ -116,7 +116,7 @@ The RF1 uncommitted 256-record poll on 64-record batches measured 0.95× (0.85�
 
 ## Kafka protocol versions on the measured listeners
 
-Stock Apache advertised 77 API keys and the fixed RF1 operator advertised 7. All four primary captures agreed. Clients chose among the versions offered by each server. The timed reads exercise assignment, ListOffsets and Fetch on ordinary data. Topic creation and population precede timing. The live transaction check requires Apache’s coordinator. [Kafka wire protocol](https://kafka.apache.org/44/design/protocol/) · [Behavior and operational support](../../../support.md#what-the-standalone-broker-accepts)
+Stock Apache advertised 77 API keys and the fixed RF1 operator advertised 7. All four primary captures agreed. Clients chose among the versions offered by each server. The timed reads exercise assignment, ListOffsets and Fetch on ordinary data. Topic creation and population precede timing. The live transaction check requires Apache’s coordinator. [Kafka wire protocol](https://kafka.apache.org/44/design/protocol/) · [Behavior and operational support](../../../support.md#the-experimental-broker)
 
 | API | Key | RF1 advertised min–max | Apache 4.4.0 advertised min–max |
 | --- | ---: | ---: | ---: |
@@ -145,7 +145,7 @@ A transactional producer wrote two records at offsets 6 and 7, then an ordinary 
 | aborted then committed | read_committed | 15 | 0, 1, 2, 3, 4, 5, 8, 10, 11, 12, 14 |
 | aborted then committed | read_uncommitted | 15 | 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14 |
 
-The producer’s EndTxn acknowledgement can precede the partition marker. The fixture waits for a committed ListOffsets response before appending the next ordinary record. This fixes marker order and keeps the expected offsets independent of scheduling. The long throughput histories contain ordinary records. Transactions here establish visibility behavior on Apache. The standalone RF1 broker’s transaction coordinator remains a production gap. [Live fixture](transactions.py) · [Current broker API support](../../../support.md#what-the-standalone-broker-accepts)
+The producer’s EndTxn acknowledgement can precede the partition marker. The fixture waits for a committed ListOffsets response before appending the next ordinary record. This fixes marker order and keeps the expected offsets independent of scheduling. The long throughput histories contain ordinary records. Transactions here establish visibility behavior on Apache. The standalone RF1 broker’s transaction coordinator remains a production gap. [Live fixture](transactions.py) · [Current broker API support](../../../support.md#the-experimental-broker)
 
 ## Broker throughput with the original external reader
 

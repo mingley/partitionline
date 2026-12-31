@@ -2,7 +2,7 @@
 
 > The descriptor counts below describe the earlier source recorded here. Current
 > Unix journal ownership retains additional descriptors. See [file descriptor
-> sizing](../../../../partitionline-broker/README.md#file-descriptors).
+> sizing](../../../internal/broker-embedding.md).
 
 Exact pushed source `c34bdfd3fbba65492ea49b3804dd0ae5311364b0` implements ordinary Produce3–13 through an explicitly configured data router. The metadata-only router retains its four-entry profile. The data profile adds API0/3–13, with classic headers through8 and flexible headers from9; names are used through12 and UUIDs from13. It does not advertise Fetch, ListOffsets, producer-ID allocation or transactions.
 

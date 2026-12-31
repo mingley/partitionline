@@ -120,7 +120,7 @@ if [[ "${RUN_DAY1_AFTER_PUBLISH:-1}" == "1" ]]; then
   echo "owner-publish: running day1-after-publish (README/ADOPTION/guide/migrate flip + installable probe)"
   bash scripts/day1-after-publish.sh
   echo "owner-publish: commit day1 crates.io lines (README + ADOPTION + guide + migrate), then tag if release.yml did not:"
-  echo "  git add README.md docs/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md && git commit -m \"docs: crates.io ${ver} install pins\""
+  echo "  git add README.md docs/internal/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md && git commit -m \"docs: crates.io ${ver} install pins\""
   echo "  git tag -a v${ver} -m \"partitionline ${ver}\" && git push origin main v${ver}"
 else
   echo "owner-publish: external consumer and day1 handoff are outstanding; next — tag v${ver}, push tag (or rely on release.yml),"

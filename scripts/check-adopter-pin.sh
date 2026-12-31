@@ -2,7 +2,7 @@
 # Ensure the pre-crates.io git install pin stays honest without empty rc thrash.
 #
 # While README still recommends a git tag (not crates.io), that tag must:
-#   1. Appear identically in README.md, docs/ADOPTION.md, docs/migrate-from-rdkafka.md, docs/guide.md
+#   1. Appear identically in README.md, docs/internal/ADOPTION.md, docs/migrate-from-rdkafka.md, docs/guide.md
 #   2. Exist as an annotated/lightweight tag in this clone
 #   3. Either:
 #        a) point at HEAD, or
@@ -25,13 +25,13 @@ cd "$ROOT"
 # Crates.io install stanza — Installable path already landed.
 if grep -qE '^partitionline = "[0-9]' README.md; then
   # Day-1 must also flip ADOPTION off the pre-publish "remaining owner step" story.
-  if grep -qiE 'remaining owner step|crates\.io publish is the remaining' docs/ADOPTION.md; then
-    echo "check-adopter-pin: FAIL — README is crates.io-shaped but docs/ADOPTION.md still says publish is remaining" >&2
+  if grep -qiE 'remaining owner step|crates\.io publish is the remaining' docs/internal/ADOPTION.md; then
+    echo "check-adopter-pin: FAIL — README is crates.io-shaped but docs/internal/ADOPTION.md still says publish is remaining" >&2
     echo "  Re-run: bash scripts/post-publish-adoption.sh (wired into day1-after-publish)" >&2
     exit 1
   fi
-  if ! grep -qE 'partitionline = "[0-9]' docs/ADOPTION.md; then
-    echo "check-adopter-pin: FAIL — README is crates.io-shaped but docs/ADOPTION.md lacks a crates.io version dep" >&2
+  if ! grep -qE 'partitionline = "[0-9]' docs/internal/ADOPTION.md; then
+    echo "check-adopter-pin: FAIL — README is crates.io-shaped but docs/internal/ADOPTION.md lacks a crates.io version dep" >&2
     echo "  Re-run: bash scripts/post-publish-adoption.sh" >&2
     exit 1
   fi
@@ -84,7 +84,7 @@ is_library_path() {
 }
 
 readme_tag="$(extract_tag README.md)"
-adopt_tag="$(extract_tag docs/ADOPTION.md)"
+adopt_tag="$(extract_tag docs/internal/ADOPTION.md)"
 migrate_tag="$(extract_tag docs/migrate-from-rdkafka.md)"
 guide_tag="$(extract_tag docs/guide.md)"
 

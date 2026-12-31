@@ -82,7 +82,7 @@ their current status.
 This list describes the lane's scope, not a claim that each behavior is
 available in the operator. Some components have tests in isolation, while
 their integrated or distributed behavior remains open. The
-[broker README](../../partitionline-broker/README.md) describes the current
+[broker README](../internal/broker-embedding.md) describes the current
 operator boundaries.
 
 The queue covers segment/index recovery, retention and compaction; durable
@@ -114,7 +114,7 @@ Client and server comparisons use pinned relevant competitors on equal hardware,
 payloads, durability, security and offered load. Report verified useful work,
 CPU/RSS/disk and tail latency; retain every losing cell and confidence interval.
 Current qualification targets controlled x86_64 hardware. The
-[benchmark contract](../benchmark-contract.md) allows a separate run with
+[benchmark contract](../internal/benchmark-contract.md) allows a separate run with
 independent record checks on the same host. A profile claim names the hardware,
 peers and workloads and requires a win in every required case. Results from a
 shared runner are diagnostics.

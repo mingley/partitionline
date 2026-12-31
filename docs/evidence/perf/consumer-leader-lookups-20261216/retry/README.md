@@ -17,7 +17,7 @@ the request up front when the limit is known and the retry delay matters.
 - EOF does not identify a server limit. There is no permanent setting
   inferred from a lost socket. Parallel exchanges, Admin, scalar lookups,
   Fetch and Produce are outside this fallback. A cap below 1,024 may
-  still cause a timeout. See the [operator guide](../../../../broker-operations.md#request-limits-and-fetch-timeouts).
+  still cause a timeout. See the [operator guide](../../../../broker-operations.md#limits).
 - A [socket regression test](../../../../../tests/consumer_fetch_semantics.rs)
   drops the initial 2,049-key reply at `read_committed`, then checks
   three retry pages of 1,024, 1,024 and 1 keys. With the first key

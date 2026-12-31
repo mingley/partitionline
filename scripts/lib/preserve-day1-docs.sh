@@ -20,7 +20,7 @@ PL_DAY1_DOCS_BACKUP_DIR="${PL_DAY1_DOCS_BACKUP_DIR:-}"
 PL_DAY1_DOCS_STASHED="${PL_DAY1_DOCS_STASHED:-0}"
 
 pl_day1_docs_paths() {
-  printf '%s\n' README.md docs/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
+  printf '%s\n' README.md docs/internal/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
 }
 
 pl_day1_docs_dirty() {
@@ -45,7 +45,7 @@ pl_day1_docs_begin() {
     fi
   done < <(pl_day1_docs_paths)
   echo "preserve-day1-docs: backed up day1 docs to ${PL_DAY1_DOCS_BACKUP_DIR}"
-  git stash push -m "pl-finish-day1-docs" -- README.md docs/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
+  git stash push -m "pl-finish-day1-docs" -- README.md docs/internal/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
   PL_DAY1_DOCS_STASHED=1
   echo "preserve-day1-docs: stashed day1 README/ADOPTION/guide/migrate before parks land"
 }
@@ -108,14 +108,14 @@ pl_day1_docs_self_test() {
     git config user.name "partitionline-selftest"
     mkdir -p docs
     printf 'README pin git\n' >README.md
-    printf 'ADOPTION pin git\n' >docs/ADOPTION.md
+    printf 'ADOPTION pin git\n' >docs/internal/ADOPTION.md
     printf 'guide pin git\n' >docs/guide.md
     printf 'migrate pin git\n' >docs/migrate-from-rdkafka.md
-    git add README.md docs/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
+    git add README.md docs/internal/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
     git commit -q -m "base"
     # Simulate day1 crates.io flip (dirty tree).
     printf 'README crates.io 0.1\n' >README.md
-    printf 'ADOPTION crates.io 0.1\n' >docs/ADOPTION.md
+    printf 'ADOPTION crates.io 0.1\n' >docs/internal/ADOPTION.md
     printf 'guide crates.io 0.1\n' >docs/guide.md
     printf 'migrate crates.io 0.1\n' >docs/migrate-from-rdkafka.md
     # shellcheck source=/dev/null
@@ -123,17 +123,17 @@ pl_day1_docs_self_test() {
     pl_day1_docs_begin
     # Simulate parks rewriting the files on a clean tree.
     printf 'README after parks\n' >README.md
-    printf 'ADOPTION after parks\n' >docs/ADOPTION.md
+    printf 'ADOPTION after parks\n' >docs/internal/ADOPTION.md
     printf 'guide after parks\n' >docs/guide.md
     printf 'migrate after parks\n' >docs/migrate-from-rdkafka.md
-    git add README.md docs/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
+    git add README.md docs/internal/ADOPTION.md docs/guide.md docs/migrate-from-rdkafka.md
     git commit -q -m "parks"
     # Force the backup path: drop the stash without applying it.
     git stash drop --quiet
     PL_DAY1_DOCS_STASHED=1
     pl_day1_docs_end
     grep -qx 'README crates.io 0.1' README.md
-    grep -qx 'ADOPTION crates.io 0.1' docs/ADOPTION.md
+    grep -qx 'ADOPTION crates.io 0.1' docs/internal/ADOPTION.md
     grep -qx 'guide crates.io 0.1' docs/guide.md
     grep -qx 'migrate crates.io 0.1' docs/migrate-from-rdkafka.md
   )

@@ -1,7 +1,7 @@
 # Kafka client and broker plan
 
 The goal is the world's fastest fully featured, production-ready Kafka
-client and broker. Each must reach [at least 2× the fastest applicable peer](benchmark.md#competitive-target)
+client and broker. Each must reach [at least 2× the fastest applicable peer](benchmark-history.md#competitive-target)
 in every workload with the same Kafka guarantees.
 The [task registry](https://github.com/mingley/partitionline/blob/1a83afeb35e1b9a873bff860e09415841388daa6/docs/plan/tasks.json)
 lists each task, its dependencies, starting files and acceptance checks.
@@ -41,7 +41,7 @@ timeout portability, cancellation, buffer-counter, auth and release slices,
 are already present. Do not schedule their original implementation again.
 Controlled-host qualification and stronger behavioral evidence remain open.
 
-Version `0.2.0` is published on crates.io. See the [release record](RELEASE.md).
+Version `0.2.0` is published on crates.io. See the [release record](../RELEASE.md).
 **Suite HOLD remains** until signed Lab A evidence.
 Unsigned Verifiable/latency samples do not lift it; see
 [CIVILIZATION.md](CIVILIZATION.md) and [STATUS.md](STATUS.md).
@@ -53,13 +53,13 @@ adds the new evidence rather than changing the support promise by prose alone.
 
 | Area | Existing evidence and source | Qualification gap |
 |---|---|---|
-| Package and dependency boundary | [Cargo.toml](../Cargo.toml): published `partitionline` 0.1.0, latest stable Rust declaration, MIT OR Apache-2.0. Client code forbids unsafe; no librdkafka dependency. TLS uses `rustls`/`ring`, including native compilation via `cc`. | Published/installable does not mean production-qualified. Do not claim the full build has no C dependencies. |
-| Producer, consumer and protocol | [producer](../src/producer.rs), [consumer](../src/consumer.rs), [protocol](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/src/protocol), [mock tests](../tests/full_surface.rs): routing, negotiated versions, batching, retries, idempotence and transactions. | The five baseline consumer defects are fixed (KL03-01 through KL03-07). Independent replay is still KL01-22. Mock agreement is not an independent broker oracle. |
-| Group and share APIs | [group](../src/group.rs), [share](../src/share.rs), [broker smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-broker-smoke.sh): classic/cooperative, KIP-848 and share-group paths. | Existing 3.9.1/4.1.0 CI smoke is not multi-broker chaos. Check executed cases and capability gates; an ignored live test is not covered by default `cargo test`. |
+| Package and dependency boundary | [Cargo.toml](../../Cargo.toml): published `partitionline` 0.1.0, latest stable Rust declaration, MIT OR Apache-2.0. Client code forbids unsafe; no librdkafka dependency. TLS uses `rustls`/`ring`, including native compilation via `cc`. | Published/installable does not mean production-qualified. Do not claim the full build has no C dependencies. |
+| Producer, consumer and protocol | [producer](../../src/producer.rs), [consumer](../../src/consumer.rs), [protocol](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/src/protocol), [mock tests](../../tests/full_surface.rs): routing, negotiated versions, batching, retries, idempotence and transactions. | The five baseline consumer defects are fixed (KL03-01 through KL03-07). Independent replay is still KL01-22. Mock agreement is not an independent broker oracle. |
+| Group and share APIs | [group](../../src/group.rs), [share](../../src/share.rs), [broker smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-broker-smoke.sh): classic/cooperative, KIP-848 and share-group paths. | Existing 3.9.1/4.1.0 CI smoke is not multi-broker chaos. Check executed cases and capability gates; an ignored live test is not covered by default `cargo test`. |
 | Build and safety CI | [CI](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/.github/workflows/ci.yml) uses latest stable Rust, features, package, audit/deny, short fuzz, broker and auth lanes; the audited run is green. | Strict rustdoc and doctests run in CI (KL07-01, KL07-02). Release eligibility rejects a non-CI workflow (KL08-01, KL08-02). Independent replay of the consumer histories is still KL01-22. |
-| Codecs and ecosystem | [zstd spike](zstd-spike.md), [schema companion](schema-companion.md): gzip/snappy/LZ4 and optional zstd are implemented; `partitionline-schema` remains unpublished with bounded framing, lookup/cache and caller-selected adapters. | The finite bidirectional codec matrix is KL05-05 and is done. It is a correctness check, not a performance qualification. Broader schema qualification and a live registry round trip remain separate. Default dependencies stay unchanged. |
-| Performance | [benchmark.md](benchmark.md) separates locked Lab A produce results from unsigned this-VM fetch/latency results. Recorded produce latency was 62/95 us p50/p99 versus rust-rdkafka 58/90 us. | No universal speed claim. Preserve Suite HOLD and its signoff rules; do not combine different hosts/configurations into one victory. |
-| Operations | [metrics](../src/metrics.rs), optional `tracing`, [security policy](security.md), [adoption checklist](ADOPTION.md) already exist. | Redaction on the auth lifecycle paths is KL06-07 and is done. TLS rotation checks are KL06-05 and are done. Still open: the live credential-lifecycle matrix (KL06-06), two newcomer exercises (KL07-09), and operator rollback rehearsal (KL08-12). |
+| Codecs and ecosystem | [zstd spike](../compression.md), [schema companion](../../partitionline-schema/README.md): gzip/snappy/LZ4 and optional zstd are implemented; `partitionline-schema` remains unpublished with bounded framing, lookup/cache and caller-selected adapters. | The finite bidirectional codec matrix is KL05-05 and is done. It is a correctness check, not a performance qualification. Broader schema qualification and a live registry round trip remain separate. Default dependencies stay unchanged. |
+| Performance | [benchmark.md](benchmark-history.md) separates locked Lab A produce results from unsigned this-VM fetch/latency results. Recorded produce latency was 62/95 us p50/p99 versus rust-rdkafka 58/90 us. | No universal speed claim. Preserve Suite HOLD and its signoff rules; do not combine different hosts/configurations into one victory. |
+| Operations | [metrics](../../src/metrics.rs), optional `tracing`, [security policy](../security.md), [adoption checklist](ADOPTION.md) already exist. | Redaction on the auth lifecycle paths is KL06-07 and is done. TLS rotation checks are KL06-05 and are done. Still open: the live credential-lifecycle matrix (KL06-06), two newcomer exercises (KL07-09), and operator rollback rehearsal (KL08-12). |
 
 ## 2. Scope and promotion gates
 
@@ -75,7 +75,7 @@ adds the new evidence rather than changing the support promise by prose alone.
 Production qualification is profile-specific. Semver 1.0 additionally requires
 a stable API, supported-version/MSRV policy and a maintenance commitment.
 It does not require every optional feature or lifting a performance claim HOLD.
-Keep [api-stability.md](api-stability.md) and the support matrix authoritative.
+Keep [api-stability.md](../api-stability.md) and the support matrix authoritative.
 
 The complete-client goal cannot be closed by permanently relabeling missing
 major features as demand-gated. A narrower deployment can qualify without
@@ -152,7 +152,7 @@ Use the corresponding `KL01-*` through `KL10-*` cards in
    `fuzz/campaign/metadata.example.json`) is distinct from 15s CI smoke; minimized
    failures are retained under `fuzz/artifacts/minimized/`. Not a sustained-campaign close.
 
-**Work surfaces:** [protocol](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/src/protocol), [fuzz smoke](../tests/fuzz_decode_smoke.rs),
+**Work surfaces:** [protocol](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/src/protocol), [fuzz smoke](../../tests/fuzz_decode_smoke.rs),
 [broker smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-broker-smoke.sh), [integrity smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-integrity-smoke.sh),
 [latency gate](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-latency-gate.sh).
 **Done when:** required CI is green without silent skips or weaker assertions;
@@ -183,8 +183,8 @@ the close deadline. The 2026-09-05 notes below are that date's partials.
    timeout races. Specify whether each operation drains, rejects or reports an
    unknown outcome. Never auto-commit unprocessed consumer offsets on close.
 
-**Work surfaces:** [producer](../src/producer.rs), [consumer](../src/consumer.rs),
-[config](../src/config.rs), [cluster](../src/cluster.rs), [network](../src/net.rs).
+**Work surfaces:** [producer](../../src/producer.rs), [consumer](../../src/consumer.rs),
+[config](../../src/config.rs), [cluster](../../src/cluster.rs), [network](../../src/net.rs).
 **Done when:** 2x-overload and cancellation histories obey the configured
 resource model; no hung completions or leaked permits/tasks remain after drain;
 all accepted work has a documented completed, failed or ambiguous outcome.
@@ -219,9 +219,9 @@ none of that work has landed. Current status is `tasks.json`.
    of duplicate delivery are expected for each API. Verify assignments, progress,
    offset safety and coordinator reconnection under TLS/SASL.
 
-**Work surfaces:** [producer](../src/producer.rs), [consumer](../src/consumer.rs),
-[group](../src/group.rs), [share](../src/share.rs), [transaction protocol](../src/protocol/txn.rs),
-[live tests](../tests/kip848_live.rs), [broker smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-broker-smoke.sh).
+**Work surfaces:** [producer](../../src/producer.rs), [consumer](../../src/consumer.rs),
+[group](../../src/group.rs), [share](../../src/share.rs), [transaction protocol](../../src/protocol/txn.rs),
+[live tests](../../tests/kip848_live.rs), [broker smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-broker-smoke.sh).
 **Done when:** seeded histories satisfy each profile's invariants and recovery
 budget across supported broker versions, with no unexplained outcomes.
 `acks=all` alone is not an exactly-once guarantee.
@@ -251,7 +251,7 @@ Suite HOLD remains. The numbered steps below are the original order.
    partition count/skew, keys, connections, in-flight bounds, TLS/SASL and payload
    distribution. Distinguish enqueue acceptance from broker acknowledgment and
    independent consumption; acknowledgment is not proof of a per-record fsync.
-3. Extend [bench_latency](../examples/bench_latency.rs) with scheduled open-loop
+3. Extend [bench_latency](../../examples/bench_latency.rs) with scheduled open-loop
    arrivals through saturation. Include intended-send delay and rejected/timed-out
    work to avoid coordinated omission; do not report only successful fast samples.
 4. Collect p50/p95/p99/p99.9, sample counts, successful records/s, client/broker
@@ -263,11 +263,11 @@ Suite HOLD remains. The numbered steps below are the original order.
    Reject apparent wins from weaker durability, hidden errors or one bespoke schema.
 
 **Work surfaces:** [benchmark examples](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/examples), [latency gate](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-latency-gate.sh),
-[producer](../src/producer.rs), [network](../src/net.rs), [record codec](../src/protocol/records.rs).
+[producer](../../src/producer.rs), [network](../../src/net.rs), [record codec](../../src/protocol/records.rs).
 **Done for the tested x86 scope when:** a separate run reproduces named
 scorecard wins from raw artifacts and exact configs/revisions, with independent
 record checks. The same host and operator may perform it. Publish losses too.
-Performance signoff follows [benchmark.md](benchmark.md)/Suite HOLD.
+Performance signoff follows [benchmark.md](benchmark-history.md)/Suite HOLD.
 
 ### KL-05: Expand codec and ecosystem coverage only when justified
 
@@ -283,7 +283,7 @@ Performance signoff follows [benchmark.md](benchmark.md)/Suite HOLD.
 2. Require independent encoder/decoder interoperability, malformed-input tests
    and bounded decompression. The recorded backend decision is KL05-02.
    Bounded decode and the codec matrix are KL05-03 through KL05-05.
-   The [deny policy](../deny.toml) bans `zstd-sys`. Optional native support
+   The [deny policy](../../deny.toml) bans `zstd-sys`. Optional native support
    still needs an explicit policy decision, not a quiet feature flag.
 3. KL05-06 through KL05-09 and KL05-11 through KL05-15 are done. That is
    incremental Fetch, broker throttle, Produce v13, Fetch v18, ListOffsets
@@ -292,14 +292,14 @@ Performance signoff follows [benchmark.md](benchmark.md)/Suite HOLD.
    not the corresponding high-level feature.
 4. Use one API-specific card for full-admin extensions. Classify internal
    broker replication separately; do not clone every key in `ApiKeys`.
-5. Keep Schema Registry in the [companion design](schema-companion.md).
+5. Keep Schema Registry in the [companion design](../../partitionline-schema/README.md).
    Implement lookup, bounded caching and each format adapter separately.
    GSSAPI's backend, exchange and live lifecycle are KL06-08 through KL06-10.
    These may be excluded from a narrow deployment profile, not from a claim
    that the corresponding complete profile is supported.
 
-**Work surfaces:** [records](../src/protocol/records.rs), [Cargo.toml](../Cargo.toml),
-[zstd spike](zstd-spike.md), [gaps](gaps.md).
+**Work surfaces:** [records](../../src/protocol/records.rs), [Cargo.toml](../../Cargo.toml),
+[zstd spike](../compression.md), [gaps](../support.md).
 **Done when:** the selected scope passes interoperability, safety and performance
 checks. Dependencies and deferred features are documented.
 
@@ -319,7 +319,7 @@ checks. Dependencies and deferred features are documented.
    Verify redaction in Debug, errors, spans and metrics, including failure paths.
    **Partial (2026-09-05):** `Debug` redacts Sasl passwords, OIDC `client_secret`,
    and mTLS key PEMs (plus producer/consumer/admin config cascade); see
-   [security.md](security.md) and `tests/credential_redact.rs`. OIDC/OAUTHBEARER `Error` bodies no longer embed IdP/broker payloads (2026-09-05).
+   [security.md](../security.md) and `tests/credential_redact.rs`. OIDC/OAUTHBEARER `Error` bodies no longer embed IdP/broker payloads (2026-09-05).
    Metrics snapshots and tracing `skip(self)` checks added (2026-09-05).
    OIDC endpoint failures close authentication (503/timeout; 2026-09-05).
    Bounded transient OIDC retry (5xx/I/O/timeout; 2026-09-05).
@@ -329,9 +329,9 @@ checks. Dependencies and deferred features are documented.
    live lifecycle matrix KL06-06, producer reauthentication KL06-11 (in
    progress), shared callers KL06-12, and GSSAPI KL06-08 through KL06-10.
 
-**Work surfaces:** [network](../src/net.rs), [OAuth](../src/protocol/oauth.rs),
-[OIDC](../src/protocol/oidc.rs), [auth smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-auth-smoke.sh),
-[security policy](security.md).
+**Work surfaces:** [network](../../src/net.rs), [OAuth](../../src/protocol/oauth.rs),
+[OIDC](../../src/protocol/oidc.rs), [auth smoke](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-auth-smoke.sh),
+[security policy](../security.md).
 **Done when:** short-lived-credential fixtures and real secure broker cases
 cover multiple rotations/outages with documented outcomes, bounded recovery
 and no secret exposure. Preserve existing audit/deny and security-reporting lanes.
@@ -346,7 +346,7 @@ card in this lane is KL07-09, two independent newcomer exercises. It is
 pending. Do not start KL07-01 again.
 
 1. Compile the existing producer/consumer/transaction and
-   [rust-rdkafka migration](migrate-from-rdkafka.md) examples as external package
+   [rust-rdkafka migration](../migrate-from-rdkafka.md) examples as external package
    consumers. Explain enqueue versus acknowledgment, ownership, partitioning,
    offset commit, cancellation and exactly-once boundaries without Java API guesses.
 2. Extend existing metrics and optional tracing only where diagnosis is missing:
@@ -356,8 +356,8 @@ pending. Do not start KL07-01 again.
 3. Have two independent users follow the guide and diagnose a throttled broker,
    stale leader and blocked consumer using telemetry rather than payload logging.
 
-**Work surfaces:** [metrics](../src/metrics.rs), [interceptors](../src/interceptor.rs),
-[guide](guide.md), [examples](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/examples), [consumer fixture](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-crate-consumer.sh).
+**Work surfaces:** [metrics](../../src/metrics.rs), [interceptors](../../src/interceptor.rs),
+[guide](../guide.md), [examples](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/examples), [consumer fixture](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/scripts/ci-crate-consumer.sh).
 **Done when:** examples run from a fresh package consumer, usability feedback
 is resolved, and disabled/enabled instrumentation costs and redaction are measured.
 
@@ -371,7 +371,7 @@ for adoption and API stabilization. Optional KL-05 features do not gate everyone
    [release-plz](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/.github/workflows/release-plz.yml) and legacy workflows.
    Require green evidence for the exact release SHA, isolated package consumers,
    author/license/notice inventory and an idempotent partial-release recovery.
-   Reconcile [release policy](RELEASE.md), metadata checks and stale handoff
+   Reconcile [release policy](../RELEASE.md), metadata checks and stale handoff
    scripts with actual state. Scope "no C" metadata to the Kafka implementation,
    not the entire TLS dependency graph. Rehearse without publishing.
    **Partial (2026-09-05):** release-plz is PR-only (never auto-publish). The intended
@@ -392,7 +392,7 @@ for adoption and API stabilization. Optional KL-05 features do not gate everyone
    response, upgrade and deprecation policies. Keep unsupported combinations
    explicit. Current development uses latest stable Rust only; old Rust 1.85
    runs are historical evidence.
-   **Partial (2026-09-05):** [`support.md`](support.md) records the CI-backed
+   **Partial (2026-09-05):** [`support.md`](../support.md) records the CI-backed
    matrix (Kafka 3.9.1/4.1.0, Rust 1.85, Linux/x86_64, default features)
    and explicit non-promises. That Rust 1.85 line is this 2026-09-05 note.
    Current source requires Rust 1.99. Linked from RELEASE/ADOPTION/api-stability. Does
@@ -448,8 +448,8 @@ blob of either file as the current queue.
    and re-rank, then audit each x86_64 cell with a separate reproduction
    and independent record checks.
 
-**Work surfaces:** [producer](../src/producer.rs), [consumer](../src/consumer.rs),
-[record codec](../src/protocol/records.rs), [network](../src/net.rs),
+**Work surfaces:** [producer](../../src/producer.rs), [consumer](../../src/consumer.rs),
+[record codec](../../src/protocol/records.rs), [network](../../src/net.rs),
 [benchmarks](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/benchmarks).
 **Done when:** every KL09 card is accepted, has a measured rejection or
 is explicitly blocked; the allocation and instruction gates run in CI;
@@ -484,8 +484,8 @@ the dated evidence and the card map. Cards are KL10-01 through KL10-17 in
 4. Propose gzip and gateway cells for the benchmark contract, and publish a
    dated local per-cell verdict. KL10-11, KL10-12, and KL10-13 are pending.
 
-**Work surfaces:** [record codec](../src/protocol/records.rs),
-[producer](../src/producer.rs), [consumer](../src/consumer.rs),
+**Work surfaces:** [record codec](../../src/protocol/records.rs),
+[producer](../../src/producer.rs), [consumer](../../src/consumer.rs),
 [CI](https://github.com/mingley/partitionline/blob/02ce806d7ea4970897d51604e71e6a1fa069ca4c/.github/workflows/ci.yml), [benchmarks](https://github.com/mingley/partitionline/tree/02ce806d7ea4970897d51604e71e6a1fa069ca4c/benchmarks).
 **Done when:** `main` CI is green; on the gateway cells partitionline uses
 no more CPU per record than librdkafka for gzip produce and gzip consume at

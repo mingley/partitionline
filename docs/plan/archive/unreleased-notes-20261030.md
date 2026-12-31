@@ -4,7 +4,7 @@ These notes were collected under `Unreleased` in the root changelog before
 it was condensed. They include earlier publication work, dated measurements,
 and intermediate task status. They are historical records; use the current
 [changelog](../../../CHANGELOG.md#unreleased), [release guide](../../RELEASE.md),
-and [status](../../STATUS.md) for current changes and release requirements.
+and [status](../../internal/STATUS.md) for current changes and release requirements.
 
 The notes are preserved below with relative links adjusted for this location.
 
@@ -408,7 +408,7 @@ The notes are preserved below with relative links adjusted for this location.
   forbids `unsafe`; only `crc32fast`'s CRC-32 kernel uses it). flate2 `runtime_detection` is now on, so generic
   x86_64 and aarch64 Linux builds use hardware CRC-32. Compressed bytes differ
   from earlier releases; the wire format and decode limits are unchanged. See
-  [docs/gzip-backend.md](../../gzip-backend.md).
+  [docs/gzip-backend.md](../../compression.md).
 
 - DescribeLogDirs now supports v5's `IsCordoned` state, with broker routing and
   v1–v4 fallback preserved. The evolving `DescribeLogDirsResult` type adds

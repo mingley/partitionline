@@ -38,7 +38,7 @@ expect_code() {
 }
 
 echo "check-tip-delta: unit checks"
-expect_docs "docs/CIVILIZATION.md"
+expect_docs "docs/internal/CIVILIZATION.md"
 expect_docs "scripts/owner-finish-installable.sh"
 expect_docs "scripts/owner-merge-parked-verifiable.sh"
 expect_docs "scripts/owner-land-post-cut-parks.sh"

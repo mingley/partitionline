@@ -116,7 +116,7 @@ not the procedure for the next version.
 > **Already done (2026-09-05).** crates.io `partitionline` `0.1.0` is
 > published. Do not re-cut `0.1.0`. The dependency parks for flate2, the
 > SCRAM crates, `lz4_flex`, and `actions/checkout` have landed on `main`.
-> See [ADOPTION.md](../../ADOPTION.md).
+> See [ADOPTION.md](../../internal/ADOPTION.md).
 
 
 Requires a crates.io token owned by a crate owner. Agents without the token
@@ -296,4 +296,4 @@ After publish:
 ## Honesty
 
 Do not claim Suite HOLD / signed bench wins in release notes without the
-process in [`STATUS.md`](../../STATUS.md) and [`benchmark.md`](../../benchmark.md).
+process in [`STATUS.md`](../../internal/STATUS.md) and [`benchmark.md`](../../internal/benchmark-history.md).

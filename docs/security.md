@@ -1,118 +1,76 @@
 # Security
 
-## Threat model
+**Use TLS on any network you do not control.** Without it, anyone on the path
+can read and change your data.
 
-| Trust | Assumption |
+To report a vulnerability, use a
+[private security advisory](https://github.com/mingley/partitionline/security/advisories/new),
+not a public issue.
+
+## Authentication
+
+| Method | Use | Notes |
+|---|---|---|
+| Mutual TLS | `TlsConfig::client_identity` | Certificate and key in PEM |
+| SCRAM-SHA-256, SCRAM-SHA-512 | `Sasl::scram_sha256`, `Sasl::scram_sha512` | Good default for passwords |
+| OIDC | `Sasl::oidc` | OAuth client credentials |
+| PLAIN | `Sasl::plain` | Sends the password as is. Use only with TLS. |
+| Unsigned OAUTHBEARER | `Sasl::oauthbearer` | Testing only |
+| Kerberos (GSSAPI) | Not supported | |
+
+TLS uses `rustls` with `ring`, not OpenSSL. It trusts Mozilla's root
+certificates unless you give your own with `TlsConfig::ca_pem`.
+
+## Token refresh
+
+Connections with the same OIDC settings share one token. A new connection reuses
+it while it is valid, and fetches another when it is not.
+
+To refresh a token before it expires, create an `OidcTokenManager` and keep it
+for as long as you need it.
+
+- Server errors and timeouts are tried up to three times within the request
+  timeout. A 4xx response fails at once.
+- The shared cache holds 64 configurations. When all are in use, a new one
+  returns `Error::QueueFull`.
+
+## Session lifetime
+
+A broker can limit how long a SASL session lasts
+(`connections.max.reauth.ms`). The client tracks that limit and refuses to send
+on a session that has ended. The producer, consumer and groups **do not renew
+sessions on a timer**. See [Token lifecycle](auth-refresh.md) for the exact
+rules.
+
+## Secrets in logs
+
+Passwords, tokens, client secrets and private keys do not appear in `Debug`
+output, errors, metrics or `tracing` fields.
+
+- Authentication errors keep the broker's code but drop its message, so a
+  hostile broker cannot echo a password into your logs.
+- Token endpoint errors show the HTTP status, never the response body.
+- A token URL with a username and password in it is rejected.
+- Topic names do appear in logs and metrics. Keep secrets out of them.
+
+## What the client assumes
+
+| Part | Assumption |
 |---|---|
-| Application | The process using this crate is trusted. Config (bootstrap, credentials, TLS material) comes from the operator. |
-| Network | On plaintext listeners, an on-path attacker can read and modify traffic. Use TLS (`TlsConfig`) for confidentiality and integrity in transit. |
-| Broker | A compromised or malicious broker can return arbitrary protocol bytes. The client must not panic, UB, or silently invent offsets from truncated/malformed frames. Broker authz (ACLs) is enforced by the cluster, not this client. |
-| Dependencies | Review direct and transitive dependencies, including native code used by Ring and unsafe code in compression libraries. See `deny.toml` and the audit checks. |
+| Your application | Trusted, including the configuration it passes |
+| The network | Not trusted. TLS protects it. |
+| The broker | May send malformed data. The client checks lengths before it reads and must not crash. |
+| Access control | Enforced by the broker, not the client |
 
-This crate forbids `unsafe_code`. That removes a class of memory-safety bugs
-inside the client, not broker or network trust problems. Dependencies are not
-covered: the default gzip backend, zlib-rs, uses `unsafe` and SIMD internally
-and decodes broker-supplied bytes. Build with `default-features = false` to use
-miniz_oxide instead, which forbids `unsafe`; its gzip CRC-32 still comes from
-`crc32fast`, which uses `unsafe` SIMD ([gzip-backend.md](gzip-backend.md)).
+## Memory safety
 
-## Auth and transport
+The client forbids `unsafe` code. Some dependencies use it, including `ring` and
+the default gzip library. To avoid it in gzip decompression, turn off default
+features. See [Compression](compression.md#gzip-backends).
 
-- **TLS:** `rustls` + `ring`. Custom CA PEM or Mozilla roots; optional mTLS.
-- **SASL:** PLAIN, SCRAM-SHA-256/512, OAUTHBEARER, OIDC token
-  endpoint over HTTP(S) with rustls.
-- **GSSAPI / Kerberos:** provider selection and runtime qualification are open.
-  The [proposed provider boundary](gssapi-boundary.md) awaits maintainer approval.
+## How it is checked
 
-Prefer SCRAM or OIDC over PLAIN. Prefer TLS (or SASL_SSL) on any network you
-do not fully control.
-
-## Credential redaction
-
-`Debug` for [`Sasl`](../src/config.rs), [`OidcConfig`](../src/protocol/oidc.rs),
-[`TlsConfig`](../src/net.rs), and the producer/consumer/admin configs that embed
-them redacts passwords, OIDC `client_secret`, and mTLS private key PEMs as
-`<redacted>` (CA/cert PEMs print only a byte-length placeholder).
-
-OIDC token-endpoint and OAUTHBEARER authenticate `Error` strings omit IdP/broker
-response bodies (status-only / fixed message) so `Display`/`Debug` cannot echo
-`client_secret` or token material from failure payloads.
-
-KL06-07 extends this to every auth lifecycle path (initial authenticate,
-KIP-368 reauthentication, OIDC refresh, TLS rotation):
-
-- SaslAuthenticate failures keep the broker code but drop the
-  broker-controlled `error_message`, replacing it with a fixed
-  `sasl {mechanism} authentication failed` label — a hostile broker cannot
-  get echoed passwords/tokens into `Error::Broker`.
-- SCRAM `e=` values are bounded to known RFC 5802/RFC 7677 tokens
-  (anything else → `scram server error: unrecognized`); malformed
-  attributes fail as `scram bad attr` without echoing the offending bytes.
-- `OidcConfig::token_url` with `user:pass@` userinfo is rejected before any
-  connect (`oidc token_url must not contain userinfo`) so the password
-  cannot leak into DNS, the `Host` header, or `Debug`; `Debug` strips
-  userinfo while keeping scheme/host/path visible.
-- Failing SASL/OIDC/TLS flows are asserted under a capturing `tracing`
-  subscriber: no span/event field may carry password, token, secret, or key
-  material, and rotated `TlsConfig`s stay redacted.
-
-Sanitized errors stay actionable: broker codes, OIDC HTTP statuses, and
-known SCRAM tokens are preserved; only unbounded third-party bytes are
-masked.
-
-Metrics snapshots (`ProducerMetrics` / `ConsumerMetrics` / `ShareMetrics` /
-`AdminMetrics`) expose counters, latency, and topic names only — not credentials.
-Optional `tracing` instruments `skip(self)` (and `skip(self, rec)` on produce) so
-configs holding secrets are not recorded as span fields; recorded fields are
-limited to topic and protocol names. These checks cover logs, spans, errors,
-and metrics. Rotation and outage recovery have separate lifecycle tests.
-Topic names are operator-chosen; keep secrets out of them.
-
-Mock coverage: `tests/credential_redact.rs`.
-
-## Token acquisition and lifecycle
-
-OIDC connection opens share token acquisition for the same endpoint, credentials,
-and TLS configuration. The shared cache holds at most 64 configurations; each is
-limited to 64 KiB of URL, credentials, server name, and PEM input. New distinct
-configurations evict the least recently used idle entry. If every slot is active
-or still finishing cancellation, acquisition returns `Error::QueueFull`.
-
-Concurrent opens share one fetch. Sequential opens reuse a valid cached token.
-Idle cache entries start no refresh work. When the last active caller leaves,
-any unfinished acquisition is cancelled. Tokens past their expiry/skew limit
-must be acquired again; terminal authentication failures stay closed.
-
-For application-owned proactive refresh, use `OidcTokenManager`. Manager clones
-share acquisition and refresh. Dropping the last clone cancels both, including
-an in-flight fetch. Cancelling one caller leaves other manager owners intact.
-Broker session renewal is separate from token refresh; see
-[token and session lifecycle](auth-refresh.md) for the integration contract.
-
-Token endpoint errors report the HTTP status without response bodies. Transient
-5xx, I/O, and timeout failures receive up to three attempts within the original
-request timeout. HTTP 4xx fails immediately. Lifecycle tests cover expiry,
-outages, cancellation, and redaction; sustained external-service qualification
-remains separate.
-
-## Reporting
-
-Report security issues privately to the repository owner (see GitHub security
-advisories when enabled). Do not open a public issue with exploit details.
-
-## Verification posture
-
-| Check | What it covers |
-|---|---|
-| Mock protocol tests | Encode and decode |
-| `scripts/ci-broker-smoke.sh` | Live produce and fetch against Apache Kafka when Docker is available |
-| `scripts/ci-auth-smoke.sh` | An isolated KRaft broker with SASL_SSL, PLAIN, SCRAM-SHA-256/512, and OAUTHBEARER. `examples/sasl` and `examples/oauth` produce over rustls. TLS without SASL fails closed. The job soft-skips without Java, OpenSSL, or Kafka unless `REQUIRE_AUTH=1`. |
-| `cargo audit` and `cargo deny` | Advisories, and a ban on `rdkafka`, `rdkafka-sys`, OpenSSL, `native-tls`, `zstd-sys`, and archived `rustls-pemfile` |
-| PEM loading | `rustls-pki-types::pem::PemObject`. The crate does not use `rustls-pemfile`. |
-| Decode length checks | Array and tagged-field counts that exceed the remaining buffer are rejected |
-| `tests/fuzz_decode_smoke.rs` | Pseudo-random blobs must not panic |
-| `fuzz/` libFuzzer targets | Fetch, Produce, Metadata, and record-batch decode. CI `fuzz-smoke` runs a short wall-clock budget |
-
-Mock TLS uses the `openssl` CLI, not `rcgen`, so `RUSTSEC-2026-0009`
-(`time`) is not ignored. These checks do not qualify GSSAPI, a live OIDC
-rotation soak, or a signed benchmark. Suite HOLD remains.
+- Dependencies are scanned with `cargo audit` and `cargo deny`.
+- Decoders are fuzzed on every change.
+- A live Kafka broker checks TLS, PLAIN, SCRAM and OAUTHBEARER in CI.
+- Tests search `Debug` output, errors and traces for leaked secrets.

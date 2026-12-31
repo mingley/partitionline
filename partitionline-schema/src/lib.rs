@@ -1,21 +1,23 @@
-//! Confluent-compatible schema wire framing for `partitionline` adopters.
+//! Schema Registry lookups and Confluent wire format for Kafka messages.
 //!
-//! This crate is a **scaffold** (workspace-excluded, `publish = false`).
-//! It always offers the Confluent wire header encode/decode: magic byte `0`,
-//! big-endian schema id, payload. Behind the default `registry` feature it
-//! also offers a bounded read-only Schema Registry lookup client
-//! ([`registry::RegistryClient`]). There is intentionally no schema
-//! registration or mutation API here.
+//! **You bring the serializer.** This crate adds the header, finds schemas and
+//! enforces limits. It works with any Kafka client.
 //!
-//! [`protobuf`] also offers bounded message-index framing and a caller-selected
-//! codec contract, without adding a serialization dependency. The opt-in `avro`
-//! module similarly selects explicit writer/reader schemas and references.
-//! The opt-in `json-schema` module provides a versioned Draft 2020-12
-//! validation/serialization contract through a caller-selected codec.
-//! Built-in
-//! Avro/Protobuf/JSON serialization libraries wait on adopter demand
-//! (survey [#85](https://github.com/mingley/partitionline/issues/85)); see
-//! `docs/schema-companion.md`.
+//! ```
+//! use partitionline_schema::{decode, encode};
+//!
+//! let framed = encode(42, b"payload");
+//! let message = decode(&framed).unwrap();
+//! assert_eq!(message.schema_id, 42);
+//! assert_eq!(message.payload, b"payload");
+//! ```
+//!
+//! | Module | Feature | Use it to |
+//! |---|---|---|
+//! | `registry` | `registry` (default) | Look up schemas. Read only. |
+//! | [`protobuf`] | always on | Frame Protobuf messages |
+//! | `avro` | `avro` | Connect an Avro library |
+//! | `json_schema` | `json-schema` | Connect a JSON Schema validator |
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

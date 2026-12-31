@@ -1,7 +1,7 @@
 # Next-session queue
 
-Start with the [current handoff](docs/plan/next-work.md) and
-[status](docs/STATUS.md). The [task registry](docs/plan/tasks.json) records card
+Start with the [current handoff](../plan/next-work.md) and
+[status](STATUS.md). The [task registry](../plan/tasks.json) records card
 status and dependencies. Earlier completion records describe their tested
 source and scope; new failures remain open until fixed and revalidated.
 
@@ -9,7 +9,7 @@ Prioritize producer ordering and ownership, consumer delivery/isolation,
 connection negotiation, replicated broker data and the full release gates.
 Preserve failed runs and qualify performance on the authorized x86_64 host.
 
-The [2026-09-21 source audit](docs/audits/2026-09-21.md) is frozen at
+The [2026-09-21 source audit](../audits/2026-09-21.md) is frozen at
 `cb7e97d`. The five consumer probes in that audit were fixed by `KL03-01`
 through `KL03-07`. Independent replay is `KL01-22`, which is still pending.
 Installable is met. **Suite HOLD remains.**
@@ -64,8 +64,8 @@ table.
 | `KL06-*` | OIDC expiry/refresh, SASL reauth, TLS rotation, redaction and explicitly approved opt-in GSSAPI |
 | `KL07-*` | Strict docs, actual snippet checks, tutorial/recipes, migration, bounded diagnostics and newcomer exercises |
 | `KL08-*` | Exact required-CI gates, one publisher, package/platform checks, separate adopter runs and operator-controlled rollback |
-| `KL09-*` | [Performance leadership](docs/plan/performance-leadership.md). `KL09-01` and `KL09-14` are done. The claim gate is frozen. Suite HOLD remains. |
-| `KL10-*` | [Gateway adoption](docs/plan/gateway-adoption.md). `KL10-01`, `KL09-34`, and `KL05-02` are done. The owned per-record delivery API is `KL10-07`, which is in progress. |
+| `KL09-*` | [Performance leadership](../plan/performance-leadership.md). `KL09-01` and `KL09-14` are done. The claim gate is frozen. Suite HOLD remains. |
+| `KL10-*` | [Gateway adoption](../plan/gateway-adoption.md). `KL10-01`, `KL09-34`, and `KL05-02` are done. The owned per-record delivery API is `KL10-07`, which is in progress. |
 
 All new cards begin **pending/unassigned**. Future validation commands are
 acceptance criteria, not completed evidence. A harness, example result,
@@ -79,7 +79,7 @@ is authorized merely by a task card.
 The following records preserve already-landed slices and the old handoff.
 Do not select its broad packages or first-PR ordering as current tasks.
 
-The [Kafka leadership plan](docs/ROADMAP.md) defines scope, dependencies and
+The [Kafka leadership plan](ROADMAP.md) defines scope, dependencies and
 acceptance criteria. Michael Ingley coordinates; implementers and independent
 reviewers are unassigned until claimed. All packages remain open.
 
@@ -120,22 +120,22 @@ performance qualification and exact-HEAD evidence remain open.
 
 | Done | Package | Dependencies | Evidence required to close |
 |---|---|---|---|
-| [ ] | [KL-01: Baseline and protocol oracles](docs/ROADMAP.md#kl-01-recover-the-baseline-and-establish-protocol-oracles) | None | Green required lanes, actual broker/case matrix, semantic differential fixtures and sustained fuzz results. |
-| [ ] | [KL-02: Resources and cancellation](docs/ROADMAP.md#kl-02-bound-memory-and-define-cancellationshutdown-outcomes) | KL-01 contract | Queued/in-flight byte model, overload soak and explicit completed/failed/ambiguous outcomes without hung tasks. |
+| [ ] | [KL-01: Baseline and protocol oracles](ROADMAP.md#kl-01-recover-the-baseline-and-establish-protocol-oracles) | None | Green required lanes, actual broker/case matrix, semantic differential fixtures and sustained fuzz results. |
+| [ ] | [KL-02: Resources and cancellation](ROADMAP.md#kl-02-bound-memory-and-define-cancellationshutdown-outcomes) | KL-01 contract | Queued/in-flight byte model, overload soak and explicit completed/failed/ambiguous outcomes without hung tasks. |
 | | ↳ partial: produce cancel table + mock tests + durable `close`→`Closed` (2026-09-05) | | Overload soak / full ownership trace still open. |
 | | ↳ partial: consumer leave/close/unsubscribe do not auto-commit positions (2026-09-05) | | Poll-interval auto-commit + explicit commit* unchanged. |
 | | ↳ partial: buffer ownership + mock overload soak (`bytes_buffered` ≤ `buffer_memory`) (2026-09-05) | | Full ownership trace + 2×/24h RSS soak still open. |
-| [ ] | [KL-03: HA and transactional/group histories](docs/ROADMAP.md#kl-03-prove-ha-transactions-and-group-semantics-with-crash-histories) | KL-01/02 | Three-broker faults, unique-ID/payload/order histories, fencing/read-committed proofs, and distinct group/share recovery matrices. |
-| [ ] | [KL-04: Measurements and optimization](docs/ROADMAP.md#kl-04-establish-reproducible-leadership-then-optimize-measured-limits) | KL-01; KL-02/03 for production claims | Equal-semantics open-loop comparisons, tail latency/CPU/memory, repeated multi-host artifacts and independent reproduction. |
-| [ ] | [KL-05: Demand-led codec/ecosystem scope](docs/ROADMAP.md#kl-05-expand-codec-and-ecosystem-coverage-only-when-justified) | KL-01; KL-04 for performance | Separate zstd decoder/encoder evaluation, framing/safety evidence and a dependency-policy decision. Schema Registry stays a companion design. |
-| [ ] | [KL-06: Auth and transport recovery](docs/ROADMAP.md#kl-06-qualify-authentication-and-transport-recovery) | KL-01/02 | Existing-behavior audit, expiry/rotation/outage tests, bounded recovery, TLS verification and credential redaction. |
+| [ ] | [KL-03: HA and transactional/group histories](ROADMAP.md#kl-03-prove-ha-transactions-and-group-semantics-with-crash-histories) | KL-01/02 | Three-broker faults, unique-ID/payload/order histories, fencing/read-committed proofs, and distinct group/share recovery matrices. |
+| [ ] | [KL-04: Measurements and optimization](ROADMAP.md#kl-04-establish-reproducible-leadership-then-optimize-measured-limits) | KL-01; KL-02/03 for production claims | Equal-semantics open-loop comparisons, tail latency/CPU/memory, repeated multi-host artifacts and independent reproduction. |
+| [ ] | [KL-05: Demand-led codec/ecosystem scope](ROADMAP.md#kl-05-expand-codec-and-ecosystem-coverage-only-when-justified) | KL-01; KL-04 for performance | Separate zstd decoder/encoder evaluation, framing/safety evidence and a dependency-policy decision. Schema Registry stays a companion design. |
+| [ ] | [KL-06: Auth and transport recovery](ROADMAP.md#kl-06-qualify-authentication-and-transport-recovery) | KL-01/02 | Existing-behavior audit, expiry/rotation/outage tests, bounded recovery, TLS verification and credential redaction. |
 | | ↳ partial: credential `Debug` redaction for Sasl/Oidc/Tls + configs (2026-09-05) | | Rotation/outage recovery still open (error/span/metrics partials landed). |
 | | ↳ partial: OIDC/OAUTHBEARER `Error` omits IdP/broker response bodies (2026-09-05) | | Rotation/outage recovery still open (span/metrics partial landed). |
 | | ↳ partial: metrics snapshots + tracing `skip(self)` span honesty (2026-09-05) | | Rotation/outage recovery still open. |
 | | ↳ partial: OIDC IdP outage fail-closed audit + 503/timeout tests (2026-09-05) | | Mid-connection refresh/rotation soak still open. |
 | | ↳ partial: OIDC bounded transient retry (5xx/I/O/timeout; no 4xx retry) (2026-09-05) | | Mid-connection refresh/rotation soak still open. |
-| [ ] | [KL-07: Usability and diagnostics](docs/ROADMAP.md#kl-07-make-adoption-and-diagnosis-simpler-than-the-alternatives) | KL-01; KL-02/03 for recipes | Fresh external consumers, two newcomer exercises, bounded metrics and measured tracing overhead. |
-| [ ] | [KL-08: Release and adoption](docs/ROADMAP.md#kl-08-gate-releases-and-promote-through-reversible-adoption) | None for release safety; applicable profile gates for adoption | Exact-SHA publish gates, support policy, two adopter records, 24-hour/7-day exercises and operator-approved rollback proof. |
+| [ ] | [KL-07: Usability and diagnostics](ROADMAP.md#kl-07-make-adoption-and-diagnosis-simpler-than-the-alternatives) | KL-01; KL-02/03 for recipes | Fresh external consumers, two newcomer exercises, bounded metrics and measured tracing overhead. |
+| [ ] | [KL-08: Release and adoption](ROADMAP.md#kl-08-gate-releases-and-promote-through-reversible-adoption) | None for release safety; applicable profile gates for adoption | Exact-SHA publish gates, support policy, two adopter records, 24-hour/7-day exercises and operator-approved rollback proof. |
 | | ↳ partial: support matrix doc (`docs/support.md`) for CI-backed brokers/MSRV/features (2026-09-05) | | Adopter 24h/7d records + promotion/rollback still open. |
 | | ↳ partial: adopter 24h/7d exercise template (`docs/adopter-exercise.md`, UNFILLED) (2026-09-05) | | Filled independent records + promotion/rollback still open. |
 
@@ -148,7 +148,7 @@ performance win. Preserve Suite HOLD and all existing benchmark signoff rules.
 Link the implementing PR and record owner/reviewer, source and peer/tool versions,
 commands, configuration, raw artifacts, observed results and remaining limits.
 Partial PRs do not close the parent package. New harnesses must exist and run;
-the roadmap's [existing commands](docs/ROADMAP.md#5-original-first-deliveries)
+the roadmap's [existing commands](ROADMAP.md#5-original-first-deliveries)
 are only starting points.
 
 Review proposed scorecard thresholds before each exercise. Do not silently move

@@ -1,10 +1,97 @@
 # Wire versions
 
-This page is the field notes for each API. The spoken-version index is the table in the [design notes](design.md#wire-format-notes). Rust behavior is authoritative. A Java name is a porting cross-link.
+Which Kafka API versions the client speaks, and how it lays out each message.
+You need this page only if you work on encoders, decoders or a broker.
 
-Each section starts with the versions this crate speaks. The notes after that are framing, fields, and what the client does with them.
+- [Versions](#versions)
+- [Words used here](#words-used-here)
+- [Layout rules](#layout-rules)
+- [Notes for each API](#apis)
 
-## Words that repeat
+The client agrees on a version with each broker when it connects. It uses the
+highest one both sides support.
+
+## Versions
+
+| API | Versions |
+|---|---|
+| InitProducerId | 0–6 |
+| Produce | 3–13 |
+| Fetch | 4–18 |
+| ListOffsets | 1–11 |
+| OffsetForLeaderEpoch | 0–4 |
+| AddPartitionsToTxn | 0–3 |
+| AddOffsetsToTxn | 0–4 |
+| EndTxn | 0–5 |
+| TxnOffsetCommit | 0–5 |
+| WriteTxnMarkers | 0–2 |
+| ElectLeaders | 0–2 |
+| DescribeQuorum | 0–2 |
+| AddRaftVoter | 0–1 |
+| RemoveRaftVoter | 0 |
+| FindCoordinator | 0–6 |
+| OffsetCommit | 2–10 |
+| OffsetFetch | 1–10 |
+| OffsetDelete | 0 |
+| Heartbeat | 0–4 |
+| SyncGroup | 0–5 |
+| JoinGroup | 2–9 |
+| LeaveGroup | 0–5 |
+| ConsumerGroupHeartbeat | 0–1 |
+| ConsumerGroupDescribe | 0–1 |
+| ShareGroupHeartbeat | 0–1 |
+| ShareGroupDescribe | 0–1 |
+| StreamsGroupHeartbeat | 0 |
+| StreamsGroupDescribe | 0 |
+| ShareFetch | 0–2 |
+| ShareAcknowledge | 0–2 |
+| DescribeShareGroupOffsets | 0 |
+| AlterShareGroupOffsets | 0 |
+| DeleteShareGroupOffsets | 0 |
+| DescribeTopicPartitions | 0 |
+| ListConfigResources | 0–1 |
+| GetTelemetrySubscriptions | 0 |
+| PushTelemetry | 0 |
+| AssignReplicasToDirs | 0 |
+| SaslHandshake | 0–1 |
+| SaslAuthenticate | 0–2 |
+| ListTransactions | 0–2 |
+| DescribeTransactions | 0 |
+| CreateTopics | 0–7 |
+| DeleteTopics | 0–6 |
+| DescribeConfigs | 0–4 |
+| CreatePartitions | 0–3 |
+| AlterPartitionReassignments | 0 |
+| ListPartitionReassignments | 0 |
+| UpdateFeatures | 0–2 |
+| AlterUserScramCredentials | 0 |
+| DescribeUserScramCredentials | 0 |
+| AlterClientQuotas | 0–1 |
+| DescribeClientQuotas | 0–1 |
+| IncrementalAlterConfigs | 0–1 |
+| AlterReplicaLogDirs | 1–2 |
+| DescribeLogDirs | 1–5 |
+| CreateDelegationToken | 1–3 |
+| RenewDelegationToken | 1–2 |
+| ExpireDelegationToken | 1–2 |
+| DescribeDelegationToken | 1–3 |
+| DescribeGroups | 0–6 |
+| ListGroups | 0–5 |
+| DeleteGroups | 0–2 |
+| AlterConfigs | 0–2 |
+| DeleteRecords | 0–2 |
+| DescribeProducers | 0 |
+| AllocateProducerIds | 0 |
+| UnregisterBroker | 0 |
+| DescribeCluster | 0–2 |
+| CreateAcls, DescribeAcls, DeleteAcls | 0–3 |
+| Metadata | 0–13 |
+| ApiVersions | 0–4 (4 when connecting) |
+
+Kafka 4.0 removed some older versions. The client can still use them with older
+brokers.
+
+## Words used here
 
 | Phrase | Meaning |
 |---|---|

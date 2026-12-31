@@ -1,129 +1,74 @@
 # Contributing
 
-This project is MIT OR Apache-2.0. Patches are under the same licenses unless you say otherwise.
+Bug reports, fixes and benchmark results are welcome.
 
-Start with [current client and broker priorities](docs/plan/next-work.md) and
-choose work from the [task registry](docs/plan/tasks.json). The
-[documentation index](docs/index.md) maps user workflows to tested behavior. Use the
-[work plan](docs/plan/README.md) to coordinate related tasks and record
-test results. The [roadmap](docs/ROADMAP.md) defines qualification scopes.
-See the [release guide](docs/RELEASE.md) for versioning and
-[SECURITY.md](SECURITY.md) for vulnerability reports.
+## Set up
 
-Use the latest stable Rust.
+You need the latest stable Rust, a C compiler and the `openssl` command, which
+the tests use to make certificates.
 
+```sh
+git clone https://github.com/mingley/partitionline
+cd partitionline
+cargo test --lib
 ```
+
+## Before you open a pull request
+
+```sh
 cargo fmt
 cargo clippy --all-targets --all-features -- -D warnings
 cargo build --locked --example verifiable_producer --example verifiable_consumer
 RUST_TEST_THREADS=1 cargo test --locked --all-targets
-cargo test --doc --all-features
-RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --all-features
+bash scripts/ci-docs.sh
 ```
 
-The verifiable CLI contract tests execute the standalone producer and consumer
-examples. Build those binaries before testing a clean target directory;
-`cargo test --all-targets` builds example test harnesses, which have different
-filenames. The CI test and tracing jobs run this prerequisite explicitly.
-For a focused run, use the same `CARGO_TARGET_DIR` for the example build and
-`cargo test --locked --test verifiable_contract`.
+Build the two examples first, because some tests run them. The broker and
+schema crates have their own manifests:
 
-Or run the documentation gate directly:
-
-```
-bash scripts/ci-docs.sh              # strict rustdoc (-D warnings) + doctests
-bash scripts/ci-docs.sh --self-test  # verifies broken intra-doc link fails gate
+```sh
+cargo test --locked --manifest-path partitionline-broker/Cargo.toml
+cargo test --locked --manifest-path partitionline-schema/Cargo.toml --all-features
 ```
 
-Documentation gate rules: Rustdoc must build with all features with warnings
-denied (`RUSTDOCFLAGS='-D warnings'`). Doctests run in a separate lane
-(`cargo test --doc --all-features`); `cargo test --all-targets` does not
-cover doctests. Suppressing warnings with `allow(rustdoc::...)` or making
-private items public to silence documentation warnings is forbidden.
+## Test against a real Kafka
 
-GitHub Actions: `dev/**` tip pushes do **not** auto-queue CI (org runners were
-starved by perpetual tip `branch-lite` re-queues). Tip gate locally:
+| Check | Command |
+|---|---|
+| Basic client checks, with Docker | `bash scripts/ci-broker-smoke.sh` |
+| TLS and SASL | `bash scripts/ci-auth-smoke.sh` |
+| Without Docker | `bash scripts/ci-native-kafka.sh start`, then `SKIP_DOCKER=1 bash scripts/ci-broker-smoke.sh` |
+| Fuzzing, with nightly Rust | `bash scripts/ci-fuzz-smoke.sh` |
+| Dependencies | `bash scripts/ci-deny.sh` |
 
-```
-bash scripts/ci-branch-lite.sh   # fmt, clippy, lib + fuzz_decode_smoke, docs
-```
+On macOS, install `coreutils` for its `gtimeout`.
 
-Full matrix (latest stable Rust, broker smoke, fuzz, deny, package, …) runs on pull requests,
-`main`, and `workflow_dispatch`. Open a PR (or dispatch the workflow) for the
-full gate. If Actions stay queued, owner: `bash scripts/owner-cancel-stuck-runs.sh`.
+## Ground rules
 
-Real-broker smoke (Docker required; skipped locally if Docker is missing unless `CI=true`):
+- No `unsafe` code in the client.
+- No librdkafka and no C compression library in the default features.
+- A speed claim needs numbers. Follow
+  [these steps](docs/benchmark.md#get-a-result-worth-sharing).
+- When you add a Java equivalent, name the Java method and the API versions in
+  the commit message.
+- Keep raw captures and logs out of `docs/evidence`. See its
+  [README](docs/evidence/README.md).
 
-```
-bash scripts/ci-broker-smoke.sh
-# optional: KAFKA_IMAGE=apache/kafka:4.0.0 bash scripts/ci-broker-smoke.sh
-# TLS + PLAIN/SCRAM/OAUTHBEARER (isolated ports; needs local Kafka/Java/openssl):
-bash scripts/ci-auth-smoke.sh   # PLAIN + SCRAM + OAUTHBEARER + OIDC + mTLS
-```
+## Write docs people can use
 
-Optional feature compile:
+- Put the answer first. Use short sentences and everyday words.
+- Use a table for facts that people look up.
+- Every Rust example on the public pages is compiled in CI. Check yours with
+  `python3 scripts/check-doc-examples.py`.
+- Planning notes and work logs go in `docs/internal`, not on the public pages.
 
-```
-cargo test --features tracing
-```
+## Find your way around
 
-libFuzzer smoke (nightly + cargo-fuzz):
+| Looking for | Go to |
+|---|---|
+| How the client works | [docs/design.md](docs/design.md) |
+| All the user docs | [docs/index.md](docs/index.md) |
+| Planned work | [docs/plan/next-work.md](docs/plan/next-work.md) |
+| Releases | [docs/RELEASE.md](docs/RELEASE.md) |
 
-```
-bash scripts/ci-fuzz-smoke.sh
-```
-
-Supply-chain (`deny.toml`):
-
-```
-bash scripts/ci-deny.sh
-```
-
-Combined package, dependency, and documentation checks (broker optional):
-
-```
-bash scripts/ci-civilization-check.sh
-```
-
-Lab A integrity smoke (HW == acked and consumed == seeded + unsigned latency;
-needs a broker — native Kafka is fine):
-
-```
-bash scripts/ci-integrity-smoke.sh
-# or: REQUIRE_INTEGRITY=1 bash scripts/ci-integrity-smoke.sh
-```
-
-Before a crates.io cut (owner token required for the real publish):
-
-```
-bash scripts/ci-publish-ready.sh
-```
-
-When Docker overlay is unavailable (common in nested VMs), use a native broker
-(defaults to Kafka 4.1 with `group.share.enable` and `share.version=1` so KIP-932
-share smoke can run):
-
-```
-bash scripts/ci-native-kafka.sh start
-SKIP_DOCKER=1 bash scripts/ci-broker-smoke.sh
-bash scripts/ci-native-kafka.sh stop
-```
-
-Broker/auth smokes stamp `requested=` vs `actual=` (docker / native / external) so
-a matrix cell cannot silently claim a Docker image after native fallback. Timed
-steps use `pl_timeout` (`scripts/lib/pl-timeout.sh`): GNU `timeout` or Homebrew
-`gtimeout` (`brew install coreutils`). There is no silent no-op path on macOS.
-
-Please do not add librdkafka, or C compression libraries, as default dependencies. This crate forbids `unsafe`.
-
-Use the latest stable Rust (`rustup update stable`). Older compilers are not supported. Mock TLS fixtures use the `openssl` CLI (not `rcgen`) so the
-dev graph stays free of the affected `time` dependency (RUSTSEC-2026-0009).
-
-Do not claim Suite HOLD / signed bench wins without the process in `docs/STATUS.md` and `docs/benchmark.md`.
-
-When mapping Java helpers, name the Java API and spoken version range in the
-commit message (existing convention).
-
-Keep raw captures, journals and build trees out of `docs/evidence`. See the
-[evidence README](docs/evidence/README.md) for what to commit and how to restore
-older raw data.
+Contributions are licensed as MIT OR Apache-2.0, like the project.

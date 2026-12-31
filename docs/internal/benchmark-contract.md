@@ -223,7 +223,7 @@ The workload is idempotent produce of 8,000,000 uncompressed records,
 alternated with the other peers. Historical Lab A used 1,000,000 batch
 bytes and no warmup. This cell uses 1,048,576 batch bytes and 10,000
 warmup records. Do not mix those tables. The Lab A numbers are in
-[benchmark.md](benchmark.md#results).
+[benchmark.md](benchmark-history.md#results).
 
 The partitionline command leaves several frozen knobs to process defaults:
 
@@ -366,10 +366,10 @@ excluded. It is not counted as a loss.
 | Peer | What is already in the tree | What is still missing before a sentence |
 |---|---|---|
 | partitionline | This repository | A campaign that actually matches the frozen knobs, including one connection per broker |
-| librdkafka C 2.15.0 | The command in the matched scenario, plus the dated samples in [benchmark.md](benchmark.md#results) | Those samples are not the matched cell. The cell is `not_run` |
+| librdkafka C 2.15.0 | The command in the matched scenario, plus the dated samples in [benchmark.md](benchmark-history.md#results) | Those samples are not the matched cell. The cell is `not_run` |
 | Java kafka-clients | Historical `ProducerPerformance` command. The current peer driver is marked `unsupported` for this cell | A driver that matches the batch-record cap and the key distribution |
 | franz-go v1.22.0 | `benchmarks/peers/franz-go` (KL09-65) | The matched cell is `not_run` |
-| rust-rdkafka 0.39.0 | Reported separately from the C tool. Fetch and latency samples are in [benchmark.md](benchmark.md) | Those samples are not the matched cell |
+| rust-rdkafka 0.39.0 | Reported separately from the C tool. Fetch and latency samples are in [benchmark.md](benchmark-history.md) | Those samples are not the matched cell |
 | Another Rust client | Not selected | A named peer, chosen before any comparison |
 
 For throughput, the paired 95% confidence interval’s lower bound on the

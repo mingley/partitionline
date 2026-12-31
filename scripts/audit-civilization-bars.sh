@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Evidence audit for docs/CIVILIZATION.md success criteria (six bars).
+# Evidence audit for docs/internal/CIVILIZATION.md success criteria (six bars).
 # Does not publish. Exit 0 only when every bar is PASS.
 # Bars blocked on owner credentials report BLOCKED (still non-zero overall).
 #
@@ -236,14 +236,14 @@ fi
 
 
 # KL-08 slice: support matrix honesty (CI-backed brokers/MSRV; not a 1.0 contract).
-if [[ -f docs/support.md && -f docs/RELEASE.md && -f docs/ADOPTION.md && -f docs/api-stability.md ]] \
+if [[ -f docs/support.md && -f docs/RELEASE.md && -f docs/internal/ADOPTION.md && -f docs/api-stability.md ]] \
   && grep -qF 'Support matrix' docs/support.md \
   && grep -qF 'apache/kafka:3.9.1' docs/support.md \
   && grep -qF 'apache/kafka:4.1.0' docs/support.md \
   && grep -qF 'rust-version' docs/support.md \
   && grep -qF 'Does **not** close KL-08' docs/support.md \
   && grep -qF 'support.md' docs/RELEASE.md \
-  && grep -qF 'support.md' docs/ADOPTION.md \
+  && grep -qF 'support.md' docs/internal/ADOPTION.md \
   && grep -qF 'support.md' docs/api-stability.md; then
   ok "KL-08 support matrix honesty (docs/support.md + RELEASE/ADOPTION/api-stability links)"
 else
@@ -251,13 +251,13 @@ else
 fi
 
 # KL-08 slice: adopter 24h/7d exercise template (UNFILLED — not evidence).
-if [[ -f docs/adopter-exercise.md ]] \
-  && grep -qF 'UNFILLED — not evidence' docs/adopter-exercise.md \
-  && grep -qF 'Does **not** close KL-08' docs/adopter-exercise.md \
-  && grep -qF '24-hour' docs/adopter-exercise.md \
-  && grep -qF '7-day' docs/adopter-exercise.md \
+if [[ -f docs/internal/adopter-exercise.md ]] \
+  && grep -qF 'UNFILLED — not evidence' docs/internal/adopter-exercise.md \
+  && grep -qF 'Does **not** close KL-08' docs/internal/adopter-exercise.md \
+  && grep -qF '24-hour' docs/internal/adopter-exercise.md \
+  && grep -qF '7-day' docs/internal/adopter-exercise.md \
   && grep -qF 'adopter-exercise.md' docs/support.md \
-  && grep -qF 'adopter-exercise.md' docs/ADOPTION.md; then
+  && grep -qF 'adopter-exercise.md' docs/internal/ADOPTION.md; then
   ok "KL-08 adopter exercise template (24h/7d UNFILLED; support+ADOPTION links)"
 else
   bad "KL-08 adopter exercise template missing"
@@ -421,7 +421,7 @@ fi
 # --- 3. Operable ---
 echo
 echo "== 3. Operable (guide + migration + observability) =="
-for f in docs/guide.md docs/migrate-from-rdkafka.md docs/ADOPTION.md; do
+for f in docs/guide.md docs/migrate-from-rdkafka.md docs/internal/ADOPTION.md; do
   if [[ -f "$f" ]]; then ok "$f"; else bad "missing $f"; fi
 done
 if grep -qiE 'tracing|metrics|prometheus' docs/guide.md; then
@@ -484,7 +484,7 @@ if [[ -x scripts/check-adopter-pin.sh ]] \
   && bash scripts/check-adopter-pin.sh >/tmp/pl-adopter-pin.log 2>&1; then
   if bash scripts/check-installable.sh >/dev/null 2>&1; then
     if grep -qE '^partitionline = "[0-9]' README.md \
-      && grep -qE 'partitionline = "[0-9]' docs/ADOPTION.md \
+      && grep -qE 'partitionline = "[0-9]' docs/internal/ADOPTION.md \
       && grep -qE 'partitionline = \{ version = "[0-9]' docs/guide.md \
       && grep -qE '^partitionline = "[0-9]' docs/migrate-from-rdkafka.md \
       && ! grep -qE '^partitionline = \{ git =' docs/guide.md \
@@ -589,7 +589,7 @@ if [[ -x scripts/owner-post-installable-handoff.sh ]] \
   && grep -qF 'owner-request-registry-token: PARTIAL — parks not on main yet' scripts/owner-request-registry-token.sh \
   && grep -qF 'exit 2' scripts/owner-request-registry-token.sh \
   && grep -qF 'no README/ADOPTION/guide/migrate commit performed' scripts/day1-after-publish.sh \
-  && grep -qF 'commit README + docs/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md if day1 changed them' scripts/owner-unblock.sh \
+  && grep -qF 'commit README + docs/internal/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md if day1 changed them' scripts/owner-unblock.sh \
   && grep -qF -- '--self-test' scripts/owner-post-installable-handoff.sh \
   && grep -qF 'PARTIAL — Installable OK but parks land failed' scripts/owner-post-installable-handoff.sh \
   && grep -qF 'day1-after-publish.sh' scripts/owner-post-installable-handoff.sh \
@@ -625,13 +625,13 @@ if [[ -x scripts/owner-post-installable-handoff.sh ]] \
   && grep -qF 'OWNER_STATUS_FULL' scripts/owner-status.sh \
   && grep -qF 'registry confirmation inconclusive' scripts/owner-status.sh \
   && grep -qF 'expected pre-Installable' scripts/check-installable-preflight.sh \
-  && grep -qF 'expected pre-Installable' docs/CIVILIZATION.md \
+  && grep -qF 'expected pre-Installable' docs/internal/CIVILIZATION.md \
   && grep -qF '0.1.0 is already published' docs/RELEASE.md \
-  && grep -qF 'Installable is met' docs/CIVILIZATION.md \
-  && grep -qF '0.1.0 published' docs/CIVILIZATION.md \
-  && grep -qF 'Version 0.1.0 is published.' docs/ADOPTION.md \
-  && ! grep -qF 'not published yet' docs/CIVILIZATION.md \
-  && ! grep -qF 'blocked only on credentials' docs/ADOPTION.md \
+  && grep -qF 'Installable is met' docs/internal/CIVILIZATION.md \
+  && grep -qF '0.1.0 published' docs/internal/CIVILIZATION.md \
+  && grep -qF 'Version 0.1.0 is published.' docs/internal/ADOPTION.md \
+  && ! grep -qF 'not published yet' docs/internal/CIVILIZATION.md \
+  && ! grep -qF 'blocked only on credentials' docs/internal/ADOPTION.md \
   && grep -qF 'branch-lite (local Actions mirror): PARTIAL' scripts/owner-status.sh \
   && grep -qF 'registry confirmed — post-cut re-entry' scripts/ci-branch-lite.sh \
   && grep -qF 'ci-branch-lite: PARTIAL — tip Verifiable proxy held; registry confirmed' scripts/ci-branch-lite.sh \
@@ -642,7 +642,7 @@ if [[ -x scripts/owner-post-installable-handoff.sh ]] \
   && grep -qF 'registry reports this version absent; external consumer remains pending' scripts/check-cut-path.sh \
   && ! grep -qF 'pre-token holds exit 0 with a PARTIAL note' scripts/owner-finish-installable.sh \
   && ! grep -qF 'pre-token holds exit 0 with a PARTIAL note' scripts/check-cut-path.sh \
-  && ! grep -qF 'pre-token holds exit 0 with a PARTIAL note' docs/STATUS.md \
+  && ! grep -qF 'pre-token holds exit 0 with a PARTIAL note' docs/internal/STATUS.md \
   && grep -qF 'crate absent (expected pre-Installable' scripts/check-trusted-publishing-ready.sh \
   && grep -qF 'INFO — workflow shape OK; crates.io Trusted Publishing UI still owner' scripts/owner-enable-trusted-publishing.sh \
   && grep -qF 'stay off main until after crates.io' scripts/owner-request-registry-token.sh \
@@ -705,7 +705,7 @@ if grep -qF 'adopter-docs-shaped.sh' scripts/check-installable-preflight.sh \
   && grep -qF 'adopter docs still git-shaped' scripts/check-installable-preflight.sh \
   && grep -qF 'adopter-docs-shaped.sh' scripts/owner-request-registry-token.sh \
   && grep -qF 'adopter docs still git-shaped' scripts/owner-request-registry-token.sh \
-  && grep -qF 'Commit day1 crates.io lines if still dirty: README + docs/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md' scripts/owner-status.sh \
+  && grep -qF 'Commit day1 crates.io lines if still dirty: README + docs/internal/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md' scripts/owner-status.sh \
   && bash scripts/lib/adopter-docs-shaped.sh --self-test >/tmp/pl-adopter-docs-shaped-self-test.log 2>&1 \
   && grep -q 'self-test OK' /tmp/pl-adopter-docs-shaped-self-test.log; then
   ok "registry-confirmed day1 four-file check (preflight + token-ask + status)"
@@ -727,13 +727,13 @@ fi
 # --- 4. Honest ---
 echo
 echo "== 4. Honest (labeled benches; no false Suite HOLD lift) =="
-if grep -qiE 'unsigned|Suite HOLD|HOLD' docs/STATUS.md docs/benchmark.md 2>/dev/null; then
+if grep -qiE 'unsigned|Suite HOLD|HOLD' docs/internal/STATUS.md docs/benchmark.md 2>/dev/null; then
   ok "STATUS/benchmark honesty labels present"
 else
   bad "STATUS/benchmark missing honesty labels"
 fi
 # Refuse a false lift claim in STATUS.
-if grep -qiE 'Suite HOLD (lifted|cleared|removed)|HOLD lifted' docs/STATUS.md 2>/dev/null; then
+if grep -qiE 'Suite HOLD (lifted|cleared|removed)|HOLD lifted' docs/internal/STATUS.md 2>/dev/null; then
   bad "STATUS appears to claim Suite HOLD lift — verify signed Lab A first"
 else
   ok "STATUS does not claim Suite HOLD lift"
@@ -768,7 +768,7 @@ fi
 # --- 6. Stewarded ---
 echo
 echo "== 6. Stewarded (changelog, release policy, templates, plan) =="
-for f in CHANGELOG.md docs/RELEASE.md docs/CIVILIZATION.md SECURITY.md \
+for f in CHANGELOG.md docs/RELEASE.md docs/internal/CIVILIZATION.md SECURITY.md \
   .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/CODEOWNERS; do
   if [[ -e "$f" ]]; then ok "$f"; else bad "missing $f"; fi
 done

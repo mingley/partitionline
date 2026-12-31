@@ -127,7 +127,7 @@ That separate 69× target remains 6,598,608 verified records/s.
   compression, transactions or rebalances. The two isolation levels read
   identical nontransactional data. Other clients and brokers, replicated
   durability, authentication, recovery and independent hosts remain gaps.
-  The [benchmark contract](../../../benchmark-contract.md) still applies.
+  The [benchmark contract](../../../internal/benchmark-contract.md) still applies.
 
 ## Reproduce locally
 

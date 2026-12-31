@@ -52,5 +52,5 @@ if [[ "$PL_CRATES_IDENTITY_STATUS" != "absent" ]]; then
 fi
 
 echo "check-installable: FAIL — ${name} ${ver} not on crates.io (Installable bar unmet)" >&2
-echo "check-installable: owner path: docs/RELEASE.md + docs/ADOPTION.md (WP-0.5)" >&2
+echo "check-installable: owner path: docs/RELEASE.md + docs/internal/ADOPTION.md (WP-0.5)" >&2
 exit 3

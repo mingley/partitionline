@@ -3,7 +3,7 @@
 On 16 December 2026, the [Rust client and RF1 source](https://github.com/mingley/partitionline/commit/8308ef5ad08adb291f419e81c8b2de81fbeb87ae)
 ran on x86-64 Linux with stable Rust 1.100.1, JDK 21, Apache Kafka 4.4.0
 and confluent-kafka 2.16.2 (librdkafka 2.16.0). The tests use disposable
-plaintext listeners. The [support matrix](../../../support.md#what-the-standalone-broker-accepts)
+plaintext listeners. The [support matrix](../../../support.md#the-experimental-broker)
 distinguishes the APIs available on each server.
 
 ## Inspecting an RF1 server

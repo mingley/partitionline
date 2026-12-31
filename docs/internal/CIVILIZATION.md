@@ -13,7 +13,7 @@ that can be repeated. TLS uses rustls and Ring. That build compiles native
 code.
 
 Suite HOLD stays until there is signed Lab A evidence. See
-[STATUS.md](STATUS.md) and [benchmark.md](benchmark.md). Default features do
+[STATUS.md](STATUS.md) and [benchmark.md](benchmark-history.md). Default features do
 not add librdkafka, OpenSSL, libzstd, or Cyrus SASL. `unsafe_code` stays
 forbidden.
 
@@ -31,7 +31,7 @@ latency sample is not a performance win.
    default features. Optional zstd has shipped (KL05-04) and stays off by
    default. It uses the Rust crate `zstd-rs`, not C libzstd. GSSAPI is not
    implemented. The provider proposal is KL06-08 and is awaiting approval.
-   See [protocol support](gaps.md).
+   See [protocol support](../support.md).
 2. `unsafe_code = "forbid"`. No exceptions for “hot path.”
 3. Honesty about numbers. Unsigned this-VM results stay unsigned. Do not
    claim Suite HOLD lifts without Kernel Integrity / Lab A process.

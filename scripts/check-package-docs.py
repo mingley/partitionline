@@ -15,6 +15,12 @@ DOC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DOC)
 
 
+PINNED = r'[0-9a-f]{40}|v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?'
+# Guides a reader wants in their latest form. Evidence stays pinned.
+LATEST = re.compile(r'/mingley/partitionline/(?:blob|tree)/main/'
+                    r'(?:CONTRIBUTING\.md|docs/[\w-]+\.md|(?:examples|docs/internal|partitionline-broker|partitionline-schema)(?:/.*)?)')
+
+
 def check(root):
     root = root.resolve()
     manifest = tomllib.loads((root / 'Cargo.toml').read_text())['package']
@@ -42,13 +48,13 @@ def check(root):
             parsed = urlsplit(target)
             if parsed.netloc == 'github.com' and parsed.path.startswith('/mingley/partitionline/'):
                 match = re.match(r'/mingley/partitionline/(blob|tree)/([^/]+)/', parsed.path)
-                if match:
-                    if not re.fullmatch(r'[0-9a-f]{40}|v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?', match[2]):
+                if match and not LATEST.fullmatch(parsed.path):
+                    if not re.fullmatch(PINNED, match[2]):
                         raise DOC.CheckError(f'{document}:{line}: repository docs require an immutable commit or version tag')
                     pinned.append(target)
             if parsed.netloc == 'raw.githubusercontent.com' and parsed.path.startswith('/mingley/partitionline/'):
                 ref = parsed.path.split('/')[3]
-                if not re.fullmatch(r'[0-9a-f]{40}|v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?', ref):
+                if not re.fullmatch(PINNED, ref):
                     raise DOC.CheckError(f'{document}:{line}: raw repository docs require a version pin')
                 pinned.append(target)
     return {'package_name': manifest['name'], 'package_version': manifest['version'],

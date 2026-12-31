@@ -3,7 +3,7 @@
 Updated 16 December 2026. The published client is
 [partitionline 0.2.0](https://crates.io/crates/partitionline/0.2.0).
 The 0.2.1 tag points to `75986193`. Main prepares client 0.2.2.
-[Patch notes and registry status](RELEASE.md) The broker and Schema
+[Patch notes and registry status](../RELEASE.md) The broker and Schema
 Registry companion are unpublished. The standalone broker serves a plaintext,
 single-node profile.
 
@@ -12,7 +12,7 @@ single-node profile.
 - Kafka 4.4.0 confirmed explicit `range` and `uniform`, broker default,
   property-file selection and a CLI override. The client retries transient
   coordinator errors during its initial KIP-848 join within the original
-  deadline. [Live checks and scope](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/client/discovery-assignor-20261216/README.md) · [Try it](guide.md#consumer-groups)
+  deadline. [Live checks and scope](https://github.com/mingley/partitionline/blob/17d40c6827f60af15d4f97d305b10c032b66ff87/docs/evidence/client/discovery-assignor-20261216/README.md) · [Try it](../guide.md)
 
 - At `955f695f`, the Rust client and Apache Kafka 4.4.0's Java assignor
   agreed on the 4/4 split in all 16 restricted-subscription replays.
@@ -154,7 +154,7 @@ single-node profile.
   aggregate p99 regressed on this host. The 69× goal remains open.
 
 - The ordinary RF1 listener now answers DescribeCluster v0–2. Rust and
-  four Java versions exercised v2. The [support matrix](support.md#what-the-standalone-broker-accepts)
+  four Java versions exercised v2. The [support matrix](../support.md)
   lists all eight advertised keys and the coordinator and authentication gaps.
 - Raft catch-up checks the wire limit before copying an entry. In the
   two-record regression, a draining backlog retained four vector slots
@@ -199,20 +199,20 @@ single-node profile.
   covers an abrupt exit immediately after acknowledgment, legacy registration
   and an interrupted identity upgrade. The offline snapshot checksum detects
   a stale journal with the correct topic ID and a missing journal/marker pair.
-  [Backup, verification and rollback](broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
+  [Backup, verification and rollback](../broker-operations.md)
 
 - With an intact catalog but a missing partition directory, the previous
   server acknowledged a different value at a previously used offset.
   Startup now refuses this layout and also refuses partition files without
   a catalog. A process-level test restores the stopped copy, fetches the
   original record and appends at the next offset. The public listener's
-  advertised APIs and the current Apache baseline are in the [support matrix](support.md#what-the-standalone-broker-accepts).
+  advertised APIs and the current Apache baseline are in the [support matrix](../support.md).
   [Recovery change](https://github.com/mingley/partitionline/commit/dbe876365c21185a846216787dcb663f58998e42)
 - At `e63b8829`, locked default and all-feature installations from the broker
   archive refused the incomplete restore. After restoring the directory,
   librdkafka 2.16.0 read the original value at offset zero and received
   offset one for the next Produce on both installed binaries.
-  [Tested source](https://github.com/mingley/partitionline/commit/e63b882975a5331daad1daedcd301e64b63c1edb) · [Operator steps](broker-operations.md)
+  [Tested source](https://github.com/mingley/partitionline/commit/e63b882975a5331daad1daedcd301e64b63c1edb) · [Operator steps](../broker-operations.md)
 
 - The RF1 broker can pace Produce on an opt-in plaintext listener. Client
   labels share bounded buckets across connections. Stable Rust passed 826
@@ -326,7 +326,7 @@ and Fetch throttling assertions. Each case passed three focused replays.
 An all-feature broker repeat also recorded 90.5 ms against 80 ms in
 the transport handler deadline test. Keep the budgets intact and rerun
 the full candidate on native hosts.
-[Release checks](RELEASE.md)
+[Release checks](../RELEASE.md)
 
 On `be29160d` the [Apache Kafka 4.1.2 check](https://github.com/mingley/partitionline/actions/runs/48870543516/job/150285517148)
 passed. In the [all-feature broker run](https://github.com/mingley/partitionline/actions/runs/48870543004/job/150285513749),
@@ -346,11 +346,11 @@ jobs failed.
 - [Apache 4.1.2](https://github.com/mingley/partitionline/actions/runs/48864368534/job/150263517524) stopped during prerequisites. Its exact cause remains unconfirmed. The driver now identifies image-pull failures separately. The 4.2.1 and 4.3.1 cells passed.
 - [macOS ARM64](https://github.com/mingley/partitionline/actions/runs/48864368534/job/150263517605) passed 2,358 of 2,359 library tests. Decoding a million altered share offsets held the caller for 100.43 ms against the unchanged 80 ms limit. Separate decoder work, timer wakeup and cancellation cleanup on that platform.
 
-The updated [RF1 operator](broker-operations.md#capacity) and Raft test
+The updated [RF1 operator](../broker-operations.md) and Raft test
 changes passed 837 default and 985 all-feature broker tests on Linux, with
 four ignored in each profile. A forced election verified the checkpoint after
 an extra barrier. A separate five-node timeout during a second partition
-remains open. See the [release guide](RELEASE.md) for 0.2.2 requirements.
+remains open. See the [release guide](../RELEASE.md) for 0.2.2 requirements.
 
 On Linux, the framing fix at `7b4f00a3` passed 69 transport tests and
 192 Fetch, network deadline and TLS integration tests. One live

@@ -25,7 +25,7 @@ cd "$ROOT"
 REPO="${GITHUB_REPOSITORY:-mingley/partitionline}"
 
 # headRefName glob → covering park (must match check-post-cut-parks-stack order).
-# Keep in sync with docs/ADOPTION.md "Dependabot vs post-cut parks".
+# Keep in sync with docs/internal/ADOPTION.md "Dependabot vs post-cut parks".
 park_for_dependabot_head() {
   local head="$1"
   case "$head" in
@@ -121,7 +121,7 @@ for row in "${rows[@]}"; do
     echo "FAIL  #$number $head — no post-cut park mapping" >&2
     echo "  title: $title" >&2
     echo "  Either park this bump post-cut, or update park_for_dependabot_head in" >&2
-    echo "  scripts/check-dependabot-parks-coverage.sh (+ docs/ADOPTION.md)." >&2
+    echo "  scripts/check-dependabot-parks-coverage.sh (+ docs/internal/ADOPTION.md)." >&2
     echo "  Do NOT merge onto tip/main while Installable waits (breaks tip-delta)." >&2
     fail=1
     continue

@@ -148,7 +148,7 @@
     "layer": "runtime",
     "disposition": "missing",
     "entrypoint": "none",
-    "evidence": "docs/ROADMAP.md:KL-05",
+    "evidence": "docs/internal/ROADMAP.md:KL-05",
     "notes": "Opt-in sticky unkeyed batching partitioner is not implemented; tracked in KL05-10.",
     "backlog_tasks": [
       "KL05-10"
@@ -1194,7 +1194,7 @@
     "layer": "runtime",
     "disposition": "missing",
     "entrypoint": "none",
-    "evidence": "docs/ROADMAP.md:KL-06",
+    "evidence": "docs/internal/ROADMAP.md:KL-06",
     "notes": "Proactive token refresh before expiry and broker session_lifetime_ms reauth are missing; tracked in KL06-01 to KL06-04.",
     "backlog_tasks": [
       "KL06-06",
@@ -1209,7 +1209,7 @@
     "layer": "runtime",
     "disposition": "missing",
     "entrypoint": "none",
-    "evidence": "docs/gaps.md",
+    "evidence": "docs/support.md",
     "notes": "Kerberos GSSAPI authentication is not implemented (requires Cyrus SASL C library). Explicit missing feature of enterprise auth profile (KL06-08 to KL06-10).",
     "backlog_tasks": [
       "KL06-08",
@@ -2152,7 +2152,7 @@
     "layer": "runtime",
     "disposition": "out_of_scope",
     "entrypoint": "none",
-    "evidence": "docs/ROADMAP.md:2",
+    "evidence": "docs/internal/ROADMAP.md:2",
     "notes": "Kafka Streams is a higher-level stateful stream processing library and runtime; out of scope for the core client protocol library.",
     "applicability_scope": "framework_runtime",
     "applicability_reason": "Only the specified framework, C ABI or broker-internal execution role is excluded from this client feature ledger. Transferable protocol behavior and production broker work are not excluded."
@@ -2163,7 +2163,7 @@
     "layer": "runtime",
     "disposition": "out_of_scope",
     "entrypoint": "none",
-    "evidence": "docs/ROADMAP.md:2",
+    "evidence": "docs/internal/ROADMAP.md:2",
     "notes": "Kafka Connect is a connector plugin execution framework and cluster runtime; out of scope for the client messaging library.",
     "applicability_scope": "framework_runtime",
     "applicability_reason": "Only the specified framework, C ABI or broker-internal execution role is excluded from this client feature ledger. Transferable protocol behavior and production broker work are not excluded."
@@ -2174,7 +2174,7 @@
     "layer": "runtime",
     "disposition": "out_of_scope",
     "entrypoint": "none",
-    "evidence": "docs/gaps.md",
+    "evidence": "docs/support.md",
     "notes": "A drop-in librdkafka C symbol ABI (rd_kafka_*) is out of scope; partitionline is designed as an idiomatic pure-Rust Kafka client.",
     "applicability_scope": "c_symbol_abi",
     "applicability_reason": "Only the specified framework, C ABI or broker-internal execution role is excluded from this client feature ledger. Transferable protocol behavior and production broker work are not excluded."

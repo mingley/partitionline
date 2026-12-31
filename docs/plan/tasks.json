@@ -1514,7 +1514,7 @@
         "scripts/run-resource-soak.sh",
         "scripts/resource-soak.py",
         "tests/ci/test_resource_soak.py",
-        "docs/resource-soak.md",
+        "docs/internal/resource-soak.md",
         "docs/plan/evidence/KL02-09.json",
         "docs/evidence/resource-soak/KL02-09/",
         "docs/plan/tasks.json",
@@ -2937,7 +2937,7 @@
       "depends_on": [],
       "files": [
         "docs/benchmark.md",
-        "new: docs/benchmark-contract.md",
+        "new: docs/internal/benchmark-contract.md",
         "new: benchmarks/scenarios.json"
       ],
       "deliverable": "A versioned equal-semantics contract for micro, live-client and end-to-end comparisons.",
@@ -2959,7 +2959,7 @@
           ],
           "results": "Equal-semantics contract frozen. Suite HOLD remains active. Zero cells have disposition passed. No benchmarks executed.",
           "artifacts": [
-            "docs/benchmark-contract.md",
+            "docs/internal/benchmark-contract.md",
             "benchmarks/scenarios.json",
             "docs/plan/evidence/KL04-01.json"
           ],
@@ -3349,7 +3349,7 @@
         "benchmarks/tests/load_schedule.rs",
         "benchmarks/tests/open_loop.rs",
         "tests/bench_latency_open_loop.rs",
-        "docs/open-loop-latency.md",
+        "docs/internal/open-loop-latency.md",
         "docs/plan/evidence/KL04-06.json",
         "docs/evidence/perf/KL04-06/",
         "docs/plan/tasks.json"
@@ -3464,7 +3464,7 @@
           "artifacts": [
             "examples/bench_latency.rs",
             "tests/bench_latency_open_loop.rs",
-            "docs/open-loop-latency.md",
+            "docs/internal/open-loop-latency.md",
             "docs/plan/evidence/KL04-06.json",
             "docs/evidence/perf/KL04-06/SHA256SUMS",
             "docs/evidence/perf/KL04-06/artifact-validation.json",
@@ -3753,7 +3753,7 @@
       "files": [
         "Cargo.toml",
         "new: benchmarks/codec/",
-        "docs/benchmark-contract.md"
+        "docs/internal/benchmark-contract.md"
       ],
       "deliverable": "Deterministic microbenchmarks for encode/decode, CRC, compression and batch allocation.",
       "acceptance": [
@@ -3897,7 +3897,7 @@
       ],
       "files": [
         "docs/benchmark.md",
-        "docs/STATUS.md",
+        "docs/internal/STATUS.md",
         "new: docs/evidence/benchmarks/reproduction/"
       ],
       "deliverable": "A separate reproduction of named x86 claims using the checked-in instructions and independent record checks; the same host and operator may be used.",
@@ -3921,7 +3921,7 @@
       "owner": "mingley",
       "depends_on": [],
       "files": [
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md",
         "new: tests/conformance/features.json"
       ],
@@ -3965,7 +3965,7 @@
         "KL02-01"
       ],
       "files": [
-        "docs/zstd-spike.md",
+        "docs/compression.md",
         "deny.toml",
         "Cargo.toml"
       ],
@@ -3980,7 +3980,7 @@
         "Review the proposed feature/dependency graph before any dependency change."
       ],
       "write_set": [
-        "docs/zstd-spike.md",
+        "docs/compression.md",
         "docs/plan/evidence/KL05-02.json",
         "docs/evidence/codecs/KL05-02/",
         "docs/plan/tasks.json"
@@ -4080,7 +4080,7 @@
             "maintenance_risk": "zstd-rs 0.1.0 and its public repository date from 2026-09-28; CI/fuzz-smoke evidence does not establish long-term maintenance or security response."
           },
           "artifacts": [
-            "docs/zstd-spike.md",
+            "docs/compression.md",
             "docs/evidence/codecs/KL05-02/README.md",
             "docs/evidence/codecs/KL05-02/harness/Cargo.toml",
             "docs/evidence/codecs/KL05-02/harness/Cargo.lock",
@@ -4146,14 +4146,14 @@
         "tests/conformance/java/ZstdDecodeFixtures.java",
         "tests/conformance/run-zstd-decode.py",
         "tests/fuzz_decode_smoke.rs (bounded zstd mutation corpus)",
-        "docs/zstd-spike.md (current decoder status)",
+        "docs/compression.md (current decoder status)",
         "docs/guide.md (opt-in decoder scope)",
         "docs/evidence/codecs/zstd-decode/",
         "docs/plan/evidence/KL05-03.json",
         "docs/plan/tasks.json",
         "README.md (compression status)",
         "src/lib.rs (compression API docs)",
-        "docs/gaps.md (current capability text)",
+        "docs/support.md (current capability text)",
         "deny.toml (native-backend reason wording only)",
         "tests/conformance/features.json (decoder status)",
         "tests/conformance/cases.json (bounded decoder cohort)",
@@ -4208,7 +4208,7 @@
         "tests/conformance/java/ZstdDecodeFixtures.java (independent emitted-frame readback)",
         "tests/conformance/run-zstd-decode.py (Rust output checks)",
         "tests/fixtures/zstd-decode/manifest.json (oracle source pins)",
-        "docs/zstd-spike.md",
+        "docs/compression.md",
         "docs/guide.md",
         "README.md",
         "src/lib.rs",
@@ -4220,11 +4220,11 @@
         "docs/plan/evidence/KL05-04.json",
         "docs/plan/tasks.json",
         "tests/conformance/librdkafka/zstd_consume.c (independent native reader)",
-        "docs/gaps.md (current optional codec status)",
+        "docs/support.md (current optional codec status)",
         "docs/migrate-from-rdkafka.md (optional codec guidance)",
         "docs/design.md (codec description)",
         "docs/support.md (current feature/stable policy)",
-        "docs/ROADMAP.md (current codec/companion implementation)"
+        "docs/internal/ROADMAP.md (current codec/companion implementation)"
       ],
       "serialization_note": "Root starts encoder after freezing KL05-03 exact source/qualification. Full live bidirectional matrix KL05-05 remains a separate open gate."
     },
@@ -4270,7 +4270,7 @@
         "tests/conformance/test_check_protocol_coverage.py",
         "scripts/ci-broker-smoke.sh",
         "benchmarks/scenarios.json",
-        "docs/zstd-spike.md",
+        "docs/compression.md",
         "docs/evidence/codecs/codec-matrix/",
         "docs/plan/evidence/KL05-05.json",
         "docs/plan/tasks.json",
@@ -4278,7 +4278,7 @@
         "docs/security.md",
         "docs/guide.md",
         "docs/api-stability.md",
-        "docs/ROADMAP.md",
+        "docs/internal/ROADMAP.md",
         "tests/conformance/test_codec_matrix.py"
       ],
       "serialization_note": "Root freezes all5codec Java/C/Rust native correctness evidence:150 cells/300cross-readbacks on Kafka3.9.1/4.1.0/4.1.2/4.2.1/4.3.1, independent signed/raw-frame fixtures, stored fields, owned shutdown and current source hashes. Separate KL02-11 probes preserve the backing-retention gap. Performance qualification remains open."
@@ -4322,7 +4322,7 @@
         "tests/oracles/java/FetchSessionOracle.java",
         "tests/oracles/java/generate_fetch_session.py",
         "docs/guide.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md",
         "CHANGELOG.md",
         "docs/plan/evidence/KL05-06.json",
@@ -4370,7 +4370,7 @@
         "scripts/report-fetch-session-recovery.py",
         ".github/workflows/ci.yml",
         "docs/guide.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md",
         "CHANGELOG.md",
         "docs/plan/evidence/KL05-07.json",
@@ -6593,7 +6593,7 @@
         "tests/conformance/test_check_protocol_coverage.py",
         "scripts/check-protocol-coverage.py",
         "docs/guide.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md",
         "CHANGELOG.md",
         "docs/plan/evidence/KL05-11.json",
@@ -8775,7 +8775,7 @@
         "scripts/check-protocol-coverage.py",
         "tests/conformance/test_check_protocol_coverage.py",
         "docs/guide.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md",
         "CHANGELOG.md",
         "docs/evidence/client/KL05-12/",
@@ -8858,9 +8858,9 @@
         "tests/conformance/features.json",
         "scripts/check-protocol-coverage.py",
         "tests/conformance/test_check_protocol_coverage.py",
-        "docs/gaps.md",
         "docs/support.md",
-        "docs/STATUS.md",
+        "docs/support.md",
+        "docs/internal/STATUS.md",
         "CHANGELOG.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL05-13.json"
@@ -9798,7 +9798,7 @@
         "tests/common/mod.rs",
         "tests/full_surface.rs",
         "tests/conformance/features.json",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/migrate-from-rdkafka.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL05-17.json",
@@ -9982,7 +9982,7 @@
         "tests/conformance/features.json",
         "scripts/check-protocol-coverage.py",
         "tests/conformance/test_check_protocol_coverage.py",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/migrate-from-rdkafka.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL05-19.json"
@@ -10161,8 +10161,8 @@
         "tests/conformance/java/DescribeLogDirsFixtures.java",
         "tests/conformance/java/README.md",
         "tests/conformance/features.json",
-        "docs/STATUS.md",
-        "docs/gaps.md",
+        "docs/internal/STATUS.md",
+        "docs/support.md",
         "docs/support.md",
         "CHANGELOG.md",
         "docs/plan/tasks.json",
@@ -10185,7 +10185,7 @@
       "files": [
         "partitionline-schema/Cargo.toml",
         "new: partitionline-schema/src/registry.rs",
-        "docs/schema-companion.md"
+        "partitionline-schema/README.md"
       ],
       "deliverable": "A bounded HTTP lookup client for schema IDs and subject/version references in the companion only.",
       "acceptance": [
@@ -10213,7 +10213,7 @@
             "partitionline-schema/Cargo.toml",
             "partitionline-schema/Cargo.lock",
             "partitionline-schema/src/lib.rs",
-            "docs/schema-companion.md",
+            "partitionline-schema/README.md",
             "docs/plan/evidence/KL05-23.json"
           ],
           "limits": [
@@ -10307,7 +10307,7 @@
         "partitionline-schema/Cargo.toml",
         "partitionline-schema/Cargo.lock",
         "partitionline-schema/README.md",
-        "docs/schema-companion.md",
+        "partitionline-schema/README.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL05-24.json",
         "partitionline-schema/src/registry/cache.rs"
@@ -10598,7 +10598,7 @@
         "partitionline-schema/tests/fixtures/protobuf/",
         "partitionline-schema/tests/oracles/protobuf/",
         "partitionline-schema/README.md",
-        "docs/schema-companion.md",
+        "partitionline-schema/README.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL05-26.json",
         "tests/conformance/features.json"
@@ -11135,7 +11135,7 @@
       ],
       "files": [
         "docs/security.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "Cargo.toml",
         "deny.toml"
       ],
@@ -11157,8 +11157,8 @@
       ],
       "write_set": [
         "docs/security.md",
-        "docs/gaps.md",
-        "docs/gssapi-boundary.md",
+        "docs/support.md",
+        "docs/internal/gssapi-boundary.md",
         "docs/evidence/security/gssapi-boundary/",
         "docs/plan/evidence/KL06-08.json"
       ],
@@ -11364,7 +11364,7 @@
           ],
           "limits": [
             "Strict rustdoc fails on a pre-existing private intra-doc link at src/consumer.rs:1588 (buffered_bytes links private Self::pending); untouched by this change, spun off as KL07-11.",
-            "docs/migrate-from-rdkafka.md, docs/gaps.md, docs/support.md untouched (concurrent KL07-07 worker); linked by existing path only.",
+            "docs/migrate-from-rdkafka.md, docs/support.md, docs/support.md untouched (concurrent KL07-07 worker); linked by existing path only.",
             "External URLs (badges, crates.io) counted and skipped, not fetched."
           ]
         }
@@ -11638,7 +11638,7 @@
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL07-06.json",
         "tests/conformance/features.json",
-        "docs/gaps.md"
+        "docs/support.md"
       ]
     },
     {
@@ -11654,7 +11654,7 @@
       ],
       "files": [
         "docs/migrate-from-rdkafka.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/support.md"
       ],
       "deliverable": "A source-pinned migration/configuration map for Java and rust-rdkafka adopters.",
@@ -11679,7 +11679,7 @@
           "results": "docs/migrate-from-rdkafka.md rewritten as a source-pinned migration/configuration map (partitioning, acks/idempotence, timeouts, offsets/auto-commit, codecs, auth, callbacks, error classification) with API shape vs intentional default differences vs unsupported features vs verified equivalence separated and every default pinned to its constructor. gaps.md reframed off blanket parity language with a Registry cross-check table (35 cited ids verified: 18 missing, 17 partial). support.md unsupported rows carry registry ids plus a source-vs-published note.",
           "artifacts": [
             "docs/migrate-from-rdkafka.md",
-            "docs/gaps.md",
+            "docs/support.md",
             "docs/support.md",
             "docs/plan/evidence/KL07-07.json"
           ],
@@ -12334,7 +12334,7 @@
         "KL08-07"
       ],
       "files": [
-        "docs/adopter-exercise.md",
+        "docs/internal/adopter-exercise.md",
         "new: docs/evidence/adopters/a-24h.md"
       ],
       "deliverable": "One approved 24-hour real adopter-profile record, not a filled-in prediction.",
@@ -12366,7 +12366,7 @@
         "KL08-07"
       ],
       "files": [
-        "docs/adopter-exercise.md",
+        "docs/internal/adopter-exercise.md",
         "new: docs/evidence/adopters/b-24h.md"
       ],
       "deliverable": "A second independent workload/operator's approved 24-hour qualification.",
@@ -12393,7 +12393,7 @@
       ],
       "files": [
         "new: docs/evidence/adopters/a-7d.md",
-        "docs/adopter-exercise.md"
+        "docs/internal/adopter-exercise.md"
       ],
       "deliverable": "A completed seven-day continuation for the exact qualified profile.",
       "acceptance": [
@@ -12419,7 +12419,7 @@
       ],
       "files": [
         "new: docs/evidence/adopters/b-7d.md",
-        "docs/adopter-exercise.md"
+        "docs/internal/adopter-exercise.md"
       ],
       "deliverable": "The second independent completed seven-day profile record.",
       "acceptance": [
@@ -12445,8 +12445,8 @@
         "KL08-11"
       ],
       "files": [
-        "docs/ADOPTION.md",
-        "docs/adopter-exercise.md",
+        "docs/internal/ADOPTION.md",
+        "docs/internal/adopter-exercise.md",
         "new: docs/evidence/adopters/rollback.md"
       ],
       "deliverable": "An approved shadow/promotion/rollback exercise for a named service profile.",
@@ -12478,7 +12478,7 @@
         "docs/api-stability.md",
         "docs/support.md",
         "docs/RELEASE.md",
-        "docs/ROADMAP.md"
+        "docs/internal/ROADMAP.md"
       ],
       "deliverable": "An explicit maintainer decision on API stability, supported profiles, deprecation and maintenance commitments.",
       "acceptance": [
@@ -12857,19 +12857,19 @@
       "status": "done",
       "owner": "mingley",
       "write_set": [
-        "docs/benchmark-contract.md",
+        "docs/internal/benchmark-contract.md",
         "benchmarks/scenarios.json",
         "docs/plan/performance-leadership.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL09-01.json",
-        "TODO.md"
+        "docs/internal/TODO.md"
       ],
       "depends_on": [
         "KL04-01",
         "KL04-02"
       ],
       "files": [
-        "docs/benchmark-contract.md",
+        "docs/internal/benchmark-contract.md",
         "benchmarks/scenarios.json",
         "docs/plan/performance-leadership.md"
       ],
@@ -13418,7 +13418,7 @@
         "tests/common/mod.rs",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL09-14.json",
-        "TODO.md"
+        "docs/internal/TODO.md"
       ],
       "depends_on": [],
       "files": [
@@ -22043,7 +22043,7 @@
         "new: docs/evidence/perf/claim-audit/",
         "docs/benchmark.md",
         "README.md",
-        "docs/STATUS.md",
+        "docs/internal/STATUS.md",
         "docs/evidence/perf/rf1-journal-readback-20261204/README.md",
         "docs/evidence/perf/admin-live-coordinator-20261204/study.json",
         "docs/evidence/perf/admin-sasl-renewal-20261204/study.json",
@@ -22226,7 +22226,7 @@
         "KL05-01"
       ],
       "files": [
-        "new: docs/gzip-backend.md",
+        "new: docs/compression.md",
         "Cargo.toml",
         "deny.toml"
       ],
@@ -22246,7 +22246,7 @@
       "write_set": [
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL10-05.json",
-        "docs/gzip-backend.md",
+        "docs/compression.md",
         "docs/evidence/perf/KL10-05/README.md",
         "docs/evidence/perf/KL10-05/measurements.json",
         "docs/evidence/perf/KL10-05/interop.txt",
@@ -22272,14 +22272,14 @@
         "Cargo.toml",
         "src/protocol/records.rs",
         "deny.toml",
-        "docs/gzip-backend.md"
+        "docs/compression.md"
       ],
       "deliverable": "The backend approved by KL10-05 behind an additive cargo feature, selected at compile time, with byte-compatible gzip framing and unchanged decode bounds.",
       "acceptance": [
         "Outcome branch (performance-leadership.md section 6): measure the parent SHA first. If the targeted cost is not visible (<1% of the named cell) or the KL09 acceptance rule is not met, revert the code and record disposition rejected-no-gain or rejected-regression; the remaining criteria then do not apply. Otherwise every remaining criterion must hold and the disposition is accepted.",
         "The default build's dependency graph is unchanged unless KL10-05 approved a default change.",
         "Batches written by the Java and librdkafka fixtures decode, and batches written with the feature decode in the Java oracle (scripts/ci-protocol-oracles.sh); KL02-03 bomb and decoded-byte limit tests are unchanged and green.",
-        "The feature is documented in docs/gzip-backend.md and exercised by a CI job."
+        "The feature is documented in docs/compression.md and exercised by a CI job."
       ],
       "validation": [
         "cargo test --locked --features <feature> --test protocol_oracles",
@@ -22300,9 +22300,9 @@
         "src/protocol/records.rs",
         ".github/workflows/ci.yml",
         "scripts/check-doc-examples.py",
-        "docs/gzip-backend.md",
+        "docs/compression.md",
         "docs/design.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/guide.md",
         "docs/migrate-from-rdkafka.md",
         "docs/security.md",
@@ -22443,7 +22443,7 @@
         "KL10-14"
       ],
       "files": [
-        "docs/benchmark-contract.md",
+        "docs/internal/benchmark-contract.md",
         "benchmarks/scenarios.json",
         "docs/plan/performance-leadership.md"
       ],
@@ -22587,7 +22587,7 @@
         "benchmarks/codec/JSON1K.md",
         "docs/plan/tasks.json",
         "docs/plan/gateway-adoption.md",
-        "docs/ROADMAP.md",
+        "docs/internal/ROADMAP.md",
         "docs/plan/evidence/KL10-15.json"
       ]
     },
@@ -22636,7 +22636,7 @@
         "tests/fetch_buffer_budget.rs",
         "docs/plan/performance-leadership.md",
         "docs/plan/gateway-adoption.md",
-        "docs/ROADMAP.md",
+        "docs/internal/ROADMAP.md",
         "CHANGELOG.md",
         "docs/plan/tasks.json",
         "docs/plan/evidence/KL10-16.json",
@@ -38487,7 +38487,7 @@
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md"
+        "docs/internal/STATUS.md"
       ],
       "qualification_limit": "Candidate06 includes both integrity/notification repairs and passes nine isolated supervisor controls. Campaign04 failed after 2,704 seconds with another epoch timeout70; all five workers joined, no OOM, no credited qualification time. Exact 60-byte seed replays pass, so timeout diagnosis remains open. No campaign is currently running; production/performance gates remain failed."
     },
@@ -38734,9 +38734,9 @@
       ],
       "files": [
         "README.md",
-        "TODO.md",
-        "docs/ROADMAP.md",
-        "docs/STATUS.md"
+        "docs/internal/TODO.md",
+        "docs/internal/ROADMAP.md",
+        "docs/internal/STATUS.md"
       ],
       "deliverable": "Current evidence-backed support/status/docs with no stale active-work assertions.",
       "acceptance": [
@@ -47907,7 +47907,7 @@
       "files": [
         "partitionline-broker/src/security/session.rs",
         "partitionline-broker/src/transport.rs",
-        "docs/sasl-reauthentication.md",
+        "docs/internal/sasl-reauthentication.md",
         "partitionline-broker/examples/oidc_live_probe.rs",
         "partitionline-broker/tests/oidc_sessions.rs",
         "partitionline-broker/tests/sasl_sessions.rs"
@@ -47928,7 +47928,7 @@
         "docs/evidence/integration/open-cards-20261006/summary.json"
       ],
       "write_set": [
-        "docs/sasl-reauthentication.md",
+        "docs/internal/sasl-reauthentication.md",
         "partitionline-broker/examples/oidc_live_probe.rs",
         "partitionline-broker/src/security/session.rs",
         "partitionline-broker/src/transport.rs",
@@ -54395,7 +54395,7 @@
         "scripts/check-protocol-coverage.py",
         "tests/conformance/test_check_protocol_coverage.py",
         "tests/conformance/cases.json",
-        "docs/gaps.md"
+        "docs/support.md"
       ],
       "delegated_write_sets": {
         "codex-coordinator-20261003": [
@@ -54486,8 +54486,8 @@
         "scripts/check-protocol-coverage.py",
         "docs/guide.md",
         "docs/support.md",
-        "docs/gaps.md",
-        "docs/STATUS.md"
+        "docs/support.md",
+        "docs/internal/STATUS.md"
       ],
       "delegated_write_sets": {
         "codex-coordinator-20261003": [
@@ -54626,8 +54626,8 @@
         "tests/conformance/test_check_protocol_coverage.py",
         "docs/guide.md",
         "docs/support.md",
-        "docs/gaps.md",
-        "docs/STATUS.md",
+        "docs/support.md",
+        "docs/internal/STATUS.md",
         "docs/plan/evidence/KL05-34.json",
         "src/protocol/group/offsets.rs",
         "src/group/offsets.rs",
@@ -54721,7 +54721,7 @@
         ".github/workflows/ci.yml (InitProducerId peer checks)",
         "tests/conformance/test_check_protocol_coverage.py",
         "tests/conformance/cases.json (six independent cohort bindings)",
-        "docs/schema-companion.md (available adapter status)"
+        "partitionline-schema/README.md (available adapter status)"
       ],
       "read_only_held": [
         "src/net.rs",
@@ -55289,8 +55289,8 @@
         "tests/conformance/features.json",
         "docs/guide.md",
         "docs/support.md",
-        "docs/gaps.md",
-        "docs/STATUS.md",
+        "docs/support.md",
+        "docs/internal/STATUS.md",
         "docs/plan/evidence/KL05-41.json",
         "src/cluster.rs",
         "src/admin/offsets.rs"
@@ -56609,7 +56609,7 @@
         "docs/evidence/client/producer-retained-backing/",
         "src/metrics.rs (counter rustdoc only)",
         "docs/guide.md",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/plan/evidence/KL02-11.json"
       ],
       "read_only_held": [
@@ -56791,11 +56791,11 @@
         "CONTRIBUTING.md",
         "Cargo.toml",
         "README.md",
-        "docs/ADOPTION.md",
+        "docs/internal/ADOPTION.md",
         "docs/benchmark.md",
         "docs/design.md",
         "docs/evidence/client/oidc-manager-ownership/",
-        "docs/gaps.md",
+        "docs/support.md",
         "docs/guide.md",
         "docs/index.md",
         "docs/migrate-from-rdkafka.md",
@@ -56803,7 +56803,7 @@
         "docs/plan/tasks.json",
         "docs/security.md",
         "docs/support.md",
-        "docs/zstd-spike.md",
+        "docs/compression.md",
         "partitionline-broker/README.md",
         "partitionline-schema/README.md",
         "scripts/audit-civilization-bars.sh",
@@ -56891,7 +56891,7 @@
         "scripts/audit-civilization-bars.sh",
         "scripts/check-main-ci.sh",
         "README.md",
-        "docs/ADOPTION.md",
+        "docs/internal/ADOPTION.md",
         "docs/index.md"
       ],
       "read_only_held": [
@@ -57202,14 +57202,14 @@
         "docs/evidence/perf/null-result-schema/",
         "docs/plan/evidence/KL09-73.json",
         "benchmarks/requirements.txt",
-        "docs/benchmark-results.md",
+        "docs/internal/benchmark-results.md",
         "benchmarks/runtime/tests/e2e.rs",
         "tests/ci/test_bench_produce_settings.py",
         "benchmarks/runtime/qualify-null-results.py"
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md"
+        "docs/internal/STATUS.md"
       ],
       "qualification_limit": "Corrected-source format and validation qualification. Existing Kafka v1 stays strict; null v2 is exploratory with explicit unobserved/nonapplicable fields. No library/measurement defaults, previous captures, scenario gates or performance claims changed."
     },
@@ -57250,7 +57250,7 @@
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md"
+        "docs/internal/STATUS.md"
       ],
       "qualification_limit": "Done for reported compression-option application. Nine tests and six codec subcases pass with the race detector; before failures, exact SDK/source and compiled CLI pins are retained. Ten shared settings, result adaptation and actual comparable campaigns remain open under KL09-68."
     },
@@ -57295,7 +57295,7 @@
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md"
+        "docs/internal/STATUS.md"
       ],
       "qualification_limit": "Done for the current fault-oracle correction: default/all-feature focused campaigns each verify 3004 outcomes with 0 observer discrepancies, 334 active fences, 184 committed fences and 150 aborted-generation reuses. Production code is unchanged. Whole-broker Fetch and write-deadline failures remain unqualified and retained."
     },
@@ -57341,7 +57341,7 @@
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md",
+        "docs/internal/STATUS.md",
         "docs/plan/evidence/KL11-47.json",
         "docs/evidence/broker/qualification-20261027/status.json"
       ],
@@ -57386,7 +57386,7 @@
       ],
       "root_integration_only": [
         "docs/plan/tasks.json",
-        "docs/STATUS.md",
+        "docs/internal/STATUS.md",
         "docs/plan/evidence/KL11-47.json",
         "docs/evidence/broker/qualification-20261027/status.json"
       ],

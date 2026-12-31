@@ -14,7 +14,7 @@
 
 pl_adopter_docs_crates_io_shaped() {
   grep -qE '^partitionline = "[0-9]' README.md \
-    && grep -qE 'partitionline = "[0-9]' docs/ADOPTION.md \
+    && grep -qE 'partitionline = "[0-9]' docs/internal/ADOPTION.md \
     && grep -qE 'partitionline = \{ version = "[0-9]' docs/guide.md \
     && grep -qE '^partitionline = "[0-9]' docs/migrate-from-rdkafka.md \
     && ! grep -qE '^partitionline = \{ git =' docs/guide.md \

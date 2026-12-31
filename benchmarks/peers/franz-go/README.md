@@ -2,7 +2,7 @@
 
 Pinned [franz-go](https://github.com/twmb/franz-go) producer/consumer peer
 for the equal-semantics contract
-([docs/benchmark-contract.md](../../../docs/benchmark-contract.md)).
+([docs/benchmark-contract.md](../../../docs/internal/benchmark-contract.md)).
 Results file under result-schema `peer: "peer-adapter"` with the concrete
 peer in provenance, until a driver card promotes franz-go to a named
 schema peer, if ever.

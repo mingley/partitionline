@@ -106,7 +106,7 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   and each repeated partition returns error 42 once. Embedded routers
   offer `with_list_offsets_mode`. Both default to `legacy` to preserve
   0.2.0 clients that request two bounds together.
-  [Migration guide](docs/broker-operations.md#choosing-listoffsets-behavior-for-operator-serve)
+  [Migration guide](docs/broker-operations.md#listoffsets-mode)
 
 - Concurrent first sends on one producer now share fresh topic metadata.
   The wait still counts against the original deadline. On Apache 4.4.0,
@@ -185,7 +185,7 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 - The experimental RF1 server accepts `--max-stores` and
   `--max-index-entries` to size partition storage within the existing disk
   and index limits. Defaults remain unchanged. The offline checksum command
-  now supports larger directories. [Capacity and restart guidance](docs/broker-operations.md#capacity)
+  now supports larger directories. [Capacity and restart guidance](docs/broker-operations.md#limits)
 
 - The experimental broker's `operator snapshot-checksum` reads stopped RF1
   serving data and verifies a restored copy against its original SHA-256
@@ -424,7 +424,7 @@ Major protocol, performance, safety, and API milestone (3,750+ commits since
   continues to forbid `unsafe` in its own source, while `zlib-rs` uses SIMD and
   internal `unsafe` for gzip streams. Disable default features
   (`default-features = false`) to retain the `miniz_oxide` fallback
-  ([`docs/gzip-backend.md`](docs/gzip-backend.md)).
+  ([`docs/gzip-backend.md`](docs/compression.md)).
 - **`ConsumerConfig` public fields:** Added `buffer_memory: usize` (default
   32 MiB; caps retained Fetch record bytes across partitions and brokers) and
   `fetch_metadata_max_bytes: usize` (default 128 MiB; caps decoded per-response
@@ -459,7 +459,7 @@ Major protocol, performance, safety, and API milestone (3,750+ commits since
     cursor repeats with a non-retriable `Error::Protocol` (raw page requests
     remain available).
   - `Error::Closed` formats as `"client closed"` on all paths; match `Error`
-    variants and [`Error` categories](docs/api-stability.md#error-categories-kl07-10)
+    variants and [`Error` categories](docs/api-stability.md#error-categories)
     rather than `Display` strings.
 
 ### Performance
@@ -476,7 +476,7 @@ Major protocol, performance, safety, and API milestone (3,750+ commits since
   runtime PCLMULQDQ/AVX2/ARM-CRC detection increased gzip compression
   throughput by +29% to +75% and decompression throughput by +15% to +99% on
   JSON/text cells across arm64 and x86_64 while lowering callgrind instruction
-  counts by 21–50% ([`docs/gzip-backend.md`](docs/gzip-backend.md)).
+  counts by 21–50% ([`docs/gzip-backend.md`](docs/compression.md)).
 - **Reduced per-record allocations:** Inline `TopicName` (≤23 B) and
   `RecordBytes` keys (≤24 B), shared `Arc<str>` `RecordMetadata.topic`, bounded
   initial batch decode reservations, producer payload compaction on admission,
@@ -491,7 +491,7 @@ Major protocol, performance, safety, and API milestone (3,750+ commits since
   metadata indexes, and producer/consumer/group/share/transaction/admin batch
   walks yield every 8,192 elements so caller deadlines and sibling Tokio tasks
   stay responsive without altering wire bytes
-  ([`docs/resource-contract.md`](docs/resource-contract.md#caller-deadlines)).
+  ([`docs/resource-contract.md`](docs/resource-contract.md#deadlines-and-long-lists)).
 
 ### Added
 
@@ -500,7 +500,7 @@ Major protocol, performance, safety, and API milestone (3,750+ commits since
   `ProducerConfig::zstd_level`; Produce v7+ gate) and decompression (64 MiB
   window/output ceiling, 1,024-frame cap, dictionary rejection) via `zstd-rs`,
   verified across 150 bidirectional Rust/Java/librdkafka codec cells
-  ([`docs/zstd-spike.md`](docs/zstd-spike.md)).
+  ([`docs/zstd-spike.md`](docs/compression.md)).
 - **Kafka 4.x wire protocol support:**
   - **Produce v13:** Topic UUID encoding from Metadata v10+ with per-request
     identity snapshots, `UNKNOWN_TOPIC_ID` metadata refresh within the delivery

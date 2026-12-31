@@ -3,7 +3,7 @@
   "contract_version": "1.1.0",
   "claim_gate": {
     "frozen_by": "KL09-01",
-    "contract_section": "docs/benchmark-contract.md section 10",
+    "contract_section": "docs/internal/benchmark-contract.md section 10",
     "peer_set": [
       {
         "id": "partitionline",

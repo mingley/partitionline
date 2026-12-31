@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed benchmark result and provenance format validator and reporter.
 
-Implements the equal-semantics benchmark contract (docs/benchmark-contract.md)
+Implements the equal-semantics benchmark contract (docs/internal/benchmark-contract.md)
 for partitionline and all peer benchmark drivers (librdkafka, kafka-clients).
 
 Enforces:

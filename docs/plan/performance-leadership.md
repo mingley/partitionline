@@ -7,7 +7,7 @@ applicable competitor in every workload**. Both products have open gaps.
 every other lane. The current work plan is in [next-work.md](next-work.md).
 
 Nothing here is a performance claim. The numbers in section 2 are dated
-historical evidence. The [benchmark contract](../benchmark-contract.md#sentences-this-repository-may-publish)
+historical evidence. The [benchmark contract](../internal/benchmark-contract.md#sentences-this-repository-may-publish)
 defines the current claim gate; on any conflict the contract wins. The
 original KL09-01 contract is version 1.1.0, with the current x86-only scope
 clarified on 8 November 2026.
@@ -245,7 +245,7 @@ cell**. For throughput, the paired 95% CI lower bound of the
 partitionline/peer ratio must be above 1.0. For latency, the CI upper bound
 of each percentile ratio must be below 1.0 at every declared load. Peers
 that lack a capability follow the existing
-[non-win rule](../benchmark-contract.md#a-missing-feature-is-not-a-loss):
+[non-win rule](../internal/benchmark-contract.md#a-missing-feature-is-not-a-loss):
 such a cell is compared against the best peer that supports it, or listed
 as excluded. It is never counted as a win.
 
@@ -255,7 +255,7 @@ as excluded. It is never counted as a win.
 | **"Fastest for <profile> on x86_64"** | Superior in every required cell of that profile on the named x86 hardware, with a separate reproduction and independent record checks |
 | **"X% faster"** (cell or profile) | The paired 95% CI lower bound of the throughput ratio is at least 1+X in every covered cell. For latency, the percentile ratio's CI upper bound is at most 1−X. |
 | **"Most CPU-efficient"** | The CPU-per-record ratio's CI upper bound is at most 0.80 against the best peer. This is **never** worded as "fastest". |
-| ROADMAP **performance-leadership scorecard** | The throughput ratio's CI lower bound is at least 1.20, **or** the CPU-per-record CI upper bound is at most 0.80, with the p99 ratio's CI upper bound at most 1.05 at matched load ([scorecard](../ROADMAP.md#3-scorecard)) |
+| ROADMAP **performance-leadership scorecard** | The throughput ratio's CI lower bound is at least 1.20, **or** the CPU-per-record CI upper bound is at most 0.80, with the p99 ratio's CI upper bound at most 1.05 at matched load ([scorecard](../internal/ROADMAP.md#3-scorecard)) |
 | Anything weaker | Dated per-cell verdicts with every loss listed; no summary claim |
 
 ### Claim ladder
@@ -347,10 +347,10 @@ the snapshot still lists it as missing.
 
 | Evidence | Result | Standing |
 |---|---|---|
-| Lab A produce, 8e6×100 B, against librdkafka **2.15.0 C** ([benchmark.md](../benchmark.md#results)) | 6.17M vs 4.94M rec/s (acks=1, 2026-08-25). Idempotent: 7.16M vs 3.13M. TLS: 7.42M vs 1.52M. | Historical Lab A. It predates the frozen contract: no warmup and repeated-byte payloads. |
+| Lab A produce, 8e6×100 B, against librdkafka **2.15.0 C** ([benchmark.md](../internal/benchmark-history.md#results)) | 6.17M vs 4.94M rec/s (acks=1, 2026-08-25). Idempotent: 7.16M vs 3.13M. TLS: 7.42M vs 1.52M. | Historical Lab A. It predates the frozen contract: no warmup and repeated-byte payloads. |
 | Fetch, 8e6×100 B, against rust-rdkafka 0.39.0 | 5.28M vs 0.90M rec/s | this-VM, **unsigned**. The peer polled one record per call, so this is not a C bar. |
 | Sequential produce-ack latency against rust-rdkafka 0.39.0 | p50 62 vs 58 µs; p99 95 vs 90 µs | this-VM, unsigned. **A loss.** Closed-loop, not open-loop. |
-| [Contract](../benchmark-contract.md) cells | 9 required and 6 exploratory cells, all `not_run` | No claimable evidence yet |
+| [Contract](../internal/benchmark-contract.md) cells | 9 required and 6 exploratory cells, all `not_run` | No claimable evidence yet |
 | Microbenchmarks, allocation and instruction counts, profiler scripts | **None** in the repository | KL04-09, KL09-04/05/11 |
 | `bench_produce` against the matched scenario | The scenario passes `WARMUP`/`BATCH_SIZE`, which the driver ignores. The driver also uses repeated-byte payloads and a hard-coded 1,000,000-byte batch. | Evidence-integrity gap (KL09-02) |
 

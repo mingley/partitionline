@@ -4,7 +4,7 @@
 order. Each repetition uses fresh topics, completes the declared warmup and
 checks delivery results before accepting a row. It retains failed, unsupported
 and interrupted attempts. These runs provide diagnostics; the
-[benchmark contract](../docs/benchmark-contract.md) sets the separate campaign
+[benchmark contract](../docs/internal/benchmark-contract.md) sets the separate campaign
 and performance-claim requirements.
 
 ## Manifest

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Flip docs/ADOPTION.md Install section from git-pin to crates.io after publish.
+# Flip docs/internal/ADOPTION.md Install section from git-pin to crates.io after publish.
 # Also marks the crates.io adoption-gap row as done. Safe to re-run. No commit.
 #
 # DRY_RUN=1 writes to a temp file and asserts crates.io is the primary install.
@@ -16,7 +16,7 @@ OUT="$(python3 - <<'PY' "$name" "$mm" "$ver" "$dry"
 import pathlib, re, sys, tempfile, os
 
 name, mm, ver, dry = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
-path = pathlib.Path("docs/ADOPTION.md")
+path = pathlib.Path("docs/internal/ADOPTION.md")
 text = path.read_text()
 
 install = f"""## Install

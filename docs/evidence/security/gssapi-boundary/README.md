@@ -2,7 +2,7 @@
 
 This is a source review and a proposal awaiting maintainer approval for KL06-08.
 No provider was installed, compiled, executed, or qualified against a KDC.
-The [proposal](../../../gssapi-boundary.md) names the backend, optional dependency
+The [proposal](../../../internal/gssapi-boundary.md) names the backend, optional dependency
 graph, process ownership, credential lifecycle, mechanism exchange, and remaining
 qualification work. Client and broker defaults are unchanged.
 

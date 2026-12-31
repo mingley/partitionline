@@ -1,5 +1,5 @@
 // Package peer is a pinned franz-go benchmark peer for the
-// equal-semantics contract (docs/benchmark-contract.md, KL09-65).
+// equal-semantics contract (docs/internal/benchmark-contract.md, KL09-65).
 //
 // Delivery definitions match partitionline: a record counts as
 // acknowledged only when the broker's Produce response arrives

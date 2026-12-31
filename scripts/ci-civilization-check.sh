@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local civilization-bar checklist (docs/CIVILIZATION.md success criteria).
+# Local civilization-bar checklist (docs/internal/CIVILIZATION.md success criteria).
 # Does not publish. Broker/Docker steps skip cleanly when Docker overlay is
 # unavailable unless REQUIRE_BROKER=1.
 set -euo pipefail
@@ -180,7 +180,7 @@ else
 fi
 
 echo "== Honest =="
-if grep -qiE 'unsigned|Suite HOLD|HOLD' docs/STATUS.md docs/benchmark.md; then
+if grep -qiE 'unsigned|Suite HOLD|HOLD' docs/internal/STATUS.md docs/benchmark.md; then
   ok "bench honesty labels present"
 else
   bad "bench honesty labels missing"
@@ -227,7 +227,7 @@ else
 fi
 
 echo "== Stewarded =="
-for f in CHANGELOG.md docs/CIVILIZATION.md SECURITY.md .github/PULL_REQUEST_TEMPLATE.md .github/CODEOWNERS; do
+for f in CHANGELOG.md docs/internal/CIVILIZATION.md SECURITY.md .github/PULL_REQUEST_TEMPLATE.md .github/CODEOWNERS; do
   if [[ -f "$f" ]]; then ok "$f"; else bad "missing $f"; fi
 done
 

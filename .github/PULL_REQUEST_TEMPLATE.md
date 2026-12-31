@@ -2,7 +2,7 @@
 
 ## Civilization plan
 
-Which `docs/CIVILIZATION.md` work package IDs does this move?
+Which `docs/internal/CIVILIZATION.md` work package IDs does this move?
 
 ## Checklist
 
@@ -12,4 +12,4 @@ Which `docs/CIVILIZATION.md` work package IDs does this move?
 - [ ] No new default C dependencies (librdkafka, OpenSSL, libzstd, Cyrus SASL)
 - [ ] No unsigned Suite HOLD / signed-bench claim lifts
 - [ ] CHANGELOG updated if user-facing
-- [ ] Progress table in `docs/CIVILIZATION.md` updated if a WP completes
+- [ ] Progress table in `docs/internal/CIVILIZATION.md` updated if a WP completes

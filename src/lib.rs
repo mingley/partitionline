@@ -1,97 +1,87 @@
-//! Asynchronous Kafka client for producing records, fetching them, and administering a cluster.
+//! A fast, async Kafka client in pure Rust.
 //!
-//! [`Producer`] sends records. [`Consumer`] fetches with manual assignment.
-//! [`ConsumerGroup`] joins a consumer group. [`ShareGroup`] is the KIP-932 share
-//! consumer. [`Admin`] creates topics and covers the other admin APIs.
-//! [`StreamsClient`] sends Streams group heartbeats; the caller runs and reconciles
-//! tasks.
+//! # Start here
 //!
-//! Authentication is [`Sasl`] and [`TlsConfig`]. Codecs live in [`protocol`].
-//! The [`java_crosswalk`] module maps these types onto Apache Kafka Java client
-//! names. Spoken versions and field layouts are in `docs/wire-versions.md`.
-//! Operator recipes are in `docs/guide.md`.
+//! | To do this | Use |
+//! |---|---|
+//! | Send records | [`Producer`] |
+//! | Share a topic's partitions across processes | [`ConsumerGroup`] |
+//! | Read partitions you choose | [`Consumer`] |
+//! | Use a topic as a queue (KIP-932) | [`ShareGroup`] |
+//! | Manage topics, groups and the cluster | [`Admin`] |
+//! | Connect with TLS or a password | [`TlsConfig`], [`Sasl`] |
 //!
-//! # Produce
+//! The [guide] explains each task. [Configuration] lists every setting.
+//! [Compatibility] lists Kafka versions and missing features.
+//!
+//! # Send a record
 //!
 //! ```no_run
 //! # async fn example() -> partitionline::Result<()> {
 //! use partitionline::{ProduceRecord, Producer};
 //!
 //! let producer = Producer::connect("127.0.0.1:9092").await?;
-//! let md = producer
-//!     .send(ProduceRecord::to("events").value(&b"hello"[..]))
+//! let sent = producer
+//!     .send(ProduceRecord::to("orders").key(&b"user-1"[..]).value(&b"paid"[..]))
 //!     .await?;
-//! println!("{}-{}@{}", md.topic, md.partition, md.offset);
+//! println!("{}-{} @ {}", sent.topic, sent.partition, sent.offset);
 //! producer.close().await?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! [`Producer::send`] waits for that record's offset. [`Producer::send_all`]
-//! queues a batch and then waits. [`Producer::try_send`] plus [`Producer::flush`]
-//! is the throughput path (`examples/bench_produce.rs`).
+//! [`Producer::send`] waits for the broker's answer. For more throughput, use
+//! [`Producer::send_all`], or [`Producer::try_send`] followed by
+//! [`Producer::flush`].
 //!
-//! The producer negotiates Produce versions 3–13. Metadata below version 10 keeps
-//! Produce at 12. A transactional producer stays at 11 unless the cluster has
-//! finalized transaction version 2 and EndTxn is version 5.
+//! # Read with a group
 //!
-//! # Fetch
+//! ```no_run
+//! # async fn example() -> partitionline::Result<()> {
+//! use partitionline::{ConsumerConfig, ConsumerGroup};
+//!
+//! let config = ConsumerConfig::bootstrap(["127.0.0.1:9092"]);
+//! let mut group = ConsumerGroup::join_topics(config, "billing", ["orders"]).await?;
+//! let records = group.poll().await?;
+//! for record in &records {
+//!     println!("{} @ {}", record.topic, record.offset);
+//! }
+//! group.commit_with_metadata(records.next_offsets()).await?;
+//! group.leave().await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Commit after you process the records, not before.
+//!
+//! # Read chosen partitions
 //!
 //! ```no_run
 //! # async fn example() -> partitionline::Result<()> {
 //! use partitionline::Consumer;
 //!
 //! let mut consumer = Consumer::connect("127.0.0.1:9092").await?;
-//! consumer.assign("events", 0, 0).await?;
-//! let recs = consumer.fetch().await?;
-//! # let _ = recs;
+//! consumer.assign("orders", 0, 0).await?; // topic, partition, offset
+//! let records = consumer.fetch().await?;
+//! # let _ = records;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! [`Consumer::fetch`] returns [`ConsumerRecords`], grouped by partition, with the
-//! offsets to commit. [`Consumer::assign_topic`] assigns every partition.
-//! [`Consumer::seek`], [`Consumer::pause`], [`Consumer::resume`], and
-//! [`Consumer::wakeup`] follow the Java consumer. Fetch versions are 4–18.
-//!
-//! # Groups
-//!
-//! ```no_run
-//! # async fn example() -> partitionline::Result<()> {
-//! use partitionline::{ConsumerConfig, ConsumerGroup};
-//!
-//! let mut group = ConsumerGroup::join_topics(
-//!     ConsumerConfig::bootstrap(["127.0.0.1:9092"]),
-//!     "workers",
-//!     ["orders", "payments"],
-//! )
-//! .await?;
-//! let recs = group.poll().await?;
-//! group.commit_with_metadata(recs.next_offsets()).await?;
-//! group.leave().await?;
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! Classic, sticky, and cooperative-sticky assignment are supported, including
-//! KIP-848 [`ConsumerGroup::join_consumer`]. [`ShareGroup::join`] is the share-group
-//! path. [`ConsumerConfig::auto_offset_reset`] applies when the group has no
-//! committed offset. This crate defaults to [`AutoOffsetReset::Earliest`].
-//!
-//! # Transactions
+//! # Write in a transaction
 //!
 //! ```no_run
 //! # async fn example() -> partitionline::Result<()> {
 //! use partitionline::{ProduceRecord, Producer, ProducerConfig};
 //!
 //! let producer = Producer::new(
-//!     ProducerConfig::bootstrap(["127.0.0.1:9092"]).transactional_id("orders-txn"),
+//!     ProducerConfig::bootstrap(["127.0.0.1:9092"]).transactional_id("billing-1"),
 //! )
 //! .await?;
 //! producer.init_transactions().await?;
 //! producer.begin_transaction().await?;
 //! producer
-//!     .send(ProduceRecord::to("events").value(&b"hello"[..]))
+//!     .send(ProduceRecord::to("invoices").value(&b"42"[..]))
 //!     .await?;
 //! producer.commit_transaction().await?;
 //! producer.close().await?;
@@ -99,65 +89,73 @@
 //! # }
 //! ```
 //!
-//! [`ProducerConfig::transactional_id`] turns on idempotent produce.
-//! [`Producer::send_offsets_for_group`] attaches a group's offsets to the open
-//! transaction (`examples/eos.rs`).
+//! [`Producer::send_offsets_for_group`] commits what you read in the same
+//! transaction.
 //!
-//! # Admin
+//! # Create a topic
 //!
 //! ```no_run
 //! # async fn example() -> partitionline::Result<()> {
 //! use partitionline::{Admin, NewTopic};
 //!
 //! let mut admin = Admin::connect("127.0.0.1:9092").await?;
+//! // name, partitions, replication factor; timeout in ms; validate only
 //! admin
-//!     .create_topics(&[NewTopic::new("events", 1, 1)], 30_000, false)
+//!     .create_topics(&[NewTopic::new("orders", 6, 3)], 30_000, false)
 //!     .await?;
-//! let topics = admin.list_topics_with(false).await?;
-//! # let _ = topics;
 //! admin.close().await?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! Topic, configuration, ACL, group, transaction, quota, and log-directory
-//! requests are methods on [`Admin`]. Kerberos is still open. See `docs/gaps.md`.
-//!
 //! # Configure
 //!
 //! ```no_run
-//! use std::time::Duration;
-//! use partitionline::{Acks, Compression, IsolationLevel, ProducerConfig, Sasl};
+//! use partitionline::{Acks, Compression, ProducerConfig, Sasl, TlsConfig};
 //!
-//! let _cfg = ProducerConfig::bootstrap(["127.0.0.1:9092"])
+//! let config = ProducerConfig::bootstrap(["broker:9093"])
 //!     .acks(Acks::All)
-//!     .linger(Duration::from_millis(5))
+//!     .idempotent(true)
 //!     .compression(Compression::Lz4)
-//!     .sasl(Sasl::scram_sha256("alice", "secret"));
-//! let _iso = IsolationLevel::ReadCommitted;
+//!     .tls(TlsConfig::default())
+//!     .sasl(Sasl::scram_sha512("alice", "secret"));
+//! # let _ = config;
 //! ```
 //!
-//! TLS and optional client certificates use [`TlsConfig`]. SASL covers PLAIN,
-//! SCRAM-SHA-256, SCRAM-SHA-512, OAUTHBEARER, and OIDC token acquisition.
-//! Compression covers gzip, snappy, and lz4, plus zstd when that feature is
-//! enabled. The default partitioner hashes keys with murmur2 and round-robins
-//! records that have no key. [`ProducerConfig::partitioner`] replaces it.
+//! Some defaults differ from the Java client:
 //!
-//! ## Defaults that differ from the Java client
-//!
-//! | Setting | This crate | Java client |
+//! | Setting | Here | Java |
 //! |---|---|---|
-//! | `auto.offset.reset` | `earliest` | `latest` |
-//! | `allow.auto.create.topics` | `false` | `true` on the consumer |
-//! | `delivery.timeout.ms` | 30 seconds | 120 seconds |
-//! | `max.block.ms` | 30 seconds | 60 seconds |
+//! | [`ProducerConfig::acks`] | 1 | all |
+//! | [`ProducerConfig::idempotent`] | off | on |
+//! | [`ProducerConfig::delivery_timeout`] | 30 s | 120 s |
+//! | [`ConsumerConfig::auto_offset_reset`] | earliest | latest |
+//! | [`ConsumerConfig::auto_commit`] | off | on |
+//! | [`ConsumerConfig::session_timeout`] | 10 s | 45 s |
 //!
-//! `buffer.memory` is 32 MiB and `max.request.size` is 1 MiB, matching the Java
-//! client. Retry backoff, reconnect backoff, connection idle time, metadata max
-//! age, and transaction timeout match as well.
+//! # Handle errors
 //!
-//! Repository examples: `produce`, `consume`, `group`, `txn`, `admin`, `sasl`,
-//! `oauth`, `tls`, `eos`, `offsets`, `share`, `intercept`.
+//! Every call returns [`Error`]. [`Error::is_retriable`] tells you whether the
+//! same call may work later. A timeout from [`Producer::send`] means the outcome
+//! is unknown: the record may have been stored.
+//!
+//! # Optional features
+//!
+//! | Feature | Default | Adds |
+//! |---|---|---|
+//! | `zlib-rs` | on | Faster gzip. Without it, gzip uses `miniz_oxide`. |
+//! | `zstd` | off | zstd compression |
+//! | `tracing` | off | Spans on sends, fetches, polls and transactions |
+//!
+//! # Coming from another client
+//!
+//! [`java_crosswalk`] maps Java names to this crate. The [migration guide] covers
+//! rust-rdkafka and librdkafka.
+//!
+//! [guide]: https://github.com/mingley/partitionline/blob/main/docs/guide.md
+//! [Configuration]: https://github.com/mingley/partitionline/blob/main/docs/configuration.md
+//! [Compatibility]: https://github.com/mingley/partitionline/blob/main/docs/support.md
+//! [migration guide]: https://github.com/mingley/partitionline/blob/main/docs/migrate-from-rdkafka.md
 
 #![forbid(unsafe_code)]
 #![deny(rustdoc::broken_intra_doc_links)]
@@ -3282,7 +3280,7 @@ pub mod java_crosswalk {
     //! [`Admin`] covers topics, partitions, configs, ACLs, groups, transactions,
     //! quotas, telemetry, log dirs, and delegation tokens. See the [`admin`]
     //! module. Still missing versus librdkafka: Kerberos
-    //! and Schema Registry. Tracker: `docs/gaps.md`.
+    //! and Schema Registry. See `docs/support.md`.
     #[expect(
         unused_imports,
         reason = "rustdoc resolves intra-doc links against the crate root"

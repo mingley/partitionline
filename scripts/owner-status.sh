@@ -243,7 +243,7 @@ fi
 echo "owner-status: next"
 if [[ "${preflight_already:-0}" -eq 1 ]]; then
   echo "  crates.io already has this version — do not re-cut."
-  echo "  Commit day1 crates.io lines if still dirty: README + docs/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md"
+  echo "  Commit day1 crates.io lines if still dirty: README + docs/internal/ADOPTION.md + docs/guide.md + docs/migrate-from-rdkafka.md"
   echo "  Re-enter post-cut: bash scripts/owner-finish-installable.sh"
   echo "    (or LAND_PARKS=1 bash scripts/owner-post-installable-handoff.sh)"
   echo "  Finish uses SKIP_HANDOFF=1 into cut so parks/TP land once after secret sync."

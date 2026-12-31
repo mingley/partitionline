@@ -5,8 +5,8 @@ is completed. Related tasks can progress together. Coordinate overlapping
 files and keep each change reviewable.
 
 [Source audit](../audits/2026-09-21.md) explains the verified gaps.
-[ROADMAP](../ROADMAP.md) defines profiles and promotion gates.
-[TODO](../../TODO.md) is the short launch queue. **Only `tasks.json` owns
+[ROADMAP](../internal/ROADMAP.md) defines profiles and promotion gates.
+[TODO](../internal/TODO.md) is the short launch queue. **Only `tasks.json` owns
 task status and dependencies**; the other documents are navigation and context.
 
 ## Task contract
@@ -93,7 +93,7 @@ declared `write_set`. Use both when more than one session is active.
 gateway profile, the dated same-settings comparison against librdkafka,
 and the card for each gap. KL10 optimization cards use the KL09 worker
 protocol and the same hot-file locks. KL10-01 records a dated CI result;
-see [current status](../STATUS.md) for later runs.
+see [current status](../internal/STATUS.md) for later runs.
 
 ## Execute and hand off
 

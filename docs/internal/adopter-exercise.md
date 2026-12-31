@@ -6,7 +6,7 @@ here. Do not treat the existence of this file as a passed 24h or 7d exercise.
 
 KL-08 requires **two independent** adopter workloads, each with a **24-hour**
 then **7-day** run, plus traffic-shadow promotion and operator-approved
-rollback proof (see [ROADMAP.md](ROADMAP.md) KL-08 and [support.md](support.md)).
+rollback proof (see [ROADMAP.md](ROADMAP.md) KL-08 and [support.md](../support.md)).
 
 Copy this file (or open a tracking issue) per adopter. Fill every field before
 claiming a record. Keep Suite HOLD and unsigned Lab A language unchanged.
@@ -63,4 +63,4 @@ claiming a record. Keep Suite HOLD and unsigned Lab A language unchanged.
 - Filling or merging this template alone does **not** close KL-08.
 - Unsigned latency or integrity samples here do **not** lift Suite HOLD.
 - Topic names, tokens, and PEMs must not be pasted into this record; link to
-  private operator notes if needed ([security.md](security.md)).
+  private operator notes if needed ([security.md](../security.md)).

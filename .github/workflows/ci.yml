@@ -536,7 +536,7 @@ jobs:
       - env:
           RUST_TEST_THREADS: '1'
         run: cargo test --locked --all-targets --all-features
-      # gzip fallback without the default zlib-rs feature (docs/gzip-backend.md).
+      # gzip fallback without the default zlib-rs feature (docs/compression.md).
       - env:
           RUST_TEST_THREADS: '1'
         run: cargo test --locked --no-default-features --lib --test protocol_oracles --test fuzz_decode_smoke --test fetch_buffer_budget

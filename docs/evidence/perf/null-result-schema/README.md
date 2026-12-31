@@ -43,7 +43,7 @@ Schema v1 remains strict for Kafka runs. Null schema v2 is restricted to
 exploratory fixtures. It records absent durability, Kafka cluster identity,
 warmup, steady-state/campaign duration and independent sequence audits honestly;
 fetch producer options and produce isolation are not applicable. The user guide
-is [benchmark-results.md](../../../benchmark-results.md).
+is [benchmark-results.md](../../../internal/benchmark-results.md).
 
 The manifest maps retained commands, logs, source snapshots and executables to
 original paths and hashes. Large files use deterministic gzip. Both stored and

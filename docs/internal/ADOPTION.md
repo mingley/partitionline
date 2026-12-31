@@ -2,14 +2,14 @@
 
 partitionline is an asynchronous Kafka client with typed configuration and
 bounded queues. The crate is under active 0.x qualification; see the
-[current status](STATUS.md) and [support matrix](support.md) for test results
+[current status](STATUS.md) and [support matrix](../support.md) for test results
 and qualification limits.
 
 ## Install
 
 Use the latest stable Rust. This dependency selects the published 0.2.x
 client. Match the [API documentation](https://docs.rs/partitionline) to
-the version in your application's `Cargo.lock`. The [release guide](RELEASE.md)
+the version in your application's `Cargo.lock`. The [release guide](../RELEASE.md)
 tracks candidates and published versions.
 
 ```toml
@@ -39,7 +39,7 @@ Log 24-hour and seven-day trials for each workload using the
 
 | Gap | Status |
 |---|---|
-| zstd | Optional feature, off by default. Encoding and decoding exist. Qualification is finite. See [zstd](zstd-spike.md). |
+| zstd | Optional feature, off by default. Encoding and decoding exist. Qualification is finite. See [zstd](../compression.md). |
 | Kerberos / GSSAPI | Not implemented. The [provider proposal](gssapi-boundary.md) is waiting for approval. |
 | Schema Registry | Separate unpublished [companion](https://github.com/mingley/partitionline/blob/8570b01da6693acbcaa66120c861c5fd689628c4/partitionline-schema/README.md). The application picks the serializer. |
 | Signed Suite HOLD benches | Still unsigned. See [STATUS.md](STATUS.md). |
@@ -60,7 +60,7 @@ bash scripts/ci-native-kafka.sh stop
 REQUIRE_AUTH=1 bash scripts/ci-auth-smoke.sh   # PLAIN + SCRAM + OAUTHBEARER + OIDC + mTLS
 ```
 
-See [STATUS.md](STATUS.md) for earlier runs and [benchmark instructions](benchmark.md)
+See [STATUS.md](STATUS.md) for earlier runs and [benchmark instructions](benchmark-history.md)
 for current measurement procedures.
 
 ## Dependency bumps

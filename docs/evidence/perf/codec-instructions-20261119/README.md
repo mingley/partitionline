@@ -23,4 +23,4 @@ An unrelated build or measurement error fails the self-test.
 [Qualification run](https://github.com/mingley/partitionline/actions/runs/44609695835/job/135862682418)
 
 These counts cover the local codec harness. Matched Kafka throughput and
-latency comparisons have their own [benchmark contract](../../../benchmark-contract.md).
+latency comparisons have their own [benchmark contract](../../../internal/benchmark-contract.md).

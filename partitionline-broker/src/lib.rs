@@ -1,11 +1,22 @@
-//! Experimental Rust Kafka broker under development.
+//! Parts for building a Kafka broker in Rust. **Experimental: not for
+//! production.**
 //!
-//! The implementation and qualification contracts live in the repository's
-//! `docs/plan/broker-implementation.md` and KL11 task cards. This independent
-//! crate does not change the published client's dependencies or defaults.
-//! Implemented APIs will be advertised only after their handlers and versioned
-//! semantics are verified. Production and comparative performance qualification
-//! require the separate, evidence-backed completion gates.
+//! To run the ready-made single-node server, use the `operator` binary. See the
+//! [operations guide].
+//!
+//! | To do this | Start with |
+//! |---|---|
+//! | Accept connections and limit them | [`transport`] |
+//! | Serve metadata, topics, Produce and Fetch | [`metadata`], [`produce`], [`fetch`] |
+//! | Store records | [`journal`], [`partition`], [`segments`], [`retention`], [`compaction`] |
+//! | Agree on metadata between nodes | [`raft`], [`metadata_quorum`], [`controller`] |
+//! | Copy records between nodes | [`replication`], [`high_watermark`], [`recovery`] |
+//! | Coordinate groups and transactions | [`groups`], [`share_state`], [`transactions`], [`idempotence`] |
+//! | Authenticate and authorize | [`security`] |
+//!
+//! The server uses only some of these. APIs here can change in any version.
+//!
+//! [operations guide]: https://github.com/mingley/partitionline/blob/main/docs/broker-operations.md
 
 pub mod admin;
 mod batch;

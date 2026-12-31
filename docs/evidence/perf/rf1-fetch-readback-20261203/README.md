@@ -214,4 +214,4 @@ comparisons on a fixed Apache broker. Replicated and authenticated server
 comparisons require matching operational support. Keep the client-delivery
 clock and verify the data on independent hardware for a qualification claim.
 [Performance goal and workload matrix](../../../plan/next-work.md#the-69-performance-goal) ·
-[Benchmark contract](../../../benchmark-contract.md)
+[Benchmark contract](../../../internal/benchmark-contract.md)

@@ -182,7 +182,7 @@ histories, plaintext, direct assignment and one partition. Sustained rates,
 replicated or authenticated traffic, grouped reads, compression and
 independent-host reproduction remain open.
 [Raw scans](scans.jsonl.gz) · [Summary calculation](summarize.py) ·
-[Benchmark contract](../../../benchmark-contract.md)
+[Benchmark contract](../../../internal/benchmark-contract.md)
 
 ## Reproduce on Linux
 

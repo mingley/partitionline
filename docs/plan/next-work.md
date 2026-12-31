@@ -2,7 +2,7 @@
 
 Updated 17 December 2026. Use the latest stable Rust. The
 [task registry](tasks.json) tracks status, dependencies and acceptance checks.
-The [status page](../STATUS.md) records the source tested by each run.
+The [status page](../internal/STATUS.md) records the source tested by each run.
 
 The goal is the world's fastest fully featured, production-ready Kafka
 client **and** broker. Each must beat the fastest applicable peer by
@@ -53,9 +53,9 @@ comparisons. Verify the raw results offline with
 
 ## Start here on 17 December
 
-The [support matrix](../support.md#what-the-standalone-broker-accepts)
+The [support matrix](../support.md#the-experimental-broker)
 compares the client and ordinary RF1 listener with Apache Kafka 4.3.1 and
-4.4.0. [Client methods](../gaps.md) and [broker version registry](../../tests/conformance/broker/implemented-api-versions.json)
+4.4.0. [Client methods](../support.md) and [broker version registry](../../tests/conformance/broker/implemented-api-versions.json)
 cover different products. A client method or a standalone broker module
 does not establish server support. The
 [qualification matrix](../../tests/conformance/broker/compatibility.json)
@@ -146,7 +146,7 @@ with librdkafka. These are individual pass/fail checks with one-second
 polling. Measure retry latency distributions separately on Apache and RF1,
 including idempotent sends, large batches and throttled traffic.
 
-**RF1 storage and recovery.** The [operator](../broker-operations.md#capacity)
+**RF1 storage and recovery.** The [operator](../broker-operations.md#limits)
 now exposes store count and per-journal index limits. Two existing journals
 left room for only 62 new ones under the default budget. Running with
 `--max-stores 130 --max-index-entries 64527` admitted all 128 new partitions.
@@ -206,7 +206,7 @@ passed all eight isolated producer checks and eight aborted-transaction Fetch
 checks. Preserve the deadline and profile both paths on native CI.
 [Source qualification and red dependency PR signals](../evidence/perf/sticky-balance-20261205/qualification.json)
 
-[Per-input rates, independent broker control and replay commands](../evidence/perf/sticky-balance-20261205/README.md) · [Protocol/API and operations matrix](../support.md#what-the-standalone-broker-accepts) · [Release qualification](../RELEASE.md)
+[Per-input rates, independent broker control and replay commands](../evidence/perf/sticky-balance-20261205/README.md) · [Protocol/API and operations matrix](../support.md#the-experimental-broker) · [Release qualification](../RELEASE.md)
 
 **Current Rust consumer candidate.** At `09daaa3c`, a capped, single-partition
 consumer checks every batch CRC and validates the ordinary contiguous records
@@ -329,7 +329,7 @@ in a two-reader confirmation. The same confirmation gave 30.13× against
 concurrent 0.2.0. Each cell remains below 69× its preceding-main pin.
 On RF1 with a cap of eight the larger repeat gave 1.01× previous main
 (0.99–1.04×). Next, qualify multi-partition tails on a second host and exercise consumer
-groups, TLS and concurrent writers. The [RF1 storage controls](../broker-operations.md#capacity)
+groups, TLS and concurrent writers. The [RF1 storage controls](../broker-operations.md#limits)
 now cover the 128-partition setup. Repeat the timed client comparison with
 the larger history, keeping the original 32-partition baseline separate.
 [Verified client rates, p99, failures and reproduction](../evidence/perf/consumer-drain-20261204/README.md)
@@ -515,7 +515,7 @@ broker target remains 6,598,608 on the original fixed external reader.
 | Broker Produce and mixed traffic | Hold producer and reader fixed. Measure acknowledged throughput and open-loop tail latency during concurrent catch-up, tail reads, restart and backlog. Match fsync, acks, ISR and hardware. |
 | Production profiles | Measure replicated, transactional, grouped and authenticated workloads as server support lands. Publish gaps, losses and inconclusive cells alongside wins. Repeat on independent hardware with paired confidence intervals before a profile claim. |
 
-[Client claim contract](../benchmark-contract.md) ·
+[Client claim contract](../internal/benchmark-contract.md) ·
 [Broker and client qualification tasks](tasks.json)
 
 ## Wire and recovery priorities
@@ -563,7 +563,7 @@ Public single-member share delivery and clean restart are measured on stock
 4.4.0. The RF1 server still needs group and transaction coordinator APIs.
 [ShareFetch v2, ShareAcknowledge v2 and durable group progress](../evidence/perf/share-ack-routing-20261204/README.md)
 [4.4.0 live results and 77-key comparison](../evidence/client/apache-4.4.0-20261203/README.md) ·
-[Wire matrix](../support.md#what-the-standalone-broker-accepts) ·
+[Wire matrix](../support.md#the-experimental-broker) ·
 [Raw ApiVersions replies](../evidence/perf/rf1-client-broker-20261203/api-versions.json) ·
 [Machine-readable Apache message inventory](../../tests/conformance/broker/api-matrix.json) ·
 [Local handler profiles and fixture hashes](../../tests/conformance/broker/implemented-api-versions.json) ·
@@ -630,7 +630,7 @@ producer handshakes. [Tokio PR broker job](https://github.com/mingley/partitionl
 
 [Independent RF1 recovery probe](../evidence/broker/rf1-snapshot-20261203/README.md) ·
 [Operator process test](../../partitionline-broker/tests/operator_server.rs) ·
-[Broker operations](../broker-operations.md) · [Client capabilities](../gaps.md)
+[Broker operations](../broker-operations.md) · [Client capabilities](../support.md)
 
 A local release run at `9ddf4057` took 156 ms to yield during a 200,000-match
 DeleteAcls response and 122 ms when splitting a 4-million-record producer
@@ -710,7 +710,7 @@ change covers an independent standalone serving path.
   and ListOffsets bodies and the new Metadata v13 cases. Check negotiated versions,
   authentication renewal, group churn, transaction recovery and the independent
   consumer histories. The support matrix describes what is exercised today.
-  [Support matrix](../support.md) · [Client capabilities](../gaps.md)
+  [Support matrix](../support.md) · [Client capabilities](../support.md)
 - Finish the 24-hour resource and fault campaign and seven-day continuity run.
   Keep failed attempts and actual process closure records.
 
@@ -728,7 +728,7 @@ change covers an independent standalone serving path.
   mismatch and restored offset 0/1 readback at `9ddf4057`. Repeat under
   security and mixed-version upgrades. Run the stopped-snapshot checksum on
   the source and on a restored copy, including deliberately mixed journal
-  generations. [Restore and rollback procedure](../broker-operations.md#back-up-and-verify-a-stopped-kafka-server)
+  generations. [Restore and rollback procedure](../broker-operations.md#back-up-and-restore)
   [Broker archive](../evidence/broker/archive-20261120/README.md)
 - Verify process-wide bounds with real contention, overload, graceful shutdown,
   mixed-version upgrades, backup and restore. The benchmark plan depends on the
@@ -749,7 +749,7 @@ change covers an independent standalone serving path.
   The ownership-only trial also had slower 1 and 8 MiB parses.
   [Combined trial](../evidence/schema/registry-json-resources-20261120/combined/README.md) ·
   [Ownership-only trial](../evidence/schema/registry-json-resources-20261120/owned-fields/README.md)
-  [Companion guide](../schema-companion.md)
+  [Companion guide](../../partitionline-schema/README.md)
 
 ## Performance and release
 
@@ -790,7 +790,7 @@ measurements, all failures and independent record verification. Repeat the
 comparison on the same host or equivalent hardware. Use `--artifact-root` to
 check the reported bundle lengths and digests. A profile claim requires
 a win in every required case. Suite HOLD remains active.
-[Benchmark contract](../benchmark-contract.md)
+[Benchmark contract](../internal/benchmark-contract.md)
 
 For frequent client patches, keep each independently useful fix small and
 cut from the first exact candidate that satisfies format/lint, default and

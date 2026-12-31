@@ -4,7 +4,7 @@
 //! `Consumer::fetch` (already-on-log Fetch RPC). Prints one JSON object
 //! per kind with p50/p99 in microseconds, explicitly labeled sequential smoke.
 //! `LATENCY_MODE=open-loop` offers fixed-rate arrivals independently of delivery,
-//! retaining all raw outcomes and timing bounds; see docs/open-loop-latency.md.
+//! retaining all raw outcomes and timing bounds; see docs/internal/open-loop-latency.md.
 
 use std::time::{Duration, Instant};
 

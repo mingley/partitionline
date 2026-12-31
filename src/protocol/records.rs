@@ -346,7 +346,7 @@ pub enum Compression {
     #[default]
     None = 0,
     /// gzip (`flate2`; zlib-rs with the default `zlib-rs` feature, otherwise
-    /// miniz_oxide). See `docs/gzip-backend.md`.
+    /// miniz_oxide). See `docs/compression.md`.
     Gzip = 1,
     /// Snappy.
     Snappy = 2,

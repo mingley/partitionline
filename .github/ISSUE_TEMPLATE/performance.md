@@ -13,4 +13,4 @@ labels: enhancement
 **Broker / hardware**
 
 **Do not** ask to lift Suite HOLD without Kernel Integrity / Lab A process
-(`docs/STATUS.md`, `docs/benchmark.md`).
+(`docs/internal/STATUS.md`, `docs/benchmark.md`).

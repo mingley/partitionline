@@ -1,7 +1,7 @@
 # KL05-02 zstd decision evidence
 
 Decision source: partitionline `fd1ee1e54e9ca3142c54a9c0628cd141cbd4a189`.
-Survey date: 2026-10-02. See [the decision](../../../zstd-spike.md).
+Survey date: 2026-10-02. See [the decision](../../../compression.md).
 
 The standalone harness compares unmodified `ruzstd =0.8.1` and `zstd-rs =0.1.0`
 with an external Zstandard CLI 1.5.7. Its normal/build dependency tree contains

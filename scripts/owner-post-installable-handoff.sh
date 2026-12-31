@@ -317,9 +317,9 @@ fi
 
 echo
 echo "== 8) Remaining honesty =="
-echo "owner-post-installable-handoff: Suite HOLD remains until signed Lab A (docs/STATUS.md)."
+echo "owner-post-installable-handoff: Suite HOLD remains until signed Lab A (docs/internal/STATUS.md)."
 echo "owner-post-installable-handoff: Schema Registry stays a companion after core publish"
-echo "  (docs/schema-companion.md)."
+echo "  (partitionline-schema/README.md)."
 echo
 if [[ "$LAND_PARKS" == "1" && "$parks_rc" -ne 0 ]]; then
   echo "owner-post-installable-handoff: PARTIAL — Installable OK but parks land failed (rc=${parks_rc})" >&2

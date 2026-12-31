@@ -1,6 +1,6 @@
 # Listing committed consumer group offsets on Apache Kafka 4.4.0
 
-The archive-built Partitionline 0.2.2 candidate listed and verified committed offsets **2.09–2.10× faster than the preceding main** on one Linux host. Apache's Java Admin client was still **1.76–1.97× faster than the candidate**. All 3,600 measured calls passed. These are client measurements on the same Apache coordinator. The Partitionline RF1 broker does not yet serve consumer group offsets. [Raw results and paired intervals](matched-summary.json) · [Broker API coverage](../../../support.md#what-the-standalone-broker-accepts)
+The archive-built Partitionline 0.2.2 candidate listed and verified committed offsets **2.09–2.10× faster than the preceding main** on one Linux host. Apache's Java Admin client was still **1.76–1.97× faster than the candidate**. All 3,600 measured calls passed. These are client measurements on the same Apache coordinator. The Partitionline RF1 broker does not yet serve consumer group offsets. [Raw results and paired intervals](matched-summary.json) · [Broker API coverage](../../../support.md#the-experimental-broker)
 
 ## Public clients on a fixed coordinator
 

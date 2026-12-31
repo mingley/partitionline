@@ -67,6 +67,6 @@ Before applying this copied fixture, review and test all its components
 together against the current source, including actual C and Java builds and
 independent readback. Any future comparison must retain errors, reject
 incomplete socket evidence, independently verify records, and meet the
-[benchmark measurement rules](../../../benchmark-contract.md). These synthetic
+[benchmark measurement rules](../../../internal/benchmark-contract.md). These synthetic
 controls do not establish equal physical connections, production readiness,
 or a fastest-client ranking.

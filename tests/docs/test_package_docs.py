@@ -70,6 +70,16 @@ class PackageDocsTests(unittest.TestCase):
                 with self.assertRaisesRegex(CHECK.DOC.CheckError, 'require'):
                     CHECK.check(self.root)
 
+    def test_latest_companion_target_allowed(self):
+        base = 'https://github.com/mingley/partitionline/'
+        for path in ('tree/main/examples', 'blob/main/CONTRIBUTING.md', 'tree/main/partitionline-broker'):
+            with self.subTest(path=path):
+                (self.root / 'README.md').write_text(f'[latest]({base}{path})\n')
+                self.assertEqual(CHECK.check(self.root)['versioned_repository_links'], [])
+        (self.root / 'README.md').write_text(f'[results]({base}blob/main/docs/evidence/README.md)\n')
+        with self.assertRaisesRegex(CHECK.DOC.CheckError, 'require'):
+            CHECK.check(self.root)
+
     def test_peer_raw_evidence_and_private_material_excluded(self):
         for name in ('benchmarks/peers/java/README.md', 'docs/evidence/raw.json', 'docs/plan/tasks.json', '.aws/config', '.env'):
             with self.subTest(name=name):
