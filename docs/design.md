@@ -27,6 +27,10 @@ An uncompressed batch is written straight into the request buffer.
 4. **Return.** Records beyond `max_poll_records` stay buffered for the next
    call.
 
+When one broker leads every assigned partition and has more records waiting, the
+next request goes out before the current answer is decoded. It uses a second
+connection and asks only for what fits in `buffer_memory`.
+
 A seek, a change of assignment or a close discards answers that no longer apply.
 
 ## Group membership

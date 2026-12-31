@@ -342,7 +342,7 @@ connection to that broker, and asks only for what fits in the room left in
 You can drop a `fetch` future at any point. Records it had not returned are
 fetched again.
 
-Neither is a limit on process memory. Sockets, TLS and compression need more on
+Neither `buffer_memory` setting limits process memory. Sockets, TLS and compression need more on
 top. Details are in [Memory and delivery](resource-contract.md).
 
 ## Performance tuning
