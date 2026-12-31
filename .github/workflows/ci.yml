@@ -204,11 +204,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Maven Central rate-limits shared runners, so keep the jars between runs.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target/zstd-peers/kafka-clients.jar
+            target/zstd-peers/libs
+          key: zstd-peers-kafka-4.3.1-zstd-jni-1.5.6-10-snappy-1.1.10.7-lz4-1.10.2
       - name: Pinned Java decoder dependencies
         run: |
           mkdir -p target/zstd-peers/libs
           fetch_jar() {
             local path="$1" out="$2"
+            [[ -f "$out" ]] && return
             curl --fail --location --retry 5 --retry-delay 3 --retry-max-time 120 --retry-all-errors --max-time 60 "https://repo.maven.apache.org/maven2/${path}" -o "${out}" \
               || curl --fail --location --retry 5 --retry-delay 3 --retry-max-time 120 --retry-all-errors --max-time 60 "https://repo1.maven.org/maven2/${path}" -o "${out}"
           }
