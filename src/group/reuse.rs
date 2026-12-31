@@ -114,6 +114,24 @@ pub(super) fn reuse_topic_partitions_locked(
     }
 }
 
+/// Drop the pending acknowledgement once the broker has received it.
+///
+/// A poll can apply a newer assignment while the heartbeat is in flight. That
+/// one has not been sent yet, so it stays for the next heartbeat.
+pub(super) fn clear_sent_ack(
+    pending: &parking_lot::Mutex<Option<Vec<TopicPartitions>>>,
+    sent: &Option<Vec<TopicPartitions>>,
+) {
+    let mut pending = pending.lock();
+    let received = match (pending.as_ref(), sent.as_ref()) {
+        (Some(pending), Some(sent)) => topic_partitions_match(pending, sent),
+        _ => false,
+    };
+    if received {
+        *pending = None;
+    }
+}
+
 fn topic_partitions_match(left: &[TopicPartitions], right: &[TopicPartitions]) -> bool {
     if left.len() != right.len() {
         return false;

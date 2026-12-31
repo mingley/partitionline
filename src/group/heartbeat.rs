@@ -5,7 +5,9 @@ use super::coordinator::{
     KnownCoord,
 };
 use super::leave::leave_coordinator;
-use super::reuse::{copy_member_id, reuse_topic_names_locked, reuse_topic_partitions_locked};
+use super::reuse::{
+    clear_sent_ack, copy_member_id, reuse_topic_names_locked, reuse_topic_partitions_locked,
+};
 use super::topics::clone_names;
 use super::versions::{spoken_consumer_group_heartbeat, spoken_heartbeat, spoken_leave_group};
 use super::{ConsumerGroup, LEAVE_GROUP_REASON_POLL_TIMEOUT};
@@ -323,9 +325,11 @@ impl ConsumerGroup {
                                 if resp.error_code == 0 {
                                     if let Some(assignment) = resp.assignment {
                                         *hb_assignment.lock() = Some(assignment);
+                                    }
+                                    if joining {
                                         *hb_ack.lock() = None;
                                     } else {
-                                        *hb_ack.lock() = None;
+                                        clear_sent_ack(&hb_ack, &heartbeat.topic_partitions);
                                     }
                                     if resp.heartbeat_interval_ms <= 0 {
                                         hb_err.store(error::INVALID_REQUEST, Ordering::SeqCst);

@@ -43,3 +43,21 @@ fn an_unchanged_heartbeat_assignment_keeps_its_buffer() {
     super::reuse_topic_partitions(&mut dest, &None);
     assert!(dest.is_none());
 }
+
+/// An assignment applied while a heartbeat is in flight is still unsent.
+#[test]
+fn a_reply_clears_only_the_acknowledgement_it_answers() {
+    let owned = |partitions: &[i32]| {
+        Some(vec![crate::protocol::cgheartbeat::TopicPartitions {
+            topic_id: [1; 16],
+            partitions: partitions.to_vec(),
+        }])
+    };
+    let pending = parking_lot::Mutex::new(owned(&[0]));
+    super::clear_sent_ack(&pending, &None);
+    assert_eq!(*pending.lock(), owned(&[0]));
+    super::clear_sent_ack(&pending, &owned(&[0, 1]));
+    assert_eq!(*pending.lock(), owned(&[0]));
+    super::clear_sent_ack(&pending, &owned(&[0]));
+    assert_eq!(*pending.lock(), None);
+}
