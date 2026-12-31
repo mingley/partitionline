@@ -9,7 +9,24 @@
 //! is therefore applied to a partition only while the cursor still sits on the
 //! offset that was requested. Anything else is dropped and fetched again.
 
-use super::*;
+use super::connection::retire_fetch_conn;
+use super::fetch::{fetch_topics, FetchBody, FetchReply};
+use super::fetch_apply::{
+    cap_fetch_cursor, position_before_log_start, position_past_high_watermark,
+};
+use super::fetch_session::{
+    BrokerFetchSession, PlannedFetch, SessionFetchRequest, SessionPartition,
+};
+use super::partition_map::PartitionMap;
+use super::Consumer;
+use crate::error::{Error, Result};
+use crate::net::BrokerConn;
+use crate::protocol::api::ApiVersionsResponse;
+use crate::protocol::api_keys::FETCH;
+use crate::protocol::fetch::{encode_fetch_request_topics, FetchPartition, FetchedPartition};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 
 type AheadReply = (FetchReply, BrokerConn, SessionFetchRequest);
 

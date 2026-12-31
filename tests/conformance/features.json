@@ -336,7 +336,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::assign_many",
-    "evidence": "src/consumer.rs:Consumer::assign_many",
+    "evidence": "src/consumer/assignment.rs:Consumer::assign_many",
     "notes": "Batch assignment of topic partitions across multiple topics.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -349,7 +349,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::unassign",
-    "evidence": "src/consumer.rs:Consumer::unassign",
+    "evidence": "src/consumer/assignment.rs:Consumer::unassign",
     "notes": "Clears current partition assignments and drops active fetch streams.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -427,7 +427,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::fetch",
-    "evidence": "src/consumer.rs",
+    "evidence": "src/consumer/mod.rs",
     "notes": "Fetch truncation recovery negotiates OffsetForLeaderEpoch0\u20134 and sends the actual leader RPC; codec alone is not the runtime operation.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -479,7 +479,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::seek_with_metadata",
-    "evidence": "src/consumer.rs:Consumer::seek_with_metadata",
+    "evidence": "src/consumer/seek.rs:Consumer::seek_with_metadata",
     "notes": "Sets next fetch offset and passes leader epoch as LastFetchedEpoch.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -518,7 +518,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::position",
-    "evidence": "src/consumer.rs:Consumer::position",
+    "evidence": "src/consumer/assignment.rs:Consumer::position",
     "notes": "Returns next fetch position for assigned partition.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -531,7 +531,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::Consumer::current_lag",
-    "evidence": "src/consumer.rs:Consumer::current_lag",
+    "evidence": "src/consumer/offset_queries.rs:Consumer::current_lag",
     "notes": "Calculates partition lag between high watermark and current position.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -557,7 +557,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::consumer::ConsumerConfig::rack",
-    "evidence": "src/consumer.rs",
+    "evidence": "src/consumer/mod.rs",
     "notes": "Follows preferred_read_replica based on configured client rack.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -673,7 +673,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::group::ConsumerGroup::commit_async",
-    "evidence": "src/group.rs:ConsumerGroup::commit_async",
+    "evidence": "src/group/commit.rs:ConsumerGroup::commit_async",
     "notes": "Queued asynchronous offsets retain the assigned topic UUID. Metadata refresh or same-name recreation cannot redirect a queued v10 commit.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -738,7 +738,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::group::ConsumerGroup::group_metadata",
-    "evidence": "src/group.rs:ConsumerGroup::group_metadata",
+    "evidence": "src/group/accessors.rs:ConsumerGroup::group_metadata",
     "notes": "Exports ConsumerGroupMetadata for transactional offset commits.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -829,7 +829,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::share::ShareGroup::leave",
-    "evidence": "src/share.rs:ShareGroup::leave",
+    "evidence": "src/share/close.rs:ShareGroup::leave",
     "notes": "Leaves share group sending final member epoch.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -946,7 +946,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::protocol::txn::EndTxnRequest",
-    "evidence": "src/protocol/txn.rs",
+    "evidence": "src/protocol/txn/mod.rs",
     "notes": "KIP-890 Part 2: Produce v12 skips AddPartitionsToTxn; TxnOffsetCommit v5 skips AddOffsetsToTxn.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1249,7 +1249,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::create_topics_with_quota_retry",
-    "evidence": "src/admin.rs",
+    "evidence": "src/admin/mod.rs",
     "notes": "KIP-599 retryOnQuotaViolation for topic and partition creation/deletion.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1327,7 +1327,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::delete_topics_by_id",
-    "evidence": "src/admin.rs:Admin::delete_topics_by_id",
+    "evidence": "src/admin/topics.rs:Admin::delete_topics_by_id",
     "notes": "DeleteTopics api 20 v6 by UUID topic ID.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1366,7 +1366,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_topics_by_id",
-    "evidence": "src/admin.rs:Admin::describe_topics_by_id",
+    "evidence": "src/admin/topics.rs:Admin::describe_topics_by_id",
     "notes": "DescribeTopics by UUID topic ID via Metadata v12+ or DescribeTopicPartitions.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1630,7 +1630,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::list_partition_reassignments",
-    "evidence": "src/admin.rs:Admin::list_partition_reassignments",
+    "evidence": "src/admin/reassignments.rs:Admin::list_partition_reassignments",
     "notes": "ListPartitionReassignments api 46 v0 for ongoing reassignments.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1643,7 +1643,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_log_dirs",
-    "evidence": "src/admin.rs:Admin::describe_log_dirs",
+    "evidence": "src/admin/log_dirs.rs:Admin::describe_log_dirs",
     "notes": "DescribeLogDirs api 35 v1-v5 for disk space and replica directories; v5 reports IsCordoned.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1669,7 +1669,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::alter_replica_log_dirs",
-    "evidence": "src/admin.rs:Admin::alter_replica_log_dirs",
+    "evidence": "src/admin/log_dirs.rs:Admin::alter_replica_log_dirs",
     "notes": "AlterReplicaLogDirs api 34 v1-v2 for moving replicas between disks.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1682,7 +1682,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::assign_replicas_to_dirs",
-    "evidence": "src/admin.rs:Admin::assign_replicas_to_dirs",
+    "evidence": "src/admin/log_dirs.rs:Admin::assign_replicas_to_dirs",
     "notes": "AssignReplicasToDirs api 73 v0 for directory assignment.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1695,7 +1695,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_user_scram_credentials",
-    "evidence": "src/admin.rs:Admin::describe_user_scram_credentials",
+    "evidence": "src/admin/scram.rs:Admin::describe_user_scram_credentials",
     "notes": "DescribeUserScramCredentials api 50 v0.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1708,7 +1708,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::alter_user_scram_credentials",
-    "evidence": "src/admin.rs:Admin::alter_user_scram_credentials",
+    "evidence": "src/admin/scram.rs:Admin::alter_user_scram_credentials",
     "notes": "AlterUserScramCredentials api 51 v0 for SCRAM user credential management.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1721,7 +1721,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_features",
-    "evidence": "src/admin.rs:Admin::describe_features",
+    "evidence": "src/admin/features.rs:Admin::describe_features",
     "notes": "DescribeFeatures api 18 v3-v4 for finalized and supported cluster feature levels.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1757,7 +1757,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_producers",
-    "evidence": "src/admin.rs:Admin::describe_producers",
+    "evidence": "src/admin/producers.rs:Admin::describe_producers",
     "notes": "DescribeProducers api 61 v0 for active producer IDs and sequences.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1770,7 +1770,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::allocate_producer_ids",
-    "evidence": "src/admin.rs:Admin::allocate_producer_ids",
+    "evidence": "src/admin/producers.rs:Admin::allocate_producer_ids",
     "notes": "AllocateProducerIds api 67 v0 for controller producer ID block allocation.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1783,7 +1783,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::fence_producers",
-    "evidence": "src/admin.rs:Admin::fence_producers",
+    "evidence": "src/admin/transactions.rs:Admin::fence_producers",
     "notes": "FenceProducers via InitProducerId api 22 with higher epoch.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1796,7 +1796,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::abort_transaction",
-    "evidence": "src/admin.rs:Admin::abort_transaction",
+    "evidence": "src/admin/transactions.rs:Admin::abort_transaction",
     "notes": "Public force-abort negotiates WriteTxnMarkers0..2 and v2 defaults TransactionVersion to0. Genuine SDKs4.1.2/4.2.1/4.3.1 verify the selected client-component cases. Exact target identity precedes the outcome; errors8/9 refresh the partition leader. Bootstrap capabilities remain a mixed-node rolling-upgrade gap; live broker recovery is separate.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1815,7 +1815,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_transactions",
-    "evidence": "src/admin.rs:Admin::describe_transactions",
+    "evidence": "src/admin/transactions.rs:Admin::describe_transactions",
     "notes": "DescribeTransactions api 65 v0 for transactional ID state.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1828,7 +1828,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::list_transactions",
-    "evidence": "src/admin.rs:Admin::list_transactions",
+    "evidence": "src/admin/transactions.rs:Admin::list_transactions",
     "notes": "API66 v0\u2013v2, all-broker complete/partial results, duration and transaction-ID pattern filters. Local SDK/component qualification is retained; broad independent profile qualification remains KL01-14.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1841,7 +1841,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::unregister_broker",
-    "evidence": "src/admin.rs:Admin::unregister_broker",
+    "evidence": "src/admin/cluster.rs:Admin::unregister_broker",
     "notes": "UnregisterBroker api 64 v0 to decommission KRaft brokers.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1854,7 +1854,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_share_groups",
-    "evidence": "src/admin.rs:Admin::describe_share_groups",
+    "evidence": "src/admin/share_groups.rs:Admin::describe_share_groups",
     "notes": "ShareGroupDescribe api 77 v0-v1 for share group state.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1867,7 +1867,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_share_group_offsets",
-    "evidence": "src/admin.rs:Admin::describe_share_group_offsets",
+    "evidence": "src/admin/share_groups.rs:Admin::describe_share_group_offsets",
     "notes": "DescribeShareGroupOffsets0..1 routes to the GROUP coordinator. Typed results preserve signed lag; every negative value means absent, while legacy methods project to unchanged types. Actual SDK/public Java proof binds the five client-component cells. Rust retains partition errors and rejects missing requested groups; Java omits error partitions and returns empty maps for missing groups. Bootstrap capability selection does not qualify mixed-node upgrades.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1886,7 +1886,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::alter_share_group_offsets",
-    "evidence": "src/admin.rs:Admin::alter_share_group_offsets",
+    "evidence": "src/admin/share_groups.rs:Admin::alter_share_group_offsets",
     "notes": "AlterShareGroupOffsets api 91 v0 to modify share group offsets.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1899,7 +1899,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::delete_share_group_offsets",
-    "evidence": "src/admin.rs:Admin::delete_share_group_offsets",
+    "evidence": "src/admin/share_groups.rs:Admin::delete_share_group_offsets",
     "notes": "DeleteShareGroupOffsets api 92 v0 to reset share group state.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1912,7 +1912,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::delete_share_groups",
-    "evidence": "src/admin.rs:Admin::delete_share_groups",
+    "evidence": "src/admin/groups.rs:Admin::delete_share_groups",
     "notes": "DeleteGroups api 42 v0-v2 for share groups.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1925,7 +1925,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::list_config_resources",
-    "evidence": "src/admin.rs:Admin::list_config_resources",
+    "evidence": "src/admin/configs.rs:Admin::list_config_resources",
     "notes": "ListConfigResources / ListClientMetricsResources api 74 v0-v1.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1938,7 +1938,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::get_telemetry_subscriptions",
-    "evidence": "src/admin.rs:Admin::get_telemetry_subscriptions",
+    "evidence": "src/admin/telemetry.rs:Admin::get_telemetry_subscriptions",
     "notes": "GetTelemetrySubscriptions api 71 v0 for KIP-714 telemetry push configs.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1951,7 +1951,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::push_telemetry",
-    "evidence": "src/admin.rs:Admin::push_telemetry",
+    "evidence": "src/admin/telemetry.rs:Admin::push_telemetry",
     "notes": "PushTelemetry api 72 v0 for client telemetry metrics ingestion.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1964,7 +1964,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::create_delegation_token",
-    "evidence": "src/admin.rs:Admin::create_delegation_token",
+    "evidence": "src/admin/delegation_tokens.rs:Admin::create_delegation_token",
     "notes": "CreateDelegationToken api 38 v1-v3 for delegation token authentication.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1977,7 +1977,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::renew_delegation_token",
-    "evidence": "src/admin.rs:Admin::renew_delegation_token",
+    "evidence": "src/admin/delegation_tokens.rs:Admin::renew_delegation_token",
     "notes": "RenewDelegationToken api 39 v1-v2.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -1990,7 +1990,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::expire_delegation_token",
-    "evidence": "src/admin.rs:Admin::expire_delegation_token",
+    "evidence": "src/admin/delegation_tokens.rs:Admin::expire_delegation_token",
     "notes": "ExpireDelegationToken api 40 v1-v2.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -2003,7 +2003,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::admin::Admin::describe_delegation_token",
-    "evidence": "src/admin.rs:Admin::describe_delegation_token",
+    "evidence": "src/admin/delegation_tokens.rs:Admin::describe_delegation_token",
     "notes": "DescribeDelegationToken api 41 v1-v3.",
     "qualification_backlog_tasks": [
       "KL01-14"

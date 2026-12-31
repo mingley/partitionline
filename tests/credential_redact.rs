@@ -468,13 +468,27 @@ fn tracing_instruments_skip_self_holding_configs() {
     // Source-policy honesty for feature=tracing: every instrumented public path
     // must skip `self` (configs with credentials live on the client). Allowed
     // fields are topic / protocol names only — not configs or records.
-    let roots = [
-        include_str!("../src/producer.rs"),
-        include_str!("../src/consumer.rs"),
-        include_str!("../src/group.rs"),
-    ];
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a synchronous test reads the source tree"
+    )]
+    fn read_sources(dir: &std::path::Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                read_sources(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut sources = Vec::new();
+    read_sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut sources,
+    );
     let mut instruments = 0usize;
-    for src in roots {
+    for src in &sources {
         for line in src.lines() {
             let trimmed = line.trim();
             if !trimmed.contains("tracing::instrument") {

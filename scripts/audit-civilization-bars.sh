@@ -160,8 +160,8 @@ fi
 if [[ -f tests/consumer_close_commit.rs && -f docs/guide.md ]] \
   && grep -qF 'Consumer leave/close and auto-commit' docs/guide.md \
   && grep -qF 'auto_commit_on_leave_with_long_interval_does_not_commit' tests/consumer_close_commit.rs \
-  && grep -qF 'KL-02: never auto-commit positions on leave/close' src/group.rs \
-  && grep -qF 'KL-02: do not auto-commit on unsubscribe' src/group.rs; then
+  && grep -rqF 'KL-02: never auto-commit positions on leave/close' src/group \
+  && grep -rqF 'KL-02: do not auto-commit on unsubscribe' src/group; then
   ok "KL-02 consumer close-commit honesty (no leave/unsubscribe auto-commit; poll-interval kept)"
 else
   bad "KL-02 consumer close-commit honesty missing"
@@ -213,7 +213,7 @@ if grep -qF 'metrics_debug_excludes_credential_material' tests/credential_redact
   && grep -qF 'tracing_instruments_skip_self_holding_configs' tests/credential_redact.rs \
   && grep -qF 'Metrics snapshots' docs/security.md \
   && grep -qF 'skip(self)' docs/security.md \
-  && ! grep -n 'tracing::instrument' src/producer.rs src/consumer.rs src/group.rs \
+  && ! grep -rn 'tracing::instrument' src \
        | grep -v 'skip(self'; then
   ok "KL-06 metrics/span redaction honesty (metrics snapshots + tracing skip(self); security.md)"
 else
