@@ -39,6 +39,8 @@ Both are listed in the [changelog](../CHANGELOG.md).
 Use the builders. If you set fields directly, finish with
 `..Default::default()`, because new fields can be added.
 
+Tested Kafka versions and platforms are in [Compatibility](support.md).
+
 Match on `Error` variants, never on the text of a message.
 
 ## Error categories

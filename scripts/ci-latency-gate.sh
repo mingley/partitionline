@@ -28,8 +28,8 @@ if [[ "${1:-}" == "--self-test" ]]; then
   grep -A40 '^  latency-gate:' .github/workflows/ci.yml | grep -qF 'LATENCY_LIMIT_US: "5000"' \
     || fail "latency-gate must keep LATENCY_LIMIT_US=5000 (raising the GHA ceiling does not fix historical 1344/750)"
 
-  grep -qF 'Suite HOLD' docs/internal/STATUS.md \
-    || fail "docs/internal/STATUS.md must keep Suite HOLD language (unsigned samples do not lift it)"
+  grep -qF 'Nobody outside the project has reproduced them' docs/benchmark.md \
+    || fail "docs/benchmark.md must say that the results are not independently reproduced"
 
   [[ -f docs/latency-ci-policy.json ]] || fail "missing docs/latency-ci-policy.json"
 

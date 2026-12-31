@@ -106,7 +106,7 @@ pl_day1_docs_self_test() {
     git init -q
     git config user.email "partitionline-selftest@example.com"
     git config user.name "partitionline-selftest"
-    mkdir -p docs
+    mkdir -p docs/internal
     printf 'README pin git\n' >README.md
     printf 'ADOPTION pin git\n' >docs/internal/ADOPTION.md
     printf 'guide pin git\n' >docs/guide.md

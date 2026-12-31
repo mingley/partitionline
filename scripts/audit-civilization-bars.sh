@@ -148,7 +148,7 @@ if [[ -f tests/produce_cancel.rs && -f docs/guide.md ]] \
   && grep -qF 'Produce cancellation and shutdown' docs/guide.md \
   && grep -qF 'dropping_send_future_while_buffered_is_ambiguous_but_still_delivers' tests/produce_cancel.rs \
   && grep -qF 'send_after_close_returns_closed' tests/produce_cancel.rs \
-  && grep -qF 'closed: AtomicBool' src/producer.rs \
+  && grep -qF 'closed: Arc<AtomicBool>' src/producer.rs \
   && grep -qF 'dropping this future does **not** dequeue' src/producer.rs; then
   ok "KL-02 produce cancel contract (guide table; produce_cancel tests; durable close flag)"
 else
@@ -158,7 +158,7 @@ fi
 
 # KL-02 slice: consumer leave/close must not auto-commit unprocessed offsets.
 if [[ -f tests/consumer_close_commit.rs && -f docs/guide.md ]] \
-  && grep -qF 'Consumer leave/close and auto-commit' docs/guide.md \
+  && grep -qF 'never commit unprocessed records' docs/guide.md \
   && grep -qF 'auto_commit_on_leave_with_long_interval_does_not_commit' tests/consumer_close_commit.rs \
   && grep -rqF 'KL-02: never auto-commit positions on leave/close' src/group \
   && grep -rqF 'KL-02: do not auto-commit on unsubscribe' src/group; then
@@ -169,7 +169,7 @@ fi
 
 # KL-02 slice: buffer ownership + mock overload soak (not a 2x/RSS close).
 if [[ -f tests/buffer_ownership.rs && -f docs/guide.md ]] \
-  && grep -qF 'Buffer ownership and overload (mock)' docs/guide.md \
+  && grep -qF '## Memory limits' docs/guide.md \
   && grep -qF 'saturating_try_send_never_exceeds_buffer_memory' tests/buffer_ownership.rs \
   && grep -qF 'queue_full_under_overload_releases_no_orphan_bytes' tests/buffer_ownership.rs \
   && grep -qF 'send_timeout_when_buffer_full_and_max_block_expires' tests/buffer_ownership.rs \
@@ -182,7 +182,7 @@ fi
 
 # KL-06 slice: credential Debug redaction (passwords / client_secret / key PEM).
 if [[ -f tests/credential_redact.rs && -f docs/security.md ]] \
-  && grep -qF 'Credential redaction' docs/security.md \
+  && grep -qF '## Secrets in logs' docs/security.md \
   && grep -qF 'sasl_plain_debug_redacts_password' tests/credential_redact.rs \
   && grep -qF 'oidc_config_debug_redacts_client_secret' tests/credential_redact.rs \
   && grep -qF 'tls_config_debug_redacts_client_key_pem' tests/credential_redact.rs \
@@ -202,7 +202,7 @@ if grep -qF 'oidc token endpoint HTTP {status}' src/protocol/oidc.rs \
   && grep -qF 'oauthbearer: authentication failed' src/protocol/sasl.rs \
   && ! grep -qF 'oauthbearer: {err}' src/protocol/sasl.rs \
   && grep -qF 'oidc_http_error_display_omits_response_body' tests/credential_redact.rs \
-  && grep -qF 'OIDC token-endpoint and OAUTHBEARER' docs/security.md; then
+  && grep -qF 'Token endpoint errors show the HTTP status, never the response body' docs/security.md; then
   ok "KL-06 auth Error body hygiene (OIDC/OAUTHBEARER; security.md)"
 else
   bad "KL-06 auth Error body hygiene missing"
@@ -211,8 +211,8 @@ fi
 # KL-06 slice: metrics/span redaction honesty (counters+topic only; instruments skip self).
 if grep -qF 'metrics_debug_excludes_credential_material' tests/credential_redact.rs \
   && grep -qF 'tracing_instruments_skip_self_holding_configs' tests/credential_redact.rs \
-  && grep -qF 'Metrics snapshots' docs/security.md \
-  && grep -qF 'skip(self)' docs/security.md \
+  && grep -qF 'do not appear in `Debug`' docs/security.md \
+  && grep -qF 'metrics or `tracing` fields' docs/security.md \
   && ! grep -rn 'tracing::instrument' src \
        | grep -v 'skip(self'; then
   ok "KL-06 metrics/span redaction honesty (metrics snapshots + tracing skip(self); security.md)"
@@ -221,14 +221,14 @@ else
 fi
 
 # KL-06 slice: OIDC bounded transient retry + outage fail-closed.
-if grep -qF '## Auth recovery (current behavior)' docs/security.md \
-  && grep -qF 'bounded' docs/security.md \
+if grep -qF '## Token refresh' docs/security.md \
+  && grep -qF 'up to three times' docs/security.md \
   && grep -qF 'OIDC_FETCH_ATTEMPTS' src/protocol/oidc.rs \
   && grep -qF 'fetch_token_rejects_http_503_fail_closed' src/protocol/oidc.rs \
   && grep -qF 'fetch_token_hang_times_out_fail_closed' src/protocol/oidc.rs \
   && grep -qF 'fetch_token_retries_transient_503_then_succeeds' src/protocol/oidc.rs \
   && grep -qF 'fetch_token_does_not_retry_http_401' src/protocol/oidc.rs \
-  && grep -qF 'Mid-connection refresh / rotation / outage soak still open' docs/security.md; then
+  && grep -qF 'sessions on a timer**' docs/security.md; then
   ok "KL-06 OIDC bounded transient retry + outage fail-closed (503/401/timeout tests; security.md)"
 else
   bad "KL-06 OIDC bounded transient retry / outage fail-closed missing"
@@ -237,15 +237,13 @@ fi
 
 # KL-08 slice: support matrix honesty (CI-backed brokers/MSRV; not a 1.0 contract).
 if [[ -f docs/support.md && -f docs/RELEASE.md && -f docs/internal/ADOPTION.md && -f docs/api-stability.md ]] \
-  && grep -qF 'Support matrix' docs/support.md \
-  && grep -qF 'apache/kafka:3.9.1' docs/support.md \
-  && grep -qF 'apache/kafka:4.1.0' docs/support.md \
-  && grep -qF 'rust-version' docs/support.md \
-  && grep -qF 'Does **not** close KL-08' docs/support.md \
-  && grep -qF 'support.md' docs/RELEASE.md \
+  && grep -qF '| 4.3.1, 4.2.1, 4.1.2 |' docs/support.md \
+  && grep -qF '| 4.1.0, 3.9.1 |' docs/support.md \
+  && grep -qF "stable Rust ($(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml) or newer)" docs/support.md \
+  && grep -qF '## Not yet proven' docs/support.md \
   && grep -qF 'support.md' docs/internal/ADOPTION.md \
   && grep -qF 'support.md' docs/api-stability.md; then
-  ok "KL-08 support matrix honesty (docs/support.md + RELEASE/ADOPTION/api-stability links)"
+  ok "KL-08 support matrix honesty (docs/support.md + ADOPTION/api-stability links)"
 else
   bad "KL-08 support matrix honesty missing"
 fi
@@ -256,9 +254,9 @@ if [[ -f docs/internal/adopter-exercise.md ]] \
   && grep -qF 'Does **not** close KL-08' docs/internal/adopter-exercise.md \
   && grep -qF '24-hour' docs/internal/adopter-exercise.md \
   && grep -qF '7-day' docs/internal/adopter-exercise.md \
-  && grep -qF 'adopter-exercise.md' docs/support.md \
+  && grep -qF 'adopter-exercise.md' docs/internal/README.md \
   && grep -qF 'adopter-exercise.md' docs/internal/ADOPTION.md; then
-  ok "KL-08 adopter exercise template (24h/7d UNFILLED; support+ADOPTION links)"
+  ok "KL-08 adopter exercise template (24h/7d UNFILLED; internal index+ADOPTION links)"
 else
   bad "KL-08 adopter exercise template missing"
 fi
