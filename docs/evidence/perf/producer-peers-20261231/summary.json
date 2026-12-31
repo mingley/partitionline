@@ -1,0 +1,953 @@
+{
+ "count": 5000000,
+ "warmup": 1000000,
+ "rounds": 9,
+ "seed": 20261231,
+ "runs": [
+  {
+   "cell": "plaintext",
+   "round": 1,
+   "client": "librdkafka",
+   "records_per_second": 1145993,
+   "process_cpu_seconds": 7.98
+  },
+  {
+   "cell": "plaintext",
+   "round": 1,
+   "client": "partitionline",
+   "records_per_second": 2027926,
+   "process_cpu_seconds": 5.69
+  },
+  {
+   "cell": "plaintext",
+   "round": 1,
+   "client": "java",
+   "records_per_second": 1659100,
+   "process_cpu_seconds": 9.58
+  },
+  {
+   "cell": "plaintext",
+   "round": 2,
+   "client": "partitionline",
+   "records_per_second": 1971210,
+   "process_cpu_seconds": 5.92
+  },
+  {
+   "cell": "plaintext",
+   "round": 2,
+   "client": "java",
+   "records_per_second": 1335461,
+   "process_cpu_seconds": 12.57
+  },
+  {
+   "cell": "plaintext",
+   "round": 2,
+   "client": "librdkafka",
+   "records_per_second": 1060041,
+   "process_cpu_seconds": 8.89
+  },
+  {
+   "cell": "plaintext",
+   "round": 3,
+   "client": "librdkafka",
+   "records_per_second": 1258710,
+   "process_cpu_seconds": 7.44
+  },
+  {
+   "cell": "plaintext",
+   "round": 3,
+   "client": "partitionline",
+   "records_per_second": 1900396,
+   "process_cpu_seconds": 5.96
+  },
+  {
+   "cell": "plaintext",
+   "round": 3,
+   "client": "java",
+   "records_per_second": 1533384,
+   "process_cpu_seconds": 10.88
+  },
+  {
+   "cell": "plaintext",
+   "round": 4,
+   "client": "partitionline",
+   "records_per_second": 1994068,
+   "process_cpu_seconds": 5.82
+  },
+  {
+   "cell": "plaintext",
+   "round": 4,
+   "client": "librdkafka",
+   "records_per_second": 1249179,
+   "process_cpu_seconds": 7.84
+  },
+  {
+   "cell": "plaintext",
+   "round": 4,
+   "client": "java",
+   "records_per_second": 1662179,
+   "process_cpu_seconds": 10.17
+  },
+  {
+   "cell": "plaintext",
+   "round": 5,
+   "client": "librdkafka",
+   "records_per_second": 1270681,
+   "process_cpu_seconds": 7.58
+  },
+  {
+   "cell": "plaintext",
+   "round": 5,
+   "client": "java",
+   "records_per_second": 1654429,
+   "process_cpu_seconds": 10.09
+  },
+  {
+   "cell": "plaintext",
+   "round": 5,
+   "client": "partitionline",
+   "records_per_second": 1953998,
+   "process_cpu_seconds": 5.87
+  },
+  {
+   "cell": "plaintext",
+   "round": 6,
+   "client": "librdkafka",
+   "records_per_second": 1459663,
+   "process_cpu_seconds": 6.55
+  },
+  {
+   "cell": "plaintext",
+   "round": 6,
+   "client": "java",
+   "records_per_second": 1625449,
+   "process_cpu_seconds": 10.27
+  },
+  {
+   "cell": "plaintext",
+   "round": 6,
+   "client": "partitionline",
+   "records_per_second": 1935960,
+   "process_cpu_seconds": 5.9
+  },
+  {
+   "cell": "plaintext",
+   "round": 7,
+   "client": "partitionline",
+   "records_per_second": 1741402,
+   "process_cpu_seconds": 6.6
+  },
+  {
+   "cell": "plaintext",
+   "round": 7,
+   "client": "java",
+   "records_per_second": 1561818,
+   "process_cpu_seconds": 11.41
+  },
+  {
+   "cell": "plaintext",
+   "round": 7,
+   "client": "librdkafka",
+   "records_per_second": 1289582,
+   "process_cpu_seconds": 7.58
+  },
+  {
+   "cell": "plaintext",
+   "round": 8,
+   "client": "librdkafka",
+   "records_per_second": 1169860,
+   "process_cpu_seconds": 7.98
+  },
+  {
+   "cell": "plaintext",
+   "round": 8,
+   "client": "partitionline",
+   "records_per_second": 2057145,
+   "process_cpu_seconds": 5.72
+  },
+  {
+   "cell": "plaintext",
+   "round": 8,
+   "client": "java",
+   "records_per_second": 1684269,
+   "process_cpu_seconds": 9.74
+  },
+  {
+   "cell": "plaintext",
+   "round": 9,
+   "client": "java",
+   "records_per_second": 1621490,
+   "process_cpu_seconds": 9.76
+  },
+  {
+   "cell": "plaintext",
+   "round": 9,
+   "client": "partitionline",
+   "records_per_second": 2044892,
+   "process_cpu_seconds": 5.67
+  },
+  {
+   "cell": "plaintext",
+   "round": 9,
+   "client": "librdkafka",
+   "records_per_second": 1405340,
+   "process_cpu_seconds": 6.95
+  },
+  {
+   "cell": "lz4",
+   "round": 1,
+   "client": "java",
+   "records_per_second": 1318818,
+   "process_cpu_seconds": 11.32
+  },
+  {
+   "cell": "lz4",
+   "round": 1,
+   "client": "librdkafka",
+   "records_per_second": 1051695,
+   "process_cpu_seconds": 9.82
+  },
+  {
+   "cell": "lz4",
+   "round": 1,
+   "client": "partitionline",
+   "records_per_second": 1388212,
+   "process_cpu_seconds": 8.39
+  },
+  {
+   "cell": "lz4",
+   "round": 2,
+   "client": "librdkafka",
+   "records_per_second": 831095,
+   "process_cpu_seconds": 12.58
+  },
+  {
+   "cell": "lz4",
+   "round": 2,
+   "client": "java",
+   "records_per_second": 1298762,
+   "process_cpu_seconds": 11.18
+  },
+  {
+   "cell": "lz4",
+   "round": 2,
+   "client": "partitionline",
+   "records_per_second": 1370089,
+   "process_cpu_seconds": 8.44
+  },
+  {
+   "cell": "lz4",
+   "round": 3,
+   "client": "librdkafka",
+   "records_per_second": 975760,
+   "process_cpu_seconds": 10.93
+  },
+  {
+   "cell": "lz4",
+   "round": 3,
+   "client": "partitionline",
+   "records_per_second": 1531281,
+   "process_cpu_seconds": 7.72
+  },
+  {
+   "cell": "lz4",
+   "round": 3,
+   "client": "java",
+   "records_per_second": 1306592,
+   "process_cpu_seconds": 11.66
+  },
+  {
+   "cell": "lz4",
+   "round": 4,
+   "client": "java",
+   "records_per_second": 1258791,
+   "process_cpu_seconds": 11.88
+  },
+  {
+   "cell": "lz4",
+   "round": 4,
+   "client": "partitionline",
+   "records_per_second": 1324301,
+   "process_cpu_seconds": 8.81
+  },
+  {
+   "cell": "lz4",
+   "round": 4,
+   "client": "librdkafka",
+   "records_per_second": 853218,
+   "process_cpu_seconds": 12.55
+  },
+  {
+   "cell": "lz4",
+   "round": 5,
+   "client": "java",
+   "records_per_second": 1110345,
+   "process_cpu_seconds": 14.21
+  },
+  {
+   "cell": "lz4",
+   "round": 5,
+   "client": "librdkafka",
+   "records_per_second": 938507,
+   "process_cpu_seconds": 11.14
+  },
+  {
+   "cell": "lz4",
+   "round": 5,
+   "client": "partitionline",
+   "records_per_second": 1287206,
+   "process_cpu_seconds": 9.11
+  },
+  {
+   "cell": "lz4",
+   "round": 6,
+   "client": "partitionline",
+   "records_per_second": 1329014,
+   "process_cpu_seconds": 9.0
+  },
+  {
+   "cell": "lz4",
+   "round": 6,
+   "client": "java",
+   "records_per_second": 1166433,
+   "process_cpu_seconds": 13.01
+  },
+  {
+   "cell": "lz4",
+   "round": 6,
+   "client": "librdkafka",
+   "records_per_second": 837625,
+   "process_cpu_seconds": 13.02
+  },
+  {
+   "cell": "lz4",
+   "round": 7,
+   "client": "java",
+   "records_per_second": 1052080,
+   "process_cpu_seconds": 14.42
+  },
+  {
+   "cell": "lz4",
+   "round": 7,
+   "client": "librdkafka",
+   "records_per_second": 1137941,
+   "process_cpu_seconds": 9.51
+  },
+  {
+   "cell": "lz4",
+   "round": 7,
+   "client": "partitionline",
+   "records_per_second": 1266140,
+   "process_cpu_seconds": 9.15
+  },
+  {
+   "cell": "lz4",
+   "round": 8,
+   "client": "librdkafka",
+   "records_per_second": 944036,
+   "process_cpu_seconds": 11.44
+  },
+  {
+   "cell": "lz4",
+   "round": 8,
+   "client": "java",
+   "records_per_second": 1179570,
+   "process_cpu_seconds": 12.98
+  },
+  {
+   "cell": "lz4",
+   "round": 8,
+   "client": "partitionline",
+   "records_per_second": 1298396,
+   "process_cpu_seconds": 9.12
+  },
+  {
+   "cell": "lz4",
+   "round": 9,
+   "client": "librdkafka",
+   "records_per_second": 967002,
+   "process_cpu_seconds": 11.21
+  },
+  {
+   "cell": "lz4",
+   "round": 9,
+   "client": "java",
+   "records_per_second": 1103979,
+   "process_cpu_seconds": 14.12
+  },
+  {
+   "cell": "lz4",
+   "round": 9,
+   "client": "partitionline",
+   "records_per_second": 1270039,
+   "process_cpu_seconds": 9.56
+  },
+  {
+   "cell": "idempotent",
+   "round": 1,
+   "client": "partitionline",
+   "records_per_second": 1824668,
+   "process_cpu_seconds": 6.33
+  },
+  {
+   "cell": "idempotent",
+   "round": 1,
+   "client": "java",
+   "records_per_second": 1312139,
+   "process_cpu_seconds": 13.41
+  },
+  {
+   "cell": "idempotent",
+   "round": 1,
+   "client": "librdkafka",
+   "records_per_second": 1027683,
+   "process_cpu_seconds": 8.94
+  },
+  {
+   "cell": "idempotent",
+   "round": 2,
+   "client": "librdkafka",
+   "records_per_second": 1099284,
+   "process_cpu_seconds": 8.82
+  },
+  {
+   "cell": "idempotent",
+   "round": 2,
+   "client": "java",
+   "records_per_second": 1544810,
+   "process_cpu_seconds": 11.35
+  },
+  {
+   "cell": "idempotent",
+   "round": 2,
+   "client": "partitionline",
+   "records_per_second": 1712719,
+   "process_cpu_seconds": 6.66
+  },
+  {
+   "cell": "idempotent",
+   "round": 3,
+   "client": "partitionline",
+   "records_per_second": 1697227,
+   "process_cpu_seconds": 6.66
+  },
+  {
+   "cell": "idempotent",
+   "round": 3,
+   "client": "java",
+   "records_per_second": 1383825,
+   "process_cpu_seconds": 12.03
+  },
+  {
+   "cell": "idempotent",
+   "round": 3,
+   "client": "librdkafka",
+   "records_per_second": 1017786,
+   "process_cpu_seconds": 9.21
+  },
+  {
+   "cell": "idempotent",
+   "round": 4,
+   "client": "librdkafka",
+   "records_per_second": 671393,
+   "process_cpu_seconds": 12.75
+  },
+  {
+   "cell": "idempotent",
+   "round": 4,
+   "client": "java",
+   "records_per_second": 1082408,
+   "process_cpu_seconds": 14.46
+  },
+  {
+   "cell": "idempotent",
+   "round": 4,
+   "client": "partitionline",
+   "records_per_second": 1354932,
+   "process_cpu_seconds": 8.16
+  },
+  {
+   "cell": "idempotent",
+   "round": 5,
+   "client": "librdkafka",
+   "records_per_second": 949418,
+   "process_cpu_seconds": 10.03
+  },
+  {
+   "cell": "idempotent",
+   "round": 5,
+   "client": "partitionline",
+   "records_per_second": 1538871,
+   "process_cpu_seconds": 7.6
+  },
+  {
+   "cell": "idempotent",
+   "round": 5,
+   "client": "java",
+   "records_per_second": 1205605,
+   "process_cpu_seconds": 13.3
+  },
+  {
+   "cell": "idempotent",
+   "round": 6,
+   "client": "java",
+   "records_per_second": 1167765,
+   "process_cpu_seconds": 14.56
+  },
+  {
+   "cell": "idempotent",
+   "round": 6,
+   "client": "librdkafka",
+   "records_per_second": 860605,
+   "process_cpu_seconds": 10.94
+  },
+  {
+   "cell": "idempotent",
+   "round": 6,
+   "client": "partitionline",
+   "records_per_second": 1500427,
+   "process_cpu_seconds": 7.62
+  },
+  {
+   "cell": "idempotent",
+   "round": 7,
+   "client": "librdkafka",
+   "records_per_second": 1235046,
+   "process_cpu_seconds": 7.81
+  },
+  {
+   "cell": "idempotent",
+   "round": 7,
+   "client": "java",
+   "records_per_second": 1378647,
+   "process_cpu_seconds": 12.16
+  },
+  {
+   "cell": "idempotent",
+   "round": 7,
+   "client": "partitionline",
+   "records_per_second": 1411252,
+   "process_cpu_seconds": 7.64
+  },
+  {
+   "cell": "idempotent",
+   "round": 8,
+   "client": "java",
+   "records_per_second": 1140546,
+   "process_cpu_seconds": 13.91
+  },
+  {
+   "cell": "idempotent",
+   "round": 8,
+   "client": "librdkafka",
+   "records_per_second": 841138,
+   "process_cpu_seconds": 11.59
+  },
+  {
+   "cell": "idempotent",
+   "round": 8,
+   "client": "partitionline",
+   "records_per_second": 1539235,
+   "process_cpu_seconds": 7.21
+  },
+  {
+   "cell": "idempotent",
+   "round": 9,
+   "client": "librdkafka",
+   "records_per_second": 1034530,
+   "process_cpu_seconds": 9.21
+  },
+  {
+   "cell": "idempotent",
+   "round": 9,
+   "client": "java",
+   "records_per_second": 1378242,
+   "process_cpu_seconds": 11.92
+  },
+  {
+   "cell": "idempotent",
+   "round": 9,
+   "client": "partitionline",
+   "records_per_second": 1622888,
+   "process_cpu_seconds": 6.76
+  },
+  {
+   "cell": "tls",
+   "round": 1,
+   "client": "java",
+   "records_per_second": 1348573,
+   "process_cpu_seconds": 17.41
+  },
+  {
+   "cell": "tls",
+   "round": 1,
+   "client": "librdkafka",
+   "records_per_second": 879913,
+   "process_cpu_seconds": 13.44
+  },
+  {
+   "cell": "tls",
+   "round": 1,
+   "client": "partitionline",
+   "records_per_second": 1432729,
+   "process_cpu_seconds": 7.69
+  },
+  {
+   "cell": "tls",
+   "round": 2,
+   "client": "librdkafka",
+   "records_per_second": 846950,
+   "process_cpu_seconds": 13.96
+  },
+  {
+   "cell": "tls",
+   "round": 2,
+   "client": "partitionline",
+   "records_per_second": 1786809,
+   "process_cpu_seconds": 6.97
+  },
+  {
+   "cell": "tls",
+   "round": 2,
+   "client": "java",
+   "records_per_second": 1583678,
+   "process_cpu_seconds": 15.3
+  },
+  {
+   "cell": "tls",
+   "round": 3,
+   "client": "partitionline",
+   "records_per_second": 1487928,
+   "process_cpu_seconds": 7.52
+  },
+  {
+   "cell": "tls",
+   "round": 3,
+   "client": "librdkafka",
+   "records_per_second": 925382,
+   "process_cpu_seconds": 12.73
+  },
+  {
+   "cell": "tls",
+   "round": 3,
+   "client": "java",
+   "records_per_second": 1469576,
+   "process_cpu_seconds": 16.9
+  },
+  {
+   "cell": "tls",
+   "round": 4,
+   "client": "partitionline",
+   "records_per_second": 1690728,
+   "process_cpu_seconds": 7.13
+  },
+  {
+   "cell": "tls",
+   "round": 4,
+   "client": "java",
+   "records_per_second": 1493970,
+   "process_cpu_seconds": 16.12
+  },
+  {
+   "cell": "tls",
+   "round": 4,
+   "client": "librdkafka",
+   "records_per_second": 1062646,
+   "process_cpu_seconds": 10.95
+  },
+  {
+   "cell": "tls",
+   "round": 5,
+   "client": "java",
+   "records_per_second": 1575664,
+   "process_cpu_seconds": 15.14
+  },
+  {
+   "cell": "tls",
+   "round": 5,
+   "client": "librdkafka",
+   "records_per_second": 951105,
+   "process_cpu_seconds": 12.34
+  },
+  {
+   "cell": "tls",
+   "round": 5,
+   "client": "partitionline",
+   "records_per_second": 1874028,
+   "process_cpu_seconds": 6.34
+  },
+  {
+   "cell": "tls",
+   "round": 6,
+   "client": "java",
+   "records_per_second": 1629486,
+   "process_cpu_seconds": 13.2
+  },
+  {
+   "cell": "tls",
+   "round": 6,
+   "client": "librdkafka",
+   "records_per_second": 1082466,
+   "process_cpu_seconds": 10.15
+  },
+  {
+   "cell": "tls",
+   "round": 6,
+   "client": "partitionline",
+   "records_per_second": 1807491,
+   "process_cpu_seconds": 6.58
+  },
+  {
+   "cell": "tls",
+   "round": 7,
+   "client": "librdkafka",
+   "records_per_second": 1130516,
+   "process_cpu_seconds": 10.23
+  },
+  {
+   "cell": "tls",
+   "round": 7,
+   "client": "partitionline",
+   "records_per_second": 1861301,
+   "process_cpu_seconds": 6.42
+  },
+  {
+   "cell": "tls",
+   "round": 7,
+   "client": "java",
+   "records_per_second": 1667316,
+   "process_cpu_seconds": 13.59
+  },
+  {
+   "cell": "tls",
+   "round": 8,
+   "client": "partitionline",
+   "records_per_second": 1843480,
+   "process_cpu_seconds": 6.39
+  },
+  {
+   "cell": "tls",
+   "round": 8,
+   "client": "librdkafka",
+   "records_per_second": 1194597,
+   "process_cpu_seconds": 9.49
+  },
+  {
+   "cell": "tls",
+   "round": 8,
+   "client": "java",
+   "records_per_second": 1578223,
+   "process_cpu_seconds": 13.99
+  },
+  {
+   "cell": "tls",
+   "round": 9,
+   "client": "librdkafka",
+   "records_per_second": 900469,
+   "process_cpu_seconds": 12.78
+  },
+  {
+   "cell": "tls",
+   "round": 9,
+   "client": "partitionline",
+   "records_per_second": 1834672,
+   "process_cpu_seconds": 6.43
+  },
+  {
+   "cell": "tls",
+   "round": 9,
+   "client": "java",
+   "records_per_second": 1566025,
+   "process_cpu_seconds": 15.74
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 1,
+   "client": "java",
+   "records_per_second": 1473467,
+   "process_cpu_seconds": 11.6
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 1,
+   "client": "librdkafka",
+   "records_per_second": 995849,
+   "process_cpu_seconds": 9.45
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 1,
+   "client": "partitionline",
+   "records_per_second": 1746766,
+   "process_cpu_seconds": 6.39
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 2,
+   "client": "partitionline",
+   "records_per_second": 1741058,
+   "process_cpu_seconds": 6.62
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 2,
+   "client": "java",
+   "records_per_second": 1355408,
+   "process_cpu_seconds": 12.67
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 2,
+   "client": "librdkafka",
+   "records_per_second": 1044892,
+   "process_cpu_seconds": 9.15
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 3,
+   "client": "java",
+   "records_per_second": 1606606,
+   "process_cpu_seconds": 10.82
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 3,
+   "client": "partitionline",
+   "records_per_second": 1873041,
+   "process_cpu_seconds": 6.05
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 3,
+   "client": "librdkafka",
+   "records_per_second": 922600,
+   "process_cpu_seconds": 10.42
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 4,
+   "client": "java",
+   "records_per_second": 1275719,
+   "process_cpu_seconds": 13.49
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 4,
+   "client": "partitionline",
+   "records_per_second": 1899783,
+   "process_cpu_seconds": 6.2
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 4,
+   "client": "librdkafka",
+   "records_per_second": 1180028,
+   "process_cpu_seconds": 8.22
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 5,
+   "client": "java",
+   "records_per_second": 1733203,
+   "process_cpu_seconds": 10.02
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 5,
+   "client": "partitionline",
+   "records_per_second": 1987728,
+   "process_cpu_seconds": 5.87
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 5,
+   "client": "librdkafka",
+   "records_per_second": 1177954,
+   "process_cpu_seconds": 8.1
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 6,
+   "client": "librdkafka",
+   "records_per_second": 1130278,
+   "process_cpu_seconds": 8.41
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 6,
+   "client": "java",
+   "records_per_second": 1645895,
+   "process_cpu_seconds": 10.61
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 6,
+   "client": "partitionline",
+   "records_per_second": 1991932,
+   "process_cpu_seconds": 5.82
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 7,
+   "client": "partitionline",
+   "records_per_second": 2002214,
+   "process_cpu_seconds": 5.84
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 7,
+   "client": "librdkafka",
+   "records_per_second": 981991,
+   "process_cpu_seconds": 9.59
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 7,
+   "client": "java",
+   "records_per_second": 1640169,
+   "process_cpu_seconds": 10.73
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 8,
+   "client": "java",
+   "records_per_second": 1695101,
+   "process_cpu_seconds": 10.47
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 8,
+   "client": "partitionline",
+   "records_per_second": 1858691,
+   "process_cpu_seconds": 6.11
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 8,
+   "client": "librdkafka",
+   "records_per_second": 1077242,
+   "process_cpu_seconds": 8.89
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 9,
+   "client": "librdkafka",
+   "records_per_second": 919442,
+   "process_cpu_seconds": 10.46
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 9,
+   "client": "java",
+   "records_per_second": 1511499,
+   "process_cpu_seconds": 11.6
+  },
+  {
+   "cell": "scram-sha-256",
+   "round": 9,
+   "client": "partitionline",
+   "records_per_second": 1959777,
+   "process_cpu_seconds": 5.78
+  }
+ ]
+}

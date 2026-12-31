@@ -1,0 +1,102 @@
+--- a/benchmarks/peers/java/BenchmarkPeer.java
++++ b/benchmarks/peers/java/BenchmarkPeer.java
+@@ -48,6 +48,23 @@
+     static String env(String name, String fallback) {
+         return System.getenv().getOrDefault(name, fallback);
+     }
++    /** TLS with a PEM trust anchor, SCRAM or PLAIN. Plaintext when neither is set. */
++    static void secure(Properties target) {
++        String ca = env("TLS_CA_PEM", "");
++        String mechanism = env("SASL_MECHANISM", "");
++        target.put("security.protocol", (mechanism.isEmpty() ? "" : "SASL_")
++            + (!ca.isEmpty() ? "SSL" : "PLAINTEXT"));
++        if (!ca.isEmpty()) {
++            target.put("ssl.truststore.type", "PEM");
++            target.put("ssl.truststore.location", ca);
++        }
++        if (!mechanism.isEmpty()) {
++            String module = mechanism.equals("PLAIN") ? "plain.PlainLoginModule" : "scram.ScramLoginModule";
++            target.put("sasl.mechanism", mechanism);
++            target.put("sasl.jaas.config", "org.apache.kafka.common.security." + module
++                + " required username=\"" + env("SASL_USERNAME", "") + "\" password=\"" + env("SASL_PASSWORD", "") + "\";");
++        }
++    }
+     static long mix(long value) {
+         value += 0x9e3779b97f4a7c15L;
+         value = (value ^ (value >>> 30)) * 0xbf58476d1ce4e5b9L;
+@@ -124,15 +141,14 @@
+                                          seedText.startsWith("0x") || seedText.startsWith("0X") ? 16 : 10);
+             if (!topic.matches("[a-zA-Z0-9._-]{1,249}") || topic.equals(".") || topic.equals(".."))
+                 throw new IllegalArgumentException("Invalid topic");
+-            for (String name : List.of("SASL_MECHANISM", "SASL_USERNAME", "SASL_PASSWORD", "TLS_CA_PEM",
++            for (String name : List.of(
+                     "TLS_CLIENT_CERT_PEM", "TLS_CLIENT_KEY_PEM", "TLS_SERVER_NAME", "TRANSACTIONAL_ID",
+                     "GROUP_ID", "OPEN_LOOP_RATE", "BATCH_RECORDS")) {
+                 if (!env(name, "").isEmpty()) throw new IllegalArgumentException("Unsupported setting: " + name);
+             }
+-            if (!env("SECURITY_PROTOCOL", "PLAINTEXT").equals("PLAINTEXT")
+-                    || !env("KEY_MODE", "id").equals("id")
++            if (!env("KEY_MODE", "id").equals("id")
+                     || !List.of("seeded", "constant-x").contains(env("PAYLOAD_MODE", "seeded")))
+-                throw new IllegalArgumentException("Only PLAINTEXT, KEY_MODE=id and seeded|constant-x supported");
++                throw new IllegalArgumentException("Only KEY_MODE=id and seeded|constant-x supported");
+             String idemText = env("IDEMPOTENT", "0").toLowerCase(java.util.Locale.ROOT);
+             if (!List.of("0", "1", "true", "false").contains(idemText))
+                 throw new IllegalArgumentException("Invalid IDEMPOTENT");
+@@ -164,7 +180,7 @@
+             producer.put("delivery.timeout.ms", Long.toString(delivery));
+             producer.put("request.timeout.ms", Long.toString(Math.min(10000, delivery - linger)));
+             producer.put("max.block.ms", Long.toString(runMs));
+-            producer.put("security.protocol", "PLAINTEXT");
++            secure(producer);
+             consumer.put("bootstrap.servers", bootstrap);
+             consumer.put("client.id", "partitionline-java-audit");
+             consumer.put("key.deserializer", ByteArrayDeserializer.class.getName());
+@@ -173,7 +189,7 @@
+             consumer.put("allow.auto.create.topics", "false");
+             consumer.put("auto.offset.reset", "none");
+             consumer.put("isolation.level", isolation);
+-            consumer.put("security.protocol", "PLAINTEXT");
++            secure(consumer);
+             Map<String, Object> p = selected(new ProducerConfig(producer).values(), List.of(
+                 "acks", "enable.idempotence", "retries", "max.in.flight.requests.per.connection",
+                 "linger.ms", "batch.size", "buffer.memory", "compression.type", "compression.zstd.level",
+@@ -327,6 +343,7 @@
+         int status = 0;
+         Properties adminSettings = new Properties();
+         adminSettings.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, s.bootstrap);
++        secure(adminSettings);
+         adminSettings.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, "10000");
+         adminSettings.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, Long.toString(s.consumeMs));
+         Path rawPath = Path.of(env("JAVA_PEER_RAW", "java-peer.raw.json"));
+--- a/benchmarks/peers/java/run.py
++++ b/benchmarks/peers/java/run.py
+@@ -28,14 +28,14 @@
+     c=shared.settings()
+     for key in ('BATCH_RECORDS','TRANSACTIONAL_ID','GROUP_ID','OPEN_LOOP_RATE'):
+         if os.environ.get(key): raise ValueError(f'Unsupported setting: {key}')
+-    if c['security_protocol']!='PLAINTEXT' or c['key_mode']!='id':
+-        raise ValueError('Java peer supports PLAINTEXT and KEY_MODE=id only')
++    if c['key_mode']!='id':
++        raise ValueError('Java peer supports KEY_MODE=id only')
+     if c['count']>10000000 or c['warmup']>1000000 or c['queue_max_messages']>1000000:
+         raise ValueError('Java audit capped at 10000000 IDs; warmup/cohort at 1000000')
+     if c['delivery_timeout_ms']<=c['linger_ms']:
+         raise ValueError('DELIVERY_TIMEOUT_MS must exceed LINGER_MS')
+     c.pop('batch_num_messages'); c.pop('socket_nagle_disable')
+-    c.update(unsupported=['open-loop latency','transactions','groups/share','TLS/SASL','batch record-count cap','null-key ID audit'],
++    c.update(unsupported=['open-loop latency','transactions','groups/share','batch record-count cap','null-key ID audit'],
+              pipeline='bounded asynchronous send with completion callbacks',
+              batch_records='unsupported: byte-based batching only')
+     return c
+--- a/benchmarks/peers/java/source-pin.json
++++ b/benchmarks/peers/java/source-pin.json
+@@ -1,7 +1,7 @@
+ {
+   "repository": "https://github.com/apache/kafka",
+   "tag": "4.3.1",
+-  "java_version": "21.0.12.1",
++  "java_version": "21.0.13.1",
+   "java_release": 21,
+   "dependencies": [
+     {"path": "org/apache/kafka/kafka-clients/4.3.1/kafka-clients-4.3.1.jar", "sha256": "52501b7b47510c66f898871adaf6d2968ab7246561d44ced43643a8a587f0b36"},
