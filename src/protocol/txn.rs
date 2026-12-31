@@ -46,13 +46,11 @@ impl EndTxnRequest {
 
     /// Java `EndTxnRequest.getErrorResponse`.
     ///
-    /// Producer id / epoch stay the JSON defaults
-    /// ([`RecordBatch::NO_PRODUCER_ID`] / [`RecordBatch::NO_PRODUCER_EPOCH`])
-    /// on v5+. ThrottleTimeMs is written on every spoken version from
-    /// `throttle_time_ms` (JSON `0+`; Java always calls
-    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This
-    /// crate speaks 0–5. This is not [`Self::build`] leftover /
-    /// ThrottleTimeMs leftover / ProducerId leftover.
+    /// Producer id / epoch stay the JSON defaults ([`RecordBatch::NO_PRODUCER_ID`]
+    /// / [`RecordBatch::NO_PRODUCER_EPOCH`]) on v5+. ThrottleTimeMs is written on
+    /// every spoken version from `throttle_time_ms` (JSON `0+`; Java always calls
+    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This crate speaks
+    /// 0–5.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -171,14 +169,12 @@ pub struct TxnPartitionsTopic {
 }
 
 impl TxnPartitionsTopic {
-    /// Java `AddPartitionsToTxnRequest.getErrorResponse` /
-    /// `errorResponseForTopics` one topic.
+    /// Java `AddPartitionsToTxnRequest.getErrorResponse` / `errorResponseForTopics`
+    /// one topic.
     ///
-    /// Copies `Name` and each `PartitionIndex`. Nested body is
-    /// PartitionIndex and PartitionErrorCode (no English message). This
-    /// crate speaks v0–v3 (`ResultsByTopicV3AndBelow`); v4+ top-level
-    /// ErrorCode is not spoken. Throttle on the response is the JSON
-    /// default (`0`).
+    /// Copies `Name` and each `PartitionIndex`. Nested body is PartitionIndex and
+    /// PartitionErrorCode (no English message). Throttle on the response is the
+    /// JSON default (`0`).
     #[must_use]
     pub fn error_result(&self, error_code: i16) -> AddPartitionsToTxnTopicResult {
         AddPartitionsToTxnTopicResult {
@@ -274,9 +270,8 @@ impl AddPartitionsToTxnTopicResult {
 
 /// `true` when AddPartitionsToTxn `version` is flexible (v3).
 ///
-/// v0–v2 are classic. v3 is compact strings/arrays plus tagged fields
-/// (Apache JSON `flexibleVersions: "3+"`). v4+ (batched transactions,
-/// broker-only layout) is not spoken.
+/// v0–v2 are classic. v3 is compact strings/arrays plus tagged fields (Apache
+/// JSON `flexibleVersions: "3+"`).
 fn add_partitions_to_txn_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -338,10 +333,9 @@ impl AddPartitionsToTxnRequest {
     /// Java `AddPartitionsToTxnRequest.Builder.forClient`.
     ///
     /// Oldest allowed version is 0 (Java
-    /// `ApiKeys.ADD_PARTITIONS_TO_TXN.oldestVersion()` on Kafka 4.0).
-    /// Latest is [`Self::LAST_CLIENT_VERSION`]. Topics are
-    /// [`Self::from_partitions`]. This crate speaks 0–3. v4+
-    /// (`forBroker`) is not spoken. This is not [`Self::partitions`] /
+    /// `ApiKeys.ADD_PARTITIONS_TO_TXN.oldestVersion()` on Kafka 4.0). Latest is
+    /// [`Self::LAST_CLIENT_VERSION`]. Topics are [`Self::from_partitions`]. This
+    /// crate speaks 0–3. This is not [`Self::partitions`] /
     /// [`Self::from_partitions`] / [`Self::error_response`] / `forBroker`.
     #[must_use]
     pub const fn for_client() -> (i16, i16) {
@@ -350,14 +344,12 @@ impl AddPartitionsToTxnRequest {
 
     /// Java `AddPartitionsToTxnRequest.getErrorResponse`.
     ///
-    /// Spoken versions write ResultsByTopicV3AndBelow from the caller's
-    /// topic names and partition indexes (v4+ top-level ErrorCode is not
-    /// spoken). ThrottleTimeMs is `throttle_time_ms` on every spoken
-    /// version (JSON `0+`). [`encode_add_partitions_to_txn_response`]
-    /// still writes throttle `0`. This crate speaks 0–3. This is not
-    /// [`Self::partitions`] / [`Self::from_partitions`] / [`Self::for_client`]
-    /// / [`TxnPartitionsTopic::error_results`] / EndTxn /
-    /// AddOffsetsToTxn getErrorResponse.
+    /// ThrottleTimeMs is `throttle_time_ms` on every spoken version (JSON `0+`).
+    /// [`encode_add_partitions_to_txn_response`] still writes throttle `0`. This
+    /// crate speaks 0–3. This is not [`Self::partitions`] /
+    /// [`Self::from_partitions`] / [`Self::for_client`] /
+    /// [`TxnPartitionsTopic::error_results`] / EndTxn / AddOffsetsToTxn
+    /// getErrorResponse.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -443,8 +435,7 @@ impl AddPartitionsToTxnResponse {
     /// (`resultsByTopicV3AndBelow`).
     ///
     /// Empty Topics is an empty map. Otherwise the only key is
-    /// [`Self::V3_AND_BELOW_TXN_ID`]. v4+ `resultsByTransaction` is not
-    /// spoken.
+    /// [`Self::V3_AND_BELOW_TXN_ID`].
     #[must_use]
     pub fn errors(
         topics: &[AddPartitionsToTxnTopicResult],
@@ -803,10 +794,9 @@ pub fn encode_add_partitions_to_txn_topics_response(
 
 /// Encode AddPartitionsToTxn v0–v3 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v2 are classic. v3 is flexible. Kafka 4.0 `validVersions` is
-/// `0-5`. This crate speaks 0–3. v4+ (batched transactions) is not
-/// spoken. There is no top-level ErrorCode on spoken versions.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v2 are
+/// classic. v3 is flexible. This crate speaks 0–3. There is no top-level
+/// ErrorCode on spoken versions.
 pub fn encode_add_partitions_to_txn_topics_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -891,9 +881,9 @@ pub fn decode_add_partitions_to_txn_topics_response<B: Buf>(
 
 /// `true` when AddOffsetsToTxn `version` is flexible (v3+).
 ///
-/// v0–v2 are classic. v3–v4 are compact strings plus tagged fields
-/// (Apache JSON `flexibleVersions: "3+"`). v4 is TRANSACTION_ABORTABLE
-/// (KIP-890; same layout as v3). v5+ is not spoken.
+/// v0–v2 are classic. v3–v4 are compact strings plus tagged fields (Apache JSON
+/// `flexibleVersions: "3+"`). v4 is TRANSACTION_ABORTABLE (KIP-890; same layout
+/// as v3).
 fn add_offsets_to_txn_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -996,11 +986,9 @@ pub fn encode_add_offsets_to_txn_response(
 
 /// Encode AddOffsetsToTxn v0–v4 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v2 are classic. v3–v4 are flexible. v4 is the same layout
-/// (KIP-890 TRANSACTION_ABORTABLE). Kafka 4.0 `validVersions` is `0-4`.
-/// This crate speaks 0–4. v5+ is not spoken. Top-level ErrorCode is at
-/// bytes 4–5.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v2 are
+/// classic. v3–v4 are flexible. v4 is the same layout (KIP-890
+/// TRANSACTION_ABORTABLE). This crate speaks 0–4.
 pub fn encode_add_offsets_to_txn_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1018,8 +1006,7 @@ pub fn encode_add_offsets_to_txn_response_with_throttle(
 
 /// Decode AddOffsetsToTxn: `(error_code, throttle_time_ms)`.
 ///
-/// ThrottleTimeMs is JSON `0+` (always on the wire). Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_add_offsets_to_txn_response<B: Buf>(buf: &mut B, version: i16) -> Result<(i16, i32)> {
     let flexible = add_offsets_to_txn_flexible(version)?;
     let throttle_time_ms = buf::get_i32(buf)?;
@@ -1032,11 +1019,10 @@ pub fn decode_add_offsets_to_txn_response<B: Buf>(buf: &mut B, version: i16) -> 
 
 /// `true` when EndTxn `version` is flexible (v3+).
 ///
-/// v0–v2 are classic. v3–v5 are compact strings plus tagged fields
-/// (Apache JSON `flexibleVersions: "3+"`). v4 is TRANSACTION_ABORTABLE
-/// (KIP-890; same request layout as v3). v5 adds ProducerId /
-/// ProducerEpoch on the response (KIP-890 Part 2 epoch bump). v6+ is
-/// not spoken.
+/// v0–v2 are classic. v3–v5 are compact strings plus tagged fields (Apache JSON
+/// `flexibleVersions: "3+"`). v4 is TRANSACTION_ABORTABLE (KIP-890; same
+/// request layout as v3). v5 adds ProducerId / ProducerEpoch on the response
+/// (KIP-890 Part 2 epoch bump).
 fn end_txn_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -1103,11 +1089,10 @@ pub fn encode_end_txn_response(
 
 /// Encode EndTxn v0–v5 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v2 are classic. v3–v5 are flexible. v4 is the same layout
-/// (KIP-890 TRANSACTION_ABORTABLE). v5 adds ProducerId / ProducerEpoch
-/// (KIP-890 Part 2). Kafka 4.0 `validVersions` is `0-5`. This crate
-/// speaks 0–5. v6+ is not spoken. Top-level ErrorCode is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v2 are
+/// classic. v3–v5 are flexible. v4 is the same layout (KIP-890
+/// TRANSACTION_ABORTABLE). v5 adds ProducerId / ProducerEpoch (KIP-890 Part 2).
+/// This crate speaks 0–5.
 pub fn encode_end_txn_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1132,8 +1117,8 @@ pub fn encode_end_txn_response_with_throttle(
 /// Decode EndTxn: `(error, producer_id, producer_epoch, throttle_time_ms)`.
 ///
 /// Below v5, producer id and epoch are [`RecordBatch::NO_PRODUCER_ID`] /
-/// [`RecordBatch::NO_PRODUCER_EPOCH`] (JSON default `-1`). ThrottleTimeMs
-/// is JSON `0+` (always on the wire). Top-level ErrorCode is at bytes 4–5.
+/// [`RecordBatch::NO_PRODUCER_EPOCH`] (JSON default `-1`). ThrottleTimeMs is
+/// JSON `0+` (always on the wire).
 pub fn decode_end_txn_response<B: Buf>(buf: &mut B, version: i16) -> Result<(i16, i64, i16, i32)> {
     let flexible = end_txn_flexible(version)?;
     let throttle_time_ms = buf::get_i32(buf)?;
@@ -1690,9 +1675,9 @@ impl TxnOffsetCommitMember {
 /// v0–v2 are classic (v2 adds committed leader epoch). v3–v5 are compact
 /// strings/arrays plus tagged fields, and add GenerationId / MemberId /
 /// GroupInstanceId (Apache JSON `flexibleVersions: "3+"`). v4 is
-/// TRANSACTION_ABORTABLE (KIP-890; same layout as v3). v5 is the same
-/// layout (KIP-890 Part 2 transaction V2: TxnOffsetCommit also performs
-/// AddOffsetsToTxn). v6+ is not spoken.
+/// TRANSACTION_ABORTABLE (KIP-890; same layout as v3). v5 is the same layout
+/// (KIP-890 Part 2 transaction V2: TxnOffsetCommit also performs
+/// AddOffsetsToTxn).
 fn txn_offset_commit_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -2007,11 +1992,10 @@ pub fn encode_txn_offset_commit_topics_response(
 
 /// Encode TxnOffsetCommit v0–v5 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v2 are classic. v3–v5 are flexible. v4 is the same layout
-/// (KIP-890 TRANSACTION_ABORTABLE). v5 is the same layout (KIP-890
-/// Part 2). Kafka 4.0 `validVersions` is `0-5`. This crate speaks 0–5.
-/// v6+ is not spoken. There is no top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v2 are
+/// classic. v3–v5 are flexible. v4 is the same layout (KIP-890
+/// TRANSACTION_ABORTABLE). v5 is the same layout (KIP-890 Part 2). This crate
+/// speaks 0–5. There is no top-level ErrorCode.
 pub fn encode_txn_offset_commit_topics_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -2534,110 +2518,6 @@ fn write_txn_markers_flexible(version: i16) -> Result<bool> {
     }
 }
 
-/// One WriteTxnMarkers topic whose name is borrowed.
-pub(crate) struct BorrowedTxnMarkerTopic<'a> {
-    /// Topic name.
-    pub name: &'a str,
-    /// Partition indexes that receive the marker.
-    pub partitions: &'a [i32],
-}
-
-/// One WriteTxnMarkers marker whose topic names are borrowed.
-pub(crate) struct BorrowedTxnMarker<'a> {
-    /// Producer id.
-    pub producer_id: i64,
-    /// Producer epoch.
-    pub producer_epoch: i16,
-    /// `false` aborts the transaction.
-    pub transaction_result: bool,
-    /// Topics and partitions that receive the marker.
-    pub topics: &'a [BorrowedTxnMarkerTopic<'a>],
-    /// Transaction coordinator epoch.
-    pub coordinator_epoch: i32,
-}
-
-trait TxnMarkerTopicView {
-    fn txn_marker_topic(&self) -> &str;
-    fn txn_marker_partitions(&self) -> &[i32];
-}
-
-impl TxnMarkerTopicView for WritableTxnMarkerTopic {
-    fn txn_marker_topic(&self) -> &str {
-        &self.name
-    }
-
-    fn txn_marker_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl TxnMarkerTopicView for BorrowedTxnMarkerTopic<'_> {
-    fn txn_marker_topic(&self) -> &str {
-        self.name
-    }
-
-    fn txn_marker_partitions(&self) -> &[i32] {
-        self.partitions
-    }
-}
-
-trait TxnMarkerView {
-    type Topic: TxnMarkerTopicView;
-    fn txn_marker_producer_id(&self) -> i64;
-    fn txn_marker_producer_epoch(&self) -> i16;
-    fn txn_marker_result(&self) -> bool;
-    fn txn_marker_topics(&self) -> &[Self::Topic];
-    fn txn_marker_coordinator_epoch(&self) -> i32;
-}
-
-impl TxnMarkerView for WritableTxnMarker {
-    type Topic = WritableTxnMarkerTopic;
-
-    fn txn_marker_producer_id(&self) -> i64 {
-        self.producer_id
-    }
-
-    fn txn_marker_producer_epoch(&self) -> i16 {
-        self.producer_epoch
-    }
-
-    fn txn_marker_result(&self) -> bool {
-        self.transaction_result
-    }
-
-    fn txn_marker_topics(&self) -> &[Self::Topic] {
-        &self.topics
-    }
-
-    fn txn_marker_coordinator_epoch(&self) -> i32 {
-        self.coordinator_epoch
-    }
-}
-
-impl<'a> TxnMarkerView for BorrowedTxnMarker<'a> {
-    type Topic = BorrowedTxnMarkerTopic<'a>;
-
-    fn txn_marker_producer_id(&self) -> i64 {
-        self.producer_id
-    }
-
-    fn txn_marker_producer_epoch(&self) -> i16 {
-        self.producer_epoch
-    }
-
-    fn txn_marker_result(&self) -> bool {
-        self.transaction_result
-    }
-
-    fn txn_marker_topics(&self) -> &[Self::Topic] {
-        self.topics
-    }
-
-    fn txn_marker_coordinator_epoch(&self) -> i32 {
-        self.coordinator_epoch
-    }
-}
-
 /// Encode legacy marker fields at version0/1, or version2 with default0.
 ///
 /// Use [`encode_write_txn_markers_request_with_transaction_versions`] to send
@@ -2647,20 +2527,6 @@ pub fn encode_write_txn_markers_request(
     buf: &mut BytesMut,
     version: i16,
     markers: &[WritableTxnMarker],
-) -> Result<()> {
-    encode_write_txn_markers_request_items(
-        buf,
-        version,
-        markers.len(),
-        markers.iter().map(|marker| (marker, 0)),
-    )
-}
-
-/// Encode WriteTxnMarkers from borrowed topic names. Version 2 writes transaction version 0.
-pub(crate) fn encode_write_txn_markers_named(
-    buf: &mut BytesMut,
-    version: i16,
-    markers: &[BorrowedTxnMarker<'_>],
 ) -> Result<()> {
     encode_write_txn_markers_request_items(
         buf,
@@ -2686,28 +2552,24 @@ pub fn encode_write_txn_markers_request_with_transaction_versions(
     )
 }
 
-fn encode_write_txn_markers_request_items<'a, M, I>(
+fn encode_write_txn_markers_request_items<'a>(
     buf: &mut BytesMut,
     version: i16,
     count: usize,
-    markers: I,
-) -> Result<()>
-where
-    M: TxnMarkerView + 'a,
-    I: IntoIterator<Item = (&'a M, i8)> + Clone,
-{
+    markers: impl Iterator<Item = (&'a WritableTxnMarker, i8)>,
+) -> Result<()> {
     let flexible = write_txn_markers_flexible(version)?;
     buf::put_array_len(buf, flexible, Some(count))?;
     for (marker, transaction_version) in markers {
-        buf.put_i64(marker.txn_marker_producer_id());
-        buf.put_i16(marker.txn_marker_producer_epoch());
-        buf.put_u8(u8::from(marker.txn_marker_result()));
-        let topics = marker.txn_marker_topics();
+        buf.put_i64(marker.producer_id);
+        buf.put_i16(marker.producer_epoch);
+        buf.put_u8(u8::from(marker.transaction_result));
+        let topics = &marker.topics;
         buf::put_array_len(buf, flexible, Some(topics.len()))?;
         for topic in topics {
             write_txn_marker_topic(buf, flexible, topic)?;
         }
-        buf.put_i32(marker.txn_marker_coordinator_epoch());
+        buf.put_i32(marker.coordinator_epoch);
         if version >= 2 {
             buf.put_i8(transaction_version);
         }
@@ -2721,13 +2583,13 @@ where
     Ok(())
 }
 
-fn write_txn_marker_topic<T: TxnMarkerTopicView>(
+fn write_txn_marker_topic(
     buf: &mut BytesMut,
     flexible: bool,
-    topic: &T,
+    topic: &WritableTxnMarkerTopic,
 ) -> Result<()> {
-    buf::put_string(buf, flexible, Some(topic.txn_marker_topic()))?;
-    let partitions = topic.txn_marker_partitions();
+    buf::put_string(buf, flexible, Some(&topic.name))?;
+    let partitions = &topic.partitions;
     buf::put_array_len(buf, flexible, Some(partitions.len()))?;
     for partition in partitions {
         buf.put_i32(*partition);
@@ -3599,11 +3461,7 @@ mod tests {
             TxnOffsetCommitResponse::errors(&decoded),
             TxnOffsetCommitResponse::errors(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v0 errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_txn_offset_commit_topics_response(&mut buf, 3, &two).unwrap();
         let mut cur = buf.as_ref();
@@ -3613,11 +3471,7 @@ mod tests {
             TxnOffsetCommitResponse::errors(&decoded),
             TxnOffsetCommitResponse::errors(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -3679,45 +3533,33 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v0 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_txn_offset_commit_topics_response(&mut buf, 3, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 3).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn txn_offset_commit_response_encode_from_errors_matches_java() {
-        // Java 4.0 TxnOffsetCommitResponse(int, Map): Topics from
-        // from_errors; ThrottleTimeMs from the argument on every spoken
-        // version (JSON 0+). Official Java TxnOffsetCommitResponse(int,
-        // Map). Convenience encode still writes ThrottleTimeMs 0. This
-        // crate speaks 0-5. This is not from_errors leftover /
-        // addPartition leftover / merge leftover / getErrorResponse
-        // leftover.
+        // Java 4.0 TxnOffsetCommitResponse(int, Map): Topics from from_errors;
+        // ThrottleTimeMs from the argument on every spoken version (JSON 0+).
+        // Convenience encode still writes ThrottleTimeMs 0.
         let rows = [
             ("a", 0, crate::error::UNKNOWN_TOPIC_OR_PARTITION),
             ("b", 0, crate::error::NOT_LEADER_OR_FOLLOWER),
             ("a", 1, 0i16),
         ];
-        leftover_txn_offset_commit_encode_from_errors(0, &rows, 3_600_000);
-        leftover_txn_offset_commit_encode_from_errors(0, &[], 0);
-        leftover_txn_offset_commit_encode_from_errors(1, &rows, 3_600_000);
-        leftover_txn_offset_commit_encode_from_errors(1, &[], 0);
-        leftover_txn_offset_commit_encode_from_errors(3, &rows, 3_600_000);
-        leftover_txn_offset_commit_encode_from_errors(3, &[], 0);
-        leftover_txn_offset_commit_encode_from_errors(5, &rows, 3_600_000);
-        leftover_txn_offset_commit_encode_from_errors(5, &[], 0);
+        check_txn_offset_commit_encode_from_errors(0, &rows, 3_600_000);
+        check_txn_offset_commit_encode_from_errors(0, &[], 0);
+        check_txn_offset_commit_encode_from_errors(1, &rows, 3_600_000);
+        check_txn_offset_commit_encode_from_errors(1, &[], 0);
+        check_txn_offset_commit_encode_from_errors(3, &rows, 3_600_000);
+        check_txn_offset_commit_encode_from_errors(3, &[], 0);
+        check_txn_offset_commit_encode_from_errors(5, &rows, 3_600_000);
+        check_txn_offset_commit_encode_from_errors(5, &[], 0);
 
         let grouped = TxnOffsetCommitResponse::from_errors(rows);
         let mut encoded = BytesMut::new();
@@ -3786,7 +3628,7 @@ mod tests {
         );
     }
 
-    fn leftover_txn_offset_commit_encode_from_errors(
+    fn check_txn_offset_commit_encode_from_errors(
         version: i16,
         response_data: &[(&str, i32, i16)],
         throttle_time_ms: i32,
@@ -3807,43 +3649,16 @@ mod tests {
             TxnOffsetCommitResponse::from_errors(response_data.iter().copied())
         );
         assert_eq!(decoded_throttle, throttle_time_ms);
-        leftover_txn_offset_commit_encode_from_errors_bytes(version, response_data.is_empty(), cur);
-    }
-
-    fn leftover_txn_offset_commit_encode_from_errors_bytes(version: i16, empty: bool, cur: &[u8]) {
-        let msg = match (version, empty, cur.is_empty()) {
-            (0, false, true) => "TxnOffsetCommit v0 Response.from_errors throttle leftover-empty",
-            (1, false, true) => "TxnOffsetCommit v1 Response.from_errors throttle leftover-empty",
-            (3, false, true) => "TxnOffsetCommit v3 Response.from_errors throttle leftover-empty",
-            (5, false, true) => "TxnOffsetCommit v5 Response.from_errors throttle leftover-empty",
-            (0, true, true) => {
-                "TxnOffsetCommit v0 Response.from_errors throttle empty leftover-empty"
-            }
-            (1, true, true) => {
-                "TxnOffsetCommit v1 Response.from_errors throttle empty leftover-empty"
-            }
-            (3, true, true) => {
-                "TxnOffsetCommit v3 Response.from_errors throttle empty leftover-empty"
-            }
-            (5, true, true) => {
-                "TxnOffsetCommit v5 Response.from_errors throttle empty leftover-empty"
-            }
-            _ => "TxnOffsetCommit Response.from_errors throttle leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn txn_offset_commit_response_add_partition_matches_java() {
-        // Java 4.0 TxnOffsetCommitResponse.Builder.addPartition: getOrCreate
-        // topic by name, then partitions().add. Empty Topics plus one
-        // call is a singleton topic. A later call for the same name
-        // appends even when another topic sits between. Duplicate
-        // partitions for the same pair are kept (ArrayList).
-        // from_errors is a batch of this helper. Official Java
-        // TxnOffsetCommitResponse.Builder.addPartition. Encode still
-        // writes independently. This crate speaks 0-5. This is not
-        // from_errors leftover / merge / getErrorResponse.
+        // Java 4.0 TxnOffsetCommitResponse.Builder.addPartition: getOrCreate topic by
+        // name, then partitions().add. Empty Topics plus one call is a singleton
+        // topic. A later call for the same name appends even when another topic sits
+        // between. Duplicate partitions for the same pair are kept (ArrayList).
+        // from_errors is a batch of this helper.
         assert_eq!(
             TxnOffsetCommitResponse::add_partition(&[], "t", 0, 0),
             TxnOffsetCommitResponse::from_errors([("t", 0, 0i16)])
@@ -3885,17 +3700,17 @@ mod tests {
                 ("t", 0, crate::error::NOT_LEADER_OR_FOLLOWER),
             ])
         );
-        leftover_txn_offset_commit_add_partition(0, &grouped);
-        leftover_txn_offset_commit_add_partition(0, &[]);
-        leftover_txn_offset_commit_add_partition(1, &grouped);
-        leftover_txn_offset_commit_add_partition(1, &[]);
-        leftover_txn_offset_commit_add_partition(3, &grouped);
-        leftover_txn_offset_commit_add_partition(3, &[]);
-        leftover_txn_offset_commit_add_partition(5, &grouped);
-        leftover_txn_offset_commit_add_partition(5, &[]);
+        check_txn_offset_commit_add_partition(0, &grouped);
+        check_txn_offset_commit_add_partition(0, &[]);
+        check_txn_offset_commit_add_partition(1, &grouped);
+        check_txn_offset_commit_add_partition(1, &[]);
+        check_txn_offset_commit_add_partition(3, &grouped);
+        check_txn_offset_commit_add_partition(3, &[]);
+        check_txn_offset_commit_add_partition(5, &grouped);
+        check_txn_offset_commit_add_partition(5, &[]);
     }
 
-    fn leftover_txn_offset_commit_add_partition(
+    fn check_txn_offset_commit_add_partition(
         version: i16,
         topics: &[TxnOffsetCommitResponseTopic],
     ) {
@@ -3906,25 +3721,15 @@ mod tests {
             decode_txn_offset_commit_topics_response(&mut cur, version).unwrap();
         assert_eq!(throttle, 0);
         assert_eq!(decoded, topics);
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v{version} addPartition {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn txn_offset_commit_response_add_partitions_matches_java() {
-        // Java 4.0 TxnOffsetCommitResponse.Builder.addPartitions: getOrCreate
-        // topic by name, then partitions().add for each element with a
-        // shared Errors. Empty Topics plus an empty list still creates
-        // the topic (getOrCreateTopic before forEach). A non-empty list
-        // equals repeated addPartition. Official Java
-        // TxnOffsetCommitResponse.Builder.addPartitions. Encode still
-        // writes independently. This crate speaks 0-5. This is not
-        // addPartition leftover / from_errors leftover / merge /
-        // getErrorResponse.
+        // Java 4.0 TxnOffsetCommitResponse.Builder.addPartitions: getOrCreate topic by
+        // name, then partitions().add for each element with a shared Errors. Empty
+        // Topics plus an empty list still creates the topic (getOrCreateTopic before
+        // forEach). A non-empty list equals repeated addPartition.
         let empty_created = TxnOffsetCommitResponse::add_partitions(&[], "t", &[], 0);
         assert_eq!(
             empty_created,
@@ -3971,17 +3776,17 @@ mod tests {
                 ("a", 1, crate::error::UNKNOWN_TOPIC_OR_PARTITION),
             ])
         );
-        leftover_txn_offset_commit_add_partitions(0, &grouped);
-        leftover_txn_offset_commit_add_partitions(0, &empty_created);
-        leftover_txn_offset_commit_add_partitions(0, &[]);
-        leftover_txn_offset_commit_add_partitions(1, &grouped);
-        leftover_txn_offset_commit_add_partitions(3, &grouped);
-        leftover_txn_offset_commit_add_partitions(3, &empty_created);
-        leftover_txn_offset_commit_add_partitions(5, &grouped);
-        leftover_txn_offset_commit_add_partitions(5, &[]);
+        check_txn_offset_commit_add_partitions(0, &grouped);
+        check_txn_offset_commit_add_partitions(0, &empty_created);
+        check_txn_offset_commit_add_partitions(0, &[]);
+        check_txn_offset_commit_add_partitions(1, &grouped);
+        check_txn_offset_commit_add_partitions(3, &grouped);
+        check_txn_offset_commit_add_partitions(3, &empty_created);
+        check_txn_offset_commit_add_partitions(5, &grouped);
+        check_txn_offset_commit_add_partitions(5, &[]);
     }
 
-    fn leftover_txn_offset_commit_add_partitions(
+    fn check_txn_offset_commit_add_partitions(
         version: i16,
         topics: &[TxnOffsetCommitResponseTopic],
     ) {
@@ -3992,12 +3797,7 @@ mod tests {
             decode_txn_offset_commit_topics_response(&mut cur, version).unwrap();
         assert_eq!(throttle, 0);
         assert_eq!(decoded, topics);
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v{version} addPartitions {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4045,11 +3845,7 @@ mod tests {
             let (decoded, ..) =
                 decode_txn_offset_commit_topics_response(&mut cur, version).unwrap();
             assert_eq!(decoded, merged_same, "v{version} same-topic merge decode");
-            assert!(
-                cur.is_empty(),
-                "TxnOffsetCommit v{version} merge same-topic leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
 
         let merged_new = TxnOffsetCommitResponse::merge(&current, std::slice::from_ref(&t2));
@@ -4059,11 +3855,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 3).unwrap();
         assert_eq!(decoded, merged_new);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 merge new-topic leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let from_empty = TxnOffsetCommitResponse::merge(&[], &current);
         assert_eq!(from_empty, current, "empty current Topics takes new Topics");
@@ -4072,11 +3864,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, current);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v0 merge empty-current leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let empty_both = TxnOffsetCommitResponse::merge(&[], &[]);
         assert!(empty_both.is_empty());
@@ -4085,11 +3873,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 1).unwrap();
         assert!(decoded.is_empty());
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v1 merge empty leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let grouped = TxnOffsetCommitResponse::merge(&current, &[t2, t1_extra]);
         assert_eq!(
@@ -4119,11 +3903,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_txn_offset_commit_topics_response(&mut cur, 3).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 merge grouped leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4261,11 +4041,7 @@ mod tests {
             WriteTxnMarkersResponse::errors_by_producer_id(&decoded),
             WriteTxnMarkersResponse::errors_by_producer_id(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 errorsByProducerId leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_response(&mut buf, 1, &two).unwrap();
         let mut cur = buf.as_ref();
@@ -4275,11 +4051,7 @@ mod tests {
             WriteTxnMarkersResponse::errors_by_producer_id(&decoded),
             WriteTxnMarkersResponse::errors_by_producer_id(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 errorsByProducerId leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4376,21 +4148,13 @@ mod tests {
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_response(&mut buf, 1, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_response(&mut cur, 1).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4443,22 +4207,14 @@ mod tests {
         let decoded = decode_write_txn_markers_request(&mut cur, 0).unwrap();
         assert_eq!(decoded, vec![marker.clone()]);
         assert_eq!(decoded[0].partitions(), marker.partitions());
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_request(&mut buf, 1, markers).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_request(&mut cur, 1).unwrap();
         assert_eq!(decoded, vec![marker.clone()]);
         assert_eq!(decoded[0].partitions(), marker.partitions());
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4527,38 +4283,26 @@ mod tests {
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_request(&mut cur, 0).unwrap();
         assert_eq!(decoded, vec![grouped.clone()]);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 from_partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_request(&mut buf, 1, markers).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_request(&mut cur, 1).unwrap();
         assert_eq!(decoded, vec![grouped.clone()]);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 from_partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn write_txn_markers_request_builder_matches_java() {
         // Java 4.0 WriteTxnMarkersRequest.Builder(List markers):
-        // super(ApiKeys.WRITE_TXN_MARKERS, (short) 1) pins oldest and
-        // latest to 1. Marker grouping is
-        // WritableTxnMarker.from_partitions. Official Java
-        // WriteTxnMarkersRequest.Builder(List). Encode still writes
-        // independently (v0 is still spoken). The data-only Builder
-        // uses the full spoken range. This crate speaks 0-1. This is
-        // not getErrorResponse / from_partitions.
+        // super(ApiKeys.WRITE_TXN_MARKERS, (short) 1) pins oldest and latest to 1.
+        // Marker grouping is WritableTxnMarker.from_partitions. The data-only Builder
+        // uses the full spoken range.
         let (oldest, latest) = WriteTxnMarkersRequest::builder();
         assert_eq!(oldest, 1);
         assert_eq!(latest, 1);
-        leftover_write_txn_markers_builder(0, &[]);
-        leftover_write_txn_markers_builder(1, &[]);
+        check_write_txn_markers_builder(0, &[]);
+        check_write_txn_markers_builder(1, &[]);
         let grouped = WritableTxnMarker::from_partitions(
             1000,
             1,
@@ -4566,22 +4310,17 @@ mod tests {
             TransactionResult::Commit.id(),
             [("a", 0), ("b", 2), ("a", 1)],
         );
-        leftover_write_txn_markers_builder(0, std::slice::from_ref(&grouped));
-        leftover_write_txn_markers_builder(1, std::slice::from_ref(&grouped));
+        check_write_txn_markers_builder(0, std::slice::from_ref(&grouped));
+        check_write_txn_markers_builder(1, std::slice::from_ref(&grouped));
     }
 
-    fn leftover_write_txn_markers_builder(version: i16, markers: &[WritableTxnMarker]) {
+    fn check_write_txn_markers_builder(version: i16, markers: &[WritableTxnMarker]) {
         let mut buf = BytesMut::new();
         encode_write_txn_markers_request(&mut buf, version, markers).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_request(&mut cur, version).unwrap();
         assert_eq!(decoded, markers);
-        let empty = if markers.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v{version} Builder.markers {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4848,31 +4587,19 @@ mod tests {
             ),
             err
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 getErrorResponse request leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_response(&mut buf, 0, &err).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_write_txn_markers_response(&mut buf, 1, &err).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_write_txn_markers_response(&mut cur, 1).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -4914,10 +4641,9 @@ mod tests {
     #[test]
     fn add_partitions_to_txn_response_errors_matches_java() {
         // Java AddPartitionsToTxnResponse.errors for v0–v3: empty
-        // resultsByTopicV3AndBelow is an empty map. Otherwise the only
-        // key is V3_AND_BELOW_TXN_ID (""). errorsForTransaction flattens
-        // (topic, partition) codes; a later partition overwrites
-        // (HashMap.put). v4+ resultsByTransaction is not spoken.
+        // resultsByTopicV3AndBelow is an empty map. Otherwise the only key is
+        // V3_AND_BELOW_TXN_ID (""). errorsForTransaction flattens (topic, partition)
+        // codes; a later partition overwrites (HashMap.put).
         assert_eq!(AddPartitionsToTxnResponse::V3_AND_BELOW_TXN_ID, "");
         assert!(AddPartitionsToTxnResponse::errors(&[]).is_empty());
         assert!(AddPartitionsToTxnResponse::errors_for_transaction(&[]).is_empty());
@@ -4987,11 +4713,7 @@ mod tests {
             AddPartitionsToTxnResponse::errors(&decoded),
             AddPartitionsToTxnResponse::errors(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v0 errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_add_partitions_to_txn_topics_response(&mut buf, 3, &two).unwrap();
         let mut cur = buf.as_ref();
@@ -5001,11 +4723,7 @@ mod tests {
             AddPartitionsToTxnResponse::errors(&decoded),
             AddPartitionsToTxnResponse::errors(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v3 errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -5098,21 +4816,13 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_add_partitions_to_txn_topics_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v0 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_add_partitions_to_txn_topics_response(&mut buf, 3, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_add_partitions_to_txn_topics_response(&mut cur, 3).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v3 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -5161,15 +4871,11 @@ mod tests {
 
     #[test]
     fn end_txn_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 EndTxnResponse.json ThrottleTimeMs is versions 0+
-        // (INT32 on spoken v0–v5; first field). Official Java
-        // EndTxnRequest.getErrorResponse / EndTxnResponse.throttleTimeMs
-        // set / read it. encode_end_txn_response still writes the JSON
-        // default 0. KIP-219 only changes shouldClientThrottle (v1+).
+        // Kafka 4.0.0 EndTxnResponse.json ThrottleTimeMs is versions 0+ (INT32 on
+        // spoken v0–v5; first field). KIP-219 only changes shouldClientThrottle (v1+).
         // Empty-error v0 == v1 == v2 (classic); v3 == v4 (flexible;
-        // TRANSACTION_ABORTABLE same layout); v5 adds ProducerId /
-        // ProducerEpoch. Top-level ErrorCode is at bytes 4–5. This crate
-        // speaks 0–5. This is not AddOffsetsToTxn ThrottleTimeMs.
+        // TRANSACTION_ABORTABLE same layout); v5 adds ProducerId / ProducerEpoch.
+        // Top-level ErrorCode is at bytes 4–5.
         for version in [0, 1, 2, 3, 4, 5] {
             let mut buf = BytesMut::new();
             encode_end_txn_response_with_throttle(
@@ -5190,7 +4896,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "EndTxn v{version} ThrottleTimeMs leftover-empty"
+                "EndTxn v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -5309,11 +5015,8 @@ mod tests {
 
     #[test]
     fn end_txn_request_build_matches_java() {
-        // Java 4.0 EndTxnRequest.Builder.build: !isTransactionV2Enabled
-        // caps the version at LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2.
-        // Official Java EndTxnRequest.Builder.build. This crate speaks
-        // 0-5. This is not getErrorResponse / TxnOffsetCommit
-        // Builder.build / TransactionResult.
+        // Java 4.0 EndTxnRequest.Builder.build: !isTransactionV2Enabled caps the
+        // version at LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2.
         assert_eq!(EndTxnRequest::build(0, true), 0);
         assert_eq!(EndTxnRequest::build(0, false), 0);
         assert_eq!(EndTxnRequest::build(3, true), 3);
@@ -5333,11 +5036,7 @@ mod tests {
                 .unwrap();
             let mut cur = &buf[..];
             let _decoded = decode_end_txn_request(&mut cur, built).unwrap();
-            assert!(
-                cur.is_empty(),
-                "EndTxn v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let capped = EndTxnRequest::build(5, false);
         assert_eq!(capped, 4);
@@ -5347,11 +5046,7 @@ mod tests {
         let mut cur = &buf[..];
         let (.., committed) = decode_end_txn_request(&mut cur, capped).unwrap();
         assert!(!committed);
-        assert!(
-            cur.is_empty(),
-            "EndTxn v{capped} Builder.build empty leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -5385,16 +5080,13 @@ mod tests {
     }
 
     #[test]
-    fn end_txn_v3_roundtrip_is_leftover_empty() {
+    fn end_txn_v3_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_end_txn_request(&mut req, 3, "tx", 9, 1, true).unwrap();
         let mut cur = &req[..];
         let (tid, pid, epoch, committed) = decode_end_txn_request(&mut cur, 3).unwrap();
         assert_eq!((tid.as_str(), pid, epoch, committed), ("tx", 9, 1, true));
-        assert!(
-            cur.is_empty(),
-            "EndTxn v3 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_end_txn_response(
@@ -5415,10 +5107,7 @@ mod tests {
                 0
             )
         );
-        assert!(
-            cur.is_empty(),
-            "EndTxn v3 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         req.clear();
         encode_end_txn_request(&mut req, 4, "tx", 9, 1, false).unwrap();
@@ -5438,10 +5127,7 @@ mod tests {
         encode_end_txn_response(&mut resp, 5, 0, 9, 2).unwrap();
         let mut cur = &resp[..];
         assert_eq!(decode_end_txn_response(&mut cur, 5).unwrap(), (0, 9, 2, 0));
-        assert!(
-            cur.is_empty(),
-            "EndTxn v5 response must consume ProducerId, ProducerEpoch, and tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         req.clear();
         assert!(
             encode_end_txn_request(&mut req, 6, "tx", 9, 1, true).is_err(),
@@ -5516,11 +5202,7 @@ mod tests {
             assert_eq!(err, 16);
             assert_eq!(pid, RecordBatch::NO_PRODUCER_ID);
             assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
-            assert!(
-                cur.is_empty(),
-                "EndTxn v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v3 = BytesMut::new();
         EndTxnRequest::error_response(&mut v3, 3, 16, 0).unwrap();
@@ -5536,12 +5218,9 @@ mod tests {
     #[test]
     fn end_txn_request_error_response_matches_java() {
         // Java 4.0 EndTxnRequest.getErrorResponse writes ErrorCode from
-        // Errors.forException and ThrottleTimeMs from the argument.
-        // ProducerId / ProducerEpoch stay JSON defaults (-1) on v5+.
-        // Official Java EndTxnRequest.getErrorResponse. Convenience
-        // encode still writes ThrottleTimeMs 0. This crate speaks 0–5.
-        // This is not Builder.build leftover / ProducerId leftover /
-        // ThrottleTimeMs leftover / sentinel leftover.
+        // Errors.forException and ThrottleTimeMs from the argument. ProducerId /
+        // ProducerEpoch stay JSON defaults (-1) on v5+. Convenience encode still
+        // writes ThrottleTimeMs 0.
         let code = 16_i16;
         for version in [0_i16, 3, 5] {
             let mut buf = BytesMut::new();
@@ -5552,7 +5231,7 @@ mod tests {
             assert_eq!(pid, RecordBatch::NO_PRODUCER_ID);
             assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
             assert_eq!(throttle, 3_600_000);
-            leftover_end_txn_error_response(version, cur);
+            check_end_txn_error_response(version, cur);
 
             let mut expected = BytesMut::new();
             encode_end_txn_response_with_throttle(
@@ -5601,24 +5280,21 @@ mod tests {
         );
     }
 
-    fn leftover_end_txn_error_response(version: i16, cur: &[u8]) {
+    fn check_end_txn_error_response(version: i16, cur: &[u8]) {
         let msg = match version {
-            0 => "EndTxn v0 Request.getErrorResponse leftover-empty",
-            3 => "EndTxn v3 Request.getErrorResponse leftover-empty",
-            5 => "EndTxn v5 Request.getErrorResponse leftover-empty",
-            _ => "EndTxn Request.getErrorResponse leftover-empty",
+            0 => "EndTxn v0 Request.getErrorResponse has unread bytes",
+            3 => "EndTxn v3 Request.getErrorResponse has unread bytes",
+            5 => "EndTxn v5 Request.getErrorResponse has unread bytes",
+            _ => "EndTxn Request.getErrorResponse has unread bytes",
         };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{msg}; {} bytes left over", cur.len());
     }
 
     #[test]
     fn end_txn_response_error_counts_matches_java() {
         // Java EndTxnResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java EndTxnResponse.errorCounts.
-        // This is not EndTxnResponse.error / Heartbeat errorCounts /
-        // SyncGroup errorCounts / JoinGroup errorCounts /
-        // InitProducerId errorCounts / AddOffsetsToTxn errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             EndTxnResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -5645,11 +5321,7 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "EndTxn v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "EndTxn v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -5754,13 +5426,10 @@ mod tests {
 
     #[test]
     fn txn_offset_commit_request_build_matches_java() {
-        // Java 4.0 TxnOffsetCommitRequest.Builder.build: groupMetadataSet
-        // below v3 is UnsupportedVersionException; !isTransactionV2Enabled
-        // caps the version at LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2.
-        // Official Java TxnOffsetCommitRequest.Builder.build. Encode
-        // still rejects group metadata below v3. This crate speaks 0-5.
-        // This is not offsets / from_offsets / getErrorResponse /
-        // groupMetadataSet.
+        // Java 4.0 TxnOffsetCommitRequest.Builder.build: groupMetadataSet below v3 is
+        // UnsupportedVersionException; !isTransactionV2Enabled caps the version at
+        // LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2. Encode still rejects group
+        // metadata below v3.
         let v2 = TxnOffsetCommitRequest::build(2, true, true).unwrap_err();
         assert!(
             matches!(v2, Error::Unsupported(_)),
@@ -5831,11 +5500,7 @@ mod tests {
             .unwrap();
             let mut cur = &buf[..];
             let _decoded = decode_txn_offset_commit_request(&mut cur, built).unwrap();
-            assert!(
-                cur.is_empty(),
-                "TxnOffsetCommit v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let capped = TxnOffsetCommitRequest::build(5, false, false).unwrap();
         assert_eq!(capped, 4);
@@ -5853,11 +5518,7 @@ mod tests {
         .unwrap();
         let mut cur = &buf[..];
         let _decoded = decode_txn_offset_commit_request(&mut cur, capped).unwrap();
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v{capped} Builder.build empty leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -5900,7 +5561,7 @@ mod tests {
         );
         assert!(
             cur.is_empty(),
-            "v0 decoder must consume metadata; leftover {} bytes means an extra i32",
+            "v0 decoder must consume metadata; {} bytes left over means an extra i32",
             cur.len()
         );
     }
@@ -5943,7 +5604,7 @@ mod tests {
         assert_eq!(got, topics);
         assert!(
             cur.is_empty(),
-            "v2 decoder must consume leader epoch and metadata; leftover {} bytes",
+            "v2 decoder must consume leader epoch and metadata; {} bytes left over",
             cur.len()
         );
 
@@ -5956,16 +5617,11 @@ mod tests {
 
     #[test]
     fn txn_offset_commit_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 TxnOffsetCommitResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on spoken v0–v5; first field). Official
-        // Java TxnOffsetCommitRequest.getErrorResponse /
-        // TxnOffsetCommitResponse.throttleTimeMs set / read it.
-        // encode_txn_offset_commit_topics_response still writes the
-        // JSON default 0. KIP-219 only changes shouldClientThrottle
-        // (v1+). Empty-Topics v0 == v1 == v2 (classic); v3 == v4 == v5
-        // (flexible; TRANSACTION_ABORTABLE / KIP-890 Part 2 same
-        // layout). There is no top-level ErrorCode. This crate speaks
-        // 0–5. This is not EndTxn ThrottleTimeMs.
+        // Kafka 4.0.0 TxnOffsetCommitResponse.json ThrottleTimeMs is versions 0+
+        // (INT32 on spoken v0–v5; first field). KIP-219 only changes
+        // shouldClientThrottle (v1+). Empty-Topics v0 == v1 == v2 (classic); v3 == v4
+        // == v5 (flexible; TRANSACTION_ABORTABLE / KIP-890 Part 2 same layout). There
+        // is no top-level ErrorCode.
         let topics: Vec<TxnOffsetCommitResponseTopic> = vec![];
         for version in [0, 1, 2, 3, 4, 5] {
             let mut buf = BytesMut::new();
@@ -5980,7 +5636,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "TxnOffsetCommit v{version} ThrottleTimeMs leftover-empty"
+                "TxnOffsetCommit v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -6042,14 +5698,9 @@ mod tests {
 
     #[test]
     fn txn_offset_commit_request_producer_id_matches_java() {
-        // Kafka 4.0.0 TxnOffsetCommitRequest.json ProducerId is versions
-        // 0+ (INT64 after GroupId / before ProducerEpoch). Official Java
-        // TxnOffsetCommitRequestData.producerId. Encode already writes
-        // producer_id. Decode previously discarded it. Kafka 4.0
-        // validVersions is 0-5. This crate speaks 0–5. This is not
-        // ProducerEpoch / AddOffsetsToTxn ProducerId / EndTxn response
-        // ProducerId / InitProducerId / AddPartitionsToTxn ProducerId /
-        // WriteTxnMarkers ProducerId.
+        // Kafka 4.0.0 TxnOffsetCommitRequest.json ProducerId is versions 0+ (INT64
+        // after GroupId / before ProducerEpoch). Encode already writes producer_id.
+        // Decode previously discarded it.
         let member = TxnOffsetCommitMember::unknown();
         let topics: [TxnOffsetTopic; 0] = [];
         for version in [0_i16, 1, 2, 3, 4, 5] {
@@ -6065,7 +5716,7 @@ mod tests {
             assert_eq!(producer_id, 9);
             assert!(
                 cur.is_empty(),
-                "TxnOffsetCommit v{version} ProducerId leftover-empty"
+                "TxnOffsetCommit v{version} ProducerId has unread bytes"
             );
         }
 
@@ -6082,10 +5733,7 @@ mod tests {
         let (_tid, _gid, _member, _topics, producer_id, ..) =
             decode_txn_offset_commit_request(&mut cur, 0).unwrap();
         assert_eq!(producer_id, 9);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v0 ProducerId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = ten.as_ref();
         let (_tid, _gid, _member, _topics, producer_id, ..) =
             decode_txn_offset_commit_request(&mut cur, 0).unwrap();
@@ -6123,14 +5771,9 @@ mod tests {
 
     #[test]
     fn txn_offset_commit_request_producer_epoch_matches_java() {
-        // Kafka 4.0.0 TxnOffsetCommitRequest.json ProducerEpoch is versions
-        // 0+ (INT16 after ProducerId / before GenerationId). Official Java
-        // TxnOffsetCommitRequestData.producerEpoch. Encode already writes
-        // producer_epoch. Decode previously discarded it. Kafka 4.0
-        // validVersions is 0-5. This crate speaks 0–5. This is not
-        // ProducerId / AddOffsetsToTxn ProducerEpoch / EndTxn response
-        // ProducerEpoch / InitProducerId / AddPartitionsToTxn ProducerEpoch /
-        // WriteTxnMarkers ProducerEpoch.
+        // Kafka 4.0.0 TxnOffsetCommitRequest.json ProducerEpoch is versions 0+ (INT16
+        // after ProducerId / before GenerationId). Encode already writes
+        // producer_epoch. Decode previously discarded it.
         let member = TxnOffsetCommitMember::unknown();
         let topics: [TxnOffsetTopic; 0] = [];
         for version in [0_i16, 1, 2, 3, 4, 5] {
@@ -6147,7 +5790,7 @@ mod tests {
             assert_eq!(producer_epoch, 1);
             assert!(
                 cur.is_empty(),
-                "TxnOffsetCommit v{version} ProducerEpoch leftover-empty"
+                "TxnOffsetCommit v{version} ProducerEpoch has unread bytes"
             );
         }
 
@@ -6163,10 +5806,7 @@ mod tests {
         let mut cur = one.as_ref();
         let (.., producer_epoch) = decode_txn_offset_commit_request(&mut cur, 0).unwrap();
         assert_eq!(producer_epoch, 1);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v0 ProducerEpoch leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = two.as_ref();
         let (.., producer_epoch) = decode_txn_offset_commit_request(&mut cur, 0).unwrap();
         assert_eq!(producer_epoch, 2);
@@ -6263,7 +5903,7 @@ mod tests {
     }
 
     #[test]
-    fn txn_offset_commit_v3_roundtrip_is_leftover_empty() {
+    fn txn_offset_commit_v3_roundtrip_reads_every_byte() {
         let member = TxnOffsetCommitMember {
             generation_id: 7,
             member_id: "m".into(),
@@ -6286,19 +5926,13 @@ mod tests {
         assert_eq!((tid.as_str(), gid.as_str()), ("tx", "g"));
         assert_eq!(got_member, member);
         assert_eq!(got, topics);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_txn_offset_commit_response(&mut resp, 3, &topics, 0).unwrap();
         let mut cur = &resp[..];
         assert_eq!(decode_txn_offset_commit_response(&mut cur, 3).unwrap(), 0);
-        assert!(
-            cur.is_empty(),
-            "TxnOffsetCommit v3 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         req.clear();
         encode_txn_offset_commit_request(&mut req, 4, "tx", "g", 9, 1, &member, &topics).unwrap();
@@ -6484,7 +6118,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "TxnOffsetCommit v{version} getErrorResponse leftover-empty; leftover {} bytes",
+                "TxnOffsetCommit v{version} getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -6506,7 +6140,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "TxnOffsetCommit v{version} empty getErrorResponse leftover-empty; leftover {} bytes",
+                "TxnOffsetCommit v{version} empty getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -6574,7 +6208,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "TxnOffsetCommit v2 offsets leftover-empty; leftover {} bytes",
+            "TxnOffsetCommit v2 offsets {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -6598,7 +6232,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "TxnOffsetCommit v3 offsets leftover-empty; leftover {} bytes",
+            "TxnOffsetCommit v3 offsets {} bytes left over",
             cur.remaining()
         );
     }
@@ -6663,7 +6297,7 @@ mod tests {
         assert_eq!(decoded, grouped);
         assert!(
             !cur.has_remaining(),
-            "TxnOffsetCommit v2 from_offsets leftover-empty; leftover {} bytes",
+            "TxnOffsetCommit v2 from_offsets {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -6683,7 +6317,7 @@ mod tests {
         assert_eq!(decoded, grouped);
         assert!(
             !cur.has_remaining(),
-            "TxnOffsetCommit v3 from_offsets leftover-empty; leftover {} bytes",
+            "TxnOffsetCommit v3 from_offsets {} bytes left over",
             cur.remaining()
         );
     }
@@ -6714,16 +6348,11 @@ mod tests {
 
     #[test]
     fn add_partitions_to_txn_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 AddPartitionsToTxnResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on spoken v0–v3; first field). Official
-        // Java AddPartitionsToTxnRequest.getErrorResponse /
-        // AddPartitionsToTxnResponse.throttleTimeMs set / read it.
-        // encode_add_partitions_to_txn_topics_response still writes the
-        // JSON default 0. KIP-219 only changes shouldClientThrottle
-        // (v1+). Empty-ResultsByTopicV3AndBelow v0 == v1 == v2
-        // (classic); v3 is flexible. There is no top-level ErrorCode on
-        // spoken versions. This crate speaks 0–3. This is not
-        // DeleteGroups ThrottleTimeMs.
+        // Kafka 4.0.0 AddPartitionsToTxnResponse.json ThrottleTimeMs is versions 0+
+        // (INT32 on spoken v0–v3; first field). KIP-219 only changes
+        // shouldClientThrottle (v1+). Empty-ResultsByTopicV3AndBelow v0 == v1 == v2
+        // (classic); v3 is flexible. There is no top-level ErrorCode on spoken
+        // versions.
         let topics: Vec<AddPartitionsToTxnTopicResult> = vec![];
         for version in [0, 1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -6738,7 +6367,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "AddPartitionsToTxn v{version} ThrottleTimeMs leftover-empty"
+                "AddPartitionsToTxn v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -6805,7 +6434,7 @@ mod tests {
     }
 
     #[test]
-    fn add_partitions_to_txn_v3_roundtrip_is_leftover_empty() {
+    fn add_partitions_to_txn_v3_roundtrip_reads_every_byte() {
         let topics = vec![TxnPartitionsTopic {
             topic: "t".into(),
             partitions: vec![0, 1],
@@ -6816,10 +6445,7 @@ mod tests {
         let (tid, pid, epoch, got) = decode_add_partitions_to_txn_request(&mut cur, 3).unwrap();
         assert_eq!((tid.as_str(), pid, epoch), ("tx", 9, 1));
         assert_eq!(got, topics);
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v3 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_add_partitions_to_txn_response(&mut resp, 3, &topics, 0).unwrap();
@@ -6828,10 +6454,7 @@ mod tests {
             decode_add_partitions_to_txn_response(&mut cur, 3).unwrap(),
             0
         );
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v3 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         req.clear();
         assert!(
             encode_add_partitions_to_txn_request(&mut req, 4, "tx", 9, 1, &topics).is_err(),
@@ -6929,7 +6552,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "AddPartitionsToTxn v{version} getErrorResponse leftover-empty; leftover {} bytes",
+                "AddPartitionsToTxn v{version} getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -6952,7 +6575,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "AddPartitionsToTxn v{version} empty getErrorResponse leftover-empty; leftover {} bytes",
+                "AddPartitionsToTxn v{version} empty getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -7001,7 +6624,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "AddPartitionsToTxn v0 getPartitions leftover-empty; leftover {} bytes",
+            "AddPartitionsToTxn v0 getPartitions {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -7015,7 +6638,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "AddPartitionsToTxn v3 getPartitions leftover-empty; leftover {} bytes",
+            "AddPartitionsToTxn v3 getPartitions {} bytes left over",
             cur.remaining()
         );
     }
@@ -7060,7 +6683,7 @@ mod tests {
         assert_eq!(decoded, grouped);
         assert!(
             !cur.has_remaining(),
-            "AddPartitionsToTxn v0 from_partitions leftover-empty; leftover {} bytes",
+            "AddPartitionsToTxn v0 from_partitions {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -7070,7 +6693,7 @@ mod tests {
         assert_eq!(decoded, grouped);
         assert!(
             !cur.has_remaining(),
-            "AddPartitionsToTxn v3 from_partitions leftover-empty; leftover {} bytes",
+            "AddPartitionsToTxn v3 from_partitions {} bytes left over",
             cur.remaining()
         );
     }
@@ -7110,25 +6733,21 @@ mod tests {
 
     #[test]
     fn add_partitions_to_txn_request_for_client_matches_java() {
-        // Java 4.0 AddPartitionsToTxnRequest.Builder.forClient: oldest
-        // allowed version is ApiKeys.ADD_PARTITIONS_TO_TXN.oldestVersion
-        // (0); latest is LAST_CLIENT_VERSION (3). Official Java
-        // AddPartitionsToTxnRequest.Builder.forClient. Topics are
-        // buildTxnTopicCollection. v4+ forBroker is not spoken. This
-        // crate speaks 0-3. This is not getPartitions /
-        // buildTxnTopicCollection / getErrorResponse / forBroker.
+        // Java 4.0 AddPartitionsToTxnRequest.Builder.forClient: oldest allowed version
+        // is ApiKeys.ADD_PARTITIONS_TO_TXN.oldestVersion (0); latest is
+        // LAST_CLIENT_VERSION (3). Topics are buildTxnTopicCollection.
         assert_eq!(AddPartitionsToTxnRequest::LAST_CLIENT_VERSION, 3);
         let (oldest, latest) = AddPartitionsToTxnRequest::for_client();
         assert_eq!(oldest, 0);
         assert_eq!(latest, AddPartitionsToTxnRequest::LAST_CLIENT_VERSION);
         let topics = AddPartitionsToTxnRequest::from_partitions([("t", 0), ("t", 1)]);
-        leftover_for_client(oldest, &topics);
-        leftover_for_client(latest, &topics);
-        leftover_for_client(oldest, &[]);
-        leftover_for_client(latest, &[]);
+        check_for_client(oldest, &topics);
+        check_for_client(latest, &topics);
+        check_for_client(oldest, &[]);
+        check_for_client(latest, &[]);
     }
 
-    fn leftover_for_client(version: i16, topics: &[TxnPartitionsTopic]) {
+    fn check_for_client(version: i16, topics: &[TxnPartitionsTopic]) {
         let mut buf = BytesMut::new();
         encode_add_partitions_to_txn_request(&mut buf, version, "tx", 9, 1, topics).unwrap();
         let mut cur = buf.as_ref();
@@ -7137,7 +6756,7 @@ mod tests {
         let empty = if topics.is_empty() { "empty " } else { "" };
         assert!(
             !cur.has_remaining(),
-            "AddPartitionsToTxn v{version} Builder.forClient {empty}leftover-empty; leftover {} bytes",
+            "AddPartitionsToTxn v{version} Builder.forClient {empty}{} bytes left over",
             cur.remaining()
         );
     }
@@ -7212,22 +6831,17 @@ mod tests {
 
     #[test]
     fn add_partitions_to_txn_request_error_response_matches_java() {
-        // Java 4.0 AddPartitionsToTxnRequest.getErrorResponse: spoken
-        // versions write ResultsByTopicV3AndBelow from request topics
-        // (errorResponseForTopics) and ThrottleTimeMs from the
-        // argument. Official Java
-        // AddPartitionsToTxnRequest.getErrorResponse. Convenience encode
-        // still writes ThrottleTimeMs 0. v4+ top-level ErrorCode is not
-        // spoken. This crate speaks 0-3. This is not error_results
-        // leftover / forClient / EndTxn / AddOffsetsToTxn
-        // getErrorResponse.
+        // Java 4.0 AddPartitionsToTxnRequest.getErrorResponse: spoken versions write
+        // ResultsByTopicV3AndBelow from request topics (errorResponseForTopics) and
+        // ThrottleTimeMs from the argument. Convenience encode still writes
+        // ThrottleTimeMs 0.
         let topics = AddPartitionsToTxnRequest::from_partitions([("t", 0), ("t", 1)]);
-        leftover_add_partitions_to_txn_error_response(0, &topics, 16, 3_600_000);
-        leftover_add_partitions_to_txn_error_response(0, &[], 0, 0);
-        leftover_add_partitions_to_txn_error_response(2, &topics, 16, 3_600_000);
-        leftover_add_partitions_to_txn_error_response(3, &topics, 16, 3_600_000);
-        leftover_add_partitions_to_txn_error_response(3, &[], 0, 0);
-        leftover_add_partitions_to_txn_error_response(0, &[], 16, 3_600_000);
+        check_add_partitions_to_txn_error_response(0, &topics, 16, 3_600_000);
+        check_add_partitions_to_txn_error_response(0, &[], 0, 0);
+        check_add_partitions_to_txn_error_response(2, &topics, 16, 3_600_000);
+        check_add_partitions_to_txn_error_response(3, &topics, 16, 3_600_000);
+        check_add_partitions_to_txn_error_response(3, &[], 0, 0);
+        check_add_partitions_to_txn_error_response(0, &[], 16, 3_600_000);
 
         let mut expected = BytesMut::new();
         encode_add_partitions_to_txn_topics_response_with_throttle(
@@ -7253,7 +6867,7 @@ mod tests {
         );
     }
 
-    fn leftover_add_partitions_to_txn_error_response(
+    fn check_add_partitions_to_txn_error_response(
         version: i16,
         topics: &[TxnPartitionsTopic],
         error_code: i16,
@@ -7276,26 +6890,16 @@ mod tests {
             TxnPartitionsTopic::error_results(topics, error_code)
         );
         assert_eq!(throttle, throttle_time_ms);
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "AddPartitionsToTxn v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn add_offsets_to_txn_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 AddOffsetsToTxnResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on spoken v0–v4; first field). Official
-        // Java AddOffsetsToTxnRequest.getErrorResponse /
-        // AddOffsetsToTxnResponse.throttleTimeMs set / read it.
-        // encode_add_offsets_to_txn_response still writes the JSON
-        // default 0. KIP-219 only changes shouldClientThrottle (v1+).
-        // Empty-error v0 == v1 == v2 (classic); v3 == v4 (flexible;
-        // TRANSACTION_ABORTABLE same layout). Top-level ErrorCode is at
-        // bytes 4–5. This crate speaks 0–4. This is not
-        // AddPartitionsToTxn ThrottleTimeMs.
+        // Kafka 4.0.0 AddOffsetsToTxnResponse.json ThrottleTimeMs is versions 0+
+        // (INT32 on spoken v0–v4; first field). KIP-219 only changes
+        // shouldClientThrottle (v1+). Empty-error v0 == v1 == v2 (classic); v3 == v4
+        // (flexible; TRANSACTION_ABORTABLE same layout). Top-level ErrorCode is at
+        // bytes 4–5.
         for version in [0, 1, 2, 3, 4] {
             let mut buf = BytesMut::new();
             encode_add_offsets_to_txn_response_with_throttle(&mut buf, version, 0, 3_600_000)
@@ -7307,7 +6911,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "AddOffsetsToTxn v{version} ThrottleTimeMs leftover-empty"
+                "AddOffsetsToTxn v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -7356,17 +6960,15 @@ mod tests {
 
     #[test]
     fn add_offsets_to_txn_request_error_response_matches_java() {
-        // Java 4.0 AddOffsetsToTxnRequest.getErrorResponse: ThrottleTimeMs
-        // from the argument, ErrorCode from the exception. Official Java
-        // AddOffsetsToTxnRequest.getErrorResponse. Convenience encode
-        // still writes ThrottleTimeMs 0. This crate speaks 0-4. This is
-        // not errorCounts / EndTxn / AddPartitionsToTxn getErrorResponse.
-        leftover_add_offsets_to_txn_error_response(0, 16, 3_600_000);
-        leftover_add_offsets_to_txn_error_response(0, 0, 0);
-        leftover_add_offsets_to_txn_error_response(2, 16, 3_600_000);
-        leftover_add_offsets_to_txn_error_response(3, 16, 3_600_000);
-        leftover_add_offsets_to_txn_error_response(4, 16, 3_600_000);
-        leftover_add_offsets_to_txn_error_response(4, 0, 0);
+        // Java 4.0 AddOffsetsToTxnRequest.getErrorResponse: ThrottleTimeMs from the
+        // argument, ErrorCode from the exception. Convenience encode still writes
+        // ThrottleTimeMs 0.
+        check_add_offsets_to_txn_error_response(0, 16, 3_600_000);
+        check_add_offsets_to_txn_error_response(0, 0, 0);
+        check_add_offsets_to_txn_error_response(2, 16, 3_600_000);
+        check_add_offsets_to_txn_error_response(3, 16, 3_600_000);
+        check_add_offsets_to_txn_error_response(4, 16, 3_600_000);
+        check_add_offsets_to_txn_error_response(4, 0, 0);
 
         let mut expected = BytesMut::new();
         encode_add_offsets_to_txn_response_with_throttle(&mut expected, 0, 16, 3_600_000).unwrap();
@@ -7386,7 +6988,7 @@ mod tests {
         );
     }
 
-    fn leftover_add_offsets_to_txn_error_response(
+    fn check_add_offsets_to_txn_error_response(
         version: i16,
         error_code: i16,
         throttle_time_ms: i32,
@@ -7398,27 +7000,14 @@ mod tests {
         let (decoded, throttle) = decode_add_offsets_to_txn_response(&mut cur, version).unwrap();
         assert_eq!(decoded, error_code);
         assert_eq!(throttle, throttle_time_ms);
-        let empty = if error_code == 0 && throttle_time_ms == 0 {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "AddOffsetsToTxn v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn add_offsets_to_txn_response_error_counts_matches_java() {
         // Java AddOffsetsToTxnResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java AddOffsetsToTxnResponse.errorCounts.
-        // Java AddOffsetsToTxnResponse has no error() helper.
-        // This is not EndTxn errorCounts / Heartbeat errorCounts /
-        // SyncGroup errorCounts / JoinGroup errorCounts /
-        // InitProducerId errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE. Java AddOffsetsToTxnResponse has no error() helper.
         assert_eq!(
             AddOffsetsToTxnResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -7439,24 +7028,15 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "AddOffsetsToTxn v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "AddOffsetsToTxn v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn add_offsets_to_txn_request_producer_id_matches_java() {
-        // Kafka 4.0.0 AddOffsetsToTxnRequest.json ProducerId is versions
-        // 0+ (INT64 after TransactionalId / before ProducerEpoch). Official
-        // Java AddOffsetsToTxnRequestData.producerId. Encode already writes
-        // producer_id. Decode previously discarded it. Kafka 4.0
-        // validVersions is 0-4. This crate speaks 0–4. This is not
-        // ProducerEpoch / EndTxn response ProducerId / InitProducerId /
-        // TxnOffsetCommit ProducerId / AddPartitionsToTxn ProducerId /
-        // WriteTxnMarkers ProducerId.
+        // Kafka 4.0.0 AddOffsetsToTxnRequest.json ProducerId is versions 0+ (INT64
+        // after TransactionalId / before ProducerEpoch). Encode already writes
+        // producer_id. Decode previously discarded it.
         for version in [0_i16, 1, 2, 3, 4] {
             let mut buf = BytesMut::new();
             encode_add_offsets_to_txn_request(&mut buf, version, "tx", 9, 1, "g").unwrap();
@@ -7467,7 +7047,7 @@ mod tests {
             assert_eq!(producer_id, 9);
             assert!(
                 cur.is_empty(),
-                "AddOffsetsToTxn v{version} ProducerId leftover-empty"
+                "AddOffsetsToTxn v{version} ProducerId has unread bytes"
             );
         }
 
@@ -7483,10 +7063,7 @@ mod tests {
         let mut cur = nine.as_ref();
         let (_tid, _gid, producer_id, ..) = decode_add_offsets_to_txn_request(&mut cur, 0).unwrap();
         assert_eq!(producer_id, 9);
-        assert!(
-            cur.is_empty(),
-            "AddOffsetsToTxn v0 ProducerId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = ten.as_ref();
         let (_tid, _gid, producer_id, ..) = decode_add_offsets_to_txn_request(&mut cur, 0).unwrap();
         assert_eq!(producer_id, 10);
@@ -7516,14 +7093,9 @@ mod tests {
 
     #[test]
     fn add_offsets_to_txn_request_producer_epoch_matches_java() {
-        // Kafka 4.0.0 AddOffsetsToTxnRequest.json ProducerEpoch is versions
-        // 0+ (INT16 after ProducerId / before GroupId). Official Java
-        // AddOffsetsToTxnRequestData.producerEpoch. Encode already writes
-        // producer_epoch. Decode previously discarded it. Kafka 4.0
-        // validVersions is 0-4. This crate speaks 0–4. This is not
-        // ProducerId / EndTxn response ProducerEpoch / InitProducerId /
-        // TxnOffsetCommit ProducerEpoch / AddPartitionsToTxn ProducerEpoch /
-        // WriteTxnMarkers ProducerEpoch.
+        // Kafka 4.0.0 AddOffsetsToTxnRequest.json ProducerEpoch is versions 0+ (INT16
+        // after ProducerId / before GroupId). Encode already writes producer_epoch.
+        // Decode previously discarded it.
         for version in [0_i16, 1, 2, 3, 4] {
             let mut buf = BytesMut::new();
             encode_add_offsets_to_txn_request(&mut buf, version, "tx", 9, 1, "g").unwrap();
@@ -7535,7 +7107,7 @@ mod tests {
             assert_eq!(producer_epoch, 1);
             assert!(
                 cur.is_empty(),
-                "AddOffsetsToTxn v{version} ProducerEpoch leftover-empty"
+                "AddOffsetsToTxn v{version} ProducerEpoch has unread bytes"
             );
         }
 
@@ -7551,10 +7123,7 @@ mod tests {
         let mut cur = one.as_ref();
         let (.., producer_epoch) = decode_add_offsets_to_txn_request(&mut cur, 0).unwrap();
         assert_eq!(producer_epoch, 1);
-        assert!(
-            cur.is_empty(),
-            "AddOffsetsToTxn v0 ProducerEpoch leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = two.as_ref();
         let (.., producer_epoch) = decode_add_offsets_to_txn_request(&mut cur, 0).unwrap();
         assert_eq!(producer_epoch, 2);
@@ -7583,16 +7152,13 @@ mod tests {
     }
 
     #[test]
-    fn add_offsets_to_txn_v3_roundtrip_is_leftover_empty() {
+    fn add_offsets_to_txn_v3_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_add_offsets_to_txn_request(&mut req, 3, "tx", 9, 1, "g").unwrap();
         let mut cur = &req[..];
         let (tid, gid, ..) = decode_add_offsets_to_txn_request(&mut cur, 3).unwrap();
         assert_eq!((tid.as_str(), gid.as_str()), ("tx", "g"));
-        assert!(
-            cur.is_empty(),
-            "AddOffsetsToTxn v3 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_add_offsets_to_txn_response(&mut resp, 3, 0).unwrap();
@@ -7601,10 +7167,7 @@ mod tests {
             decode_add_offsets_to_txn_response(&mut cur, 3).unwrap().0,
             0
         );
-        assert!(
-            cur.is_empty(),
-            "AddOffsetsToTxn v3 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         req.clear();
         encode_add_offsets_to_txn_request(&mut req, 4, "tx", 9, 1, "g").unwrap();
@@ -7693,40 +7256,7 @@ mod tests {
     }
 
     #[test]
-    fn write_txn_markers_named_topics_match_owned_topics() {
-        let partitions = [0_i32, 2];
-        let owned = [WritableTxnMarker {
-            producer_id: 1000,
-            producer_epoch: 2,
-            transaction_result: false,
-            topics: vec![WritableTxnMarkerTopic {
-                name: "orders-topic-name-is-long".into(),
-                partitions: partitions.to_vec(),
-            }],
-            coordinator_epoch: 4,
-        }];
-        let named_topics = [BorrowedTxnMarkerTopic {
-            name: "orders-topic-name-is-long",
-            partitions: &partitions,
-        }];
-        let named = [BorrowedTxnMarker {
-            producer_id: 1000,
-            producer_epoch: 2,
-            transaction_result: false,
-            topics: &named_topics,
-            coordinator_epoch: 4,
-        }];
-        for version in 0..=2 {
-            let mut expected = BytesMut::new();
-            encode_write_txn_markers_request(&mut expected, version, &owned).unwrap();
-            let mut got = BytesMut::new();
-            encode_write_txn_markers_named(&mut got, version, &named).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
-    fn write_txn_markers_v0_roundtrip_is_leftover_empty() {
+    fn write_txn_markers_v0_roundtrip_reads_every_byte() {
         let markers = vec![WritableTxnMarker {
             producer_id: 1000,
             producer_epoch: 0,
@@ -7744,10 +7274,7 @@ mod tests {
             decode_write_txn_markers_request(&mut cur, 0).unwrap(),
             markers
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 request must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let resp = vec![markers[0].result(0)];
         buf.clear();
@@ -7757,14 +7284,11 @@ mod tests {
             decode_write_txn_markers_response(&mut cur, 0).unwrap(),
             resp
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v0 response must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
-    fn write_txn_markers_v1_roundtrip_is_leftover_empty() {
+    fn write_txn_markers_v1_roundtrip_reads_every_byte() {
         let markers = vec![WritableTxnMarker {
             producer_id: 1000,
             producer_epoch: 0,
@@ -7782,10 +7306,7 @@ mod tests {
             decode_write_txn_markers_request(&mut cur, 1).unwrap(),
             markers
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let resp = vec![markers[0].result(0)];
         buf.clear();
@@ -7795,10 +7316,7 @@ mod tests {
             decode_write_txn_markers_response(&mut cur, 1).unwrap(),
             resp
         );
-        assert!(
-            cur.is_empty(),
-            "WriteTxnMarkers v1 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]

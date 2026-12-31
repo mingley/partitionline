@@ -391,45 +391,23 @@ fn get_nullable_cursor<B: Buf>(buf: &mut B) -> Result<Option<TopicPartitionCurso
 
 /// DescribeTopicPartitions v0 (flexible from v0; KIP-966).
 ///
-/// Official Apache JSON (`apiKey: 75`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java
-/// `DescribeTopicPartitionsRequestHandler` answers from the broker
-/// `MetadataCache` (topic describe / `TOPIC_AUTHORIZATION_FAILED` /
-/// `INVALID_REQUEST`); it does not look up a coordinator. Official
-/// Java `DescribeTopicPartitionsRequest.getErrorResponse` writes the
-/// exception code onto each topic. `NOT_COORDINATOR` (16) is **not**
-/// listed. kafka-protocol 0.18.0 (`DescribeTopicPartitionsRequest` /
-/// `DescribeTopicPartitionsResponse`, `VERSIONS` min=0 max=0). This
-/// crate targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: compact `Topics` of `{Name, tagged}`,
+/// `NOT_COORDINATOR` (16) is **not** listed. kafka-protocol 0.18.0
+/// (`DescribeTopicPartitionsRequest` / `DescribeTopicPartitionsResponse`,
+/// `VERSIONS` min=0 max=0). This crate targets v0, the version a client encodes
+/// (`VERSIONS.max`). Request encode used `features = ["client"]`; response
+/// encode used `broker`. Request: compact `Topics` of `{Name, tagged}`,
 /// `ResponsePartitionLimit` INT32 (default 2000), nullable `Cursor`
-/// `{TopicName, PartitionIndex INT32, tagged}` (`0xff` null / `0x01`
-/// present), tagged. Response: `ThrottleTimeMs` INT32, compact
-/// `Topics` of `{ErrorCode INT16, compact nullable Name, TopicId UUID,
-/// IsInternal BOOLEAN, compact Partitions of {ErrorCode INT16,
-/// PartitionIndex INT32, LeaderId INT32, LeaderEpoch INT32, compact
-/// ReplicaNodes, compact IsrNodes, compact nullable
+/// `{TopicName, PartitionIndex INT32, tagged}` (`0xff` null / `0x01` present),
+/// tagged. Response: `ThrottleTimeMs` INT32, compact `Topics` of `{ErrorCode
+/// INT16, compact nullable Name, TopicId UUID, IsInternal BOOLEAN, compact
+/// Partitions of {ErrorCode INT16, PartitionIndex INT32, LeaderId INT32,
+/// LeaderEpoch INT32, compact ReplicaNodes, compact IsrNodes, compact nullable
 /// EligibleLeaderReplicas, compact nullable LastKnownElr, compact
-/// OfflineReplicas, tagged}, TopicAuthorizedOperations INT32,
-/// tagged}`, nullable `NextCursor`, tagged.
-/// **ErrorCode is first-topic**, the first field of the first topic
-/// after throttle and the compact topics length — not a top-level
-/// code after throttle. Measured independently from kafka-protocol
-/// 0.18.0 (`broker` encodes the response) on leftover-empty fixture
-/// topic `"t"` (empty Partitions): the first-topic ErrorCode is the
-/// INT16 at **bytes 5–6** — not bytes 4–5 (DeleteShareGroupOffsets /
-/// AlterShareGroupOffsets / ListGroups top-level), 7–8 (DeleteGroups
-/// after GroupId), 8–9 (DescribeShareGroupOffsets first-group after
-/// GroupId and Topics), or 12–13 (DescribeProducers first partition).
-/// This offset happens to match ShareGroupDescribe / DescribeGroups
-/// first-group first field (also bytes 5–6); it was measured on this
-/// API's official first-topic field, not copied. First-partition
-/// ErrorCode, when leftover-empty partition `0` is present, is at
-/// **bytes 27–28** and is not the first ErrorCode. Because 16 is not
-/// listed, this is broker-only: no FindCoordinator, no controller
-/// hop, no partition-leader hop.
+/// OfflineReplicas, tagged}, TopicAuthorizedOperations INT32, tagged}`,
+/// nullable `NextCursor`, tagged. **ErrorCode is first-topic**, the first field
+/// of the first topic after throttle and the compact topics length — not a
+/// top-level code after throttle. Because 16 is not listed, this is
+/// broker-only: no FindCoordinator, no controller hop, no partition-leader hop.
 pub fn encode_describe_topic_partitions_request(
     buf: &mut BytesMut,
     topics: &[String],

@@ -8,7 +8,7 @@ use bytes::{Buf, BufMut, BytesMut};
 use crate::error::{Error, Result};
 use crate::protocol::buf;
 
-/// Omitted authorized-operations bitfield (`INT32` min). Official default.
+/// Omitted authorized-operations bitfield (`INT32` min).
 pub const AUTHORIZED_OPERATIONS_OMITTED: i32 = i32::MIN;
 
 /// One assigned topic in ConsumerGroupDescribe (api 69) Assignment.
@@ -329,9 +329,8 @@ impl DescribedConsumerGroup {
 
 /// Reject ConsumerGroupDescribe versions this crate does not speak.
 ///
-/// Flexible from v0. Kafka 4.0 `validVersions` is `0-1`. This crate
-/// speaks 0–1. Request layout is the same on v0 and v1. Response v1
-/// adds `MemberType` INT8 (KIP-1099). v2+ is not spoken.
+/// Flexible from v0. This crate speaks 0–1. Response v1 adds `MemberType` INT8
+/// (KIP-1099).
 fn consumer_group_describe_spoken(version: i16) -> Result<()> {
     match version {
         0..=1 => Ok(()),
@@ -389,17 +388,14 @@ impl ConsumerGroupDescribeRequest {
 
     /// Java `ConsumerGroupDescribeRequest.getErrorResponse`.
     ///
-    /// Groups copy ids through [`Self::error_described_group_list`].
-    /// `ErrorMessage` stays the JSON default (`null`); official Java
-    /// `getErrorResponse` does not set it. Request
-    /// `IncludeAuthorizedOperations` is not copied. ThrottleTimeMs is
-    /// JSON `0+` (written on every spoken version from
-    /// `throttle_time_ms`). Convenience encode still writes `0`.
-    /// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-    /// argument. This is not [`Self::error_described_group_list`] /
-    /// [`ConsumerGroupDescribeResponse::error_counts`] /
-    /// ShareGroupDescribe `getErrorResponse` / DescribeGroups
-    /// `getErrorResponse`.
+    /// Groups copy ids through [`Self::error_described_group_list`]. `ErrorMessage`
+    /// stays the JSON default (`null`); official Java `getErrorResponse` does not
+    /// set it. Request `IncludeAuthorizedOperations` is not copied. ThrottleTimeMs
+    /// is JSON `0+` (written on every spoken version from `throttle_time_ms`).
+    /// Convenience encode still writes `0`. This is not
+    /// [`Self::error_described_group_list`] /
+    /// [`ConsumerGroupDescribeResponse::error_counts`] / ShareGroupDescribe
+    /// `getErrorResponse` / DescribeGroups `getErrorResponse`.
     pub fn error_response<I>(
         buf: &mut BytesMut,
         version: i16,
@@ -422,31 +418,20 @@ impl ConsumerGroupDescribeRequest {
 
 /// ConsumerGroupDescribe v0–1 (flexible from v0; KIP-848 / KIP-1099).
 ///
-/// Official Apache JSON (`apiKey: 69`, `validVersions: "0-1"`,
-/// `flexibleVersions: "0+"`, request listeners `broker`) and
-/// kafka-protocol 0.18.0 (`ConsumerGroupDescribeRequest` /
-/// `ConsumerGroupDescribeResponse`, `VERSIONS` min=0 max=1). Request
-/// encode used `features = ["client"]`; response encode used `broker`.
-/// v0 is the same request as v1. Response v1 adds `MemberType`.
-/// Request: compact `GroupIds`, `IncludeAuthorizedOperations` BOOLEAN,
-/// tagged. Response: `ThrottleTimeMs` INT32, compact `Groups` of
-/// `{ErrorCode INT16, compact nullable ErrorMessage, GroupId, GroupState,
-/// GroupEpoch INT32, AssignmentEpoch INT32, AssignorName, compact
-/// Members of {MemberId, compact nullable InstanceId, compact nullable
-/// RackId, MemberEpoch INT32, ClientId, ClientHost, compact
-/// SubscribedTopicNames, compact nullable SubscribedTopicRegex,
-/// Assignment, TargetAssignment, MemberType INT8 (v1+), tagged},
-/// AuthorizedOperations INT32, tagged}`, tagged. Assignment is compact
-/// TopicPartitions of `{TopicId UUID, TopicName, compact Partitions
-/// INT32[], tagged}`. **ErrorCode is per-group**, the first field of
-/// each DescribedGroup — not a top-level code after throttle. Measured
-/// independently on leftover-empty fixture group `"g"`: the first-group
-/// ErrorCode is the INT16 at **bytes 5–6**, after throttle and the
-/// compact groups length — not bytes 4–5 (DescribeClientQuotas) or
-/// 12–13 (DescribeProducers first partition). Official response
-/// supported errors include `NOT_COORDINATOR`. This is a
-/// group-coordinator hop, not a controller hop and not a
-/// partition-leader hop.
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// v0 is the same request as v1. Response v1 adds `MemberType`. Request:
+/// compact `GroupIds`, `IncludeAuthorizedOperations` BOOLEAN, tagged. Response:
+/// `ThrottleTimeMs` INT32, compact `Groups` of `{ErrorCode INT16, compact
+/// nullable ErrorMessage, GroupId, GroupState, GroupEpoch INT32,
+/// AssignmentEpoch INT32, AssignorName, compact Members of {MemberId, compact
+/// nullable InstanceId, compact nullable RackId, MemberEpoch INT32, ClientId,
+/// ClientHost, compact SubscribedTopicNames, compact nullable
+/// SubscribedTopicRegex, Assignment, TargetAssignment, MemberType INT8 (v1+),
+/// tagged}, AuthorizedOperations INT32, tagged}`, tagged. Assignment is compact
+/// TopicPartitions of `{TopicId UUID, TopicName, compact Partitions INT32[],
+/// tagged}`. **ErrorCode is per-group**, the first field of each DescribedGroup
+/// — not a top-level code after throttle. This is a group-coordinator hop, not
+/// a controller hop and not a partition-leader hop.
 pub fn encode_consumer_group_describe_request(
     buf: &mut BytesMut,
     version: i16,

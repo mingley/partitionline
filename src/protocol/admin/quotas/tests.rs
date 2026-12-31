@@ -1,24 +1,13 @@
 use super::*;
 use std::collections::HashMap;
 
-fn leftover_describe_client_quotas_error_response(version: i16, cur: &[u8]) {
+fn check_describe_client_quotas_error_response(version: i16, cur: &[u8]) {
     let msg = match version {
-        0 => "DescribeClientQuotas v0 Request.getErrorResponse leftover-empty",
-        1 => "DescribeClientQuotas v1 Request.getErrorResponse leftover-empty",
-        _ => "DescribeClientQuotas Request.getErrorResponse leftover-empty",
+        0 => "DescribeClientQuotas v0 Request.getErrorResponse has unread bytes",
+        1 => "DescribeClientQuotas v1 Request.getErrorResponse has unread bytes",
+        _ => "DescribeClientQuotas Request.getErrorResponse has unread bytes",
     };
-    assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
-}
-
-fn leftover_alter_client_quotas_error_response(version: i16, empty: bool, cur: &[u8]) {
-    let msg = match (version, empty) {
-        (0, false) => "AlterClientQuotas v0 Request.getErrorResponse leftover-empty",
-        (1, false) => "AlterClientQuotas v1 Request.getErrorResponse leftover-empty",
-        (0, true) => "AlterClientQuotas v0 empty Request.getErrorResponse leftover-empty",
-        (1, true) => "AlterClientQuotas v1 empty Request.getErrorResponse leftover-empty",
-        _ => "AlterClientQuotas Request.getErrorResponse leftover-empty",
-    };
-    assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+    assert!(cur.is_empty(), "{msg}; {} bytes left over", cur.len());
 }
 
 #[test]
@@ -105,7 +94,7 @@ fn alter_client_quotas_from_quota_entities_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "AlterClientQuotas v{version} fromQuotaEntities leftover-empty; leftover {} bytes",
+            "AlterClientQuotas v{version} fromQuotaEntities {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -119,7 +108,7 @@ fn alter_client_quotas_from_quota_entities_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "AlterClientQuotas v{version} fromQuotaEntities empty leftover-empty; leftover {} bytes",
+            "AlterClientQuotas v{version} fromQuotaEntities empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -174,7 +163,7 @@ fn alter_client_quotas_request_entries_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "AlterClientQuotas v{version} entries leftover-empty; leftover {} bytes",
+            "AlterClientQuotas v{version} entries {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -186,7 +175,7 @@ fn alter_client_quotas_request_entries_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "AlterClientQuotas v{version} entries empty leftover-empty; leftover {} bytes",
+            "AlterClientQuotas v{version} entries empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -194,17 +183,13 @@ fn alter_client_quotas_request_entries_matches_java() {
 
 #[test]
 fn alter_client_quotas_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AlterClientQuotasResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v0–v1; first field). Official
-    // Java AlterClientQuotasResponse constructor / throttleTimeMs /
-    // maybeSetThrottleTimeMs set / read it.
-    // AlterClientQuotasRequest.getErrorResponse sets throttleTimeMs
-    // from the argument. fromQuotaEntities also sets it; crate
-    // from_quota_entities leaves throttle unused.
-    // encode_alter_client_quotas_response still writes 0. Empty-Entries
-    // v0 != v1 (classic vs compact+tagged). There is no top-level
-    // ErrorCode. This crate speaks 0–1. This is not
-    // DescribeUserScramCredentials ThrottleTimeMs.
+    // Kafka 4.0.0 AlterClientQuotasResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0–v1; first field).
+    // AlterClientQuotasRequest.getErrorResponse sets throttleTimeMs from the
+    // argument. fromQuotaEntities also sets it; crate from_quota_entities leaves
+    // throttle unused. encode_alter_client_quotas_response still writes 0.
+    // Empty-Entries v0 != v1 (classic vs compact+tagged). There is no top-level
+    // ErrorCode.
     let results: Vec<ClientQuotaAlterationResult> = vec![];
     for version in [0, 1] {
         let mut buf = BytesMut::new();
@@ -216,7 +201,7 @@ fn alter_client_quotas_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "AlterClientQuotas v{version} ThrottleTimeMs leftover-empty"
+            "AlterClientQuotas v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -307,14 +292,10 @@ fn alter_client_quotas_error_response_matches_named_results() {
 
 #[test]
 fn alter_client_quotas_request_error_response_matches_java() {
-    // Java 4.0 AlterClientQuotasRequest.getErrorResponse copies
-    // entity type/name from each request entry and sets
-    // ThrottleTimeMs from the argument. Request ops are not copied.
-    // ErrorMessage stays JSON-null. Official Java
-    // AlterClientQuotasRequest.getErrorResponse. Convenience encode
-    // still writes ThrottleTimeMs 0. This crate speaks 0–1. This is
-    // not error_result leftover / from_quota_entities leftover /
-    // entries leftover / ThrottleTimeMs leftover.
+    // Java 4.0 AlterClientQuotasRequest.getErrorResponse copies entity type/name
+    // from each request entry and sets ThrottleTimeMs from the argument. Request
+    // ops are not copied. ErrorMessage stays JSON-null. Convenience encode still
+    // writes ThrottleTimeMs 0.
     let entries = [
         ClientQuotaAlteration::new(
             vec![ClientQuotaEntity::new("user", Some("alice".into()))],
@@ -342,7 +323,7 @@ fn alter_client_quotas_request_error_response_matches_java() {
         let (decoded, throttle) = decode_alter_client_quotas_response(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
         assert_eq!(throttle, 3_600_000);
-        leftover_alter_client_quotas_error_response(version, false, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     for version in [0_i16, 1] {
@@ -403,7 +384,7 @@ fn alter_client_quotas_request_error_response_matches_java() {
         let (decoded, throttle) = decode_alter_client_quotas_response(&mut cur, version).unwrap();
         assert!(decoded.is_empty());
         assert_eq!(throttle, 3_600_000);
-        leftover_alter_client_quotas_error_response(version, true, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -462,11 +443,9 @@ fn alter_client_quotas_response_round_trips() {
 
 #[test]
 fn alter_client_quotas_v1_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache JSON api 49
-    // validVersions 0-1, flexibleVersions 1+. This crate speaks 0–1;
-    // this fixture is v1.
-    // v0 is classic (not copied from AlterUserScramCredentials).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). v0 is classic (not copied from
+    // AlterUserScramCredentials).
     const REQ: &[u8] = &[
         0x02, 0x02, 0x05, 0x75, 0x73, 0x65, 0x72, 0x06, 0x61, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x02,
         0x13, 0x70, 0x72, 0x6f, 0x64, 0x75, 0x63, 0x65, 0x72, 0x5f, 0x62, 0x79, 0x74, 0x65, 0x5f,
@@ -496,7 +475,7 @@ fn alter_client_quotas_v1_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
+fn alter_client_quotas_v1_roundtrip_reads_every_byte() {
     let entries = vec![
         ClientQuotaAlteration::new(
             vec![ClientQuotaEntity::new("user", Some("alice".into()))],
@@ -515,7 +494,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     assert!(validate_only);
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas v1 request must be leftover-empty"
+        "AlterClientQuotas v1 request must be read in full"
     );
 
     let resp = vec![
@@ -539,7 +518,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas v1 response must be leftover-empty"
+        "AlterClientQuotas v1 response must be read in full"
     );
 
     let results =
@@ -591,7 +570,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterClientQuotas getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -603,7 +582,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas v0 getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterClientQuotas v0 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -615,7 +594,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas empty getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterClientQuotas empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -627,7 +606,7 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas default-entity getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterClientQuotas default-entity getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -639,19 +618,17 @@ fn alter_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas multi-entity getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterClientQuotas multi-entity getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
 
 #[test]
 fn alter_client_quotas_not_controller_is_at_byte_five() {
-    // Official v1 body: throttle INT32, compact Entries[], then each
-    // entry is ErrorCode INT16, ErrorMessage, Entity. Verified from
-    // Apache AlterClientQuotasResponse.json and kafka-protocol 0.18.0.
-    // Not copied from UpdateFeatures (top-level 41 at bytes 4-5) or
-    // AlterUserScramCredentials (41 after compact User at 11-12).
-    // ErrorCode is before Entity, not after.
+    // Verified from Apache AlterClientQuotasResponse.json and kafka-protocol
+    // 0.18.0. Not copied from UpdateFeatures (top-level 41 at bytes 4-5) or
+    // AlterUserScramCredentials (41 after compact User at 11-12). ErrorCode is
+    // before Entity, not after.
     let resp = vec![ClientQuotaAlterationResult {
         error_code: crate::error::NOT_CONTROLLER,
         error_message: Some("Not controller".into()),
@@ -679,7 +656,7 @@ fn alter_client_quotas_not_controller_is_at_byte_five() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas v1 NOT_CONTROLLER must be leftover-empty"
+        "AlterClientQuotas v1 NOT_CONTROLLER must be read in full"
     );
 }
 
@@ -714,7 +691,7 @@ fn alter_client_quotas_v0_is_classic() {
     assert!(!validate_only);
     assert!(
         !cur.has_remaining(),
-        "AlterClientQuotas v0 request leftover-empty"
+        "AlterClientQuotas v0 request has unread bytes"
     );
     buf.clear();
     encode_alter_client_quotas_response(&mut buf, 0, &resp).unwrap();
@@ -938,9 +915,6 @@ fn describe_client_quotas_request_filter_matches_java() {
 
 #[test]
 fn describe_client_quotas_from_filter_matches_java() {
-    // Java DescribeClientQuotasRequest.Builder(ClientQuotaFilter):
-    // match() present → EXACT, empty Optional → DEFAULT, null →
-    // SPECIFIED; leftover Match on default/specified is null.
     let (empty, empty_strict) = DescribeClientQuotasRequest::from_filter(&ClientQuotaFilter::all());
     assert!(empty.is_empty());
     assert!(!empty_strict);
@@ -999,7 +973,7 @@ fn describe_client_quotas_from_filter_matches_java() {
         assert_eq!(decoded_strict, loose);
         assert!(
             !cur.has_remaining(),
-            "DescribeClientQuotas v{version} from_filter leftover-empty; leftover {} bytes",
+            "DescribeClientQuotas v{version} from_filter {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -1011,7 +985,7 @@ fn describe_client_quotas_from_filter_matches_java() {
         assert_eq!(decoded_strict, empty_strict);
         assert!(
             !cur.has_remaining(),
-            "DescribeClientQuotas v{version} from_filter empty leftover-empty; leftover {} bytes",
+            "DescribeClientQuotas v{version} from_filter empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -1019,18 +993,13 @@ fn describe_client_quotas_from_filter_matches_java() {
 
 #[test]
 fn describe_client_quotas_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DescribeClientQuotasResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v0–v1; first field). Official
-    // Java DescribeClientQuotasRequest.getErrorResponse /
-    // DescribeClientQuotasResponse.fromQuotaEntities /
-    // DescribeClientQuotasResponse.throttleTimeMs set / read it.
-    // Encode writes DescribeClientQuotasResponse.throttle_time_ms
-    // (JSON default 0; DescribeClientQuotasResponse::new /
-    // DescribeClientQuotasResponse::error fill 0). fromQuotaEntities
-    // also sets it; crate from_quota_entities leaves throttle unused.
-    // Empty-Entries v0 != v1 (classic vs compact+tagged). Top-level
-    // ErrorCode is at bytes 4–5. This crate speaks 0–1. This is not
-    // AlterClientQuotas ThrottleTimeMs.
+    // Kafka 4.0.0 DescribeClientQuotasResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0–v1; first field). Encode writes
+    // DescribeClientQuotasResponse.throttle_time_ms (JSON default 0;
+    // DescribeClientQuotasResponse::new / DescribeClientQuotasResponse::error fill
+    // 0). fromQuotaEntities also sets it; crate from_quota_entities leaves
+    // throttle unused. Empty-Entries v0 != v1 (classic vs compact+tagged).
+    // Top-level ErrorCode is at bytes 4–5.
     let zero = DescribeClientQuotasResponse::new(0, None, Some(Vec::new()));
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -1044,7 +1013,7 @@ fn describe_client_quotas_response_throttle_time_ms_matches_java() {
         assert_eq!(got.throttle_time_ms(), 3_600_000);
         assert!(
             cur.is_empty(),
-            "DescribeClientQuotas v{version} ThrottleTimeMs leftover-empty"
+            "DescribeClientQuotas v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1087,12 +1056,9 @@ fn describe_client_quotas_response_throttle_time_ms_matches_java() {
 fn describe_client_quotas_response_error_counts_matches_java() {
     // Java DescribeClientQuotasResponse.errorCounts:
     // errorCounts(Errors.forCode(data.errorCode())), including NONE
-    // (AbstractResponse.errorCounts is Collections.singletonMap).
-    // Official Java DescribeClientQuotasResponse.errorCounts. Java
-    // DescribeClientQuotasResponse has no error() helper (crate
-    // error() is getErrorResponse). Quota entries are not counted.
-    // This is not AlterClientQuotas errorCounts /
-    // DescribeClientQuotasResponse.error (getErrorResponse).
+    // (AbstractResponse.errorCounts is Collections.singletonMap). Java
+    // DescribeClientQuotasResponse has no error() helper (crate error() is
+    // getErrorResponse). Quota entries are not counted.
     let with_entries = DescribeClientQuotasResponse::from_quota_entities([(
         vec![("client-id", Some("c"))],
         vec![("producer_byte_rate", 1024.0)],
@@ -1130,11 +1096,7 @@ fn describe_client_quotas_response_error_counts_matches_java() {
             HashMap::from([(crate::error::CLUSTER_AUTHORIZATION_FAILED, 1)]),
             "DescribeClientQuotas v{version} errorCounts must count the decoded code"
         );
-        assert!(
-            cur.is_empty(),
-            "DescribeClientQuotas v{version} errorCounts leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -1200,11 +1162,9 @@ fn describe_client_quotas_response_round_trips() {
 
 #[test]
 fn describe_client_quotas_v1_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache JSON api 48
-    // validVersions 0-1, flexibleVersions 1+, listeners broker only.
-    // This crate speaks 0–1; this fixture is v1. Not copied from AlterClientQuotas
-    // (no top-level error; first-entry 41 at bytes 5-6).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from AlterClientQuotas (no
+    // top-level error; first-entry 41 at bytes 5-6).
     const REQ: &[u8] = &[
         0x02, 0x05, 0x75, 0x73, 0x65, 0x72, 0x00, 0x06, 0x61, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x00,
         0x00,
@@ -1232,7 +1192,7 @@ fn describe_client_quotas_v1_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn describe_client_quotas_v1_roundtrip_is_leftover_empty() {
+fn describe_client_quotas_v1_roundtrip_reads_every_byte() {
     let components = vec![
         ClientQuotaFilterComponent::new("user", QUOTA_MATCH_EXACT, Some("alice".into())),
         ClientQuotaFilterComponent::new("client-id", QUOTA_MATCH_ANY, None),
@@ -1245,7 +1205,7 @@ fn describe_client_quotas_v1_roundtrip_is_leftover_empty() {
     assert!(strict);
     assert!(
         !cur.has_remaining(),
-        "DescribeClientQuotas v1 request must be leftover-empty"
+        "DescribeClientQuotas v1 request must be read in full"
     );
 
     let resp = DescribeClientQuotasResponse::new(
@@ -1265,19 +1225,17 @@ fn describe_client_quotas_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeClientQuotas v1 response must be leftover-empty"
+        "DescribeClientQuotas v1 response must be read in full"
     );
 }
 
 #[test]
 fn describe_client_quotas_error_code_is_at_bytes_4_5() {
-    // Official v1 body: throttle INT32, then top-level ErrorCode
-    // INT16, ErrorMessage, nullable Entries. Measured independently
-    // from Apache DescribeClientQuotasResponse.json and a
-    // kafka-protocol 0.18.0 broker encode (`features = ["broker"]`).
-    // Do not assume bytes 4-5 from UnregisterBroker /
-    // AllocateProducerIds (same offset, different fields after) or
-    // AlterClientQuotas (first-entry code at bytes 5-6).
+    // Measured independently from Apache DescribeClientQuotasResponse.json and a
+    // kafka-protocol 0.18.0 broker encode (`features = ["broker"]`). Do not assume
+    // bytes 4-5 from UnregisterBroker / AllocateProducerIds (same offset,
+    // different fields after) or AlterClientQuotas (first-entry code at bytes
+    // 5-6).
     let resp = DescribeClientQuotasResponse::new(
         crate::error::NOT_CONTROLLER,
         Some("Not controller".into()),
@@ -1305,7 +1263,7 @@ fn describe_client_quotas_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeClientQuotas v1 ErrorCode body must be leftover-empty"
+        "DescribeClientQuotas v1 ErrorCode body must be read in full"
     );
 }
 
@@ -1338,7 +1296,7 @@ fn describe_client_quotas_v0_is_classic() {
     assert!(!strict);
     assert!(
         !cur.has_remaining(),
-        "DescribeClientQuotas v0 request leftover-empty"
+        "DescribeClientQuotas v0 request has unread bytes"
     );
     buf.clear();
     encode_describe_client_quotas_response(&mut buf, 0, &resp).unwrap();
@@ -1362,7 +1320,7 @@ fn describe_client_quotas_v0_is_classic() {
 }
 
 #[test]
-fn describe_client_quotas_get_error_response_null_entries_is_leftover_empty() {
+fn describe_client_quotas_get_error_response_null_entries_reads_every_byte() {
     let err = DescribeClientQuotasResponse::error(crate::error::CLUSTER_AUTHORIZATION_FAILED);
     assert_eq!(err.error_code(), crate::error::CLUSTER_AUTHORIZATION_FAILED);
     assert!(err.error_message().is_none());
@@ -1393,7 +1351,7 @@ fn describe_client_quotas_get_error_response_null_entries_is_leftover_empty() {
         );
         assert!(
             !cur.has_remaining(),
-            "DescribeClientQuotas v{version} getErrorResponse leftover-empty; leftover {} bytes",
+            "DescribeClientQuotas v{version} getErrorResponse {} bytes left over",
             cur.remaining()
         );
     }
@@ -1401,14 +1359,9 @@ fn describe_client_quotas_get_error_response_null_entries_is_leftover_empty() {
 
 #[test]
 fn describe_client_quotas_request_error_response_matches_java() {
-    // Java 4.0 DescribeClientQuotasRequest.getErrorResponse writes
-    // null Entries, ErrorCode from ApiError, and ThrottleTimeMs from
-    // the argument. ErrorMessage stays JSON-null. Official Java
-    // DescribeClientQuotasRequest.getErrorResponse.
-    // DescribeClientQuotasResponse::error still fills throttle 0.
-    // This crate speaks 0–1. This is not filter leftover /
-    // from_filter leftover / from_quota_entities leftover /
-    // ThrottleTimeMs leftover / null-Entries leftover.
+    // Java 4.0 DescribeClientQuotasRequest.getErrorResponse writes null Entries,
+    // ErrorCode from ApiError, and ThrottleTimeMs from the argument. ErrorMessage
+    // stays JSON-null. DescribeClientQuotasResponse::error still fills throttle 0.
     let code = crate::error::CLUSTER_AUTHORIZATION_FAILED;
     let mut err = DescribeClientQuotasResponse::error(code);
     err.throttle_time_ms = 3_600_000;
@@ -1421,7 +1374,7 @@ fn describe_client_quotas_request_error_response_matches_java() {
         let decoded = decode_describe_client_quotas_response(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
         assert_eq!(decoded.throttle_time_ms, 3_600_000);
-        leftover_describe_client_quotas_error_response(version, cur);
+        check_describe_client_quotas_error_response(version, cur);
     }
 
     let mut conv = BytesMut::new();
@@ -1532,7 +1485,7 @@ fn describe_client_quotas_from_quota_entities_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "DescribeClientQuotas v{version} fromQuotaEntities leftover-empty; leftover {} bytes",
+            "DescribeClientQuotas v{version} fromQuotaEntities {} bytes left over",
             cur.remaining()
         );
         let mut cur = empty_buf.as_ref();
@@ -1542,7 +1495,7 @@ fn describe_client_quotas_from_quota_entities_matches_java() {
         );
         assert!(
             !cur.has_remaining(),
-            "DescribeClientQuotas v{version} fromQuotaEntities empty leftover-empty; leftover {} bytes",
+            "DescribeClientQuotas v{version} fromQuotaEntities empty {} bytes left over",
             cur.remaining()
         );
     }

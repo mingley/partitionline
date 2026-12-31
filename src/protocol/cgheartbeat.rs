@@ -104,9 +104,8 @@ pub struct ConsumerGroupHeartbeatRequest {
     pub rack_id: Option<String>,
     /// Rebalance timeout (JSON `0+`).
     ///
-    /// `-1` if unchanged since the last heartbeat (JSON default). Official
-    /// Java `ConsumerGroupHeartbeatRequestData.rebalanceTimeoutMs`. Join
-    /// sends `max.poll.interval.ms`.
+    /// `-1` if unchanged since the last heartbeat (JSON default). Join sends
+    /// `max.poll.interval.ms`.
     pub rebalance_timeout_ms: i32,
     /// Subscribed topic names (`None` means unchanged).
     pub subscribed_topic_names: Option<Vec<String>>,
@@ -114,10 +113,8 @@ pub struct ConsumerGroupHeartbeatRequest {
     pub subscribed_topic_regex: Option<String>,
     /// Server-side assignor (JSON `0+`).
     ///
-    /// `None` if unused or unchanged since the last heartbeat (JSON
-    /// default null). Official Java
-    /// `ConsumerGroupHeartbeatRequestData.serverAssignor`. Kafka
-    /// `group.remote.assignor`.
+    /// `None` if unused or unchanged since the last heartbeat (JSON default null).
+    /// Kafka `group.remote.assignor`.
     pub server_assignor: Option<String>,
     /// Owned partitions (`None` means unchanged).
     pub topic_partitions: Option<Vec<TopicPartitions>>,
@@ -232,10 +229,9 @@ impl ConsumerGroupHeartbeatResponse {
 
 /// Check that ConsumerGroupHeartbeat `version` is spoken (0–1).
 ///
-/// Flexible from v0. v1 adds SubscribedTopicRegex (KIP-848) and requires
-/// the consumer to generate its own MemberId (KIP-1082). Kafka 4.0
-/// `validVersions` is `0-1`. This crate speaks 0–1. v2+ is not spoken.
-/// v1 response matches v0 (`INVALID_REGULAR_EXPRESSION` is v1+).
+/// Flexible from v0. v1 adds SubscribedTopicRegex (KIP-848) and requires the
+/// consumer to generate its own MemberId (KIP-1082). This crate speaks 0–1. v1
+/// response matches v0 (`INVALID_REGULAR_EXPRESSION` is v1+).
 fn consumer_group_heartbeat_spoken(version: i16) -> Result<i16> {
     match version {
         0..=1 => Ok(version),
@@ -959,7 +955,7 @@ mod tests {
     }
 
     #[test]
-    fn consumer_group_heartbeat_v1_roundtrip_is_leftover_empty() {
+    fn consumer_group_heartbeat_v1_roundtrip_reads_every_byte() {
         let req = ConsumerGroupHeartbeatRequest {
             group_id: "g".into(),
             member_id: "m1".into(),
@@ -981,7 +977,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "ConsumerGroupHeartbeat v1 request must be leftover-empty"
+            "ConsumerGroupHeartbeat v1 request must be read in full"
         );
 
         let resp = ConsumerGroupHeartbeatResponse {
@@ -1002,19 +998,16 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "ConsumerGroupHeartbeat v1 response must be leftover-empty"
+            "ConsumerGroupHeartbeat v1 response must be read in full"
         );
     }
 
     #[test]
     fn consumer_group_heartbeat_request_rebalance_timeout_ms_matches_java() {
-        // Kafka 4.0 ConsumerGroupHeartbeatRequest.json RebalanceTimeoutMs is
-        // versions 0+ (INT32 after RackId; default -1). Official Java
-        // ConsumerGroupHeartbeatRequestData.rebalanceTimeoutMs reads it.
-        // Encode previously hardcoded 45000; decode discarded it. JSON
-        // default -1 means unchanged since the last heartbeat. This crate
-        // speaks 0–1. This is not ServerAssignor / RackId / JoinGroup
-        // RebalanceTimeoutMs.
+        // Kafka 4.0 ConsumerGroupHeartbeatRequest.json RebalanceTimeoutMs is versions
+        // 0+ (INT32 after RackId; default -1). Encode previously hardcoded 45000;
+        // decode discarded it. JSON default -1 means unchanged since the last
+        // heartbeat.
         assert_eq!(
             ConsumerGroupHeartbeatRequest::UNCHANGED_REBALANCE_TIMEOUT_MS,
             -1
@@ -1030,7 +1023,7 @@ mod tests {
             assert_eq!(got, req);
             assert!(
                 cur.is_empty(),
-                "ConsumerGroupHeartbeat request v{version} RebalanceTimeoutMs leftover-empty"
+                "ConsumerGroupHeartbeat request v{version} RebalanceTimeoutMs has unread bytes"
             );
         }
 
@@ -1055,13 +1048,10 @@ mod tests {
 
     #[test]
     fn consumer_group_heartbeat_request_server_assignor_matches_java() {
-        // Kafka 4.0 ConsumerGroupHeartbeatRequest.json ServerAssignor is
-        // versions 0+ (nullable STRING after SubscribedTopicRegex on v1 /
-        // after SubscribedTopicNames on v0; default null). Official Java
-        // ConsumerGroupHeartbeatRequestData.serverAssignor reads it. Encode
-        // previously always wrote null; decode discarded it. This crate
-        // speaks 0–1. This is not RebalanceTimeoutMs / RackId /
-        // SubscribedTopicRegex / TopicPartitions.
+        // Kafka 4.0 ConsumerGroupHeartbeatRequest.json ServerAssignor is versions 0+
+        // (nullable STRING after SubscribedTopicRegex on v1 / after
+        // SubscribedTopicNames on v0; default null). Encode previously always wrote
+        // null; decode discarded it.
         let mut req = join_req();
         req.server_assignor = Some("uniform".into());
         for version in [0_i16, 1] {
@@ -1073,7 +1063,7 @@ mod tests {
             assert_eq!(got, req);
             assert!(
                 cur.is_empty(),
-                "ConsumerGroupHeartbeat request v{version} ServerAssignor leftover-empty"
+                "ConsumerGroupHeartbeat request v{version} ServerAssignor has unread bytes"
             );
         }
 
@@ -1093,13 +1083,10 @@ mod tests {
 
     #[test]
     fn consumer_group_heartbeat_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 ConsumerGroupHeartbeatResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on every spoken version). Official Java
-        // ConsumerGroupHeartbeatRequest.getErrorResponse /
-        // ConsumerGroupHeartbeatResponse.throttleTimeMs set / read it.
-        // Encode writes ConsumerGroupHeartbeatResponse.throttle_time_ms
-        // (JSON default 0). v0 and v1 response bodies match. This is not
-        // ShareGroupHeartbeat ThrottleTimeMs.
+        // Kafka 4.0.0 ConsumerGroupHeartbeatResponse.json ThrottleTimeMs is versions
+        // 0+ (INT32 on every spoken version). Encode writes
+        // ConsumerGroupHeartbeatResponse.throttle_time_ms (JSON default 0). v0 and v1
+        // response bodies match.
         let zero = ConsumerGroupHeartbeatResponse {
             throttle_time_ms: 0,
             error_code: 0,
@@ -1127,7 +1114,7 @@ mod tests {
             assert_eq!(got.throttle_time_ms, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "ConsumerGroupHeartbeat v{version} ThrottleTimeMs leftover-empty"
+                "ConsumerGroupHeartbeat v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -1152,13 +1139,8 @@ mod tests {
 
     #[test]
     fn consumer_group_heartbeat_request_error_response_matches_java() {
-        // Java 4.0 ConsumerGroupHeartbeatRequest.getErrorResponse:
-        // ThrottleTimeMs from the argument, ErrorCode from the exception,
-        // other fields at JSON defaults. Official Java
-        // ConsumerGroupHeartbeatRequest.getErrorResponse. Encode still
-        // writes the struct fields independently. This crate speaks 0-1.
-        // This is not errorCounts / ShareGroupHeartbeat /
-        // ShareFetch / ShareAcknowledge getErrorResponse.
+        // Java 4.0 ConsumerGroupHeartbeatRequest.getErrorResponse: ThrottleTimeMs from
+        // the argument, ErrorCode from the exception, other fields at JSON defaults.
         let err = ConsumerGroupHeartbeatRequest::error_response(16, 3_600_000);
         assert_eq!(err.throttle_time_ms, 3_600_000);
         assert_eq!(err.error_code, 16);
@@ -1179,19 +1161,19 @@ mod tests {
                 assignment: None,
             }
         );
-        leftover_consumer_group_heartbeat_error_response(0, &err);
-        leftover_consumer_group_heartbeat_error_response(
+        check_consumer_group_heartbeat_error_response(0, &err);
+        check_consumer_group_heartbeat_error_response(
             0,
             &ConsumerGroupHeartbeatRequest::error_response(0, 0),
         );
-        leftover_consumer_group_heartbeat_error_response(1, &err);
-        leftover_consumer_group_heartbeat_error_response(
+        check_consumer_group_heartbeat_error_response(1, &err);
+        check_consumer_group_heartbeat_error_response(
             1,
             &ConsumerGroupHeartbeatRequest::error_response(0, 0),
         );
     }
 
-    fn leftover_consumer_group_heartbeat_error_response(
+    fn check_consumer_group_heartbeat_error_response(
         version: i16,
         resp: &ConsumerGroupHeartbeatResponse,
     ) {
@@ -1200,27 +1182,14 @@ mod tests {
         let mut cur = buf.as_ref();
         let got = decode_consumer_group_heartbeat_response(&mut cur, version).unwrap();
         assert_eq!(got, *resp);
-        let empty = if resp.error_code == 0 && resp.throttle_time_ms == 0 {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "ConsumerGroupHeartbeat v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn consumer_group_heartbeat_request_build_matches_java() {
-        // Java 4.0 ConsumerGroupHeartbeatRequest.Builder.build:
-        // SubscribedTopicRegex on v0 is UnsupportedVersionException
-        // (Java != null, so empty is still present). Official Java
-        // ConsumerGroupHeartbeatRequest.Builder.build. Encode still
-        // writes independently after this helper. This crate speaks
-        // 0-1. This is not getErrorResponse / leaveGroupEpoch /
-        // ShareGroupHeartbeat.
+        // Java 4.0 ConsumerGroupHeartbeatRequest.Builder.build: SubscribedTopicRegex
+        // on v0 is UnsupportedVersionException (Java != null, so empty is still
+        // present).
         assert!(ConsumerGroupHeartbeatRequest::build(0, None).is_ok());
         assert!(ConsumerGroupHeartbeatRequest::build(1, None).is_ok());
         assert!(ConsumerGroupHeartbeatRequest::build(1, Some("t.*")).is_ok());
@@ -1251,18 +1220,18 @@ mod tests {
             server_assignor: None,
             topic_partitions: None,
         };
-        leftover_consumer_group_heartbeat_build(0, &req);
-        leftover_consumer_group_heartbeat_build(1, &req);
+        check_consumer_group_heartbeat_build(0, &req);
+        check_consumer_group_heartbeat_build(1, &req);
         let mut with_regex = req.clone();
         with_regex.subscribed_topic_regex = Some("t.*".into());
-        leftover_consumer_group_heartbeat_build(1, &with_regex);
+        check_consumer_group_heartbeat_build(1, &with_regex);
         assert!(
             encode_consumer_group_heartbeat_request(&mut BytesMut::new(), 0, &with_regex).is_err(),
             "encode rejects regex on v0; Builder.build rejects it too"
         );
     }
 
-    fn leftover_consumer_group_heartbeat_build(version: i16, req: &ConsumerGroupHeartbeatRequest) {
+    fn check_consumer_group_heartbeat_build(version: i16, req: &ConsumerGroupHeartbeatRequest) {
         ConsumerGroupHeartbeatRequest::build(version, req.subscribed_topic_regex.as_deref())
             .unwrap();
         let mut buf = BytesMut::new();
@@ -1270,26 +1239,15 @@ mod tests {
         let mut cur = buf.as_ref();
         let got = decode_consumer_group_heartbeat_request(&mut cur, version).unwrap();
         assert_eq!(got, *req);
-        let empty = if req.subscribed_topic_regex.is_none() {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "ConsumerGroupHeartbeat v{version} Builder.build {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn consumer_group_heartbeat_response_error_counts_matches_java() {
         // Java ConsumerGroupHeartbeatResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java ConsumerGroupHeartbeatResponse.errorCounts.
-        // Java ConsumerGroupHeartbeatResponse has no error() helper.
-        // Assignment is not counted. This is not Heartbeat errorCounts /
-        // ShareGroupHeartbeat errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE. Java ConsumerGroupHeartbeatResponse has no error() helper. Assignment
+        // is not counted.
         let none = ConsumerGroupHeartbeatResponse {
             throttle_time_ms: 0,
             error_code: 0,
@@ -1333,11 +1291,7 @@ mod tests {
                 HashMap::from([(crate::error::FENCED_MEMBER_EPOCH, 1)]),
                 "ConsumerGroupHeartbeat v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "ConsumerGroupHeartbeat v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 }

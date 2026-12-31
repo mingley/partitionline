@@ -232,14 +232,10 @@ impl AlterUserScramCredentialsResponse {
 
 /// AlterUserScramCredentials v0 (flexible from v0; KIP-554).
 ///
-/// Official Apache JSON (`apiKey: 51`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`) and kafka-protocol 0.18.0: compact
-/// `Deletions` of `{Name, Mechanism, tagged}`, compact `Upsertions` of
-/// `{Name, Mechanism, Iterations, Salt, SaltedPassword, tagged}`, then
-/// tagged. No timeout field. Response: `ThrottleTimeMs` INT32, compact
-/// `Results` of `{User, ErrorCode, ErrorMessage, tagged}`, tagged. There
-/// is no top-level `error_code` — 41 is on each result, after throttle,
-/// the compact results length, and that result's compact `User`.
+/// No timeout field. Response: `ThrottleTimeMs` INT32, compact `Results` of
+/// `{User, ErrorCode, ErrorMessage, tagged}`, tagged. There is no top-level
+/// `error_code` — 41 is on each result, after throttle, the compact results
+/// length, and that result's compact `User`.
 pub fn encode_alter_user_scram_credentials_request(
     buf: &mut BytesMut,
     deletions: &[ScramCredentialDeletion],
@@ -309,8 +305,7 @@ pub fn encode_alter_user_scram_credentials_response(
 
 /// Encode AlterUserScramCredentials v0 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on spoken v0. Kafka 4.0
-/// `validVersions` is `"0"`. This crate speaks 0. v1+ is not spoken.
+/// ThrottleTimeMs is JSON `0+`: written on spoken v0. This crate speaks 0.
 pub fn encode_alter_user_scram_credentials_response_with_throttle(
     buf: &mut BytesMut,
     results: &[AlterUserScramCredentialsResult],
@@ -355,9 +350,7 @@ pub fn decode_alter_user_scram_credentials_response<B: Buf>(
 
 /// One SCRAM mechanism + iteration count (DescribeUserScramCredentials v0).
 ///
-/// Fixture metadata only. This is not a credential store and does not
-/// carry salt or salted password. [`std::fmt::Display`] is Java
-/// `ScramCredentialInfo.toString`.
+/// [`std::fmt::Display`] is Java `ScramCredentialInfo.toString`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScramCredentialInfo {
     /// SCRAM mechanism id (`SCRAM_SHA_256` / `SCRAM_SHA_512`).
@@ -421,10 +414,9 @@ pub struct DescribeUserScramCredentialsResult {
 impl DescribeUserScramCredentialsResult {
     /// Java `DescribeUserScramCredentialsRequest.getErrorResponse` one result.
     ///
-    /// Sets `ErrorCode`. `User` stays the JSON default (empty);
-    /// `CredentialInfos` stays empty; `ErrorMessage` is the JSON default
-    /// (null). Official Java also sets the English `Errors.message`
-    /// string. Request user names are not copied.
+    /// Sets `ErrorCode`. `User` stays the JSON default (empty); `CredentialInfos`
+    /// stays empty; `ErrorMessage` is the JSON default (null). Request user names
+    /// are not copied.
     #[must_use]
     pub fn error(error_code: i16) -> Self {
         Self {
@@ -479,21 +471,15 @@ impl fmt::Display for DescribeUserScramCredentialsResult {
 
 /// DescribeUserScramCredentials v0 body (api 50).
 ///
-/// Official Apache JSON (`apiKey: 50`, `validVersions: "0"`,
-/// `flexibleVersions: "0+"`, listeners `broker` and `controller`) and
-/// kafka-protocol 0.18.0: this crate targets v0. Request: nullable
-/// compact `Users` of `{Name compact, tagged}`, tagged. Null or empty
-/// means describe all users. Response: `ThrottleTimeMs` INT32, top-level
-/// `ErrorCode` INT16, compact nullable `ErrorMessage`, compact `Results`
-/// of `{User, ErrorCode, ErrorMessage, CredentialInfos[] of
+/// Request: nullable compact `Users` of `{Name compact, tagged}`, tagged. Null
+/// or empty means describe all users. Response: `ThrottleTimeMs` INT32,
+/// top-level `ErrorCode` INT16, compact nullable `ErrorMessage`, compact
+/// `Results` of `{User, ErrorCode, ErrorMessage, CredentialInfos[] of
 /// {Mechanism INT8, Iterations INT32, tagged}, tagged}`, tagged.
-/// Measured: **41 is the top-level ErrorCode at bytes 4–5**, after
-/// throttle. Not a first-result field (AlterUserScramCredentials puts
-/// 41 after compact User at bytes 11–12). Fixture users only.
 /// [`Self::error`] is Java
-/// `DescribeUserScramCredentialsRequest.getErrorResponse`. ThrottleTimeMs
-/// is JSON `0+` ([`Self::throttle_time_ms`]; [`Self::new`] /
-/// [`Self::error`] fill `0`).
+/// `DescribeUserScramCredentialsRequest.getErrorResponse`. ThrottleTimeMs is
+/// JSON `0+` ([`Self::throttle_time_ms`]; [`Self::new`] / [`Self::error`] fill
+/// `0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescribeUserScramCredentialsResponse {
     /// DescribeUserScramCredentials `ThrottleTimeMs` (JSON `0+`). First

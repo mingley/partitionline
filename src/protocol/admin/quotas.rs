@@ -304,15 +304,12 @@ impl DescribeClientQuotasRequest {
 
     /// Java `DescribeClientQuotasRequest.getErrorResponse`.
     ///
-    /// Writes [`DescribeClientQuotasResponse::error`] (`Entries` null, not
-    /// empty). `ErrorMessage` stays the JSON default (null); official Java
-    /// also sets the English `Errors.message` string. ThrottleTimeMs is
-    /// written on every spoken version from `throttle_time_ms` (Java
-    /// always calls `setThrottleTimeMs`).
-    /// [`DescribeClientQuotasResponse::error`] fills throttle `0`; encode
-    /// writes `resp.throttle_time_ms`. This crate speaks 0–1. This is not
-    /// [`Self::filter`] / [`Self::from_filter`] leftover /
-    /// [`DescribeClientQuotasResponse::from_quota_entities`].
+    /// Writes [`DescribeClientQuotasResponse::error`] (`Entries` null, not empty).
+    /// `ErrorMessage` stays the JSON default (null); official Java also sets the
+    /// English `Errors.message` string. ThrottleTimeMs is written on every spoken
+    /// version from `throttle_time_ms` (Java always calls `setThrottleTimeMs`).
+    /// [`DescribeClientQuotasResponse::error`] fills throttle `0`; encode writes
+    /// `resp.throttle_time_ms`. This crate speaks 0–1.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -688,8 +685,7 @@ impl ClientQuotaAlterationResult {
 
 /// `true` when AlterClientQuotas `version` is flexible.
 ///
-/// v0 is classic. v1 is the first flexible version. Kafka 4.0
-/// `validVersions` is `0-1`. This crate speaks 0–1. v2+ is not spoken.
+/// v0 is classic. v1 is the first flexible version. This crate speaks 0–1.
 fn alter_client_quotas_flexible(version: i16) -> Result<bool> {
     match version {
         0 => Ok(false),
@@ -804,13 +800,11 @@ impl AlterClientQuotasRequest {
     /// Java `AlterClientQuotasRequest.getErrorResponse`.
     ///
     /// Each entry's entity type and name are written from the caller.
-    /// `ErrorMessage` stays the JSON default (null); official Java also
-    /// sets the English `Errors.message` string. Request ops are not
-    /// written. ThrottleTimeMs is written on every spoken version from
-    /// `throttle_time_ms` (Java always calls `setThrottleTimeMs`).
-    /// Convenience encode still writes `0`. This crate speaks 0–1. This
-    /// is not [`Self::entries`] / [`ClientQuotaAlteration::error_result`]
-    /// leftover / [`AlterClientQuotasResponse::from_quota_entities`].
+    /// `ErrorMessage` stays the JSON default (null); official Java also sets the
+    /// English `Errors.message` string. Request ops are not written. ThrottleTimeMs
+    /// is written on every spoken version from `throttle_time_ms` (Java always
+    /// calls `setThrottleTimeMs`). Convenience encode still writes `0`. This crate
+    /// speaks 0–1.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -830,19 +824,12 @@ impl AlterClientQuotasRequest {
 
 /// AlterClientQuotas v0–1 (classic at v0; flexible from v1; KIP-546 / KIP-599).
 ///
-/// Official Apache JSON (`apiKey: 49`, `validVersions: "0-1"`,
-/// `flexibleVersions: "1+"`) and kafka-protocol 0.18.0
-/// (`AlterClientQuotasRequest` / `AlterClientQuotasResponse`).
-/// Kafka 4.0 max is 1; this crate speaks 0–1.
-/// Request: `Entries` of `{Entity [{EntityType, EntityName nullable,
-/// tagged (v1+)}], Ops [{Key, Value FLOAT64, Remove BOOLEAN, tagged
-/// (v1+)}], tagged (v1+)}`, `ValidateOnly` BOOLEAN, tagged (v1+). No
-/// timeout field. Response: `ThrottleTimeMs` INT32, `Entries` of
-/// `{ErrorCode INT16, ErrorMessage nullable, Entity, tagged (v1+)}`,
-/// tagged (v1+). There is no top-level `error_code` — 41 is the first
-/// entry ErrorCode, after throttle and the entries length (bytes 5–6
-/// on leftover-empty v1 compact; classic v0 places that ErrorCode
-/// later).
+/// Kafka 4.0 max is 1; this crate speaks 0–1. Request: `Entries` of `{Entity
+/// [{EntityType, EntityName nullable, tagged (v1+)}], Ops [{Key, Value FLOAT64,
+/// Remove BOOLEAN, tagged (v1+)}], tagged (v1+)}`, `ValidateOnly` BOOLEAN,
+/// tagged (v1+). No timeout field. Response: `ThrottleTimeMs` INT32, `Entries`
+/// of `{ErrorCode INT16, ErrorMessage nullable, Entity, tagged (v1+)}`, tagged
+/// (v1+).
 pub fn encode_alter_client_quotas_request(
     buf: &mut BytesMut,
     version: i16,
@@ -936,9 +923,8 @@ pub fn encode_alter_client_quotas_response(
 
 /// Encode AlterClientQuotas v0–v1 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0 is
-/// classic. v1 is flexible. Kafka 4.0 `validVersions` is `0-1`. This
-/// crate speaks 0–1. v2+ is not spoken. There is no top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0 is classic.
+/// v1 is flexible. This crate speaks 0–1. There is no top-level ErrorCode.
 pub fn encode_alter_client_quotas_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1046,8 +1032,7 @@ pub fn decode_alter_client_quotas_response<B: Buf>(
 
 /// `true` when DescribeClientQuotas `version` is flexible.
 ///
-/// v0 is classic. v1 is the first flexible version. Kafka 4.0
-/// `validVersions` is `0-1`. This crate speaks 0–1. v2+ is not spoken.
+/// v0 is classic. v1 is the first flexible version. This crate speaks 0–1.
 fn describe_client_quotas_flexible(version: i16) -> Result<bool> {
     match version {
         0 => Ok(false),
@@ -1060,20 +1045,12 @@ fn describe_client_quotas_flexible(version: i16) -> Result<bool> {
 
 /// DescribeClientQuotas v0–1 (classic at v0; flexible from v1; KIP-219).
 ///
-/// Official Apache JSON (`apiKey: 48`, `validVersions: "0-1"`,
-/// `flexibleVersions: "1+"`, listeners `broker` only) and
-/// kafka-protocol 0.18.0. Request: `Components` of `{EntityType,
-/// MatchType INT8 (0 exact / 1 default / 2 any), Match nullable,
-/// tagged (v1+)}`, `Strict` BOOLEAN, tagged (v1+). Response:
-/// `ThrottleTimeMs` INT32, **top-level `ErrorCode` INT16**, nullable
-/// `ErrorMessage`, nullable `Entries` of `{Entity [{EntityType,
-/// EntityName nullable, tagged (v1+)}], Values [{Key, Value FLOAT64,
-/// tagged (v1+)}], tagged (v1+)}`, tagged (v1+). Measured
-/// independently from kafka-protocol 0.18.0 (`client` encodes the
-/// request; `broker` encodes the response): **the top-level ErrorCode
-/// is the INT16 at bytes 4–5**, after throttle — not a first-result
-/// field (AlterClientQuotas puts the first-entry code at bytes 5–6
-/// on v1). This is not a controller hop.
+/// Request: `Components` of `{EntityType, MatchType INT8 (0 exact / 1 default /
+/// 2 any), Match nullable, tagged (v1+)}`, `Strict` BOOLEAN, tagged (v1+).
+/// Response: `ThrottleTimeMs` INT32, **top-level `ErrorCode` INT16**, nullable
+/// `ErrorMessage`, nullable `Entries` of `{Entity [{EntityType, EntityName
+/// nullable, tagged (v1+)}], Values [{Key, Value FLOAT64, tagged (v1+)}],
+/// tagged (v1+)}`, tagged (v1+).
 pub fn encode_describe_client_quotas_request(
     buf: &mut BytesMut,
     version: i16,
@@ -1127,9 +1104,8 @@ pub fn decode_describe_client_quotas_request<B: Buf>(
 
 /// Encode a DescribeClientQuotas response (v0–1).
 ///
-/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default
-/// `0`). v0 is classic. v1 is flexible. Kafka 4.0 `validVersions` is
-/// `0-1`. This crate speaks 0–1. v2+ is not spoken.
+/// ThrottleTimeMs is JSON `0+` (`resp.throttle_time_ms`; JSON default `0`). v0
+/// is classic. v1 is flexible. This crate speaks 0–1.
 pub fn encode_describe_client_quotas_response(
     buf: &mut BytesMut,
     version: i16,
@@ -1174,8 +1150,7 @@ pub fn encode_describe_client_quotas_response(
 
 /// Decode a DescribeClientQuotas response.
 ///
-/// ThrottleTimeMs is JSON `0+` (always on the wire). Top-level ErrorCode
-/// is at bytes 4–5.
+/// ThrottleTimeMs is JSON `0+` (always on the wire).
 pub fn decode_describe_client_quotas_response<B: Buf>(
     buf: &mut B,
     version: i16,

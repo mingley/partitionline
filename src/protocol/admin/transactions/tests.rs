@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::HashMap;
 
-fn leftover_list_transactions_build(
+fn check_list_transactions_build(
     version: i16,
     state_filters: &[String],
     producer_id_filters: &[i64],
@@ -26,16 +26,7 @@ fn leftover_list_transactions_build(
     } else {
         assert_eq!(duration, -1);
     }
-    let empty = if state_filters.is_empty() && producer_id_filters.is_empty() {
-        "empty "
-    } else {
-        ""
-    };
-    assert!(
-        cur.is_empty(),
-        "ListTransactions v{version} Builder.build {empty}leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
@@ -54,14 +45,9 @@ fn describe_transactions_response_error_counts_matches_java() {
 
 #[test]
 fn describe_transactions_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DescribeTransactionsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0; first field). Official Java
-    // DescribeTransactionsRequest.getErrorResponse /
-    // DescribeTransactionsResponse.throttleTimeMs set / read it.
-    // encode_describe_transactions_response still writes 0.
-    // Empty-TransactionStates only one version. There is no top-level
-    // ErrorCode. This crate speaks v0 only. This is not
-    // AllocateProducerIds ThrottleTimeMs.
+    // Kafka 4.0.0 DescribeTransactionsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0; first field). Empty-TransactionStates only one version.
+    // There is no top-level ErrorCode.
     let states: Vec<TransactionState> = vec![];
     let mut buf = BytesMut::new();
     encode_describe_transactions_response_with_throttle(&mut buf, &states, 3_600_000).unwrap();
@@ -69,10 +55,7 @@ fn describe_transactions_response_throttle_time_ms_matches_java() {
     let (decoded, throttle) = decode_describe_transactions_response(&mut cur).unwrap();
     assert_eq!(decoded, states);
     assert_eq!(throttle, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "DescribeTransactions v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with = BytesMut::new();
     encode_describe_transactions_response_with_throttle(&mut with, &states, 3_600_000).unwrap();
@@ -135,11 +118,9 @@ fn describe_transactions_response_round_trips() {
 
 #[test]
 fn describe_transactions_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache JSON api 65
-    // validVersions 0, flexibleVersions 0+. This crate targets v0.
-    // Not copied from AllocateProducerIds / AlterClientQuotas /
-    // OffsetDelete.
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0. Not copied from
+    // AllocateProducerIds / AlterClientQuotas / OffsetDelete.
     const REQ: &[u8] = &[0x02, 0x05, 0x74, 0x78, 0x2d, 0x31, 0x00];
     const RESP_16: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x10, 0x05, 0x74, 0x78, 0x2d, 0x31, 0x01, 0x00, 0x00,
@@ -160,7 +141,7 @@ fn describe_transactions_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn describe_transactions_v0_roundtrip_is_leftover_empty() {
+fn describe_transactions_v0_roundtrip_reads_every_byte() {
     let ids = vec!["tx-1".to_string(), "tx-2".to_string()];
     let mut buf = BytesMut::new();
     encode_describe_transactions_request(&mut buf, &ids).unwrap();
@@ -168,7 +149,7 @@ fn describe_transactions_v0_roundtrip_is_leftover_empty() {
     assert_eq!(decode_describe_transactions_request(&mut cur).unwrap(), ids);
     assert!(
         !cur.has_remaining(),
-        "DescribeTransactions v0 request must be leftover-empty"
+        "DescribeTransactions v0 request must be read in full"
     );
 
     let resp = vec![TransactionState {
@@ -193,19 +174,16 @@ fn describe_transactions_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeTransactions v0 response must be leftover-empty"
+        "DescribeTransactions v0 response must be read in full"
     );
 }
 
 #[test]
 fn describe_transactions_not_coordinator_is_at_byte_five() {
-    // Official v0 body: throttle INT32, compact TransactionStates[],
-    // then each state starts with ErrorCode INT16. Measured from
-    // Apache DescribeTransactionsResponse.json and an independent
-    // kafka-protocol 0.18.0 broker encode. Not copied from
-    // AllocateProducerIds (top-level 41 at bytes 4-5),
-    // AlterClientQuotas (41 at bytes 5-6, different fields after),
-    // or OffsetDelete (error before throttle).
+    // Measured from Apache DescribeTransactionsResponse.json and an independent
+    // kafka-protocol 0.18.0 broker encode. Not copied from AllocateProducerIds
+    // (top-level 41 at bytes 4-5), AlterClientQuotas (41 at bytes 5-6, different
+    // fields after), or OffsetDelete (error before throttle).
     let resp = vec![TransactionState::error(
         "tx-1",
         crate::error::NOT_COORDINATOR,
@@ -232,22 +210,17 @@ fn describe_transactions_not_coordinator_is_at_byte_five() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeTransactions v0 NOT_COORDINATOR must be leftover-empty"
+        "DescribeTransactions v0 NOT_COORDINATOR must be read in full"
     );
 }
 
 #[test]
 fn list_transactions_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 ListTransactionsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0–v1; first field). Official
-    // Java ListTransactionsRequest.getErrorResponse /
-    // ListTransactionsResponse.throttleTimeMs set / read it.
-    // Encode writes ListTransactionsResponse.throttle_time_ms
-    // (JSON default 0; ListTransactionsResponse::new fills 0).
-    // Empty-TransactionStates v0 == v1 (both flexible; same
-    // response fields). Top-level ErrorCode is at bytes 4–5. This
-    // crate speaks 0–1. This is not DescribeTransactions
-    // ThrottleTimeMs.
+    // Kafka 4.0.0 ListTransactionsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0–v1; first field). Encode writes
+    // ListTransactionsResponse.throttle_time_ms (JSON default 0;
+    // ListTransactionsResponse::new fills 0). Empty-TransactionStates v0 == v1
+    // (both flexible; same response fields). Top-level ErrorCode is at bytes 4–5.
     let zero = ListTransactionsResponse::new(0, Vec::new(), Vec::new());
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -262,7 +235,7 @@ fn list_transactions_response_throttle_time_ms_matches_java() {
         assert_eq!(got.throttle_time_ms(), 3_600_000);
         assert!(
             cur.is_empty(),
-            "ListTransactions v{version} ThrottleTimeMs leftover-empty"
+            "ListTransactions v{version} ThrottleTimeMs has unread bytes"
         );
         if version == 0 {
             v0.extend_from_slice(&buf);
@@ -291,13 +264,10 @@ fn list_transactions_response_throttle_time_ms_matches_java() {
 
 #[test]
 fn list_transactions_response_error_counts_matches_java() {
-    // Java ListTransactionsResponse.errorCounts:
-    // updateErrorCounts(map, Errors.forCode(data.errorCode())),
-    // including NONE. Official Java ListTransactionsResponse.errorCounts.
-    // Java ListTransactionsResponse has no error() helper. Unknown
-    // state filters and listings are not counted. This is not
-    // DescribeTransactions errorCounts / AllocateProducerIds
-    // errorCounts.
+    // Java ListTransactionsResponse.errorCounts: updateErrorCounts(map,
+    // Errors.forCode(data.errorCode())), including NONE. Java
+    // ListTransactionsResponse has no error() helper. Unknown state filters and
+    // listings are not counted.
     assert_eq!(
         ListTransactionsResponse::new(0, Vec::new(), Vec::new()).error_counts(),
         HashMap::from([(0, 1)]),
@@ -336,27 +306,17 @@ fn list_transactions_response_error_counts_matches_java() {
             HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
             "ListTransactions v{version} errorCounts must count the decoded code"
         );
-        assert!(
-            cur.is_empty(),
-            "ListTransactions v{version} errorCounts leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
 #[test]
 fn list_transactions_request_error_response_matches_java() {
-    // Java 4.0 ListTransactionsRequest.getErrorResponse:
-    // Errors.forException then setErrorCode / setThrottleTimeMs.
-    // UnknownStateFilters and TransactionStates stay empty. Request
-    // StateFilters / ProducerIdFilters / DurationFilter are not
-    // copied. Official Java ListTransactionsRequest.getErrorResponse.
-    // Official Java sets throttleTimeMs from the argument;
-    // ListTransactionsResponse::new fills 0. Java has no error()
-    // helper. This crate speaks 0-1. Empty-TransactionStates v0 ==
-    // v1 (both flexible; same response fields). Top-level ErrorCode
-    // is at bytes 4-5. This is not errorCounts / DescribeCluster
-    // getErrorResponse / UnregisterBroker getErrorResponse.
+    // Java 4.0 ListTransactionsRequest.getErrorResponse: Errors.forException then
+    // setErrorCode / setThrottleTimeMs. UnknownStateFilters and TransactionStates
+    // stay empty. Request StateFilters / ProducerIdFilters / DurationFilter are
+    // not copied. Java has no error() helper. Empty-TransactionStates v0 == v1
+    // (both flexible; same response fields). Top-level ErrorCode is at bytes 4-5.
     assert_eq!(
         ListTransactionsRequest::error_response(0),
         ListTransactionsResponse::new(0, Vec::new(), Vec::new())
@@ -390,11 +350,7 @@ fn list_transactions_request_error_response_matches_java() {
         let mut cur = buf.as_ref();
         let decoded = decode_list_transactions_response(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "ListTransactions v{version} getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         if version == 0 {
             v0.extend_from_slice(&buf);
         }
@@ -429,11 +385,8 @@ fn list_transactions_request_error_response_matches_java() {
 #[test]
 fn list_transactions_request_build_matches_java() {
     // Java 4.0 ListTransactionsRequest.Builder.build: a non-negative
-    // DurationFilter on v0 is UnsupportedVersionException (Java
-    // durationFilter() >= 0). -1 is allowed on v0. Official Java
-    // ListTransactionsRequest.Builder.build. Encode still writes
-    // independently after this helper. This crate speaks 0-1. This
-    // is not getErrorResponse / errorCounts.
+    // DurationFilter on v0 is UnsupportedVersionException (Java durationFilter()
+    // >= 0). -1 is allowed on v0.
     ListTransactionsRequest::build(0, -1).unwrap();
     ListTransactionsRequest::build(0, -2).unwrap();
     ListTransactionsRequest::build(1, 0).unwrap();
@@ -454,10 +407,10 @@ fn list_transactions_request_build_matches_java() {
         matches!(positive, Error::Unsupported(_)),
         "DurationFilter on v0 is Java UnsupportedVersionException, got {positive}"
     );
-    leftover_list_transactions_build(0, &[], &[], -1);
-    leftover_list_transactions_build(0, &["Ongoing".to_string()], &[1001], -1);
-    leftover_list_transactions_build(1, &[], &[], 0);
-    leftover_list_transactions_build(1, &["Ongoing".to_string()], &[1001], 5_000);
+    check_list_transactions_build(0, &[], &[], -1);
+    check_list_transactions_build(0, &["Ongoing".to_string()], &[1001], -1);
+    check_list_transactions_build(1, &[], &[], 0);
+    check_list_transactions_build(1, &["Ongoing".to_string()], &[1001], 5_000);
 }
 
 #[test]
@@ -506,14 +459,10 @@ fn list_transactions_response_round_trips() {
 
 #[test]
 fn list_transactions_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache Kafka 4.0 JSON
-    // api 66 validVersions 0-1, flexibleVersions 0+. kafka-protocol
-    // 0.18.0 advertised 0-2 (TransactionalIdPattern); this crate
-    // speaks 0–1. v0 has no DurationFilter.
-    // Not copied from DescribeTransactions (no top-level error;
-    // 16 at bytes 5-6) or AllocateProducerIds (different fields
-    // after the top-level INT16).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). v0 has no DurationFilter. Not copied from
+    // DescribeTransactions (no top-level error; 16 at bytes 5-6) or
+    // AllocateProducerIds (different fields after the top-level INT16).
     const REQ: &[u8] = &[
         0x02, 0x08, 0x4f, 0x6e, 0x67, 0x6f, 0x69, 0x6e, 0x67, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x03, 0xe9, 0x00,
@@ -531,7 +480,7 @@ fn list_transactions_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn list_transactions_v0_roundtrip_is_leftover_empty() {
+fn list_transactions_v0_roundtrip_reads_every_byte() {
     let states = vec!["Ongoing".to_string(), "PrepareCommit".to_string()];
     let pids = vec![1001_i64, 1002];
     let mut buf = BytesMut::new();
@@ -543,7 +492,7 @@ fn list_transactions_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v0 request must be leftover-empty"
+        "ListTransactions v0 request must be read in full"
     );
 
     let resp = ListTransactionsResponse::new(
@@ -564,7 +513,7 @@ fn list_transactions_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v0 response must be leftover-empty"
+        "ListTransactions v0 response must be read in full"
     );
 }
 
@@ -600,7 +549,7 @@ fn list_transactions_v1_duration_filter_is_i64_before_tags() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v1 request must be leftover-empty"
+        "ListTransactions v1 request must be read in full"
     );
     assert!(
         encode_list_transactions_request(&mut BytesMut::new(), 3, &states, &pids, -1).is_err(),
@@ -638,7 +587,7 @@ fn list_transactions_v1_duration_filter_is_i64_before_tags() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v1 response must be leftover-empty"
+        "ListTransactions v1 response must be read in full"
     );
     assert!(
         encode_list_transactions_response(&mut BytesMut::new(), 3, &resp).is_err(),
@@ -647,7 +596,7 @@ fn list_transactions_v1_duration_filter_is_i64_before_tags() {
 }
 
 #[test]
-fn list_transactions_v1_roundtrip_is_leftover_empty() {
+fn list_transactions_v1_roundtrip_reads_every_byte() {
     let states = vec!["Ongoing".to_string(), "PrepareCommit".to_string()];
     let pids = vec![1001_i64, 1002];
     let mut buf = BytesMut::new();
@@ -659,7 +608,7 @@ fn list_transactions_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v1 request must be leftover-empty"
+        "ListTransactions v1 request must be read in full"
     );
 
     let resp = ListTransactionsResponse::new(
@@ -680,17 +629,15 @@ fn list_transactions_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v1 response must be leftover-empty"
+        "ListTransactions v1 response must be read in full"
     );
 }
 
 #[test]
 fn list_transactions_not_coordinator_is_at_bytes_4_5() {
-    // Official v0–v1 body: throttle INT32, then top-level ErrorCode
-    // INT16. Measured from Apache ListTransactionsResponse.json
-    // and an independent kafka-protocol 0.18.0 broker encode.
-    // Not copied from DescribeTransactions (16 at bytes 5-6, first
-    // result after compact TransactionStates length).
+    // Measured from Apache ListTransactionsResponse.json and an independent
+    // kafka-protocol 0.18.0 broker encode. Not copied from DescribeTransactions
+    // (16 at bytes 5-6, first result after compact TransactionStates length).
     let resp = ListTransactionsResponse::new(crate::error::NOT_COORDINATOR, Vec::new(), Vec::new());
     let mut buf = BytesMut::new();
     encode_list_transactions_response(&mut buf, 0, &resp).unwrap();
@@ -714,7 +661,7 @@ fn list_transactions_not_coordinator_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v0 NOT_COORDINATOR must be leftover-empty"
+        "ListTransactions v0 NOT_COORDINATOR must be read in full"
     );
     buf.clear();
     encode_list_transactions_response(&mut buf, 1, &resp).unwrap();
@@ -725,6 +672,6 @@ fn list_transactions_not_coordinator_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListTransactions v1 NOT_COORDINATOR must be leftover-empty"
+        "ListTransactions v1 NOT_COORDINATOR must be read in full"
     );
 }

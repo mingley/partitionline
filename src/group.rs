@@ -33,11 +33,11 @@ use crate::protocol::group::{
     decode_offset_fetch_response, decode_sync_group_response,
     encode_find_coordinator_request_typed, encode_heartbeat_request,
     encode_join_group_protocols_request, encode_leave_group_request_members,
-    encode_sync_group_request, encode_tp_assignment, BorrowedOffsetPartition, BorrowedOffsetTopic,
-    ConsumerProtocol, ConsumerProtocolSubscription, FetchedOffset, FetchedOffsetTopic,
-    JoinGroupProtocol, JoinGroupProtocolsRequest, JoinGroupRequest, JoinGroupResponse,
-    LeaveGroupMember, OffsetCommitRequestData, OffsetFetchRequestData, OffsetFetchTopic,
-    OffsetPartition, OffsetTopic, SyncGroupRequest, Topic, COORDINATOR_GROUP,
+    encode_sync_group_request, encode_tp_assignment, ConsumerProtocol,
+    ConsumerProtocolSubscription, FetchedOffset, FetchedOffsetTopic, JoinGroupProtocol,
+    JoinGroupProtocolsRequest, JoinGroupRequest, JoinGroupResponse, LeaveGroupMember,
+    OffsetCommitRequestData, OffsetFetchRequestData, OffsetFetchTopic, OffsetPartition,
+    OffsetTopic, SyncGroupRequest, Topic, COORDINATOR_GROUP,
 };
 use crate::protocol::sasl;
 
@@ -5320,60 +5320,6 @@ pub(crate) fn group_offset_topics(
     topics
 }
 
-fn place_borrowed_offset<'a>(
-    groups: &mut Vec<BorrowedOffsetTopic<'a>>,
-    seen: &mut Vec<HashSet<i32>>,
-    slots: &mut HashMap<&'a str, usize>,
-    topic: &'a str,
-    part: BorrowedOffsetPartition<'a>,
-) {
-    if let Some(&slot) = slots.get(topic) {
-        let Some(known) = seen.get_mut(slot) else {
-            return;
-        };
-        if !known.insert(part.partition) {
-            return;
-        }
-        let Some(group) = groups.get_mut(slot) else {
-            return;
-        };
-        group.partitions.push(part);
-        return;
-    }
-    let slot = groups.len();
-    let mut known = HashSet::new();
-    let _ = known.insert(part.partition);
-    seen.push(known);
-    let _ = slots.insert(topic, slot);
-    groups.push(BorrowedOffsetTopic {
-        topic,
-        partitions: vec![part],
-    });
-}
-
-pub(crate) fn group_borrowed_offset_topics(
-    items: &[(TopicPartition, OffsetAndMetadata)],
-) -> Vec<BorrowedOffsetTopic<'_>> {
-    let mut groups = Vec::new();
-    let mut seen = Vec::new();
-    let mut slots = HashMap::new();
-    for (tp, md) in items {
-        place_borrowed_offset(
-            &mut groups,
-            &mut seen,
-            &mut slots,
-            tp.topic.as_str(),
-            BorrowedOffsetPartition {
-                partition: tp.partition,
-                offset: md.offset,
-                leader_epoch: md.wire_epoch(),
-                metadata: md.metadata.as_str(),
-            },
-        );
-    }
-    groups
-}
-
 fn place_offset_partition<'a>(
     topics: &mut Vec<OffsetTopic>,
     seen: &mut Vec<HashSet<i32>>,
@@ -5444,49 +5390,6 @@ fn refill_offset_topics(
         );
     }
     topics.truncate(used);
-}
-
-fn place_borrowed_fetch_topic<'a>(
-    groups: &mut Vec<(&'a str, Vec<i32>)>,
-    slots: &mut HashMap<&'a str, usize>,
-    seen: &mut Vec<HashSet<i32>>,
-    topic: &'a str,
-    part: i32,
-) {
-    if let Some(&slot) = slots.get(topic) {
-        let fresh = seen.get_mut(slot).is_some_and(|known| known.insert(part));
-        if !fresh {
-            return;
-        }
-        if let Some((_, parts)) = groups.get_mut(slot) {
-            parts.push(part);
-        }
-        return;
-    }
-    let slot = groups.len();
-    let mut known = HashSet::new();
-    let _ = known.insert(part);
-    seen.push(known);
-    let _ = slots.insert(topic, slot);
-    groups.push((topic, vec![part]));
-}
-
-pub(crate) fn group_borrowed_offset_fetch_topics(
-    wanted: &[TopicPartition],
-) -> Vec<(&str, Vec<i32>)> {
-    let mut groups = Vec::new();
-    let mut slots = HashMap::new();
-    let mut seen = Vec::new();
-    for tp in wanted {
-        place_borrowed_fetch_topic(
-            &mut groups,
-            &mut slots,
-            &mut seen,
-            tp.topic.as_str(),
-            tp.partition,
-        );
-    }
-    groups
 }
 
 fn place_fetched_partition<'a>(
@@ -8408,20 +8311,11 @@ mod tests {
         let mut topics = group_offset_topics(&repeated);
         assert_eq!(topics[0].partitions.len(), 1);
         assert_eq!(topics[0].partitions[0].offset, 1);
-        let borrowed = group_borrowed_offset_topics(&repeated);
-        assert_eq!(borrowed.len(), 1);
-        assert_eq!(borrowed[0].topic, "t");
-        assert_eq!(borrowed[0].partitions.len(), 1);
-        assert_eq!(borrowed[0].partitions[0].offset, 1);
         let name = topics[0].topic.as_ptr();
         refill_offset_topics(&mut topics, &repeated);
         assert_eq!(topics[0].topic.as_ptr(), name);
         assert_eq!(topics[0].partitions[0].offset, 1);
         let wanted = [("t", 0), ("t", 0), ("t", 1)].map(|(t, p)| TopicPartition::new(t, p));
-        let borrowed_fetch = group_borrowed_offset_fetch_topics(&wanted);
-        assert_eq!(borrowed_fetch.len(), 1);
-        assert_eq!(borrowed_fetch[0].0, "t");
-        assert_eq!(borrowed_fetch[0].1, vec![0, 1]);
         let mut fetched = group_offset_fetch_topics(&wanted);
         assert_eq!(fetched[0].partitions, vec![0, 1]);
         let fetch_name = fetched[0].topic.as_ptr();

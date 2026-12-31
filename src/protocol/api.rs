@@ -311,10 +311,9 @@ fn client_software_name_or_version_ok(s: &str) -> bool {
 
 /// `true` when ApiVersions `version` is flexible (v3+).
 ///
-/// Official Kafka 4.0 JSON: `validVersions: "0-4"`, `flexibleVersions: "3+"`.
 /// v0–v2 are classic (empty request). v3–v4 send ClientSoftwareName /
 /// ClientSoftwareVersion. v4 allows SupportedFeatures.MinVersion 0
-/// (KAFKA-17011). v5+ is not spoken.
+/// (KAFKA-17011).
 fn api_versions_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -327,10 +326,10 @@ fn api_versions_flexible(version: i16) -> Result<bool> {
 
 /// Encode ApiVersions v0–v4.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-4"`, `flexibleVersions: "3+"`.
-/// v0–v2 are empty. v3 and v4 request match (ClientSoftwareName /
-/// ClientSoftwareVersion). v4 lets the broker return features with
-/// MinVersion 0 (KAFKA-17011). This crate speaks 0–4. v5+ is not spoken.
+/// Kafka 4.0 JSON: `validVersions: "0-4"`, `flexibleVersions: "3+"`. v0–v2 are
+/// empty. v3 and v4 request match (ClientSoftwareName / ClientSoftwareVersion).
+/// v4 lets the broker return features with MinVersion 0 (KAFKA-17011). This
+/// crate speaks 0–4.
 pub fn encode_api_versions_request(
     buf: &mut BytesMut,
     version: i16,
@@ -531,7 +530,7 @@ fn api_versions_feature_name<B: Buf>(
 }
 
 /// Parse an ApiVersions body, falling back to v0 when the sent version does
-/// not leftover-empty (KIP-511: brokers 2.4+ answer an unsupported request
+/// not (KIP-511: brokers 2.4+ answer an unsupported request
 /// with a v0 UNSUPPORTED_VERSION body).
 pub fn decode_api_versions_handshake(bytes: &[u8], version: i16) -> Result<ApiVersionsResponse> {
     let mut cur = bytes;
@@ -693,7 +692,7 @@ struct ApiVersionsTaggedFields {
     zk_migration_ready: bool,
 }
 
-fn leftover_empty<B: Buf>(buf: &B, what: &'static str) -> Result<()> {
+fn expect_end<B: Buf>(buf: &B, what: &'static str) -> Result<()> {
     if buf.has_remaining() {
         Err(Error::protocol(format!("{what} leftover")))
     } else {
@@ -861,21 +860,21 @@ fn decode_api_versions_tagged_fields<B: Buf>(
         match tag {
             0 => {
                 supported = decode_supported_feature_keys(&mut value, budget)?;
-                leftover_empty(&value, "supported_features")?;
+                expect_end(&value, "supported_features")?;
             }
             1 => {
                 let v = buf::get_i64(&mut value)?;
-                leftover_empty(&value, "finalized_features_epoch")?;
+                expect_end(&value, "finalized_features_epoch")?;
                 epoch = (v != ApiVersionsResponse::UNKNOWN_FINALIZED_FEATURES_EPOCH && v >= 0)
                     .then_some(v);
             }
             2 => {
                 finalized = decode_finalized_feature_keys(&mut value, budget)?;
-                leftover_empty(&value, "finalized_features")?;
+                expect_end(&value, "finalized_features")?;
             }
             3 => {
                 zk = buf::get_bool(&mut value)?;
-                leftover_empty(&value, "zk_migration_ready")?;
+                expect_end(&value, "zk_migration_ready")?;
             }
             _ => value.advance(size),
         }
@@ -1149,11 +1148,11 @@ pub(crate) fn get_compact_node_endpoints<B: Buf>(buf: &mut B) -> Result<Vec<Node
     Ok(out)
 }
 
-/// Decode compact NodeEndpoints. Nested tagged fields must be leftover-empty.
+/// Decode compact NodeEndpoints.
 pub(crate) fn decode_node_endpoints(value: &[u8]) -> Result<Vec<NodeEndpoint>> {
     let mut cur = value;
     let out = get_compact_node_endpoints(&mut cur)?;
-    leftover_empty(&cur, "NodeEndpoints")?;
+    expect_end(&cur, "NodeEndpoints")?;
     Ok(out)
 }
 
@@ -2322,7 +2321,6 @@ pub fn encode_metadata_request_topics(
 
 /// Encode Metadata with `IncludeClusterAuthorizedOperations` (JSON `8-10`).
 ///
-/// Official Java `MetadataRequestData.includeClusterAuthorizedOperations`.
 /// Below v8 and above v10 the flag is omitted even when true; decode fills
 /// `false`. [`encode_metadata_request_topics`] still writes `false`. This is
 /// not IncludeTopicAuthorizedOperations / ClusterAuthorizedOperations /
@@ -2394,11 +2392,10 @@ pub fn decode_metadata_request<B: Buf>(
 
 /// Decode Metadata: every topic (Name and/or TopicId) plus flags.
 ///
-/// AllowAutoTopicCreation is JSON `4+` (JSON default `true`). Below v4
-/// the field is omitted and decode fills `true`. Official Java
-/// `MetadataRequestData.allowAutoTopicCreation`. The last flag is
-/// `IncludeClusterAuthorizedOperations` (JSON `8-10`; `false` outside
-/// that range).
+/// AllowAutoTopicCreation is JSON `4+` (JSON default `true`). Below v4 the
+/// field is omitted and decode fills `true`. The last flag is
+/// `IncludeClusterAuthorizedOperations` (JSON `8-10`; `false` outside that
+/// range).
 pub fn decode_metadata_request_topics<B: Buf>(
     buf: &mut B,
     version: i16,
@@ -3272,18 +3269,13 @@ impl ProduceRequest {
     /// Java `ProduceRequest.validateRecords`.
     ///
     /// Empty `batches` is `InvalidRecordException`. Magic other than
-    /// [`RecordBatch::MAGIC_VALUE_V2`] is `InvalidRecordException`.
-    /// `version` below 7 with ZSTD (Java `CompressionType.ZSTD` id `4`)
-    /// is `UnsupportedCompressionTypeException`. More than one batch is
-    /// `InvalidRecordException`. Official Java skips this when
-    /// `baseRecords` is not `instanceof Records`. This crate's
-    /// [`RecordBatch::magic`] is always
-    /// [`RecordBatch::MAGIC_VALUE_V2`]. zstd is not spoken as a codec;
-    /// this helper still rejects the attribute bits below v7. Encode
-    /// still rejects zstd (`Compression::from_attributes`). This crate
-    /// speaks 3–13. This is not [`Self::has_transactional_records`] /
-    /// [`Self::partition_sizes`] / [`Self::error_response`] /
-    /// [`Self::builder`] / `Builder.build`.
+    /// [`RecordBatch::MAGIC_VALUE_V2`] is `InvalidRecordException`. `version` below
+    /// 7 with ZSTD (Java `CompressionType.ZSTD` id `4`) is
+    /// `UnsupportedCompressionTypeException`. More than one batch is
+    /// `InvalidRecordException`. Encode still rejects zstd
+    /// (`Compression::from_attributes`). This crate speaks 3–13. This is not
+    /// [`Self::has_transactional_records`] / [`Self::partition_sizes`] /
+    /// [`Self::error_response`] / [`Self::builder`] / `Builder.build`.
     pub fn validate_records(version: i16, batches: &[RecordBatch]) -> Result<()> {
         let mut iter = batches.iter();
         let Some(entry) = iter.next() else {
@@ -3312,13 +3304,11 @@ impl ProduceRequest {
 
     /// Java `ProduceRequest.Builder.build`.
     ///
-    /// Calls [`Self::validate_records`] for each partition's records
-    /// (crate partitions hold one [`RecordBatch`]). Empty Topics is
-    /// success. Official Java skips a partition when `records` is not
-    /// `instanceof Records`. This crate speaks 3–13. This is not
-    /// [`Self::validate_records`] / [`Self::partition_sizes`] /
-    /// [`Self::error_response`] / [`Self::has_transactional_records`] /
-    /// [`Self::builder`].
+    /// Calls [`Self::validate_records`] for each partition's records (crate
+    /// partitions hold one [`RecordBatch`]). Empty Topics is success. This crate
+    /// speaks 3–13. This is not [`Self::validate_records`] /
+    /// [`Self::partition_sizes`] / [`Self::error_response`] /
+    /// [`Self::has_transactional_records`] / [`Self::builder`].
     pub fn build(version: i16, topics: &[ProduceTopicData]) -> Result<()> {
         for topic in topics {
             for partition in &topic.partitions {
@@ -3358,16 +3348,11 @@ impl ProduceRequest {
     /// Java `ProduceRequest.getErrorResponse`.
     ///
     /// `acks` `0` is `None` (Java returns null). Otherwise one
-    /// [`ProducePartitionResponse::partition_response`] per unique
-    /// `(topic, partition)` in `topics` (`partitionSizes` HashMap keys;
-    /// a later duplicate pair is omitted). Contrast
-    /// [`ProduceTopicData::error_result`], which keeps every request
-    /// partition. Order is first-seen (Java `HashMap.forEach` order is
-    /// unspecified). Official Java also copies `ApiError.message` onto
-    /// `ErrorMessage`; this helper leaves `errorMessage` null and
-    /// `recordErrors` empty. Official Java `getErrorResponse` sets
-    /// `throttleTimeMs` from the argument. Convenience encode still
-    /// writes `0`.
+    /// [`ProducePartitionResponse::partition_response`] per unique `(topic,
+    /// partition)` in `topics` (`partitionSizes` HashMap keys; a later duplicate
+    /// pair is omitted). Contrast [`ProduceTopicData::error_result`], which keeps
+    /// every request partition. Order is first-seen (Java `HashMap.forEach` order
+    /// is unspecified). Convenience encode still writes `0`.
     #[must_use]
     pub fn error_response(
         acks: i16,
@@ -3515,7 +3500,7 @@ fn decode_current_leader(value: &[u8]) -> Result<(i32, i32)> {
     let leader_id = buf::get_i32(&mut cur)?;
     let leader_epoch = buf::get_i32(&mut cur)?;
     buf::skip_tagged_fields(&mut cur)?;
-    leftover_empty(&cur, "CurrentLeader")?;
+    expect_end(&cur, "CurrentLeader")?;
     Ok((leader_id, leader_epoch))
 }
 
@@ -3933,12 +3918,10 @@ pub fn encode_produce_response(
 
 /// Encode Produce v3–v12 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `1+`: written after Responses on every spoken
-/// version (this name-based helper supports 3–12). v3–v8 are classic. v9–v12 are
-/// flexible. Kafka 4.0 `validVersions` is `3-12`. v13 requires explicit topic IDs.
-/// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-/// argument. Convenience encode still writes `0`. There is no top-level
-/// ErrorCode. NodeEndpoints stay empty (use
+/// ThrottleTimeMs is JSON `1+`: written after Responses on every spoken version
+/// (this name-based helper supports 3–12). v3–v8 are classic. v9–v12 are
+/// flexible. v13 requires explicit topic IDs. Convenience encode still writes
+/// `0`. There is no top-level ErrorCode. NodeEndpoints stay empty (use
 /// [`encode_produce_response_with_endpoints`]).
 pub fn encode_produce_response_with_throttle(
     buf: &mut BytesMut,
@@ -4865,14 +4848,9 @@ mod tests {
 
     #[test]
     fn produce_request_validate_records_matches_java() {
-        // Java 4.0 ProduceRequest.validateRecords: empty or more than one
-        // batch, or magic other than v2, is InvalidRecordException;
-        // version below 7 with ZSTD is UnsupportedCompressionTypeException.
-        // Official Java ProduceRequest.validateRecords. This crate's
-        // RecordBatch.magic is always v2. zstd is not spoken as a codec;
-        // encode still rejects zstd via Compression::from_attributes.
-        // This crate speaks 3-12. This is not hasTransactionalRecords /
-        // partitionSizes / getErrorResponse / Builder.build.
+        // Java 4.0 ProduceRequest.validateRecords: empty or more than one batch, or
+        // magic other than v2, is InvalidRecordException; version below 7 with ZSTD is
+        // UnsupportedCompressionTypeException.
         let rec = Record {
             offset: 0,
             timestamp: 1,
@@ -4938,13 +4916,13 @@ mod tests {
                 ProduceRequest::validate_records(version, std::slice::from_ref(&zstd)).unwrap();
             }
         }
-        leftover_empty_produce_validate_records(3, &none);
-        leftover_empty_produce_validate_records(9, &none);
-        leftover_empty_produce_validate_records(3, &gzip);
-        leftover_empty_produce_validate_records(9, &gzip);
+        check_empty_produce_validate_records(3, &none);
+        check_empty_produce_validate_records(9, &none);
+        check_empty_produce_validate_records(3, &gzip);
+        check_empty_produce_validate_records(9, &gzip);
     }
 
-    fn leftover_empty_produce_validate_records(version: i16, batch: &RecordBatch) {
+    fn check_empty_produce_validate_records(version: i16, batch: &RecordBatch) {
         ProduceRequest::validate_records(version, std::slice::from_ref(batch)).unwrap();
         let topics = [ProduceTopicData {
             topic: "t".into(),
@@ -4957,15 +4935,7 @@ mod tests {
         encode_produce_request(&mut buf, version, None, 1, 0, &topics).unwrap();
         let mut cur = buf.as_ref();
         let (.., decoded_topics) = decode_produce_request(&mut cur, version).unwrap();
-        leftover_empty(
-            &cur,
-            match version {
-                3 => "Produce v3 validateRecords leftover-empty",
-                9 => "Produce v9 validateRecords leftover-empty",
-                _ => "Produce validateRecords leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             decoded_topics.len(),
             1,
@@ -4975,26 +4945,14 @@ mod tests {
         encode_produce_request(&mut buf, version, None, 1, 0, &[]).unwrap();
         let mut cur = buf.as_ref();
         let (.., decoded_empty) = decode_produce_request(&mut cur, version).unwrap();
-        leftover_empty(
-            &cur,
-            match version {
-                3 => "Produce v3 validateRecords empty leftover-empty",
-                9 => "Produce v9 validateRecords empty leftover-empty",
-                _ => "Produce validateRecords empty leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert!(decoded_empty.is_empty());
     }
 
     #[test]
     fn produce_request_build_matches_java() {
-        // Java 4.0 ProduceRequest.Builder.build: validateRecords each
-        // partition. Empty Topics is success. Official Java
-        // ProduceRequest.Builder.build. Encode still rejects zstd as an
-        // unspoken codec. This crate speaks 3-12. This is not
-        // validateRecords / partitionSizes / getErrorResponse /
-        // hasTransactionalRecords.
+        // Java 4.0 ProduceRequest.Builder.build: validateRecords each partition. Empty
+        // Topics is success. Encode still rejects zstd as an unspoken codec.
         let rec = Record {
             offset: 0,
             timestamp: 1,
@@ -5044,30 +5002,19 @@ mod tests {
                 ProduceRequest::build(version, &zstd_topics).unwrap();
             }
         }
-        leftover_empty_produce_build(3, &ok);
-        leftover_empty_produce_build(9, &ok);
-        leftover_empty_produce_build(3, &[]);
-        leftover_empty_produce_build(9, &[]);
+        check_empty_produce_build(3, &ok);
+        check_empty_produce_build(9, &ok);
+        check_empty_produce_build(3, &[]);
+        check_empty_produce_build(9, &[]);
     }
 
-    fn leftover_empty_produce_build(version: i16, topics: &[ProduceTopicData]) {
+    fn check_empty_produce_build(version: i16, topics: &[ProduceTopicData]) {
         ProduceRequest::build(version, topics).unwrap();
         let mut buf = BytesMut::new();
         encode_produce_request(&mut buf, version, None, 1, 0, topics).unwrap();
         let mut cur = buf.as_ref();
         let (.., decoded) = decode_produce_request(&mut cur, version).unwrap();
-        leftover_empty(
-            &cur,
-            match (version, topics.is_empty()) {
-                (3, false) => "Produce v3 Builder.build leftover-empty",
-                (9, false) => "Produce v9 Builder.build leftover-empty",
-                (3, true) => "Produce v3 Builder.build empty leftover-empty",
-                (9, true) => "Produce v9 Builder.build empty leftover-empty",
-                (_, false) => "Produce Builder.build leftover-empty",
-                (_, true) => "Produce Builder.build empty leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded.len(), topics.len());
     }
 
@@ -5075,12 +5022,9 @@ mod tests {
     fn produce_request_builder_matches_java() {
         // Java 4.1.2/4.2.1/4.3.1 ProduceRequest.builder: oldest is
         // ApiKeys.PRODUCE.oldestVersion() (3 on Kafka 4.0); latest is
-        // LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2 when
-        // useTransactionV1Version, otherwise ApiKeys.PRODUCE.latestVersion()
-        // (13). Official Java ProduceRequest.builder. The one-argument
-        // builder(data) is this helper with false. Encode still writes
-        // independently. This crate speaks 3-13. This is not
-        // isTransactionV2Requested / Builder.build / validateRecords.
+        // LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2 when useTransactionV1Version,
+        // otherwise ApiKeys.PRODUCE.latestVersion() (13). The one-argument
+        // builder(data) is this helper with false.
         let (oldest, latest) = ProduceRequest::builder(false);
         assert_eq!(oldest, 3);
         assert_eq!(latest, 13);
@@ -5107,15 +5051,15 @@ mod tests {
                 records: RecordBatch::from_records(vec![rec]),
             }],
         }];
-        leftover_empty_produce_builder(oldest, &topics);
-        leftover_empty_produce_builder(oldest, &[]);
-        leftover_empty_produce_builder(11, &topics);
-        leftover_empty_produce_builder(11, &[]);
-        leftover_empty_produce_builder(latest, &topics);
-        leftover_empty_produce_builder(latest, &[]);
+        check_empty_produce_builder(oldest, &topics);
+        check_empty_produce_builder(oldest, &[]);
+        check_empty_produce_builder(11, &topics);
+        check_empty_produce_builder(11, &[]);
+        check_empty_produce_builder(latest, &topics);
+        check_empty_produce_builder(latest, &[]);
     }
 
-    fn leftover_empty_produce_builder(version: i16, topics: &[ProduceTopicData]) {
+    fn check_empty_produce_builder(version: i16, topics: &[ProduceTopicData]) {
         let mut buf = BytesMut::new();
         let identities: Vec<_> = topics
             .iter()
@@ -5144,20 +5088,7 @@ mod tests {
         } else {
             decode_produce_request(&mut cur, version).unwrap().3
         };
-        leftover_empty(
-            &cur,
-            match (version, topics.is_empty()) {
-                (3, false) => "Produce v3 builder leftover-empty",
-                (11, false) => "Produce v11 builder leftover-empty",
-                (12, false) => "Produce v12 builder leftover-empty",
-                (3, true) => "Produce v3 builder empty leftover-empty",
-                (11, true) => "Produce v11 builder empty leftover-empty",
-                (12, true) => "Produce v12 builder empty leftover-empty",
-                (_, false) => "Produce builder leftover-empty",
-                (_, true) => "Produce builder empty leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded.len(), topics.len());
     }
 
@@ -5226,7 +5157,7 @@ mod tests {
         encode_produce_request(&mut buf, 3, None, 1, 1000, &dup).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_produce_request(&mut cur, 3).unwrap().3;
-        leftover_empty(&cur, "Produce v3 partitionSizes").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             ProduceRequest::partition_sizes(&decoded).unwrap(),
             ProduceRequest::partition_sizes(&dup).unwrap()
@@ -5235,7 +5166,7 @@ mod tests {
         encode_produce_request(&mut buf, 9, None, 1, 1000, &dup).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_produce_request(&mut cur, 9).unwrap().3;
-        leftover_empty(&cur, "Produce v9 partitionSizes").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             ProduceRequest::partition_sizes(&decoded).unwrap(),
             ProduceRequest::partition_sizes(&dup).unwrap()
@@ -5301,15 +5232,7 @@ mod tests {
             let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
             assert!(endpoints.is_empty());
             assert_eq!(ProduceResponse::to_data(&decoded).len(), 2);
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "Produce v3 toData leftover-empty",
-                    9 => "Produce v9 toData leftover-empty",
-                    _ => "Produce toData leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [3_i16, 9] {
             assert!(ProduceResponse::to_data(&[]).is_empty());
@@ -5319,31 +5242,18 @@ mod tests {
             let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
             assert!(decoded.is_empty());
             assert!(endpoints.is_empty());
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "Produce v3 toData empty leftover-empty",
-                    9 => "Produce v9 toData empty leftover-empty",
-                    _ => "Produce toData empty leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn produce_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 ProduceResponse.json ThrottleTimeMs is versions 1+
-        // (INT32 after Responses; ignorable). Crate speaks 3–12 so the
-        // field is on the wire for every spoken version. Official Java
-        // ProduceRequest.getErrorResponse sets throttleTimeMs from the
-        // argument. encode_produce_response still writes 0.
-        // Empty-Responses v3 == v4 == v5 == v6 == v7 == v8 (classic;
-        // LogAppendTimeMs / LogStartOffset / RecordErrors are on
-        // partitions); v9 == v10 == v11 == v12 (compact; NodeEndpoints
-        // tagged field 0 is omitted when empty). There is no top-level
-        // ErrorCode. This crate speaks 3–12. This is not Fetch /
-        // Metadata / OffsetForLeaderEpoch ThrottleTimeMs.
+        // Kafka 4.0.0 ProduceResponse.json ThrottleTimeMs is versions 1+ (INT32 after
+        // Responses; ignorable). Crate speaks 3–12 so the field is on the wire for
+        // every spoken version. Empty-Responses v3 == v4 == v5 == v6 == v7 == v8
+        // (classic; LogAppendTimeMs / LogStartOffset / RecordErrors are on
+        // partitions); v9 == v10 == v11 == v12 (compact; NodeEndpoints tagged field 0
+        // is omitted when empty). There is no top-level ErrorCode.
         let parts: Vec<ProducePartitionResponse> = vec![];
         for version in 3..=12 {
             let mut buf = BytesMut::new();
@@ -5356,7 +5266,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "Produce v{version} ThrottleTimeMs leftover-empty"
+                "Produce v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -5479,8 +5389,8 @@ mod tests {
         );
         let per_request: Vec<_> = dup.iter().flat_map(|t| t.error_result(0)).collect();
         assert_eq!(per_request.len(), 3, "error_result keeps every partition");
-        leftover_empty_produce_error_response(3, &parts, &empty);
-        leftover_empty_produce_error_response(9, &parts, &empty);
+        check_empty_produce_error_response(3, &parts, &empty);
+        check_empty_produce_error_response(9, &parts, &empty);
     }
 
     #[test]
@@ -5550,7 +5460,7 @@ mod tests {
         encode_produce_request(&mut buf, 3, None, 0, 1000, &dup).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_produce_request(&mut cur, 3).unwrap().3;
-        leftover_empty(&cur, "Produce v3 Request.errorCounts").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             ProduceRequest::error_counts(&decoded, crate::error::CORRUPT_MESSAGE),
             ProduceRequest::error_counts(&dup, crate::error::CORRUPT_MESSAGE)
@@ -5559,7 +5469,7 @@ mod tests {
         encode_produce_request(&mut buf, 9, None, 0, 1000, &dup).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_produce_request(&mut cur, 9).unwrap().3;
-        leftover_empty(&cur, "Produce v9 Request.errorCounts").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             ProduceRequest::error_counts(&decoded, crate::error::CORRUPT_MESSAGE),
             ProduceRequest::error_counts(&dup, crate::error::CORRUPT_MESSAGE)
@@ -5568,14 +5478,14 @@ mod tests {
         encode_produce_request(&mut buf, 3, None, 1, 1000, &[]).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_produce_request(&mut cur, 3).unwrap().3;
-        leftover_empty(&cur, "Produce v3 Request.errorCounts empty").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             ProduceRequest::error_counts(&decoded, crate::error::CORRUPT_MESSAGE),
             HashMap::from([(crate::error::CORRUPT_MESSAGE, 0)])
         );
     }
 
-    fn leftover_empty_produce_error_response(
+    fn check_empty_produce_error_response(
         version: i16,
         parts: &[ProducePartitionResponse],
         empty: &[ProducePartitionResponse],
@@ -5586,30 +5496,14 @@ mod tests {
         let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
         assert!(endpoints.is_empty());
         assert_eq!(decoded, parts);
-        leftover_empty(
-            &cur,
-            match version {
-                3 => "Produce v3 getErrorResponse from partitionSizes",
-                9 => "Produce v9 getErrorResponse from partitionSizes",
-                _ => "Produce getErrorResponse from partitionSizes",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_produce_response(&mut buf, version, empty).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
         assert!(endpoints.is_empty());
         assert_eq!(decoded, empty);
-        leftover_empty(
-            &cur,
-            match version {
-                3 => "Produce v3 getErrorResponse from partitionSizes empty",
-                9 => "Produce v9 getErrorResponse from partitionSizes empty",
-                _ => "Produce getErrorResponse from partitionSizes empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -5687,18 +5581,15 @@ mod tests {
         let (decoded, endpoints, ..) = decode_produce_response(&mut cur, 8).unwrap();
         assert!(endpoints.is_empty());
         assert_eq!(decoded, result);
-        leftover_empty(&cur, "Produce getErrorResponse v8").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn produce_partition_response_with_offsets_matches_java() {
-        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long,
-        // long): baseOffset / logAppendTime / logStartOffset from the
-        // arguments; recordErrors empty; errorMessage null; lastOffset
-        // stays INVALID_OFFSET (not a ProduceResponse field). Official
-        // Java ProduceResponse.PartitionResponse(Errors, long, long,
-        // long). This crate speaks 3–12. This is not
-        // PartitionResponse(Errors) / toData / getErrorResponse.
+        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long, long):
+        // baseOffset / logAppendTime / logStartOffset from the arguments; recordErrors
+        // empty; errorMessage null; lastOffset stays INVALID_OFFSET (not a
+        // ProduceResponse field).
         assert_eq!(
             ProducePartitionResponse::partition_response("t", 0, 0),
             ProducePartitionResponse::partition_response_with_offsets(
@@ -5731,17 +5622,17 @@ mod tests {
         );
         assert!(with.record_errors.is_empty());
         assert!(with.error_message.is_none());
-        leftover_produce_partition_response_with_offsets(3, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_offsets(3, &[]);
-        leftover_produce_partition_response_with_offsets(5, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_offsets(5, &[]);
-        leftover_produce_partition_response_with_offsets(8, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_offsets(8, &[]);
-        leftover_produce_partition_response_with_offsets(12, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_offsets(12, &[]);
+        check_produce_partition_response_with_offsets(3, std::slice::from_ref(&with));
+        check_produce_partition_response_with_offsets(3, &[]);
+        check_produce_partition_response_with_offsets(5, std::slice::from_ref(&with));
+        check_produce_partition_response_with_offsets(5, &[]);
+        check_produce_partition_response_with_offsets(8, std::slice::from_ref(&with));
+        check_produce_partition_response_with_offsets(8, &[]);
+        check_produce_partition_response_with_offsets(12, std::slice::from_ref(&with));
+        check_produce_partition_response_with_offsets(12, &[]);
     }
 
-    fn leftover_produce_partition_response_with_offsets(
+    fn check_produce_partition_response_with_offsets(
         version: i16,
         parts: &[ProducePartitionResponse],
     ) {
@@ -5775,33 +5666,14 @@ mod tests {
         } else {
             assert_eq!(decoded, parts);
         }
-        leftover_empty(
-            &cur,
-            match (version, parts.is_empty()) {
-                (3, false) => "Produce v3 PartitionResponse.offsets leftover-empty",
-                (3, true) => "Produce v3 PartitionResponse.offsets empty leftover-empty",
-                (5, false) => "Produce v5 PartitionResponse.offsets leftover-empty",
-                (5, true) => "Produce v5 PartitionResponse.offsets empty leftover-empty",
-                (8, false) => "Produce v8 PartitionResponse.offsets leftover-empty",
-                (8, true) => "Produce v8 PartitionResponse.offsets empty leftover-empty",
-                (12, false) => "Produce v12 PartitionResponse.offsets leftover-empty",
-                (12, true) => "Produce v12 PartitionResponse.offsets empty leftover-empty",
-                _ => "Produce PartitionResponse.offsets leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn produce_partition_response_with_message_matches_java() {
-        // Java 4.0 ProduceResponse.PartitionResponse(Errors, String):
-        // INVALID_OFFSET / NO_TIMESTAMP / INVALID_OFFSET; recordErrors
-        // empty; errorMessage from the argument; lastOffset stays
-        // INVALID_OFFSET (not a ProduceResponse field). Official Java
-        // ProduceResponse.PartitionResponse(Errors, String). This crate
-        // speaks 3–12. This is not PartitionResponse(Errors) /
-        // PartitionResponse(Errors, long, long, long) / toData /
-        // getErrorResponse.
+        // Java 4.0 ProduceResponse.PartitionResponse(Errors, String): INVALID_OFFSET /
+        // NO_TIMESTAMP / INVALID_OFFSET; recordErrors empty; errorMessage from the
+        // argument; lastOffset stays INVALID_OFFSET (not a ProduceResponse field).
         assert_eq!(
             ProducePartitionResponse::partition_response("t", 0, 0),
             ProducePartitionResponse::partition_response_with_message("t", 0, 0, None)
@@ -5839,17 +5711,17 @@ mod tests {
         );
         assert!(with.record_errors.is_empty());
         assert_eq!(with.error_message.as_deref(), Some("unknown topic"));
-        leftover_produce_partition_response_with_message(3, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_message(3, &[]);
-        leftover_produce_partition_response_with_message(5, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_message(5, &[]);
-        leftover_produce_partition_response_with_message(8, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_message(8, &[]);
-        leftover_produce_partition_response_with_message(12, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_message(12, &[]);
+        check_produce_partition_response_with_message(3, std::slice::from_ref(&with));
+        check_produce_partition_response_with_message(3, &[]);
+        check_produce_partition_response_with_message(5, std::slice::from_ref(&with));
+        check_produce_partition_response_with_message(5, &[]);
+        check_produce_partition_response_with_message(8, std::slice::from_ref(&with));
+        check_produce_partition_response_with_message(8, &[]);
+        check_produce_partition_response_with_message(12, std::slice::from_ref(&with));
+        check_produce_partition_response_with_message(12, &[]);
     }
 
-    fn leftover_produce_partition_response_with_message(
+    fn check_produce_partition_response_with_message(
         version: i16,
         parts: &[ProducePartitionResponse],
     ) {
@@ -5890,34 +5762,15 @@ mod tests {
                 );
             }
         }
-        leftover_empty(
-            &cur,
-            match (version, parts.is_empty()) {
-                (3, false) => "Produce v3 PartitionResponse.errorMessage leftover-empty",
-                (3, true) => "Produce v3 PartitionResponse.errorMessage empty leftover-empty",
-                (5, false) => "Produce v5 PartitionResponse.errorMessage leftover-empty",
-                (5, true) => "Produce v5 PartitionResponse.errorMessage empty leftover-empty",
-                (8, false) => "Produce v8 PartitionResponse.errorMessage leftover-empty",
-                (8, true) => "Produce v8 PartitionResponse.errorMessage empty leftover-empty",
-                (12, false) => "Produce v12 PartitionResponse.errorMessage leftover-empty",
-                (12, true) => "Produce v12 PartitionResponse.errorMessage empty leftover-empty",
-                _ => "Produce PartitionResponse.errorMessage leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn produce_partition_response_with_record_errors_matches_java() {
-        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long,
-        // long, List): baseOffset / logAppendTime / logStartOffset /
-        // recordErrors from the arguments; errorMessage null; lastOffset
-        // stays INVALID_OFFSET (not a ProduceResponse field). Official
-        // Java ProduceResponse.PartitionResponse(Errors, long, long,
-        // long, List). This crate speaks 3–12. This is not
-        // PartitionResponse(Errors) / PartitionResponse(Errors, String) /
-        // PartitionResponse(Errors, long, long, long) / toData /
-        // getErrorResponse.
+        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long, long, List):
+        // baseOffset / logAppendTime / logStartOffset / recordErrors from the
+        // arguments; errorMessage null; lastOffset stays INVALID_OFFSET (not a
+        // ProduceResponse field).
         assert_eq!(
             ProducePartitionResponse::partition_response_with_offsets(
                 "t",
@@ -5970,17 +5823,17 @@ mod tests {
             ]
         );
         assert!(with.error_message.is_none());
-        leftover_produce_partition_response_with_record_errors(3, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_record_errors(3, &[]);
-        leftover_produce_partition_response_with_record_errors(5, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_record_errors(5, &[]);
-        leftover_produce_partition_response_with_record_errors(8, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_record_errors(8, &[]);
-        leftover_produce_partition_response_with_record_errors(12, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_record_errors(12, &[]);
+        check_produce_partition_response_with_record_errors(3, std::slice::from_ref(&with));
+        check_produce_partition_response_with_record_errors(3, &[]);
+        check_produce_partition_response_with_record_errors(5, std::slice::from_ref(&with));
+        check_produce_partition_response_with_record_errors(5, &[]);
+        check_produce_partition_response_with_record_errors(8, std::slice::from_ref(&with));
+        check_produce_partition_response_with_record_errors(8, &[]);
+        check_produce_partition_response_with_record_errors(12, std::slice::from_ref(&with));
+        check_produce_partition_response_with_record_errors(12, &[]);
     }
 
-    fn leftover_produce_partition_response_with_record_errors(
+    fn check_produce_partition_response_with_record_errors(
         version: i16,
         parts: &[ProducePartitionResponse],
     ) {
@@ -6021,36 +5874,15 @@ mod tests {
                 assert!(got.error_message.is_none());
             }
         }
-        leftover_empty(
-            &cur,
-            match (version, parts.is_empty()) {
-                (3, false) => "Produce v3 PartitionResponse.recordErrors leftover-empty",
-                (3, true) => "Produce v3 PartitionResponse.recordErrors empty leftover-empty",
-                (5, false) => "Produce v5 PartitionResponse.recordErrors leftover-empty",
-                (5, true) => "Produce v5 PartitionResponse.recordErrors empty leftover-empty",
-                (8, false) => "Produce v8 PartitionResponse.recordErrors leftover-empty",
-                (8, true) => "Produce v8 PartitionResponse.recordErrors empty leftover-empty",
-                (12, false) => "Produce v12 PartitionResponse.recordErrors leftover-empty",
-                (12, true) => "Produce v12 PartitionResponse.recordErrors empty leftover-empty",
-                _ => "Produce PartitionResponse.recordErrors leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn produce_partition_response_with_record_errors_and_message_matches_java() {
-        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long,
-        // long, List, String): baseOffset / logAppendTime /
-        // logStartOffset / recordErrors / errorMessage from the
-        // arguments; lastOffset stays INVALID_OFFSET (not a
-        // ProduceResponse field). Official Java
-        // ProduceResponse.PartitionResponse(Errors, long, long, long,
-        // List, String). This crate speaks 3–12. This is not
-        // PartitionResponse(Errors) / PartitionResponse(Errors, String) /
-        // PartitionResponse(Errors, long, long, long) /
-        // PartitionResponse(Errors, long, long, long, List) / toData /
-        // getErrorResponse.
+        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long, long, long, List,
+        // String): baseOffset / logAppendTime / logStartOffset / recordErrors /
+        // errorMessage from the arguments; lastOffset stays INVALID_OFFSET (not a
+        // ProduceResponse field).
         assert_eq!(
             ProducePartitionResponse::partition_response_with_record_errors(
                 "t",
@@ -6106,29 +5938,29 @@ mod tests {
             ]
         );
         assert_eq!(with.error_message.as_deref(), Some("batch dropped"));
-        leftover_produce_partition_response_with_record_errors_and_message(
+        check_produce_partition_response_with_record_errors_and_message(
             3,
             std::slice::from_ref(&with),
         );
-        leftover_produce_partition_response_with_record_errors_and_message(3, &[]);
-        leftover_produce_partition_response_with_record_errors_and_message(
+        check_produce_partition_response_with_record_errors_and_message(3, &[]);
+        check_produce_partition_response_with_record_errors_and_message(
             5,
             std::slice::from_ref(&with),
         );
-        leftover_produce_partition_response_with_record_errors_and_message(5, &[]);
-        leftover_produce_partition_response_with_record_errors_and_message(
+        check_produce_partition_response_with_record_errors_and_message(5, &[]);
+        check_produce_partition_response_with_record_errors_and_message(
             8,
             std::slice::from_ref(&with),
         );
-        leftover_produce_partition_response_with_record_errors_and_message(8, &[]);
-        leftover_produce_partition_response_with_record_errors_and_message(
+        check_produce_partition_response_with_record_errors_and_message(8, &[]);
+        check_produce_partition_response_with_record_errors_and_message(
             12,
             std::slice::from_ref(&with),
         );
-        leftover_produce_partition_response_with_record_errors_and_message(12, &[]);
+        check_produce_partition_response_with_record_errors_and_message(12, &[]);
     }
 
-    fn leftover_produce_partition_response_with_record_errors_and_message(
+    fn check_produce_partition_response_with_record_errors_and_message(
         version: i16,
         parts: &[ProducePartitionResponse],
     ) {
@@ -6172,28 +6004,34 @@ mod tests {
                 );
             }
         }
-        leftover_empty(
+        expect_end(
             &cur,
             match (version, parts.is_empty()) {
-                (3, false) => "Produce v3 PartitionResponse.recordErrorsAndMessage leftover-empty",
+                (3, false) => {
+                    "Produce v3 PartitionResponse.recordErrorsAndMessage has unread bytes"
+                }
                 (3, true) => {
-                    "Produce v3 PartitionResponse.recordErrorsAndMessage empty leftover-empty"
+                    "Produce v3 PartitionResponse.recordErrorsAndMessage empty has unread bytes"
                 }
-                (5, false) => "Produce v5 PartitionResponse.recordErrorsAndMessage leftover-empty",
+                (5, false) => {
+                    "Produce v5 PartitionResponse.recordErrorsAndMessage has unread bytes"
+                }
                 (5, true) => {
-                    "Produce v5 PartitionResponse.recordErrorsAndMessage empty leftover-empty"
+                    "Produce v5 PartitionResponse.recordErrorsAndMessage empty has unread bytes"
                 }
-                (8, false) => "Produce v8 PartitionResponse.recordErrorsAndMessage leftover-empty",
+                (8, false) => {
+                    "Produce v8 PartitionResponse.recordErrorsAndMessage has unread bytes"
+                }
                 (8, true) => {
-                    "Produce v8 PartitionResponse.recordErrorsAndMessage empty leftover-empty"
+                    "Produce v8 PartitionResponse.recordErrorsAndMessage empty has unread bytes"
                 }
                 (12, false) => {
-                    "Produce v12 PartitionResponse.recordErrorsAndMessage leftover-empty"
+                    "Produce v12 PartitionResponse.recordErrorsAndMessage has unread bytes"
                 }
                 (12, true) => {
-                    "Produce v12 PartitionResponse.recordErrorsAndMessage empty leftover-empty"
+                    "Produce v12 PartitionResponse.recordErrorsAndMessage empty has unread bytes"
                 }
-                _ => "Produce PartitionResponse.recordErrorsAndMessage leftover-empty",
+                _ => "Produce PartitionResponse.recordErrorsAndMessage has unread bytes",
             },
         )
         .unwrap();
@@ -6201,18 +6039,10 @@ mod tests {
 
     #[test]
     fn produce_partition_response_with_current_leader_matches_java() {
-        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long
-        // lastOffset, long, long, List, String, LeaderIdAndEpoch):
-        // baseOffset / logAppendTime / logStartOffset / recordErrors /
-        // errorMessage / currentLeader from the arguments; lastOffset is
-        // not a ProduceResponse field. Official Java
-        // ProduceResponse.PartitionResponse with CurrentLeader. This crate
-        // speaks 3–12. This is not PartitionResponse(Errors) /
-        // PartitionResponse(Errors, String) /
-        // PartitionResponse(Errors, long, long, long) /
-        // PartitionResponse(Errors, long, long, long, List) /
-        // PartitionResponse(Errors, long, long, long, List, String) /
-        // toData / getErrorResponse.
+        // Java 4.0 ProduceResponse.PartitionResponse(Errors, long lastOffset, long,
+        // long, List, String, LeaderIdAndEpoch): baseOffset / logAppendTime /
+        // logStartOffset / recordErrors / errorMessage / currentLeader from the
+        // arguments; lastOffset is not a ProduceResponse field.
         assert_eq!(
             ProducePartitionResponse::partition_response_with_record_errors_and_message(
                 "t",
@@ -6270,17 +6100,17 @@ mod tests {
             ]
         );
         assert_eq!(with.error_message.as_deref(), Some("not leader"));
-        leftover_produce_partition_response_with_current_leader(3, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_current_leader(3, &[]);
-        leftover_produce_partition_response_with_current_leader(5, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_current_leader(5, &[]);
-        leftover_produce_partition_response_with_current_leader(8, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_current_leader(8, &[]);
-        leftover_produce_partition_response_with_current_leader(12, std::slice::from_ref(&with));
-        leftover_produce_partition_response_with_current_leader(12, &[]);
+        check_produce_partition_response_with_current_leader(3, std::slice::from_ref(&with));
+        check_produce_partition_response_with_current_leader(3, &[]);
+        check_produce_partition_response_with_current_leader(5, std::slice::from_ref(&with));
+        check_produce_partition_response_with_current_leader(5, &[]);
+        check_produce_partition_response_with_current_leader(8, std::slice::from_ref(&with));
+        check_produce_partition_response_with_current_leader(8, &[]);
+        check_produce_partition_response_with_current_leader(12, std::slice::from_ref(&with));
+        check_produce_partition_response_with_current_leader(12, &[]);
     }
 
-    fn leftover_produce_partition_response_with_current_leader(
+    fn check_produce_partition_response_with_current_leader(
         version: i16,
         parts: &[ProducePartitionResponse],
     ) {
@@ -6329,21 +6159,7 @@ mod tests {
                 }
             }
         }
-        leftover_empty(
-            &cur,
-            match (version, parts.is_empty()) {
-                (3, false) => "Produce v3 PartitionResponse.currentLeader leftover-empty",
-                (3, true) => "Produce v3 PartitionResponse.currentLeader empty leftover-empty",
-                (5, false) => "Produce v5 PartitionResponse.currentLeader leftover-empty",
-                (5, true) => "Produce v5 PartitionResponse.currentLeader empty leftover-empty",
-                (8, false) => "Produce v8 PartitionResponse.currentLeader leftover-empty",
-                (8, true) => "Produce v8 PartitionResponse.currentLeader empty leftover-empty",
-                (12, false) => "Produce v12 PartitionResponse.currentLeader leftover-empty",
-                (12, true) => "Produce v12 PartitionResponse.currentLeader empty leftover-empty",
-                _ => "Produce PartitionResponse.currentLeader leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -6418,12 +6234,12 @@ mod tests {
             let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
             assert!(endpoints.is_empty());
             assert_eq!(decoded, std::slice::from_ref(&empty));
-            leftover_empty(
+            expect_end(
                 &cur,
                 if version == 8 {
-                    "Produce v8 RecordErrors empty leftover-empty"
+                    "Produce v8 RecordErrors empty has unread bytes"
                 } else {
-                    "Produce v9 RecordErrors empty leftover-empty"
+                    "Produce v9 RecordErrors empty has unread bytes"
                 },
             )
             .unwrap();
@@ -6444,12 +6260,12 @@ mod tests {
             let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
             assert!(endpoints.is_empty());
             assert_eq!(decoded, std::slice::from_ref(&with_errors));
-            leftover_empty(
+            expect_end(
                 &cur,
                 if version == 8 {
-                    "Produce v8 RecordErrors leftover-empty"
+                    "Produce v8 RecordErrors has unread bytes"
                 } else {
-                    "Produce v9 RecordErrors leftover-empty"
+                    "Produce v9 RecordErrors has unread bytes"
                 },
             )
             .unwrap();
@@ -6464,12 +6280,12 @@ mod tests {
             let (decoded, endpoints, ..) = decode_produce_response(&mut cur, version).unwrap();
             assert!(endpoints.is_empty());
             assert_eq!(decoded, std::slice::from_ref(&with_errors));
-            leftover_empty(
+            expect_end(
                 &cur,
                 if version == 10 {
-                    "Produce v10 RecordErrors CurrentLeader leftover-empty"
+                    "Produce v10 RecordErrors CurrentLeader has unread bytes"
                 } else {
-                    "Produce v12 RecordErrors CurrentLeader leftover-empty"
+                    "Produce v12 RecordErrors CurrentLeader has unread bytes"
                 },
             )
             .unwrap();
@@ -6479,7 +6295,7 @@ mod tests {
         encode_produce_response(&mut buf, 3, std::slice::from_ref(&with_errors)).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_produce_response(&mut cur, 3).unwrap();
-        leftover_empty(&cur, "Produce v3 RecordErrors leftover-empty").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let part = decoded.first().expect("one partition");
         assert!(
             part.record_errors.is_empty(),
@@ -6524,7 +6340,7 @@ mod tests {
         assert_eq!(decoded, resp);
         assert!(
             !cur.has_remaining(),
-            "ApiVersions v3 empty features must be leftover-empty"
+            "ApiVersions v3 empty features must be read in full"
         );
     }
 
@@ -6545,7 +6361,7 @@ mod tests {
     }
 
     #[test]
-    fn api_versions_v3_features_roundtrip_is_leftover_empty() {
+    fn api_versions_v3_features_roundtrip_reads_every_byte() {
         // KIP-482: tag 0 supported (name, min, max), tag 1 epoch INT64,
         // tag 2 finalized (name, max, min). Empty tags omitted.
         const BODY: &[u8] = &[
@@ -6585,7 +6401,7 @@ mod tests {
         assert_eq!(decoded, resp);
         assert!(
             !cur.has_remaining(),
-            "ApiVersions v3 features must be leftover-empty"
+            "ApiVersions v3 features must be read in full"
         );
     }
 
@@ -6676,12 +6492,10 @@ mod tests {
     #[test]
     fn api_versions_response_error_counts_matches_java() {
         // Java ApiVersionsResponse.errorCounts:
-        // errorCounts(Errors.forCode(this.data.errorCode())), including
-        // NONE (AbstractResponse.errorCounts is Collections.singletonMap).
-        // Official Java ApiVersionsResponse.errorCounts. Java
-        // ApiVersionsResponse has no error() helper. Api keys and
-        // features are not counted. This is not Metadata errorCounts /
-        // Produce errorCounts / SaslHandshake errorCounts.
+        // errorCounts(Errors.forCode(this.data.errorCode())), including NONE
+        // (AbstractResponse.errorCounts is Collections.singletonMap). Java
+        // ApiVersionsResponse has no error() helper. Api keys and features are not
+        // counted.
         let none = ApiVersionsResponse {
             error_code: 0,
             api_keys: vec![ApiVersion {
@@ -6743,11 +6557,7 @@ mod tests {
                 HashMap::from([(crate::error::INVALID_REQUEST, 1)]),
                 "ApiVersions v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "ApiVersions v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -6773,10 +6583,9 @@ mod tests {
 
     #[test]
     fn api_versions_request_error_response_matches_java() {
-        // Java ApiVersionsRequest.getErrorResponse: UNSUPPORTED_VERSION
-        // fills ApiKeys with toApiVersion(API_VERSIONS). Any other error
-        // leaves ApiKeys empty. Encode still writes the caller's
-        // api_keys as-is. Throttle is the JSON default (0).
+        // Java ApiVersionsRequest.getErrorResponse: UNSUPPORTED_VERSION fills ApiKeys
+        // with toApiVersion(API_VERSIONS). Any other error leaves ApiKeys empty.
+        // Throttle is the JSON default (0).
         let none = ApiVersionsRequest::error_response(0);
         assert_eq!(none.error_code, 0);
         assert!(none.api_keys.is_empty());
@@ -6812,16 +6621,7 @@ mod tests {
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert_eq!(decoded.error_code, crate::error::UNSUPPORTED_VERSION);
             assert_eq!(decoded.api_keys, unsupported.api_keys);
-            leftover_empty(
-                &cur,
-                match version {
-                    0 => "ApiVersions v0 Request.getErrorResponse leftover-empty",
-                    1 => "ApiVersions v1 Request.getErrorResponse leftover-empty",
-                    3 => "ApiVersions v3 Request.getErrorResponse leftover-empty",
-                    _ => "ApiVersions v4 Request.getErrorResponse leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [0_i16, 1, 3, 4] {
             let mut buf = BytesMut::new();
@@ -6830,24 +6630,14 @@ mod tests {
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert_eq!(decoded.error_code, 0);
             assert!(decoded.api_keys.is_empty());
-            leftover_empty(
-                &cur,
-                match version {
-                    0 => "ApiVersions v0 Request.getErrorResponse empty leftover-empty",
-                    1 => "ApiVersions v1 Request.getErrorResponse empty leftover-empty",
-                    3 => "ApiVersions v3 Request.getErrorResponse empty leftover-empty",
-                    _ => "ApiVersions v4 Request.getErrorResponse empty leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn api_versions_create_finalized_feature_keys_matches_java() {
-        // Java createFinalizedFeatureKeys: HashMap.put last-wins, then
-        // skip versionLevel 0. Surviving names copy the same level onto
-        // min and max. Encode still writes FinalizedFeatures as-is.
+        // Java createFinalizedFeatureKeys: HashMap.put last-wins, then skip
+        // versionLevel 0. Surviving names copy the same level onto min and max.
         let empty =
             ApiVersionsResponse::create_finalized_feature_keys(std::iter::empty::<(&str, i16)>());
         assert!(empty.is_empty());
@@ -6899,14 +6689,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert_eq!(decoded.finalized_features, keys);
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "ApiVersions v3 createFinalizedFeatureKeys leftover-empty",
-                    _ => "ApiVersions v4 createFinalizedFeatureKeys leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [3_i16, 4] {
             let resp = ApiVersionsResponse {
@@ -6918,23 +6701,14 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert!(decoded.finalized_features.is_empty());
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "ApiVersions v3 createFinalizedFeatureKeys empty leftover-empty",
-                    _ => "ApiVersions v4 createFinalizedFeatureKeys empty leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn api_versions_maybe_filter_supported_feature_keys_matches_java() {
-        // Java maybeFilterSupportedFeatureKeys: alterFeatureLevel0 omits
-        // minVersion 0 (KAFKA-17492). Names are not uniqued. Encode already
-        // applies the equivalent filter on v3, so leftover-empty encodes
-        // the helper output (not the unfiltered slice).
+        // Java maybeFilterSupportedFeatureKeys: alterFeatureLevel0 omits minVersion 0
+        // (KAFKA-17492). Names are not uniqued.
         let kraft = SupportedFeatureKey {
             name: "kraft.version".into(),
             min_version: 0,
@@ -6982,14 +6756,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert_eq!(decoded.supported_features, filtered);
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "ApiVersions v3 maybeFilterSupportedFeatureKeys leftover-empty",
-                    _ => "ApiVersions v4 maybeFilterSupportedFeatureKeys leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [3_i16, 4] {
             let resp = ApiVersionsResponse::default();
@@ -6998,23 +6765,14 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_api_versions_response(&mut cur, version).unwrap();
             assert!(decoded.supported_features.is_empty());
-            leftover_empty(
-                &cur,
-                match version {
-                    3 => "ApiVersions v3 maybeFilterSupportedFeatureKeys empty leftover-empty",
-                    _ => "ApiVersions v4 maybeFilterSupportedFeatureKeys empty leftover-empty",
-                },
-            )
-            .unwrap();
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn api_versions_v3_matches_v4_and_does_not_speak_v5() {
-        // Official Kafka 4.0 JSON: validVersions 0-4, flexibleVersions 3+.
-        // v3 and v4 request match. v4 response includes SupportedFeatures
-        // with MinVersion 0 (KAFKA-17011); v3 omits them. This crate
-        // speaks 0–4. v5+ is not spoken.
+        // v3 and v4 request match. v4 response includes SupportedFeatures with
+        // MinVersion 0 (KAFKA-17011); v3 omits them.
         let mut v3 = BytesMut::new();
         encode_api_versions_request(&mut v3, 3, "partitionline", "0.1.0").unwrap();
         let mut v4 = BytesMut::new();
@@ -7040,13 +6798,13 @@ mod tests {
             decode_api_versions_request(&mut cur, 3).unwrap(),
             ("partitionline".into(), "0.1.0".into())
         );
-        assert!(!cur.has_remaining(), "v3 request leftover-empty");
+        assert!(!cur.has_remaining(), "v3 request has unread bytes");
         let mut cur = v4.as_ref();
         assert_eq!(
             decode_api_versions_request(&mut cur, 4).unwrap(),
             ("partitionline".into(), "0.1.0".into())
         );
-        assert!(!cur.has_remaining(), "v4 request leftover-empty");
+        assert!(!cur.has_remaining(), "v4 request has unread bytes");
         let err = encode_api_versions_request(&mut BytesMut::new(), 5, "partitionline", "0.1.0")
             .unwrap_err();
         assert!(
@@ -7098,11 +6856,11 @@ mod tests {
         let mut cur = v3.as_ref();
         let decoded = decode_api_versions_response(&mut cur, 3).unwrap();
         assert_eq!(decoded.supported_features, vec![meta.clone()]);
-        assert!(!cur.has_remaining(), "v3 response leftover-empty");
+        assert!(!cur.has_remaining(), "v3 response has unread bytes");
         let mut cur = v4.as_ref();
         let decoded = decode_api_versions_response(&mut cur, 4).unwrap();
         assert_eq!(decoded.supported_features, vec![meta, kraft]);
-        assert!(!cur.has_remaining(), "v4 response leftover-empty");
+        assert!(!cur.has_remaining(), "v4 response has unread bytes");
         v3.clear();
         let err = encode_api_versions_response(&mut v3, 5, &resp).unwrap_err();
         assert!(
@@ -7200,9 +6958,8 @@ mod tests {
 
     #[test]
     fn api_versions_kip511_v0_unsupported_body_parses_when_sent_v4() {
-        // Brokers 2.4+ answer an unsupported ApiVersions version with a
-        // v0 body (KIP-511). Java ApiVersionsResponse.parse falls back
-        // to v0 when the sent version does not leftover-empty.
+        // Brokers 2.4+ answer an unsupported ApiVersions version with a v0 body
+        // (KIP-511).
         let resp = ApiVersionsResponse {
             error_code: crate::error::UNSUPPORTED_VERSION,
             api_keys: vec![ApiVersion {
@@ -7245,7 +7002,7 @@ mod tests {
     }
 
     #[test]
-    fn produce_v9_roundtrip_is_leftover_empty() {
+    fn produce_v9_roundtrip_reads_every_byte() {
         let rec = Record {
             offset: 0,
             timestamp: 42,
@@ -7272,10 +7029,7 @@ mod tests {
             decoded[0].partitions[0].records.records[0].value.as_deref(),
             Some(&b"hi"[..])
         );
-        assert!(
-            cur.is_empty(),
-            "Produce v9 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         buf.clear();
         encode_produce_request(&mut buf, 12, None, 1, 1500, &topics).unwrap();
@@ -7285,10 +7039,7 @@ mod tests {
         assert_eq!(acks, 1);
         assert_eq!(timeout, 1500);
         assert_eq!(decoded[0].topic, "t");
-        assert!(
-            cur.is_empty(),
-            "Produce v12 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut txn_buf = BytesMut::new();
         encode_produce_request(&mut txn_buf, 8, Some("tx-1"), 1, 1500, &topics).unwrap();
@@ -7338,10 +7089,7 @@ mod tests {
         let got = decode_produce_response(&mut cur, 9).unwrap();
         assert_eq!(got.0, parts);
         assert!(got.1.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Produce v9 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         buf.clear();
         encode_produce_response(&mut buf, 12, &parts).unwrap();
@@ -7354,14 +7102,11 @@ mod tests {
         let got = decode_produce_response(&mut cur, 12).unwrap();
         assert_eq!(got.0, parts);
         assert!(got.1.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Produce v12 empty CurrentLeader must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
-    fn produce_v11_current_leader_tagged_is_leftover_empty() {
+    fn produce_v11_current_leader_tagged_reads_every_byte() {
         // Same as v9 compact response except partition tagged field 0:
         // LeaderId 2, LeaderEpoch 7, empty nested tagged fields (9 bytes).
         const RESP: &[u8] = &[
@@ -7389,10 +7134,7 @@ mod tests {
         let got = decode_produce_response(&mut cur, 11).unwrap();
         assert_eq!(got.0, parts);
         assert!(got.1.is_empty());
-        assert!(
-            cur.is_empty(),
-            "Produce v11 CurrentLeader must consume nested tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_produce_response(&mut buf, 10, &parts).unwrap();
         assert_eq!(&buf[..], RESP, "Produce v10 CurrentLeader matches v11");
@@ -7407,7 +7149,7 @@ mod tests {
     }
 
     #[test]
-    fn produce_v10_node_endpoints_tagged_is_leftover_empty() {
+    fn produce_v10_node_endpoints_tagged_reads_every_byte() {
         let parts = [ProducePartitionResponse {
             topic: "t".into(),
             partition: 0,
@@ -7432,10 +7174,7 @@ mod tests {
         let (got, eps, ..) = decode_produce_response(&mut cur, 10).unwrap();
         assert_eq!(got[0].current_leader_id, 3);
         assert_eq!(eps, endpoints);
-        assert!(
-            cur.is_empty(),
-            "Produce NodeEndpoints tagged field 0 must consume nested tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut omitted = BytesMut::new();
         encode_produce_response(&mut omitted, 10, &parts).unwrap();
         assert_ne!(
@@ -7571,14 +7310,14 @@ mod tests {
         let mut cur = &buf[..];
         let decoded = decode_metadata_response(&mut cur, 12).unwrap();
         assert_eq!(decoded, resp);
-        leftover_empty(&cur, "Metadata v12").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v13 = BytesMut::new();
         encode_metadata_response(&mut v13, 13, &resp).unwrap();
         let mut cur = &v13[..];
         let decoded = decode_metadata_response(&mut cur, 13).unwrap();
         assert_eq!(decoded, resp);
-        leftover_empty(&cur, "Metadata v13").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut again = decoded;
         let host = again
             .brokers
@@ -7797,13 +7536,8 @@ mod tests {
 
     #[test]
     fn metadata_response_topic_metadata_matches_java() {
-        // Java 4.0 MetadataResponse.TopicMetadata(Errors, String, boolean,
-        // List): TopicId ZERO_UUID; authorizedOperations
-        // AUTHORIZED_OPERATIONS_OMITTED. Official Java
-        // MetadataResponse.TopicMetadata(Errors, String, boolean, List).
-        // This crate speaks 1–13. This is not getErrorResponse /
-        // TopicMetadata(Errors, String, Uuid, boolean, List, int) /
-        // errors / toString.
+        // Java 4.0 MetadataResponse.TopicMetadata(Errors, String, boolean, List):
+        // TopicId ZERO_UUID; authorizedOperations AUTHORIZED_OPERATIONS_OMITTED.
         assert_eq!(
             TopicMetadata::error(0, Some("t"), [0; 16]),
             TopicMetadata::new(0, "t", false, Vec::new())
@@ -7823,17 +7557,17 @@ mod tests {
             with.topic_authorized_operations,
             MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
         );
-        leftover_metadata_topic_metadata(1, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata(1, &[]);
-        leftover_metadata_topic_metadata(8, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata(8, &[]);
-        leftover_metadata_topic_metadata(10, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata(10, &[]);
-        leftover_metadata_topic_metadata(13, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata(13, &[]);
+        check_metadata_topic_metadata(1, std::slice::from_ref(&with));
+        check_metadata_topic_metadata(1, &[]);
+        check_metadata_topic_metadata(8, std::slice::from_ref(&with));
+        check_metadata_topic_metadata(8, &[]);
+        check_metadata_topic_metadata(10, std::slice::from_ref(&with));
+        check_metadata_topic_metadata(10, &[]);
+        check_metadata_topic_metadata(13, std::slice::from_ref(&with));
+        check_metadata_topic_metadata(13, &[]);
     }
 
-    fn leftover_metadata_topic_metadata(version: i16, topics: &[TopicMetadata]) {
+    fn check_metadata_topic_metadata(version: i16, topics: &[TopicMetadata]) {
         let resp = MetadataResponse {
             throttle_time_ms: 0,
             brokers: Vec::new(),
@@ -7857,31 +7591,13 @@ mod tests {
             MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
         );
         assert_eq!(decoded.error_code, 0);
-        leftover_empty(
-            &cur,
-            match (version, topics.is_empty()) {
-                (1, false) => "Metadata v1 TopicMetadata leftover-empty",
-                (1, true) => "Metadata v1 TopicMetadata empty leftover-empty",
-                (8, false) => "Metadata v8 TopicMetadata leftover-empty",
-                (8, true) => "Metadata v8 TopicMetadata empty leftover-empty",
-                (10, false) => "Metadata v10 TopicMetadata leftover-empty",
-                (10, true) => "Metadata v10 TopicMetadata empty leftover-empty",
-                (13, false) => "Metadata v13 TopicMetadata leftover-empty",
-                (13, true) => "Metadata v13 TopicMetadata empty leftover-empty",
-                _ => "Metadata TopicMetadata leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn metadata_response_topic_metadata_with_topic_id_matches_java() {
-        // Java 4.0 MetadataResponse.TopicMetadata(Errors, String, Uuid,
-        // boolean, List, int): TopicId and authorizedOperations from the
-        // arguments. Official Java MetadataResponse.TopicMetadata(Errors,
-        // String, Uuid, boolean, List, int). This crate speaks 1–13.
-        // This is not getErrorResponse / TopicMetadata four-arg / errors /
-        // toString.
+        // Java 4.0 MetadataResponse.TopicMetadata(Errors, String, Uuid, boolean, List,
+        // int): TopicId and authorizedOperations from the arguments.
         let id = [7u8; 16];
         assert_eq!(
             TopicMetadata::new(0, "t", false, Vec::new()),
@@ -7908,17 +7624,17 @@ mod tests {
         assert!(with.is_internal);
         assert!(with.partitions.is_empty());
         assert_eq!(with.topic_authorized_operations, 0);
-        leftover_metadata_topic_metadata_with_topic_id(1, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata_with_topic_id(1, &[]);
-        leftover_metadata_topic_metadata_with_topic_id(8, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata_with_topic_id(8, &[]);
-        leftover_metadata_topic_metadata_with_topic_id(10, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata_with_topic_id(10, &[]);
-        leftover_metadata_topic_metadata_with_topic_id(13, std::slice::from_ref(&with));
-        leftover_metadata_topic_metadata_with_topic_id(13, &[]);
+        check_metadata_topic_metadata_with_topic_id(1, std::slice::from_ref(&with));
+        check_metadata_topic_metadata_with_topic_id(1, &[]);
+        check_metadata_topic_metadata_with_topic_id(8, std::slice::from_ref(&with));
+        check_metadata_topic_metadata_with_topic_id(8, &[]);
+        check_metadata_topic_metadata_with_topic_id(10, std::slice::from_ref(&with));
+        check_metadata_topic_metadata_with_topic_id(10, &[]);
+        check_metadata_topic_metadata_with_topic_id(13, std::slice::from_ref(&with));
+        check_metadata_topic_metadata_with_topic_id(13, &[]);
     }
 
-    fn leftover_metadata_topic_metadata_with_topic_id(version: i16, topics: &[TopicMetadata]) {
+    fn check_metadata_topic_metadata_with_topic_id(version: i16, topics: &[TopicMetadata]) {
         let resp = MetadataResponse {
             throttle_time_ms: 0,
             brokers: Vec::new(),
@@ -7968,31 +7684,14 @@ mod tests {
             MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
         );
         assert_eq!(decoded.error_code, 0);
-        leftover_empty(
-            &cur,
-            match (version, topics.is_empty()) {
-                (1, false) => "Metadata v1 TopicMetadata.topicId leftover-empty",
-                (1, true) => "Metadata v1 TopicMetadata.topicId empty leftover-empty",
-                (8, false) => "Metadata v8 TopicMetadata.topicId leftover-empty",
-                (8, true) => "Metadata v8 TopicMetadata.topicId empty leftover-empty",
-                (10, false) => "Metadata v10 TopicMetadata.topicId leftover-empty",
-                (10, true) => "Metadata v10 TopicMetadata.topicId empty leftover-empty",
-                (13, false) => "Metadata v13 TopicMetadata.topicId leftover-empty",
-                (13, true) => "Metadata v13 TopicMetadata.topicId empty leftover-empty",
-                _ => "Metadata TopicMetadata.topicId leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn metadata_response_partition_metadata_matches_java() {
-        // Java 4.0 MetadataResponse.PartitionMetadata(Errors,
-        // TopicPartition, Optional leaderId, Optional leaderEpoch, List
-        // replicaIds, List inSyncReplicaIds, List offlineReplicaIds).
-        // Official Java MetadataResponse.PartitionMetadata. This crate
-        // speaks 1–13. This is not withoutLeaderEpoch / TopicMetadata /
-        // toPartitionInfo / errors.
+        // Java 4.0 MetadataResponse.PartitionMetadata(Errors, TopicPartition, Optional
+        // leaderId, Optional leaderEpoch, List replicaIds, List inSyncReplicaIds, List
+        // offlineReplicaIds).
         let none = PartitionMetadata::new(0, 0, None, None, Vec::new(), Vec::new(), Vec::new());
         assert_eq!(none.error_code, 0);
         assert_eq!(none.partition_index, 0);
@@ -8012,17 +7711,17 @@ mod tests {
             with.without_leader_epoch(),
             PartitionMetadata::new(0, 1, Some(2), None, vec![2, 3], vec![2], vec![3],)
         );
-        leftover_metadata_partition_metadata(1, std::slice::from_ref(&with));
-        leftover_metadata_partition_metadata(1, &[]);
-        leftover_metadata_partition_metadata(5, std::slice::from_ref(&with));
-        leftover_metadata_partition_metadata(5, &[]);
-        leftover_metadata_partition_metadata(7, std::slice::from_ref(&with));
-        leftover_metadata_partition_metadata(7, &[]);
-        leftover_metadata_partition_metadata(13, std::slice::from_ref(&with));
-        leftover_metadata_partition_metadata(13, &[]);
+        check_metadata_partition_metadata(1, std::slice::from_ref(&with));
+        check_metadata_partition_metadata(1, &[]);
+        check_metadata_partition_metadata(5, std::slice::from_ref(&with));
+        check_metadata_partition_metadata(5, &[]);
+        check_metadata_partition_metadata(7, std::slice::from_ref(&with));
+        check_metadata_partition_metadata(7, &[]);
+        check_metadata_partition_metadata(13, std::slice::from_ref(&with));
+        check_metadata_partition_metadata(13, &[]);
     }
 
-    fn leftover_metadata_partition_metadata(version: i16, parts: &[PartitionMetadata]) {
+    fn check_metadata_partition_metadata(version: i16, parts: &[PartitionMetadata]) {
         let topics = if parts.is_empty() {
             Vec::new()
         } else {
@@ -8086,21 +7785,7 @@ mod tests {
             MetadataResponse::AUTHORIZED_OPERATIONS_OMITTED
         );
         assert_eq!(decoded.error_code, 0);
-        leftover_empty(
-            &cur,
-            match (version, parts.is_empty()) {
-                (1, false) => "Metadata v1 PartitionMetadata leftover-empty",
-                (1, true) => "Metadata v1 PartitionMetadata empty leftover-empty",
-                (5, false) => "Metadata v5 PartitionMetadata leftover-empty",
-                (5, true) => "Metadata v5 PartitionMetadata empty leftover-empty",
-                (7, false) => "Metadata v7 PartitionMetadata leftover-empty",
-                (7, true) => "Metadata v7 PartitionMetadata empty leftover-empty",
-                (13, false) => "Metadata v13 PartitionMetadata leftover-empty",
-                (13, true) => "Metadata v13 PartitionMetadata empty leftover-empty",
-                _ => "Metadata PartitionMetadata leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8329,9 +8014,7 @@ mod tests {
     #[test]
     fn metadata_response_controller_matches_java() {
         // Java 4.0 MetadataResponse.controller is Holder.brokers.get(controllerId)
-        // (null when missing). Official Java MetadataResponse.controller.
-        // This crate speaks 1–13. This is not brokersById / NO_CONTROLLER_ID /
-        // Node.noNode.
+        // (null when missing).
         let a = Broker::new(1, "127.0.0.1", 9092, Some("r".into()));
         let b = Broker::new(3, "10.0.0.3", 9093, None);
         let resp = MetadataResponse {
@@ -8371,34 +8054,22 @@ mod tests {
             ..empty.clone()
         };
         assert_eq!(dups.controller(), Some(&dup_last));
-        leftover_metadata_controller(1, &resp);
-        leftover_metadata_controller(1, &empty);
-        leftover_metadata_controller(8, &resp);
-        leftover_metadata_controller(8, &empty);
-        leftover_metadata_controller(13, &resp);
-        leftover_metadata_controller(13, &empty);
+        check_metadata_controller(1, &resp);
+        check_metadata_controller(1, &empty);
+        check_metadata_controller(8, &resp);
+        check_metadata_controller(8, &empty);
+        check_metadata_controller(13, &resp);
+        check_metadata_controller(13, &empty);
     }
 
-    fn leftover_metadata_controller(version: i16, resp: &MetadataResponse) {
+    fn check_metadata_controller(version: i16, resp: &MetadataResponse) {
         let mut buf = BytesMut::new();
         encode_metadata_response(&mut buf, version, resp).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_metadata_response(&mut cur, version).unwrap();
         assert_eq!(decoded, *resp);
         assert_eq!(decoded.controller(), resp.controller());
-        leftover_empty(
-            &cur,
-            match (version, resp.brokers.is_empty()) {
-                (1, false) => "Metadata v1 controller leftover-empty",
-                (1, true) => "Metadata v1 controller empty leftover-empty",
-                (8, false) => "Metadata v8 controller leftover-empty",
-                (8, true) => "Metadata v8 controller empty leftover-empty",
-                (13, false) => "Metadata v13 controller leftover-empty",
-                (13, true) => "Metadata v13 controller empty leftover-empty",
-                _ => "Metadata controller leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8436,7 +8107,7 @@ mod tests {
         encode_metadata_response(&mut buf, 7, &resp).unwrap();
         let mut cur = &buf[..];
         let decoded = decode_metadata_response(&mut cur, 7).unwrap();
-        leftover_empty(&cur, "Metadata v7").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded, resp);
         assert_eq!(decoded.topics[0].partitions[0].leader_epoch, 3);
         assert_eq!(
@@ -8451,21 +8122,16 @@ mod tests {
 
     #[test]
     fn metadata_request_allow_auto_topic_creation_matches_java() {
-        // Kafka 4.0.0 MetadataRequest.json AllowAutoTopicCreation is
-        // versions 4+ (BOOL after Topics; JSON default true). Official
-        // Java MetadataRequestData.allowAutoTopicCreation /
-        // MetadataRequest.Builder.allTopics. Encode omits the field
-        // below v4 (Java Builder.build rejects false below v4). Decode
-        // previously filled false. This crate speaks 1-13. This is not
-        // IncludeTopicAuthorizedOperations /
-        // IncludeClusterAuthorizedOperations / is_all_topics.
-        leftover_metadata_allow_auto_topic_creation(1, true);
-        leftover_metadata_allow_auto_topic_creation(3, true);
-        leftover_metadata_allow_auto_topic_creation(4, true);
-        leftover_metadata_allow_auto_topic_creation(4, false);
-        leftover_metadata_allow_auto_topic_creation(8, true);
-        leftover_metadata_allow_auto_topic_creation(13, true);
-        leftover_metadata_allow_auto_topic_creation(13, false);
+        // Kafka 4.0.0 MetadataRequest.json AllowAutoTopicCreation is versions 4+ (BOOL
+        // after Topics; JSON default true). Encode omits the field below v4 (Java
+        // Builder.build rejects false below v4). Decode previously filled false.
+        check_metadata_allow_auto_topic_creation(1, true);
+        check_metadata_allow_auto_topic_creation(3, true);
+        check_metadata_allow_auto_topic_creation(4, true);
+        check_metadata_allow_auto_topic_creation(4, false);
+        check_metadata_allow_auto_topic_creation(8, true);
+        check_metadata_allow_auto_topic_creation(13, true);
+        check_metadata_allow_auto_topic_creation(13, false);
 
         let mut v3 = BytesMut::new();
         encode_metadata_request(&mut v3, 3, None, true).unwrap();
@@ -8494,22 +8160,18 @@ mod tests {
 
     #[test]
     fn metadata_request_all_topics_matches_java() {
-        // Java 4.0 MetadataRequest.Builder.allTopics: Topics null, AllowAutoTopicCreation
-        // true (JSON default so v2 and older round-trip). Official Java
-        // MetadataRequest.Builder.allTopics. Encode still writes
-        // allow_auto independently. This crate speaks 1-13. This is not
-        // is_all_topics / topics / topic_ids / getErrorResponse /
-        // AllowAutoTopicCreation decode.
+        // Java 4.0 MetadataRequest.Builder.allTopics: Topics null,
+        // AllowAutoTopicCreation true (JSON default so v2 and older round-trip).
         let (topics, allow) = MetadataRequest::all_topics();
         assert!(topics.is_none());
         assert!(allow);
         assert!(MetadataRequest::is_all_topics(1, topics));
         assert!(MetadataRequest::is_all_topics(13, topics));
-        leftover_metadata_all_topics(1);
-        leftover_metadata_all_topics(3);
-        leftover_metadata_all_topics(4);
-        leftover_metadata_all_topics(9);
-        leftover_metadata_all_topics(13);
+        check_metadata_all_topics(1);
+        check_metadata_all_topics(3);
+        check_metadata_all_topics(4);
+        check_metadata_all_topics(9);
+        check_metadata_all_topics(13);
 
         let mut all = BytesMut::new();
         encode_metadata_request(&mut all, 4, None, allow).unwrap();
@@ -8525,14 +8187,8 @@ mod tests {
 
     #[test]
     fn metadata_request_for_topic_ids_matches_java() {
-        // Java 4.0 MetadataRequest.Builder(List<Uuid> topicIds): Topics
-        // from the ids (null list is null Topics / all topics) and
-        // AllowAutoTopicCreation false. Official Java
-        // MetadataRequest.Builder(List<Uuid>). Encode still writes
-        // allow_auto independently; false is rejected below v4 and a
-        // non-zero TopicId is rejected below v12. This crate speaks
-        // 1-13. This is not allTopics / convertTopicIdsToMetadataRequestTopic
-        // / topicIds / getErrorResponse.
+        // Java 4.0 MetadataRequest.Builder(List<Uuid> topicIds): Topics from the ids
+        // (null list is null Topics / all topics) and AllowAutoTopicCreation false.
         let (none, allow) = MetadataRequest::for_topic_ids(None);
         assert!(none.is_none());
         assert!(!allow);
@@ -8550,15 +8206,15 @@ mod tests {
         let (named, named_allow) = MetadataRequest::for_topic_ids(Some(std::slice::from_ref(&id)));
         assert_eq!(named, Some(MetadataRequestTopic::convert_from_ids([id])));
         assert!(!named_allow);
-        leftover_metadata_for_topic_ids(4, None);
-        leftover_metadata_for_topic_ids(13, None);
-        leftover_metadata_for_topic_ids(4, Some(&[]));
-        leftover_metadata_for_topic_ids(13, Some(&[]));
-        leftover_metadata_for_topic_ids(12, Some(std::slice::from_ref(&id)));
-        leftover_metadata_for_topic_ids(13, Some(std::slice::from_ref(&id)));
+        check_metadata_for_topic_ids(4, None);
+        check_metadata_for_topic_ids(13, None);
+        check_metadata_for_topic_ids(4, Some(&[]));
+        check_metadata_for_topic_ids(13, Some(&[]));
+        check_metadata_for_topic_ids(12, Some(std::slice::from_ref(&id)));
+        check_metadata_for_topic_ids(13, Some(std::slice::from_ref(&id)));
     }
 
-    fn leftover_metadata_for_topic_ids(version: i16, ids: Option<&[[u8; 16]]>) {
+    fn check_metadata_for_topic_ids(version: i16, ids: Option<&[[u8; 16]]>) {
         let (topics, allow) = MetadataRequest::for_topic_ids(ids);
         assert!(!allow);
         let mut buf = BytesMut::new();
@@ -8570,29 +8226,15 @@ mod tests {
         assert!(!allow_got);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if ids.is_some_and(<[[u8; 16]]>::is_empty) {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.topicIds {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn metadata_request_for_topic_names_matches_java() {
         // Java 4.0 MetadataRequest.Builder(List names, boolean
-        // allowAutoTopicCreation): Topics from the names (null list is
-        // null Topics / all topics) and AllowAutoTopicCreation from the
-        // argument. Official Java MetadataRequest.Builder(List, boolean).
-        // allTopics is this helper with null and true. Builder(List
-        // topicIds) with null is this helper with null and false. Encode
-        // still writes allow_auto independently; false is rejected below
-        // v4. This crate speaks 1-13. This is not allTopics /
-        // for_topic_ids / convertToMetadataRequestTopic / getErrorResponse.
+        // allowAutoTopicCreation): Topics from the names (null list is null Topics /
+        // all topics) and AllowAutoTopicCreation from the argument. Builder(List
+        // topicIds) with null is this helper with null and false.
         let (none_true, allow_true) = MetadataRequest::for_topic_names(None, true);
         assert!(none_true.is_none());
         assert!(allow_true);
@@ -8609,31 +8251,25 @@ mod tests {
         let (empty, empty_allow) = MetadataRequest::for_topic_names(Some(&[]), false);
         assert_eq!(empty.as_deref(), Some(&[][..]));
         assert!(!empty_allow);
-        leftover_metadata_for_topic_names(1, None, true);
-        leftover_metadata_for_topic_names(13, None, true);
-        leftover_metadata_for_topic_names(4, None, false);
-        leftover_metadata_for_topic_names(13, None, false);
-        leftover_metadata_for_topic_names(1, Some(&names), true);
-        leftover_metadata_for_topic_names(13, Some(&names), true);
-        leftover_metadata_for_topic_names(4, Some(&names), false);
-        leftover_metadata_for_topic_names(13, Some(&names), false);
-        leftover_metadata_for_topic_names(1, Some(&[]), true);
-        leftover_metadata_for_topic_names(13, Some(&[]), true);
-        leftover_metadata_for_topic_names(4, Some(&[]), false);
-        leftover_metadata_for_topic_names(13, Some(&[]), false);
+        check_metadata_for_topic_names(1, None, true);
+        check_metadata_for_topic_names(13, None, true);
+        check_metadata_for_topic_names(4, None, false);
+        check_metadata_for_topic_names(13, None, false);
+        check_metadata_for_topic_names(1, Some(&names), true);
+        check_metadata_for_topic_names(13, Some(&names), true);
+        check_metadata_for_topic_names(4, Some(&names), false);
+        check_metadata_for_topic_names(13, Some(&names), false);
+        check_metadata_for_topic_names(1, Some(&[]), true);
+        check_metadata_for_topic_names(13, Some(&[]), true);
+        check_metadata_for_topic_names(4, Some(&[]), false);
+        check_metadata_for_topic_names(13, Some(&[]), false);
     }
 
     #[test]
     fn metadata_request_for_topic_names_version_matches_java() {
-        // Java 4.0 MetadataRequest.Builder(List names, boolean allowAuto,
-        // short allowedVersion): Topics and AllowAutoTopicCreation match
-        // Builder(List, boolean); oldest and latest allowed versions are
-        // both allowedVersion. Official Java
-        // MetadataRequest.Builder(List, boolean, short). Encode still
-        // writes independently of this Builder range; false is rejected
-        // below v4. This crate speaks 1-13. This is not allTopics /
-        // for_topic_ids / for_topic_names / for_topic_names_range /
-        // getErrorResponse.
+        // Java 4.0 MetadataRequest.Builder(List names, boolean allowAuto, short
+        // allowedVersion): Topics and AllowAutoTopicCreation match Builder(List,
+        // boolean); oldest and latest allowed versions are both allowedVersion.
         let names = ["t".to_string()];
         let (none, allow, oldest, latest) =
             MetadataRequest::for_topic_names_version(None, true, 13);
@@ -8655,32 +8291,26 @@ mod tests {
         let (from_names, from_allow) = MetadataRequest::for_topic_names(Some(&names), false);
         assert_eq!(named, from_names);
         assert_eq!(named_allow, from_allow);
-        leftover_metadata_for_topic_names_version(1, None, true, 13);
-        leftover_metadata_for_topic_names_version(13, None, true, 13);
-        leftover_metadata_for_topic_names_version(4, None, false, 4);
-        leftover_metadata_for_topic_names_version(13, None, false, 4);
-        leftover_metadata_for_topic_names_version(1, Some(&names), true, 13);
-        leftover_metadata_for_topic_names_version(13, Some(&names), true, 13);
-        leftover_metadata_for_topic_names_version(4, Some(&names), false, 4);
-        leftover_metadata_for_topic_names_version(13, Some(&names), false, 4);
-        leftover_metadata_for_topic_names_version(1, Some(&[]), true, 1);
-        leftover_metadata_for_topic_names_version(13, Some(&[]), true, 1);
-        leftover_metadata_for_topic_names_version(4, Some(&[]), false, 12);
-        leftover_metadata_for_topic_names_version(13, Some(&[]), false, 12);
+        check_metadata_for_topic_names_version(1, None, true, 13);
+        check_metadata_for_topic_names_version(13, None, true, 13);
+        check_metadata_for_topic_names_version(4, None, false, 4);
+        check_metadata_for_topic_names_version(13, None, false, 4);
+        check_metadata_for_topic_names_version(1, Some(&names), true, 13);
+        check_metadata_for_topic_names_version(13, Some(&names), true, 13);
+        check_metadata_for_topic_names_version(4, Some(&names), false, 4);
+        check_metadata_for_topic_names_version(13, Some(&names), false, 4);
+        check_metadata_for_topic_names_version(1, Some(&[]), true, 1);
+        check_metadata_for_topic_names_version(13, Some(&[]), true, 1);
+        check_metadata_for_topic_names_version(4, Some(&[]), false, 12);
+        check_metadata_for_topic_names_version(13, Some(&[]), false, 12);
     }
 
     #[test]
     fn metadata_request_for_topic_names_range_matches_java() {
-        // Java 4.0 MetadataRequest.Builder(List names, boolean allowAuto,
-        // short minVersion, short maxVersion): Topics and
-        // AllowAutoTopicCreation match Builder(List, boolean); oldest is
-        // minVersion and latest is maxVersion. Official Java
-        // MetadataRequest.Builder(List, boolean, short, short). The
-        // three-argument Builder is this helper with min=max. Encode still
-        // writes independently of this Builder range; false is rejected
-        // below v4. This crate speaks 1-13. This is not allTopics /
-        // for_topic_ids / for_topic_names / for_topic_names_version /
-        // getErrorResponse.
+        // Java 4.0 MetadataRequest.Builder(List names, boolean allowAuto, short
+        // minVersion, short maxVersion): Topics and AllowAutoTopicCreation match
+        // Builder(List, boolean); oldest is minVersion and latest is maxVersion. The
+        // three-argument Builder is this helper with min=max.
         let names = ["t".to_string()];
         let (none, allow, oldest, latest) =
             MetadataRequest::for_topic_names_range(None, true, 1, 13);
@@ -8703,32 +8333,26 @@ mod tests {
             MetadataRequest::for_topic_names_range(None, false, 13, 1),
             (None, false, 13, 1)
         );
-        leftover_metadata_for_topic_names_range(1, None, true, 1, 13);
-        leftover_metadata_for_topic_names_range(13, None, true, 1, 13);
-        leftover_metadata_for_topic_names_range(4, None, false, 4, 13);
-        leftover_metadata_for_topic_names_range(13, None, false, 4, 13);
-        leftover_metadata_for_topic_names_range(1, Some(&names), true, 1, 13);
-        leftover_metadata_for_topic_names_range(13, Some(&names), true, 1, 13);
-        leftover_metadata_for_topic_names_range(4, Some(&names), false, 4, 13);
-        leftover_metadata_for_topic_names_range(13, Some(&names), false, 4, 13);
-        leftover_metadata_for_topic_names_range(1, Some(&[]), true, 1, 1);
-        leftover_metadata_for_topic_names_range(13, Some(&[]), true, 1, 1);
-        leftover_metadata_for_topic_names_range(4, Some(&[]), false, 4, 12);
-        leftover_metadata_for_topic_names_range(13, Some(&[]), false, 4, 12);
+        check_metadata_for_topic_names_range(1, None, true, 1, 13);
+        check_metadata_for_topic_names_range(13, None, true, 1, 13);
+        check_metadata_for_topic_names_range(4, None, false, 4, 13);
+        check_metadata_for_topic_names_range(13, None, false, 4, 13);
+        check_metadata_for_topic_names_range(1, Some(&names), true, 1, 13);
+        check_metadata_for_topic_names_range(13, Some(&names), true, 1, 13);
+        check_metadata_for_topic_names_range(4, Some(&names), false, 4, 13);
+        check_metadata_for_topic_names_range(13, Some(&names), false, 4, 13);
+        check_metadata_for_topic_names_range(1, Some(&[]), true, 1, 1);
+        check_metadata_for_topic_names_range(13, Some(&[]), true, 1, 1);
+        check_metadata_for_topic_names_range(4, Some(&[]), false, 4, 12);
+        check_metadata_for_topic_names_range(13, Some(&[]), false, 4, 12);
     }
 
     #[test]
     fn metadata_request_build_matches_java() {
-        // Java 4.0 MetadataRequest.Builder.build: versions older than 1
-        // are UnsupportedVersionException; allowAutoTopicCreation false
-        // below v4 is UnsupportedVersionException; a null Name or
-        // non-zero TopicId below v12 is UnsupportedVersionException.
-        // Null Topics skips the Name / TopicId walk. Official Java
-        // MetadataRequest.Builder.build. Encode still writes
-        // independently after this helper. This crate speaks 1-13.
-        // This is not allTopics / for_topic_ids / for_topic_names /
-        // for_topic_names_version / for_topic_names_range /
-        // getErrorResponse.
+        // Java 4.0 MetadataRequest.Builder.build: versions older than 1 are
+        // UnsupportedVersionException; allowAutoTopicCreation false below v4 is
+        // UnsupportedVersionException; a null Name or non-zero TopicId below v12 is
+        // UnsupportedVersionException. Null Topics skips the Name / TopicId walk.
         let named = [MetadataRequestTopic::by_name("t")];
         MetadataRequest::build(1, Some(&named), true).unwrap();
         MetadataRequest::build(1, None, true).unwrap();
@@ -8773,15 +8397,15 @@ mod tests {
         );
         MetadataRequest::build(12, Some(&id), true).unwrap();
         MetadataRequest::build(12, Some(&named_with_id), false).unwrap();
-        leftover_metadata_build(1, Some(&named), true);
-        leftover_metadata_build(1, None, true);
-        leftover_metadata_build(1, Some(&[]), true);
-        leftover_metadata_build(4, Some(&named), false);
-        leftover_metadata_build(12, Some(&id), true);
-        leftover_metadata_build(13, Some(&named), true);
+        check_metadata_build(1, Some(&named), true);
+        check_metadata_build(1, None, true);
+        check_metadata_build(1, Some(&[]), true);
+        check_metadata_build(4, Some(&named), false);
+        check_metadata_build(12, Some(&id), true);
+        check_metadata_build(13, Some(&named), true);
     }
 
-    fn leftover_metadata_build(
+    fn check_metadata_build(
         version: i16,
         topics: Option<&[MetadataRequestTopic]>,
         allow_auto: bool,
@@ -8796,19 +8420,10 @@ mod tests {
         assert_eq!(allow_got, allow_auto);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if topics.is_some_and(<[MetadataRequestTopic]>::is_empty) {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.build {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_metadata_for_topic_names(version: i16, names: Option<&[String]>, allow_auto: bool) {
+    fn check_metadata_for_topic_names(version: i16, names: Option<&[String]>, allow_auto: bool) {
         let (topics, allow) = MetadataRequest::for_topic_names(names, allow_auto);
         assert_eq!(allow, allow_auto);
         let mut buf = BytesMut::new();
@@ -8820,19 +8435,10 @@ mod tests {
         assert_eq!(allow_got, allow_auto);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if names.is_some_and(<[String]>::is_empty) {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.topicNames {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_metadata_for_topic_names_version(
+    fn check_metadata_for_topic_names_version(
         version: i16,
         names: Option<&[String]>,
         allow_auto: bool,
@@ -8852,19 +8458,10 @@ mod tests {
         assert_eq!(allow_got, allow_auto);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if names.is_some_and(<[String]>::is_empty) {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.topicNames.allowedVersion {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_metadata_for_topic_names_range(
+    fn check_metadata_for_topic_names_range(
         version: i16,
         names: Option<&[String]>,
         allow_auto: bool,
@@ -8885,19 +8482,10 @@ mod tests {
         assert_eq!(allow_got, allow_auto);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if names.is_some_and(<[String]>::is_empty) {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.topicNames.minVersion.maxVersion {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_metadata_all_topics(version: i16) {
+    fn check_metadata_all_topics(version: i16) {
         let (topics, allow) = MetadataRequest::all_topics();
         assert!(topics.is_none());
         let mut buf = BytesMut::new();
@@ -8909,14 +8497,10 @@ mod tests {
         assert!(allow_got);
         assert!(!include_topic);
         assert!(!include_cluster);
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} Builder.allTopics leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
-    fn leftover_metadata_allow_auto_topic_creation(version: i16, allow_auto: bool) {
+    fn check_metadata_allow_auto_topic_creation(version: i16, allow_auto: bool) {
         let mut buf = BytesMut::new();
         encode_metadata_request(&mut buf, version, None, allow_auto).unwrap();
         let mut cur = buf.as_ref();
@@ -8927,12 +8511,7 @@ mod tests {
         assert_eq!(allow, expected);
         assert!(!include_topic);
         assert!(!include_cluster);
-        let empty = if allow_auto { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "Metadata v{version} AllowAutoTopicCreation {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -9037,14 +8616,10 @@ mod tests {
 
     #[test]
     fn metadata_request_include_cluster_authorized_operations_matches_java() {
-        // Kafka 4.0.0 MetadataRequest.json IncludeClusterAuthorizedOperations
-        // is versions 8-10 (BOOL after AllowAutoTopicCreation / before
-        // IncludeTopicAuthorizedOperations). Official Java
-        // MetadataRequestData.includeClusterAuthorizedOperations. Encode
-        // previously always wrote false. Decode previously discarded it.
-        // Kafka 4.0 validVersions is 0-13. This crate speaks 1–13. This is
-        // not IncludeTopicAuthorizedOperations / ClusterAuthorizedOperations
-        // / DescribeCluster cluster_authorized_operations.
+        // Kafka 4.0.0 MetadataRequest.json IncludeClusterAuthorizedOperations is
+        // versions 8-10 (BOOL after AllowAutoTopicCreation / before
+        // IncludeTopicAuthorizedOperations). Encode previously always wrote false.
+        // Decode previously discarded it.
         let empty: [MetadataRequestTopic; 0] = [];
         for version in [8_i16, 9, 10] {
             let mut buf = BytesMut::new();
@@ -9066,7 +8641,7 @@ mod tests {
             assert!(include_cluster);
             assert!(
                 cur.is_empty(),
-                "Metadata v{version} IncludeClusterAuthorizedOperations leftover-empty"
+                "Metadata v{version} IncludeClusterAuthorizedOperations has unread bytes"
             );
         }
 
@@ -9089,7 +8664,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "Metadata v{version} IncludeClusterAuthorizedOperations leftover-empty"
+                "Metadata v{version} IncludeClusterAuthorizedOperations has unread bytes"
             );
             let mut omit = BytesMut::new();
             encode_metadata_request_topics(&mut omit, version, Some(&empty), true, false).unwrap();
@@ -9209,7 +8784,7 @@ mod tests {
         let mut cur = &buf[..];
         let (got, allow, include_topic, include_cluster) =
             decode_metadata_request_topics(&mut cur, 12).unwrap();
-        leftover_empty(&cur, "Metadata v12 TopicId request leftover").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let got = got.expect("Topics array");
         assert_eq!(got.as_slice(), topics.as_slice());
         assert!(!allow);
@@ -9217,7 +8792,7 @@ mod tests {
         assert!(!include_cluster);
         let mut cur = &buf[..];
         let (names_only, ..) = decode_metadata_request(&mut cur, 12).unwrap();
-        leftover_empty(&cur, "Metadata v12 TopicId names-only leftover").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             names_only.as_deref(),
             Some(&[][..]),
@@ -9333,7 +8908,7 @@ mod tests {
         encode_metadata_response(&mut buf, 13, &resp).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_metadata_response(&mut cur, 13).unwrap();
-        leftover_empty(&cur, "Metadata getErrorResponse v13").unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded, resp);
         let named_id = [MetadataRequestTopic {
             name: Some("t".into()),
@@ -9384,26 +8959,20 @@ mod tests {
         assert_eq!(grouped.topics[1].name.as_deref(), Some(""));
         assert_eq!(grouped.topics[1].topic_id, id);
         assert_eq!(grouped.topics[2].name.as_deref(), Some("orders"));
-        leftover_metadata_error_response(1, Some(std::slice::from_ref(&named)));
-        leftover_metadata_error_response(1, None);
-        leftover_metadata_error_response(9, Some(std::slice::from_ref(&named)));
-        leftover_metadata_error_response(9, Some(&[]));
-        leftover_metadata_error_response(13, Some(topics.as_slice()));
-        leftover_metadata_error_response(13, None);
+        check_metadata_error_response(1, Some(std::slice::from_ref(&named)));
+        check_metadata_error_response(1, None);
+        check_metadata_error_response(9, Some(std::slice::from_ref(&named)));
+        check_metadata_error_response(9, Some(&[]));
+        check_metadata_error_response(13, Some(topics.as_slice()));
+        check_metadata_error_response(13, None);
     }
 
     #[test]
     fn metadata_response_cluster_authorized_operations_matches_java() {
-        // Kafka 4.0.0 MetadataResponse.json ClusterAuthorizedOperations is
-        // versions 8-10 (INT32 after Topics / before ErrorCode; default
-        // AUTHORIZED_OPERATIONS_OMITTED / i32::MIN). Official Java
-        // MetadataResponse.clusterAuthorizedOperations /
-        // MetadataResponseData.clusterAuthorizedOperations. Encode
-        // previously always wrote AUTHORIZED_OPERATIONS_OMITTED. Decode
-        // previously discarded it. Kafka 4.0 validVersions is 0-13. This
-        // crate speaks 1–13. This is not TopicAuthorizedOperations /
-        // DescribeCluster cluster_authorized_operations /
-        // IncludeTopicAuthorizedOperations.
+        // Kafka 4.0.0 MetadataResponse.json ClusterAuthorizedOperations is versions
+        // 8-10 (INT32 after Topics / before ErrorCode; default
+        // AUTHORIZED_OPERATIONS_OMITTED / i32::MIN). Encode previously always wrote
+        // AUTHORIZED_OPERATIONS_OMITTED. Decode previously discarded it.
         fn empty(ops: i32) -> MetadataResponse {
             MetadataResponse {
                 throttle_time_ms: 0,
@@ -9437,7 +9006,7 @@ mod tests {
             assert_eq!(decoded, with);
             assert!(
                 cur.is_empty(),
-                "Metadata v{version} ClusterAuthorizedOperations leftover-empty"
+                "Metadata v{version} ClusterAuthorizedOperations has unread bytes"
             );
         }
 
@@ -9454,7 +9023,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "Metadata v{version} ClusterAuthorizedOperations leftover-empty"
+                "Metadata v{version} ClusterAuthorizedOperations has unread bytes"
             );
             let mut omit_buf = BytesMut::new();
             encode_metadata_response(&mut omit_buf, version, &omitted).unwrap();
@@ -9516,25 +9085,14 @@ mod tests {
         );
     }
 
-    fn leftover_metadata_error_response(version: i16, topics: Option<&[MetadataRequestTopic]>) {
+    fn check_metadata_error_response(version: i16, topics: Option<&[MetadataRequestTopic]>) {
         let resp =
             MetadataRequest::error_response(topics, crate::error::UNKNOWN_TOPIC_OR_PARTITION);
         let mut buf = BytesMut::new();
         encode_metadata_response(&mut buf, version, &resp).unwrap();
         let mut cur = buf.as_ref();
         let decoded = decode_metadata_response(&mut cur, version).unwrap();
-        leftover_empty(
-            &cur,
-            match (version, topics.filter(|t| !t.is_empty()).is_none()) {
-                (1, false) => "Metadata v1 Request.getErrorResponse leftover-empty",
-                (1, true) => "Metadata v1 Request.getErrorResponse empty leftover-empty",
-                (9, false) => "Metadata v9 Request.getErrorResponse leftover-empty",
-                (9, true) => "Metadata v9 Request.getErrorResponse empty leftover-empty",
-                (13, false) => "Metadata v13 Request.getErrorResponse leftover-empty",
-                _ => "Metadata v13 Request.getErrorResponse empty leftover-empty",
-            },
-        )
-        .unwrap();
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(decoded.topics, resp.topics);
         assert!(decoded.brokers.is_empty());
         assert_eq!(decoded.controller_id, MetadataResponse::NO_CONTROLLER_ID);

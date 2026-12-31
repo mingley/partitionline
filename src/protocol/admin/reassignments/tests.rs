@@ -41,12 +41,9 @@ fn alter_partition_reassignments_response_error_counts_matches_java() {
 fn list_partition_reassignments_response_error_counts_matches_java() {
     // Java ListPartitionReassignmentsResponse.errorCounts:
     // errorCounts(Errors.forCode(data.errorCode())), including NONE
-    // (AbstractResponse.errorCounts is Collections.singletonMap).
-    // Official Java ListPartitionReassignmentsResponse.errorCounts.
-    // Java ListPartitionReassignmentsResponse has no error() helper
-    // (crate error() is getErrorResponse). Topics / partitions are
-    // not counted. This is not AlterPartitionReassignments
-    // errorCounts / ListPartitionReassignmentsResponse.error.
+    // (AbstractResponse.errorCounts is Collections.singletonMap). Java
+    // ListPartitionReassignmentsResponse has no error() helper (crate error() is
+    // getErrorResponse). Topics / partitions are not counted.
     let topics = vec![OngoingTopicReassignment::new(
         "t",
         vec![OngoingPartitionReassignment::new(0)],
@@ -78,25 +75,17 @@ fn list_partition_reassignments_response_error_counts_matches_java() {
         HashMap::from([(crate::error::NOT_CONTROLLER, 1)]),
         "ListPartitionReassignments v0 errorCounts must count the decoded code"
     );
-    assert!(
-        cur.is_empty(),
-        "ListPartitionReassignments v0 errorCounts leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn alter_partition_reassignments_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AlterPartitionReassignmentsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0; first field). Official
-    // Java AlterPartitionReassignmentsRequest.getErrorResponse /
-    // AlterPartitionReassignmentsResponse.throttleTimeMs set / read it.
-    // Encode writes AlterPartitionReassignmentsResponse.throttle_time_ms
-    // (JSON default 0; AlterPartitionReassignmentsResponse::new /
-    // AlterPartitionReassignmentsResponse::error fill 0).
-    // shouldClientThrottle is always true (not KIP-219 v1+). This
-    // crate speaks v0 only. Empty-results only one version. This is
-    // not IncrementalAlterConfigs ThrottleTimeMs.
+    // Kafka 4.0.0 AlterPartitionReassignmentsResponse.json ThrottleTimeMs is
+    // versions 0+ (INT32 on the spoken v0; first field). Encode writes
+    // AlterPartitionReassignmentsResponse.throttle_time_ms (JSON default 0;
+    // AlterPartitionReassignmentsResponse::new /
+    // AlterPartitionReassignmentsResponse::error fill 0). shouldClientThrottle is
+    // always true (not KIP-219 v1+). Empty-results only one version.
     let zero = AlterPartitionReassignmentsResponse::new(0, None, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -107,10 +96,7 @@ fn alter_partition_reassignments_response_throttle_time_ms_matches_java() {
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
     assert_eq!(got.throttle_time_ms(), 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "AlterPartitionReassignments v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_alter_partition_reassignments_response(&mut with_buf, &with).unwrap();
@@ -195,7 +181,7 @@ fn alter_partition_reassignments_response_round_trips() {
 }
 
 #[test]
-fn alter_partition_reassignments_v0_roundtrip_is_leftover_empty() {
+fn alter_partition_reassignments_v0_roundtrip_reads_every_byte() {
     let topics = vec![ReassignableTopic::new(
         "t",
         vec![
@@ -211,7 +197,7 @@ fn alter_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     assert_eq!(got, topics);
     assert!(
         !cur.has_remaining(),
-        "AlterPartitionReassignments v0 request must be leftover-empty"
+        "AlterPartitionReassignments v0 request must be read in full"
     );
 
     let resp = AlterPartitionReassignmentsResponse::new(
@@ -242,7 +228,7 @@ fn alter_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterPartitionReassignments v0 response must be leftover-empty"
+        "AlterPartitionReassignments v0 response must be read in full"
     );
 
     let topic = ReassignableTopic::new(
@@ -287,7 +273,7 @@ fn alter_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterPartitionReassignments getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterPartitionReassignments getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -315,22 +301,18 @@ fn alter_partition_reassignments_not_controller_is_at_byte_four() {
     );
     assert!(
         !cur.has_remaining(),
-        "AlterPartitionReassignments v0 NOT_CONTROLLER must be leftover-empty"
+        "AlterPartitionReassignments v0 NOT_CONTROLLER must be read in full"
     );
 }
 
 #[test]
 fn list_partition_reassignments_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 ListPartitionReassignmentsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on the spoken v0; first field). Official
-    // Java ListPartitionReassignmentsRequest.getErrorResponse /
-    // ListPartitionReassignmentsResponse.throttleTimeMs set / read it.
-    // Encode writes ListPartitionReassignmentsResponse.throttle_time_ms
-    // (JSON default 0; ListPartitionReassignmentsResponse::new /
-    // ListPartitionReassignmentsResponse::error fill 0).
-    // shouldClientThrottle is always true (not KIP-219 v1+). This
-    // crate speaks v0 only. Empty-topics only one version. This is
-    // not AlterPartitionReassignments ThrottleTimeMs.
+    // Kafka 4.0.0 ListPartitionReassignmentsResponse.json ThrottleTimeMs is
+    // versions 0+ (INT32 on the spoken v0; first field). Encode writes
+    // ListPartitionReassignmentsResponse.throttle_time_ms (JSON default 0;
+    // ListPartitionReassignmentsResponse::new /
+    // ListPartitionReassignmentsResponse::error fill 0). shouldClientThrottle is
+    // always true (not KIP-219 v1+). Empty-topics only one version.
     let zero = ListPartitionReassignmentsResponse::new(0, None, vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -341,10 +323,7 @@ fn list_partition_reassignments_response_throttle_time_ms_matches_java() {
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
     assert_eq!(got.throttle_time_ms(), 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "ListPartitionReassignments v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_list_partition_reassignments_response(&mut with_buf, &with).unwrap();
@@ -408,7 +387,7 @@ fn list_partition_reassignments_response_round_trips() {
 }
 
 #[test]
-fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
+fn list_partition_reassignments_v0_roundtrip_reads_every_byte() {
     assert!(ListPartitionReassignmentsResponse::should_client_throttle(
         0
     ));
@@ -421,7 +400,7 @@ fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     assert_eq!(got.as_deref(), Some(topics.as_slice()));
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments v0 request must be leftover-empty"
+        "ListPartitionReassignments v0 request must be read in full"
     );
 
     buf.clear();
@@ -432,7 +411,7 @@ fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     assert_eq!(got, None);
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments v0 null-topics request must be leftover-empty"
+        "ListPartitionReassignments v0 null-topics request must be read in full"
     );
 
     let resp = ListPartitionReassignmentsResponse::new(
@@ -457,7 +436,7 @@ fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments v0 response must be leftover-empty"
+        "ListPartitionReassignments v0 response must be read in full"
     );
 
     let topic = ListReassignmentTopic::new("t", vec![0, 3]);
@@ -495,7 +474,7 @@ fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments getErrorResponse leftover-empty; leftover {} bytes",
+        "ListPartitionReassignments getErrorResponse {} bytes left over",
         cur.remaining()
     );
     let none = ListPartitionReassignmentsResponse::error(crate::error::NOT_CONTROLLER, None);
@@ -509,16 +488,15 @@ fn list_partition_reassignments_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments getErrorResponse null Topics leftover-empty; leftover {} bytes",
+        "ListPartitionReassignments getErrorResponse null Topics {} bytes left over",
         cur.remaining()
     );
 }
 
 #[test]
 fn list_partition_reassignments_not_controller_is_at_byte_four() {
-    // Official v0 body: throttle_time_ms INT32, then error_code INT16.
-    // That is the same field order as AlterPartitionReassignments v0,
-    // verified from the Apache JSON (not copied from Alter).
+    // That is the same field order as AlterPartitionReassignments v0, verified
+    // from the Apache JSON (not copied from Alter).
     let resp = ListPartitionReassignmentsResponse::new(
         crate::error::NOT_CONTROLLER,
         Some("Not controller".into()),
@@ -540,6 +518,6 @@ fn list_partition_reassignments_not_controller_is_at_byte_four() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListPartitionReassignments v0 NOT_CONTROLLER must be leftover-empty"
+        "ListPartitionReassignments v0 NOT_CONTROLLER must be read in full"
     );
 }

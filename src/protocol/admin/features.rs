@@ -366,8 +366,7 @@ fn feature_update_item(version: i16, update: &FeatureUpdateKey) -> FeatureUpdate
 ///
 /// Flexible from v0. v0 encodes `AllowDowngrade`. v1+ replaces it with
 /// `UpgradeType` and adds top-level `ValidateOnly`. v2 omits per-feature
-/// Results. Kafka 4.0 `validVersions` is `0-2`. This crate speaks 0–2.
-/// v3+ is not spoken.
+/// Results. This crate speaks 0–2.
 fn update_features_spoken(version: i16) -> Result<i16> {
     match version {
         0..=2 => Ok(version),

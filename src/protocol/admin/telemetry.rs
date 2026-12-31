@@ -142,16 +142,13 @@ pub struct GetTelemetrySubscriptionsRequest;
 impl GetTelemetrySubscriptionsRequest {
     /// Java `GetTelemetrySubscriptionsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. ClientInstanceId stays the JSON
-    /// default (zeros). SubscriptionId / compression types / push
-    /// interval / max bytes / delta temporality / requested metrics stay
-    /// JSON defaults. Request ClientInstanceId is not copied.
-    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`GetTelemetrySubscriptionsResponse::new`] fills `0`). Official
-    /// Java `getErrorResponse` sets `throttleTimeMs` from the argument.
-    /// This is not [`GetTelemetrySubscriptionsResponse::error_counts`] /
-    /// ListConfigResources `getErrorResponse` / PushTelemetry
-    /// `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. ClientInstanceId stays the JSON default
+    /// (zeros). SubscriptionId / compression types / push interval / max bytes /
+    /// delta temporality / requested metrics stay JSON defaults. Request
+    /// ClientInstanceId is not copied. ThrottleTimeMs is JSON `0+` (JSON default
+    /// `0`; [`GetTelemetrySubscriptionsResponse::new`] fills `0`). This is not
+    /// [`GetTelemetrySubscriptionsResponse::error_counts`] / ListConfigResources
+    /// `getErrorResponse` / PushTelemetry `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> GetTelemetrySubscriptionsResponse {
         GetTelemetrySubscriptionsResponse::new(
@@ -169,44 +166,24 @@ impl GetTelemetrySubscriptionsRequest {
 
 /// GetTelemetrySubscriptions v0 (flexible from v0; KIP-714).
 ///
-/// Official Apache JSON (`apiKey: 71`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java
-/// `KafkaApis.handleGetTelemetrySubscriptionsRequest` answers from the
-/// connected broker (`clientMetricsManager.processGetTelemetrySubscriptionRequest`).
-/// Official Java `GetTelemetrySubscriptionsRequest.getErrorResponse`
-/// writes the exception onto the top-level `ErrorCode`. Handler-observed
-/// codes: `INVALID_REQUEST` (42) on catch-all, `UNSUPPORTED_VERSION`
-/// (35) on the older ZooKeeper path, `THROTTLING_QUOTA_EXCEEDED` (89)
-/// when a get arrives before the push interval.
-/// `NOT_COORDINATOR` (16) is **not** listed. kafka-protocol 0.18.0
-/// (`GetTelemetrySubscriptionsRequest` /
-/// `GetTelemetrySubscriptionsResponse`, `VERSIONS` min=0 max=0). This
-/// crate targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: `ClientInstanceId` UUID, tagged. Response:
-/// `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16,
-/// `ClientInstanceId` UUID, `SubscriptionId` INT32, compact
-/// `AcceptedCompressionTypes` of INT8, `PushIntervalMs` INT32,
-/// `TelemetryMaxBytes` INT32, `DeltaTemporality` BOOLEAN, compact
-/// `RequestedMetrics` of compact STRING, tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-subscription
-/// field and not a first-metric field. Measured independently from
-/// kafka-protocol 0.18.0 (`broker` encodes the response) on leftover-
-/// empty fixture ClientInstanceId `[0x11; 16]`, SubscriptionId `1`,
-/// accepted compression `[1]`, PushIntervalMs `1000`, TelemetryMaxBytes
-/// `100`, DeltaTemporality `true`, RequestedMetrics `["m"]`, error
-/// `UNSUPPORTED_VERSION` (35): the top-level ErrorCode is the INT16 at
-/// **bytes 4–5** — not bytes 5–6 (DescribeTopicPartitions /
-/// ShareGroupDescribe first-topic / first-group), 7–8 (DeleteGroups
-/// after GroupId), 8–9 (DescribeShareGroupOffsets first-group after
-/// GroupId and Topics), 12–13 (DescribeProducers first partition), or
-/// 27–28 (DescribeTopicPartitions first-partition). i16=35 hits only
-/// at byte 4. This offset happens to match ListConfigResources /
-/// DeleteShareGroupOffsets / AlterShareGroupOffsets / ListGroups
-/// top-level INT16; it was measured on this API's official top-level
-/// field, not copied. Because 16 is not listed, this is broker-only:
-/// no FindCoordinator, no controller hop, no partition-leader hop.
+/// Handler-observed codes: `INVALID_REQUEST` (42) on catch-all,
+/// `UNSUPPORTED_VERSION` (35) on the older ZooKeeper path,
+/// `THROTTLING_QUOTA_EXCEEDED` (89) when a get arrives before the push
+/// interval. `NOT_COORDINATOR` (16) is **not** listed. kafka-protocol 0.18.0
+/// (`GetTelemetrySubscriptionsRequest` / `GetTelemetrySubscriptionsResponse`,
+/// `VERSIONS` min=0 max=0). This crate targets v0, the version a client encodes
+/// (`VERSIONS.max`). Request encode used `features = ["client"]`; response
+/// encode used `broker`. Request: `ClientInstanceId` UUID, tagged. Response:
+/// `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16, `ClientInstanceId`
+/// UUID, `SubscriptionId` INT32, compact `AcceptedCompressionTypes` of INT8,
+/// `PushIntervalMs` INT32, `TelemetryMaxBytes` INT32, `DeltaTemporality`
+/// BOOLEAN, compact `RequestedMetrics` of compact STRING, tagged. **ErrorCode
+/// is top-level**, after throttle — not a first-subscription field and not a
+/// first-metric field. This offset happens to match ListConfigResources /
+/// DeleteShareGroupOffsets / AlterShareGroupOffsets / ListGroups top-level
+/// INT16; it was measured on this API's official top-level field, not copied.
+/// Because 16 is not listed, this is broker-only: no FindCoordinator, no
+/// controller hop, no partition-leader hop.
 pub fn encode_get_telemetry_subscriptions_request(
     buf: &mut BytesMut,
     client_instance_id: &[u8; 16],
@@ -289,9 +266,8 @@ pub fn decode_get_telemetry_subscriptions_response<B: Buf>(
 
 /// PushTelemetry (api 72) v0 request body.
 ///
-/// Official Apache JSON (`apiKey: 72`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Metrics are compact
-/// BYTES (OTLP MetricsData). There is no per-metric ErrorCode.
+/// Metrics are compact BYTES (OTLP MetricsData). There is no per-metric
+/// ErrorCode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushTelemetryRequest {
     /// KIP-714 client instance UUID.
@@ -362,14 +338,11 @@ impl PushTelemetryRequest {
 
     /// Java `PushTelemetryRequest.metricsData`.
     ///
-    /// `CompressionType.NONE` returns the stored metrics bytes. gzip /
-    /// snappy / lz4 decompress via the record codecs (Java
-    /// `ClientTelemetryUtils.decompress`). Unknown ids are Java
-    /// `IllegalArgumentException` (`Unknown compression type id: {id}`).
-    /// zstd (`4`) is not spoken (Java `CompressionType.forId` returns
-    /// `ZSTD`). Decompress failures are Java
-    /// `KafkaException("Failed to decompress metrics data")`. This is
-    /// not [`Self::metrics_content_type`] / [`Self::error_response`].
+    /// `CompressionType.NONE` returns the stored metrics bytes. gzip / snappy / lz4
+    /// decompress via the record codecs (Java `ClientTelemetryUtils.decompress`).
+    /// Decompress failures are Java `KafkaException("Failed to decompress metrics
+    /// data")`. This is not [`Self::metrics_content_type`] /
+    /// [`Self::error_response`].
     pub fn metrics_data(&self) -> Result<Vec<u8>> {
         let id = i32::from(self.compression_type);
         match Compression::from_id(id) {
@@ -385,14 +358,11 @@ impl PushTelemetryRequest {
 
     /// Java `PushTelemetryRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Request ClientInstanceId /
-    /// SubscriptionId / terminating / compression / metrics are not
-    /// copied. ThrottleTimeMs is JSON `0+` (JSON default `0`;
-    /// [`PushTelemetryResponse::new`] fills `0`). Official Java
-    /// `getErrorResponse` delegates to `errorResponse` and sets
-    /// `throttleTimeMs` from the argument. This is not
-    /// [`PushTelemetryResponse::error_counts`] /
-    /// GetTelemetrySubscriptions `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. Request ClientInstanceId / SubscriptionId /
+    /// terminating / compression / metrics are not copied. ThrottleTimeMs is JSON
+    /// `0+` (JSON default `0`; [`PushTelemetryResponse::new`] fills `0`). This is
+    /// not [`PushTelemetryResponse::error_counts`] / GetTelemetrySubscriptions
+    /// `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> PushTelemetryResponse {
         PushTelemetryResponse::new(error_code)
@@ -401,9 +371,8 @@ impl PushTelemetryRequest {
 
 /// PushTelemetry (api 72) v0 response body.
 ///
-/// **ErrorCode is top-level**, after throttle — not a first-metric
-/// field and not a first-payload field. The response has no Metrics
-/// array. Official JSON lists only `ThrottleTimeMs` and `ErrorCode`.
+/// **ErrorCode is top-level**, after throttle — not a first-metric field and
+/// not a first-payload field. The response has no Metrics array.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushTelemetryResponse {
     /// PushTelemetry `ThrottleTimeMs` (JSON `0+`). JSON default is `0`.
@@ -459,42 +428,24 @@ impl PushTelemetryResponse {
 
 /// PushTelemetry v0 (flexible from v0; KIP-714).
 ///
-/// Official Apache JSON (`apiKey: 72`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`). Official JSON lists
-/// **no** `errorCodes`. Official Java
-/// `KafkaApis.handlePushTelemetryRequest` answers from the connected
-/// broker (`clientMetricsManager.processPushTelemetryRequest`).
-/// Official Java `PushTelemetryRequest.getErrorResponse` writes the
-/// exception onto the top-level `ErrorCode`. Handler-observed codes:
-/// `INVALID_REQUEST` (42) on catch-all / reserved ClientInstanceId /
-/// already-terminating, `UNKNOWN_SUBSCRIPTION_ID` (117) on subscription
-/// mismatch, `THROTTLING_QUOTA_EXCEEDED` (89) when a push arrives
+/// Handler-observed codes: `INVALID_REQUEST` (42) on catch-all / reserved
+/// ClientInstanceId / already-terminating, `UNKNOWN_SUBSCRIPTION_ID` (117) on
+/// subscription mismatch, `THROTTLING_QUOTA_EXCEEDED` (89) when a push arrives
 /// before the interval, `UNSUPPORTED_COMPRESSION_TYPE` (76) on unknown
 /// compression, `TELEMETRY_TOO_LARGE` (118) when metrics exceed
-/// `client.telemetry.max.bytes`, `INVALID_RECORD` (87) on plugin
-/// export failure. `NOT_COORDINATOR` (16) is **not** listed.
-/// kafka-protocol 0.18.0 (`PushTelemetryRequest` /
-/// `PushTelemetryResponse`, `VERSIONS` min=0 max=0). This crate
-/// targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Request: `ClientInstanceId` UUID, `SubscriptionId` INT32,
-/// `Terminating` BOOLEAN, `CompressionType` INT8, compact `Metrics`
-/// BYTES, tagged. Response: `ThrottleTimeMs` INT32, top-level
-/// `ErrorCode` INT16, tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-metric
-/// field and not a first-payload field. Measured independently from
-/// kafka-protocol 0.18.0 (`broker` encodes the response) on leftover-
-/// empty fixture throttle `0`, error `INVALID_REQUEST` (42): the
-/// top-level ErrorCode is the INT16 at **bytes 4–5**. The leftover-
-/// empty body is 7 bytes, so there is no first-metric / first-payload
-/// ErrorCode and no INT16 at bytes 7–8 (DeleteGroups), 8–9
-/// (DescribeShareGroupOffsets), 12–13 (DescribeProducers), or 27–28
-/// (DescribeTopicPartitions first-partition). i16=42 hits only at
-/// byte 4. This offset happens to match GetTelemetrySubscriptions /
-/// ListConfigResources / DeleteShareGroupOffsets /
-/// AlterShareGroupOffsets / ListGroups top-level INT16; it was
-/// measured on this API's official top-level field, not copied.
-/// Because 16 is not listed, this is broker-only: no
+/// `client.telemetry.max.bytes`, `INVALID_RECORD` (87) on plugin export
+/// failure. `NOT_COORDINATOR` (16) is **not** listed. kafka-protocol 0.18.0
+/// (`PushTelemetryRequest` / `PushTelemetryResponse`, `VERSIONS` min=0 max=0).
+/// This crate targets v0, the version a client encodes (`VERSIONS.max`).
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// Request: `ClientInstanceId` UUID, `SubscriptionId` INT32, `Terminating`
+/// BOOLEAN, `CompressionType` INT8, compact `Metrics` BYTES, tagged. Response:
+/// `ThrottleTimeMs` INT32, top-level `ErrorCode` INT16, tagged. **ErrorCode is
+/// top-level**, after throttle — not a first-metric field and not a
+/// first-payload field. This offset happens to match GetTelemetrySubscriptions
+/// / ListConfigResources / DeleteShareGroupOffsets / AlterShareGroupOffsets /
+/// ListGroups top-level INT16; it was measured on this API's official top-level
+/// field, not copied. Because 16 is not listed, this is broker-only: no
 /// FindCoordinator, no controller hop, no partition-leader hop.
 pub fn encode_push_telemetry_request(
     buf: &mut BytesMut,

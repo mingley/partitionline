@@ -841,12 +841,11 @@ fn group_sorted_owned_partitions(owned: &[(String, i32)]) -> Vec<(&str, Vec<i32>
 
 /// `true` when FindCoordinator `version` is flexible (v3+).
 ///
-/// v1–v2 are classic (Key + KeyType). v3 is compact strings plus tagged
-/// fields (Apache JSON `flexibleVersions: "3+"`). v4–v6 replace Key with
+/// v1–v2 are classic (Key + KeyType). v3 is compact strings plus tagged fields
+/// (Apache JSON `flexibleVersions: "3+"`). v4–v6 replace Key with
 /// CoordinatorKeys and the top-level coordinator fields with Coordinators
 /// (KIP-699). v5 is TRANSACTION_ABORTABLE (KIP-890). v6 is share groups
-/// (KIP-932). Kafka 4.0 `validVersions` is `0-6`. v0 (no KeyType) and
-/// v7+ are not spoken.
+/// (KIP-932). v0 (no KeyType) and v7+ are not spoken.
 fn find_coordinator_flexible(version: i16) -> Result<bool> {
     match version {
         0..=2 => Ok(false),
@@ -1104,11 +1103,8 @@ pub fn encode_find_coordinator_response_coordinators(
 /// Encode FindCoordinator v0–v6 with optional ThrottleTimeMs.
 ///
 /// ThrottleTimeMs is present from v1. v0–v2 are classic. v3 is flexible. v4–v6
-/// are Coordinators (KIP-699; v5 TRANSACTION_ABORTABLE; v6 share groups).
-/// This crate supports 0–6. v0 discovers GROUP coordinators only. Official Java `getErrorResponse` sets
-/// `throttleTimeMs` from the argument on v2+; v1 leaves the JSON
-/// default `0`. Top-level ErrorCode is at bytes 4–5 on v1–v3; v4+ has
-/// no top-level ErrorCode.
+/// are Coordinators (KIP-699; v5 TRANSACTION_ABORTABLE; v6 share groups). This
+/// crate supports 0–6. v0 discovers GROUP coordinators only.
 pub fn encode_find_coordinator_response_coordinators_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1186,10 +1182,8 @@ pub fn decode_find_coordinator_response<B: Buf>(
 
 /// Decode FindCoordinator v0–v6: every Coordinators entry.
 ///
-/// Returns `(coordinators, throttle_time_ms)`. ThrottleTimeMs is JSON
-/// `1+`. v0–v3 return a vec
-/// of 1 (`key` empty). v4+ is Coordinators[]. Top-level ErrorCode is at
-/// bytes 4–5 on v1–v3; v4+ has no top-level ErrorCode.
+/// Returns `(coordinators, throttle_time_ms)`. ThrottleTimeMs is JSON `1+`.
+/// v0–v3 return a vec of 1 (`key` empty). v4+ is Coordinators[].
 pub fn decode_find_coordinator_response_coordinators<B: Buf>(
     buf: &mut B,
     version: i16,
@@ -1256,13 +1250,11 @@ pub fn decode_find_coordinator_response_coordinators<B: Buf>(
 
 /// `true` when JoinGroup `version` is flexible (v6+).
 ///
-/// v2–v5 are classic. v6 is compact strings/bytes/arrays plus tagged
-/// fields (Apache JSON `flexibleVersions: "6+"`). Official JSON: v2 and
-/// v3 match v1 (RebalanceTimeoutMs). v4 second join with assigned id.
-/// v5 GroupInstanceId. v7 response ProtocolType / nullable ProtocolName
-/// (KIP-559). v8 Reason (KIP-800). v9 SkipAssignment. Kafka 4.0
-/// `validVersions` is `2-9` (v0–v1 removed). This crate speaks 2–9.
-/// v0–v1 and v10+ are not spoken.
+/// v2–v5 are classic. v6 is compact strings/bytes/arrays plus tagged fields
+/// (Apache JSON `flexibleVersions: "6+"`). v4 second join with assigned id. v5
+/// GroupInstanceId. v7 response ProtocolType / nullable ProtocolName (KIP-559).
+/// v8 Reason (KIP-800). v9 SkipAssignment. This crate speaks 2–9. v0–v1 and
+/// v10+ are not spoken.
 fn join_group_flexible(version: i16) -> Result<bool> {
     match version {
         2..=5 => Ok(false),
@@ -1282,9 +1274,8 @@ pub struct JoinGroupRequest<'a> {
     pub session_timeout_ms: i32,
     /// Rebalance timeout (JSON `1+`).
     ///
-    /// Spoken v2–v9 always write the field. Official Java
-    /// `JoinGroupRequestData.rebalanceTimeoutMs`. Classic Java
-    /// `ClassicKafkaConsumer` sends `max.poll.interval.ms`.
+    /// Spoken v2–v9 always write the field. Classic Java `ClassicKafkaConsumer`
+    /// sends `max.poll.interval.ms`.
     pub rebalance_timeout_ms: i32,
     /// Member id ([`Self::UNKNOWN_MEMBER_ID`] on first join).
     pub member_id: &'a str,
@@ -1374,16 +1365,13 @@ impl JoinGroupRequest<'_> {
     /// Java `JoinGroupRequest.getErrorResponse`.
     ///
     /// Generation is [`Self::UNKNOWN_GENERATION_ID`]. Protocol name is
-    /// [`Self::UNKNOWN_PROTOCOL_NAME`] (encode writes null on v7+). Leader
-    /// and member id are [`Self::UNKNOWN_MEMBER_ID`]. Members is empty.
-    /// ProtocolType stays the JSON default (`null`) on v7+. SkipAssignment
-    /// stays the JSON default (`false`) on v9+; official Java
-    /// `getErrorResponse` does not set it. ThrottleTimeMs is written on
-    /// every spoken version from `throttle_time_ms` (JSON `2+`; this
-    /// crate does not speak v0–v1). Convenience encode still writes `0`.
-    /// This crate speaks 2–9. This is not [`Self::build`] leftover /
-    /// ProtocolType leftover / SkipAssignment leftover / ThrottleTimeMs
-    /// leftover.
+    /// [`Self::UNKNOWN_PROTOCOL_NAME`] (encode writes null on v7+). Leader and
+    /// member id are [`Self::UNKNOWN_MEMBER_ID`]. Members is empty. ProtocolType
+    /// stays the JSON default (`null`) on v7+. SkipAssignment stays the JSON
+    /// default (`false`) on v9+; official Java `getErrorResponse` does not set it.
+    /// ThrottleTimeMs is written on every spoken version from `throttle_time_ms`
+    /// (JSON `2+`; this crate does not speak v0–v1). Convenience encode still
+    /// writes `0`. This crate speaks 2–9.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1845,18 +1833,14 @@ pub fn encode_join_group_response_with_protocol_type(
 
 /// Encode JoinGroup v2–v9 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `2+`: written on every spoken version (this
-/// crate does not speak v0–v1). v2–v5 are classic. v6–v9 are flexible.
-/// v5 GroupInstanceId is on members (`JoinMember.group_instance_id`;
-/// below v5 omitted even when Some; decode fills `None`). v7 ProtocolType / nullable
-/// ProtocolName. v8 is the same layout as v7 (Reason is on the request).
-/// v9 SkipAssignment. Kafka 4.0 `validVersions` is `2-9` (v0–v1
-/// removed). This crate speaks 2–9. v0–v1 and v10+ are not spoken.
-/// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-/// argument. ProtocolType stays the JSON default (`null`). SkipAssignment
-/// stays the JSON default (`false`)
-/// ([`encode_join_group_response_with_skip_assignment`]). Top-level
-/// ErrorCode is at bytes 4–5.
+/// ThrottleTimeMs is JSON `2+`: written on every spoken version (this crate
+/// does not speak v0–v1). v2–v5 are classic. v6–v9 are flexible. v5
+/// GroupInstanceId is on members (`JoinMember.group_instance_id`; below v5
+/// omitted even when Some; decode fills `None`). v7 ProtocolType / nullable
+/// ProtocolName. v8 is the same layout as v7 (Reason is on the request). v9
+/// SkipAssignment. This crate speaks 2–9. v0–v1 and v10+ are not spoken.
+/// ProtocolType stays the JSON default (`null`). SkipAssignment stays the JSON
+/// default (`false`) ([`encode_join_group_response_with_skip_assignment`]).
 #[expect(
     clippy::too_many_arguments,
     reason = "JoinGroup response fields match the Apache JSON layout plus ThrottleTimeMs"
@@ -1889,11 +1873,10 @@ pub fn encode_join_group_response_with_throttle(
 
 /// Encode JoinGroup v2–v9 with SkipAssignment (JSON `9+`).
 ///
-/// Official Java `JoinGroupResponseData.skipAssignment`. Below v9 the
-/// flag is omitted even when true; decode fills `false`.
-/// [`encode_join_group_response`] still writes `false`. ProtocolType
-/// stays null. ThrottleTimeMs stays `0`. This is not member
-/// GroupInstanceId / ProtocolType / ThrottleTimeMs.
+/// Below v9 the flag is omitted even when true; decode fills `false`.
+/// [`encode_join_group_response`] still writes `false`. ProtocolType stays
+/// null. ThrottleTimeMs stays `0`. This is not member GroupInstanceId /
+/// ProtocolType / ThrottleTimeMs.
 #[expect(
     clippy::too_many_arguments,
     reason = "JoinGroup response fields match the Apache JSON layout plus SkipAssignment"
@@ -1976,11 +1959,11 @@ fn encode_join_group_response_fields(
     Ok(())
 }
 
-/// Decode JoinGroup: `(error, generation, protocol, leader, member_id, skip_assignment, members, protocol_type, throttle_time_ms)`.
+/// Decode JoinGroup: `(error, generation, protocol, leader, member_id,
+/// skip_assignment, members, protocol_type, throttle_time_ms)`.
 ///
-/// Below v7 ProtocolType is omitted; decode fills `None`. ThrottleTimeMs
-/// is JSON `2+` (always on the wire for spoken versions). Top-level
-/// ErrorCode is at bytes 4–5.
+/// Below v7 ProtocolType is omitted; decode fills `None`. ThrottleTimeMs is
+/// JSON `2+` (always on the wire for spoken versions).
 #[expect(
     clippy::type_complexity,
     reason = "JoinGroup response is error, generation, protocol, leader, member, skip, members, protocol type, throttle"
@@ -2053,11 +2036,9 @@ pub fn decode_join_group_response<B: Buf>(
 
 /// `true` when SyncGroup `version` is flexible (v4+).
 ///
-/// v0–v3 are classic. v4 is compact strings/bytes/arrays plus tagged
-/// fields (Apache JSON `flexibleVersions: "4+"`). v5 adds ProtocolType /
-/// ProtocolName (KIP-559). Kafka 4.0 `validVersions` is `0-5`. Official
-/// JSON: v1 and v2 match v0. v1+ ThrottleTimeMs. v3 GroupInstanceId.
-/// This crate speaks 0–5. v6+ is not spoken.
+/// v0–v3 are classic. v4 is compact strings/bytes/arrays plus tagged fields
+/// (Apache JSON `flexibleVersions: "4+"`). v5 adds ProtocolType / ProtocolName
+/// (KIP-559). v1+ ThrottleTimeMs. v3 GroupInstanceId. This crate speaks 0–5.
 fn sync_group_flexible(version: i16) -> Result<bool> {
     match version {
         0..=3 => Ok(false),
@@ -2177,14 +2158,13 @@ impl SyncGroupResponse {
 
 /// Encode SyncGroup v0–v5.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-5"`, `flexibleVersions: "4+"`.
-/// v0–v2 are GroupId + GenerationId + MemberId + Assignments (v1 and v2
-/// match v0). v3 GroupInstanceId. Below v3 GroupInstanceId is omitted
-/// even when the body has an instance id; decode fills `None`. v4
-/// flexible. v5 ProtocolType / ProtocolName (KIP-559). Below v5 those
-/// fields are omitted even when the body has values; decode fills `None`.
-/// GenerationId is JSON `0+` (INT32 after GroupId; decode returns it
-/// last). This crate speaks 0–5. v6+ is not spoken.
+/// Kafka 4.0 JSON: `validVersions: "0-5"`, `flexibleVersions: "4+"`. v0–v2 are
+/// GroupId + GenerationId + MemberId + Assignments (v1 and v2 match v0). v3
+/// GroupInstanceId. Below v3 GroupInstanceId is omitted even when the body has
+/// an instance id; decode fills `None`. v4 flexible. v5 ProtocolType /
+/// ProtocolName (KIP-559). Below v5 those fields are omitted even when the body
+/// has values; decode fills `None`. GenerationId is JSON `0+` (INT32 after
+/// GroupId; decode returns it last). This crate speaks 0–5.
 pub fn encode_sync_group_request(
     buf: &mut BytesMut,
     version: i16,
@@ -2386,10 +2366,9 @@ pub fn decode_sync_group_response<B: Buf>(
 
 /// `true` when Heartbeat `version` is flexible (v4+).
 ///
-/// v0–v3 are classic. v4 is compact strings plus tagged fields (Apache
-/// JSON `flexibleVersions: "4+"`). Kafka 4.0 `validVersions` is `0-4`.
-/// Official JSON: v1 and v2 match v0. v1+ ThrottleTimeMs. v3
-/// GroupInstanceId. This crate speaks 0–4. v5+ is not spoken.
+/// v0–v3 are classic. v4 is compact strings plus tagged fields (Apache JSON
+/// `flexibleVersions: "4+"`). v1+ ThrottleTimeMs. v3 GroupInstanceId. This
+/// crate speaks 0–4.
 fn heartbeat_flexible(version: i16) -> Result<bool> {
     match version {
         0..=3 => Ok(false),
@@ -2457,12 +2436,10 @@ impl HeartbeatRequest {
 
 /// Encode Heartbeat v0–v4.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-4"`, `flexibleVersions: "4+"`.
-/// v0–v2 are GroupId + GenerationId + MemberId (v1 and v2 match v0).
-/// v3 GroupInstanceId. v4 flexible. This crate speaks 0–4. v5+ is not
-/// spoken.
-/// Below v3 GroupInstanceId is omitted even when the body has an instance
-/// id. Decode fills `None`.
+/// Kafka 4.0 JSON: `validVersions: "0-4"`, `flexibleVersions: "4+"`. v0–v2 are
+/// GroupId + GenerationId + MemberId (v1 and v2 match v0). v3 GroupInstanceId.
+/// v4 flexible. This crate speaks 0–4. Below v3 GroupInstanceId is omitted even
+/// when the body has an instance id. Decode fills `None`.
 pub fn encode_heartbeat_request(
     buf: &mut BytesMut,
     version: i16,
@@ -2599,14 +2576,13 @@ fn leave_group_flexible(version: i16) -> Result<bool> {
 
 /// Encode LeaveGroup v0–v5.
 ///
-/// Kafka 4.0 JSON: `validVersions: "0-5"`, `flexibleVersions: "4+"`.
-/// v0–v2 are GroupId + MemberId (v1 and v2 match v0). v3 Members +
-/// GroupInstanceId. v4 flexible. v5 Reason (KIP-800). This crate
-/// speaks 0–5. v6+ is not spoken.
+/// Kafka 4.0 JSON: `validVersions: "0-5"`, `flexibleVersions: "4+"`. v0–v2 are
+/// GroupId + MemberId (v1 and v2 match v0). v3 Members + GroupInstanceId. v4
+/// flexible. v5 Reason (KIP-800). This crate speaks 0–5.
 ///
-/// Java `LeaveGroupRequest.Builder` rejects an empty member list
-/// and rejects more than one member below v3. Instance id and reason
-/// on v0–v2 are omitted (not an error).
+/// Java `LeaveGroupRequest.Builder` rejects an empty member list and rejects
+/// more than one member below v3. Instance id and reason on v0–v2 are omitted
+/// (not an error).
 pub fn encode_leave_group_request_members(
     buf: &mut BytesMut,
     version: i16,
@@ -3381,7 +3357,7 @@ impl OffsetFetchResponse {
     /// Java `OffsetFetchResponse.partitionDataMap`.
     ///
     /// v1–v7 ignore `group_id` and flatten the first group's topics
-    /// (Java `data.topics()`). v8+ with no groups is an empty map (Java
+    /// (Java `&data.topics`). v8+ with no groups is an empty map (Java
     /// `groupLevelErrors` is empty, so the v0–v7 path runs on empty
     /// Topics). v8+ with groups uses the first matching `group_id`
     /// (Java `stream().filter().collect().get(0)`). A missing group is
@@ -3418,7 +3394,7 @@ impl OffsetFetchResponse {
     /// `HashMap.values` order is unspecified). The Java map key is
     /// `TopicPartition`; grouping uses only the name. Duplicate
     /// partitions for the same pair are kept (`ArrayList`). Inverse of
-    /// [`Self::partition_data_map`] flatten (v1–v7 `data.topics()`).
+    /// [`Self::partition_data_map`] flatten (v1–v7 `&data.topics`).
     /// Throttle is the JSON default (`0`) on v3+ (omitted on v1–v2).
     /// Top-level ErrorCode is omitted on v1. [`Self::encode_from_partition_data`]
     /// writes the Java `throttleTimeMs` / `error` arguments.
@@ -3618,7 +3594,7 @@ impl OffsetFetchGroup {
         }
     }
 
-    /// Java `OffsetFetchRequest.isAllPartitions` (`data.topics() == null`)
+    /// Java `OffsetFetchRequest.isAllPartitions` (`&data.topics == null`)
     /// and the per-group check inside `isAllPartitionsForGroup`.
     ///
     /// `None` Topics is every committed partition (v2+). `Some` empty is
@@ -4125,13 +4101,11 @@ fn offset_fetch_partition_data_map(
 
 /// `true` when OffsetCommit `version` is flexible (v8+).
 ///
-/// v2–v7 are classic. v8–v9 are compact strings/arrays plus tagged fields
-/// on partitions / topics / top-level (Apache JSON `flexibleVersions:
-/// "8+"`). Official JSON: v3 and v4 match v2 (RetentionTimeMs). v5
-/// drops retention. v6 CommittedLeaderEpoch. v7 GroupInstanceId. v9 is
-/// KIP-848 error codes with the same layout as v8. Kafka 4.0
-/// `validVersions` is `2-9` (v0–v1 removed). This crate speaks 2–9.
-/// v0–v1 and v10+ are not spoken.
+/// v2–v7 are classic. v8–v9 are compact strings/arrays plus tagged fields on
+/// partitions / topics / top-level (Apache JSON `flexibleVersions: "8+"`). v5
+/// drops retention. v6 CommittedLeaderEpoch. v7 GroupInstanceId. v9 is KIP-848
+/// error codes with the same layout as v8. This crate speaks 2–9. v0–v1 and
+/// v10+ are not spoken.
 fn offset_commit_flexible(version: i16) -> Result<bool> {
     match version {
         2..=7 => Ok(false),
@@ -4442,152 +4416,6 @@ pub fn encode_offset_commit_request(
     retention_time_ms: i64,
     topics: &[OffsetTopic],
 ) -> crate::error::Result<()> {
-    encode_offset_commit_topic_views(
-        buf,
-        version,
-        group_id,
-        generation_id,
-        member_id,
-        group_instance_id,
-        retention_time_ms,
-        topics,
-    )
-}
-
-/// One OffsetCommit partition whose metadata is borrowed.
-pub(crate) struct BorrowedOffsetPartition<'a> {
-    /// Partition index.
-    pub partition: i32,
-    /// Committed offset.
-    pub offset: i64,
-    /// Leader epoch, or [`RecordBatch::NO_PARTITION_LEADER_EPOCH`].
-    pub leader_epoch: i32,
-    /// Commit metadata. Empty is written as null.
-    pub metadata: &'a str,
-}
-
-/// One OffsetCommit topic whose name and partition metadata are borrowed.
-pub(crate) struct BorrowedOffsetTopic<'a> {
-    /// Topic name.
-    pub topic: &'a str,
-    /// Partitions to commit.
-    pub partitions: Vec<BorrowedOffsetPartition<'a>>,
-}
-
-/// Encode OffsetCommit topics whose names and metadata are borrowed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "OffsetCommit request body needs version, group, generation, member, instance, retention, and topics together"
-)]
-pub(crate) fn encode_offset_commit_named(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    generation_id: i32,
-    member_id: &str,
-    group_instance_id: Option<&str>,
-    retention_time_ms: i64,
-    topics: &[BorrowedOffsetTopic<'_>],
-) -> crate::error::Result<()> {
-    encode_offset_commit_topic_views(
-        buf,
-        version,
-        group_id,
-        generation_id,
-        member_id,
-        group_instance_id,
-        retention_time_ms,
-        topics,
-    )
-}
-
-trait OffsetCommitPartitionView {
-    fn commit_partition(&self) -> i32;
-    fn commit_offset(&self) -> i64;
-    fn commit_epoch(&self) -> i32;
-    fn commit_metadata(&self) -> &str;
-}
-
-impl OffsetCommitPartitionView for OffsetPartition {
-    fn commit_partition(&self) -> i32 {
-        self.partition
-    }
-
-    fn commit_offset(&self) -> i64 {
-        self.offset
-    }
-
-    fn commit_epoch(&self) -> i32 {
-        self.leader_epoch
-    }
-
-    fn commit_metadata(&self) -> &str {
-        &self.metadata
-    }
-}
-
-impl OffsetCommitPartitionView for BorrowedOffsetPartition<'_> {
-    fn commit_partition(&self) -> i32 {
-        self.partition
-    }
-
-    fn commit_offset(&self) -> i64 {
-        self.offset
-    }
-
-    fn commit_epoch(&self) -> i32 {
-        self.leader_epoch
-    }
-
-    fn commit_metadata(&self) -> &str {
-        self.metadata
-    }
-}
-
-trait OffsetCommitTopicView {
-    type Part: OffsetCommitPartitionView;
-    fn commit_topic(&self) -> &str;
-    fn commit_parts(&self) -> &[Self::Part];
-}
-
-impl OffsetCommitTopicView for OffsetTopic {
-    type Part = OffsetPartition;
-
-    fn commit_topic(&self) -> &str {
-        &self.topic
-    }
-
-    fn commit_parts(&self) -> &[Self::Part] {
-        &self.partitions
-    }
-}
-
-impl<'a> OffsetCommitTopicView for BorrowedOffsetTopic<'a> {
-    type Part = BorrowedOffsetPartition<'a>;
-
-    fn commit_topic(&self) -> &str {
-        self.topic
-    }
-
-    fn commit_parts(&self) -> &[Self::Part] {
-        &self.partitions
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "OffsetCommit request body needs version, group, generation, member, instance, retention, and topics together"
-)]
-fn encode_offset_commit_topic_views<T: OffsetCommitTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    generation_id: i32,
-    member_id: &str,
-    group_instance_id: Option<&str>,
-    retention_time_ms: i64,
-    topics: &[T],
-) -> crate::error::Result<()> {
     let flexible = offset_commit_flexible(version)?;
     buf::put_string(buf, flexible, Some(group_id))?;
     buf.put_i32(generation_id);
@@ -4600,16 +4428,16 @@ fn encode_offset_commit_topic_views<T: OffsetCommitTopicView>(
     }
     buf::put_array_len(buf, flexible, Some(topics.len()))?;
     for topic in topics {
-        buf::put_string(buf, flexible, Some(topic.commit_topic()))?;
-        let partitions = topic.commit_parts();
+        buf::put_string(buf, flexible, Some(&topic.topic))?;
+        let partitions = &topic.partitions;
         buf::put_array_len(buf, flexible, Some(partitions.len()))?;
         for partition in partitions {
-            buf.put_i32(partition.commit_partition());
-            buf.put_i64(partition.commit_offset());
+            buf.put_i32(partition.partition);
+            buf.put_i64(partition.offset);
             if version >= 6 {
-                buf.put_i32(partition.commit_epoch());
+                buf.put_i32(partition.leader_epoch);
             }
-            let metadata = partition.commit_metadata();
+            let metadata = partition.metadata.as_str();
             let meta = if metadata.is_empty() {
                 None
             } else {
@@ -4875,14 +4703,11 @@ pub fn decode_offset_commit_topics_response<B: Buf>(
 
 /// `true` when OffsetFetch `version` is flexible (v6+).
 ///
-/// v1–v5 are classic. v6–v9 are compact strings/arrays plus tagged
-/// fields (Apache JSON `flexibleVersions: "6+"`). Official JSON: v3,
-/// v4, and v5 match v2 on the request (GroupId, Topics). v2 nullable
-/// Topics and top-level ErrorCode. v3 ThrottleTimeMs. v5
-/// CommittedLeaderEpoch. v7 RequireStable. v8 Groups (KIP-709). v9
-/// MemberId / MemberEpoch (KIP-848). Kafka 4.0 `validVersions` is
-/// `1-9` (v0 removed). This crate speaks 1–9. v0 and v10+ (topic IDs)
-/// are not spoken.
+/// v1–v5 are classic. v6–v9 are compact strings/arrays plus tagged fields
+/// (Apache JSON `flexibleVersions: "6+"`). v2 nullable Topics and top-level
+/// ErrorCode. v3 ThrottleTimeMs. v5 CommittedLeaderEpoch. v7 RequireStable. v8
+/// Groups (KIP-709). v9 MemberId / MemberEpoch (KIP-848). This crate speaks
+/// 1–9. v0 and v10+ (topic IDs) are not spoken.
 fn offset_fetch_flexible(version: i16) -> Result<bool> {
     match version {
         1..=5 => Ok(false),
@@ -4893,18 +4718,18 @@ fn offset_fetch_flexible(version: i16) -> Result<bool> {
     }
 }
 
-fn encode_offset_fetch_topics<T: OffsetFetchTopicView>(
+fn encode_offset_fetch_topics(
     buf: &mut BytesMut,
     flexible: bool,
-    topics: Option<&[T]>,
+    topics: Option<&[OffsetFetchTopic]>,
 ) -> crate::error::Result<()> {
     match topics {
         None => buf::put_array_len(buf, flexible, None),
         Some(topics) => {
             buf::put_array_len(buf, flexible, Some(topics.len()))?;
             for topic in topics {
-                buf::put_string(buf, flexible, Some(topic.offset_fetch_name()))?;
-                let partitions = topic.offset_fetch_partitions();
+                buf::put_string(buf, flexible, Some(&topic.topic))?;
+                let partitions = &topic.partitions;
                 buf::put_array_len(buf, flexible, Some(partitions.len()))?;
                 for partition in partitions {
                     buf.put_i32(*partition);
@@ -5252,74 +5077,6 @@ pub fn encode_offset_fetch_request(
     require_stable: bool,
     topics: Option<&[OffsetFetchTopic]>,
 ) -> crate::error::Result<()> {
-    encode_offset_fetch_topic_views(
-        buf,
-        version,
-        group_id,
-        member_id,
-        member_epoch,
-        require_stable,
-        topics,
-    )
-}
-
-/// Encode OffsetFetch topics whose names are borrowed from the caller.
-///
-/// `topics = None` fetches every committed partition (v2+).
-pub(crate) fn encode_offset_fetch_named(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    member_id: Option<&str>,
-    member_epoch: i32,
-    require_stable: bool,
-    topics: Option<&[(&str, Vec<i32>)]>,
-) -> crate::error::Result<()> {
-    encode_offset_fetch_topic_views(
-        buf,
-        version,
-        group_id,
-        member_id,
-        member_epoch,
-        require_stable,
-        topics,
-    )
-}
-
-trait OffsetFetchTopicView {
-    fn offset_fetch_name(&self) -> &str;
-    fn offset_fetch_partitions(&self) -> &[i32];
-}
-
-impl OffsetFetchTopicView for OffsetFetchTopic {
-    fn offset_fetch_name(&self) -> &str {
-        &self.topic
-    }
-
-    fn offset_fetch_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl OffsetFetchTopicView for (&str, Vec<i32>) {
-    fn offset_fetch_name(&self) -> &str {
-        self.0
-    }
-
-    fn offset_fetch_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_offset_fetch_topic_views<T: OffsetFetchTopicView>(
-    buf: &mut BytesMut,
-    version: i16,
-    group_id: &str,
-    member_id: Option<&str>,
-    member_epoch: i32,
-    require_stable: bool,
-    topics: Option<&[T]>,
-) -> crate::error::Result<()> {
     let flexible = offset_fetch_flexible(version)?;
     if version < 2 && topics.is_none() {
         return Err(Error::Unsupported(format!(
@@ -5351,14 +5108,14 @@ fn encode_offset_fetch_topic_views<T: OffsetFetchTopicView>(
     Ok(())
 }
 
-fn encode_offset_fetch_group_item<T: OffsetFetchTopicView>(
+fn encode_offset_fetch_group_item(
     buf: &mut BytesMut,
     version: i16,
     write_array_len: bool,
     group_id: &str,
     member_id: Option<&str>,
     member_epoch: i32,
-    topics: Option<&[T]>,
+    topics: Option<&[OffsetFetchTopic]>,
 ) -> crate::error::Result<()> {
     if write_array_len {
         buf::put_array_len(buf, true, Some(1))?;
@@ -5386,85 +5143,6 @@ pub fn encode_offset_fetch_groups_request(
     groups: &[OffsetFetchGroup],
     require_stable: bool,
 ) -> crate::error::Result<()> {
-    encode_offset_fetch_request_group_views(buf, version, groups, require_stable)
-}
-
-/// One batched OffsetFetch group whose id and topic names are borrowed.
-pub(crate) struct BorrowedOffsetFetchRequestGroup<'a> {
-    /// Consumer group id.
-    pub group_id: &'a str,
-    /// Member id (v9). `None` is null.
-    pub member_id: Option<&'a str>,
-    /// Member epoch (v9). `-1` when unknown.
-    pub member_epoch: i32,
-    /// Topic-partitions to fetch. `None` is null Topics.
-    pub topics: Option<Vec<(&'a str, Vec<i32>)>>,
-}
-
-trait OffsetFetchRequestGroupView {
-    type Topic: OffsetFetchTopicView;
-    fn offset_fetch_group_id(&self) -> &str;
-    fn offset_fetch_member_id(&self) -> Option<&str>;
-    fn offset_fetch_member_epoch(&self) -> i32;
-    fn offset_fetch_group_topics(&self) -> Option<&[Self::Topic]>;
-}
-
-impl OffsetFetchRequestGroupView for OffsetFetchGroup {
-    type Topic = OffsetFetchTopic;
-
-    fn offset_fetch_group_id(&self) -> &str {
-        &self.group_id
-    }
-
-    fn offset_fetch_member_id(&self) -> Option<&str> {
-        self.member_id.as_deref()
-    }
-
-    fn offset_fetch_member_epoch(&self) -> i32 {
-        self.member_epoch
-    }
-
-    fn offset_fetch_group_topics(&self) -> Option<&[Self::Topic]> {
-        self.topics.as_deref()
-    }
-}
-
-impl<'a> OffsetFetchRequestGroupView for BorrowedOffsetFetchRequestGroup<'a> {
-    type Topic = (&'a str, Vec<i32>);
-
-    fn offset_fetch_group_id(&self) -> &str {
-        self.group_id
-    }
-
-    fn offset_fetch_member_id(&self) -> Option<&str> {
-        self.member_id
-    }
-
-    fn offset_fetch_member_epoch(&self) -> i32 {
-        self.member_epoch
-    }
-
-    fn offset_fetch_group_topics(&self) -> Option<&[Self::Topic]> {
-        self.topics.as_deref()
-    }
-}
-
-/// Encode batched OffsetFetch groups whose ids and topic names are borrowed.
-pub(crate) fn encode_offset_fetch_groups_named(
-    buf: &mut BytesMut,
-    version: i16,
-    groups: &[BorrowedOffsetFetchRequestGroup<'_>],
-    require_stable: bool,
-) -> crate::error::Result<()> {
-    encode_offset_fetch_request_group_views(buf, version, groups, require_stable)
-}
-
-fn encode_offset_fetch_request_group_views<G: OffsetFetchRequestGroupView>(
-    buf: &mut BytesMut,
-    version: i16,
-    groups: &[G],
-    require_stable: bool,
-) -> crate::error::Result<()> {
     let _flexible = offset_fetch_flexible(version)?;
     if version < 8 {
         if groups.len() > 1 {
@@ -5482,10 +5160,10 @@ fn encode_offset_fetch_request_group_views<G: OffsetFetchRequestGroupView>(
             buf,
             version,
             false,
-            group.offset_fetch_group_id(),
-            group.offset_fetch_member_id(),
-            group.offset_fetch_member_epoch(),
-            group.offset_fetch_group_topics(),
+            &group.group_id,
+            group.member_id.as_deref(),
+            group.member_epoch,
+            group.topics.as_deref(),
         )?;
     }
     buf.put_u8(u8::from(require_stable));
@@ -5572,52 +5250,7 @@ pub fn encode_offset_fetch_response(
     topics: &[FetchedOffsetTopic],
     error: i16,
 ) -> crate::error::Result<()> {
-    let group = BorrowedOffsetFetchGroup {
-        group_id,
-        topics,
-        error_code: error,
-    };
-    encode_offset_fetch_group_views(buf, version, std::slice::from_ref(&group), 0)
-}
-
-struct BorrowedOffsetFetchGroup<'a> {
-    group_id: &'a str,
-    topics: &'a [FetchedOffsetTopic],
-    error_code: i16,
-}
-
-trait OffsetFetchGroupView {
-    fn group_id(&self) -> &str;
-    fn topics(&self) -> &[FetchedOffsetTopic];
-    fn error_code(&self) -> i16;
-}
-
-impl OffsetFetchGroupView for OffsetFetchGroupResult {
-    fn group_id(&self) -> &str {
-        &self.group_id
-    }
-
-    fn topics(&self) -> &[FetchedOffsetTopic] {
-        &self.topics
-    }
-
-    fn error_code(&self) -> i16 {
-        self.error_code
-    }
-}
-
-impl OffsetFetchGroupView for BorrowedOffsetFetchGroup<'_> {
-    fn group_id(&self) -> &str {
-        self.group_id
-    }
-
-    fn topics(&self) -> &[FetchedOffsetTopic] {
-        self.topics
-    }
-
-    fn error_code(&self) -> i16 {
-        self.error_code
-    }
+    write_offset_fetch_groups(buf, version, &[(group_id, topics, error)], 0)
 }
 
 /// Encode OffsetFetch v1–v9 for every group (KIP-709 on v8+).
@@ -5646,13 +5279,24 @@ pub fn encode_offset_fetch_groups_response_with_throttle(
     groups: &[OffsetFetchGroupResult],
     throttle_time_ms: i32,
 ) -> crate::error::Result<()> {
-    encode_offset_fetch_group_views(buf, version, groups, throttle_time_ms)
+    let groups: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            (
+                group.group_id.as_str(),
+                group.topics.as_slice(),
+                group.error_code,
+            )
+        })
+        .collect();
+    write_offset_fetch_groups(buf, version, &groups, throttle_time_ms)
 }
 
-fn encode_offset_fetch_group_views<G: OffsetFetchGroupView>(
+/// Write `(group ID, topics, error code)` groups.
+fn write_offset_fetch_groups(
     buf: &mut BytesMut,
     version: i16,
-    groups: &[G],
+    groups: &[(&str, &[FetchedOffsetTopic], i16)],
     throttle_time_ms: i32,
 ) -> Result<()> {
     let flexible = offset_fetch_flexible(version)?;
@@ -5665,19 +5309,17 @@ fn encode_offset_fetch_group_views<G: OffsetFetchGroupView>(
         buf.put_i32(throttle_time_ms);
     }
     if version <= 7 {
-        let first = groups.first();
-        let topics = first.map(OffsetFetchGroupView::topics).unwrap_or(&[]);
-        let error = first.map(OffsetFetchGroupView::error_code).unwrap_or(0);
+        let (_, topics, error) = groups.first().copied().unwrap_or(("", &[], 0));
         encode_fetched_offset_topics(buf, version, flexible, topics)?;
         if version >= 2 {
             buf.put_i16(error);
         }
     } else {
         buf::put_array_len(buf, true, Some(groups.len()))?;
-        for group in groups {
-            buf::put_compact_string(buf, Some(group.group_id()))?;
-            encode_fetched_offset_topics(buf, version, true, group.topics())?;
-            buf.put_i16(group.error_code());
+        for (group_id, topics, error) in groups {
+            buf::put_compact_string(buf, Some(group_id))?;
+            encode_fetched_offset_topics(buf, version, true, topics)?;
+            buf.put_i16(*error);
             buf::put_empty_tagged_fields(buf);
         }
     }
@@ -5751,8 +5393,7 @@ pub fn decode_offset_fetch_groups_response<B: Buf>(
 /// Topic + partitions for OffsetDelete (api 47) v0.
 ///
 /// [`Self::error_result`] is Java `OffsetDeleteResponse.Builder.addPartitions`
-/// one topic. Official Java `OffsetDeleteRequest.getErrorResponse` writes
-/// only the top-level ErrorCode (empty Topics).
+/// one topic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OffsetDeleteTopic {
     /// Topic name.
@@ -5785,9 +5426,8 @@ impl OffsetDeleteTopic {
 
     /// Java `OffsetDeleteResponse.Builder.addPartitions` one topic.
     ///
-    /// Each partition is [`OffsetDeleteResult::new`]. Throttle on the
-    /// response is the JSON default (`0`). Official Java
-    /// `OffsetDeleteRequest.getErrorResponse` does not fill Topics.
+    /// Each partition is [`OffsetDeleteResult::new`]. Throttle on the response is
+    /// the JSON default (`0`).
     #[must_use]
     pub fn error_result(&self, error_code: i16) -> Vec<OffsetDeleteResult> {
         self.partitions
@@ -5848,13 +5488,11 @@ pub struct OffsetDeleteRequest;
 impl OffsetDeleteRequest {
     /// Java `OffsetDeleteRequest.getErrorResponse`.
     ///
-    /// Writes only the top-level ErrorCode. Topics stay empty (request
-    /// partitions are not copied). ThrottleTimeMs is written on spoken
-    /// v0 from `throttle_time_ms` (Java always calls
-    /// `setThrottleTimeMs`; ErrorCode is encoded before throttle).
-    /// Convenience encode still writes `0`. This crate speaks 0. This
-    /// is not [`OffsetDeleteTopic::error_result`] leftover /
-    /// [`OffsetDeleteResponse::merge`] leftover / ThrottleTimeMs leftover.
+    /// Writes only the top-level ErrorCode. Topics stay empty (request partitions
+    /// are not copied). ThrottleTimeMs is written on spoken v0 from
+    /// `throttle_time_ms` (Java always calls `setThrottleTimeMs`; ErrorCode is
+    /// encoded before throttle). Convenience encode still writes `0`. This crate
+    /// speaks 0.
     pub fn error_response(
         buf: &mut BytesMut,
         error_code: i16,
@@ -5965,53 +5603,11 @@ pub fn encode_offset_delete_request(
     group_id: &str,
     topics: &[OffsetDeleteTopic],
 ) -> crate::error::Result<()> {
-    encode_offset_delete_topic_views(buf, group_id, topics)
-}
-
-/// Encode OffsetDelete topics whose names are borrowed from the caller.
-pub(crate) fn encode_offset_delete_named_topics(
-    buf: &mut BytesMut,
-    group_id: &str,
-    topics: &[(&str, Vec<i32>)],
-) -> crate::error::Result<()> {
-    encode_offset_delete_topic_views(buf, group_id, topics)
-}
-
-trait OffsetDeleteTopicView {
-    fn offset_delete_name(&self) -> &str;
-    fn offset_delete_partitions(&self) -> &[i32];
-}
-
-impl OffsetDeleteTopicView for OffsetDeleteTopic {
-    fn offset_delete_name(&self) -> &str {
-        &self.topic
-    }
-
-    fn offset_delete_partitions(&self) -> &[i32] {
-        &self.partitions
-    }
-}
-
-impl OffsetDeleteTopicView for (&str, Vec<i32>) {
-    fn offset_delete_name(&self) -> &str {
-        self.0
-    }
-
-    fn offset_delete_partitions(&self) -> &[i32] {
-        &self.1
-    }
-}
-
-fn encode_offset_delete_topic_views<T: OffsetDeleteTopicView>(
-    buf: &mut BytesMut,
-    group_id: &str,
-    topics: &[T],
-) -> crate::error::Result<()> {
     buf::put_classic_nullable_string(buf, Some(group_id))?;
     buf::put_array_len(buf, false, Some(topics.len()))?;
     for topic in topics {
-        buf::put_classic_nullable_string(buf, Some(topic.offset_delete_name()))?;
-        let partitions = topic.offset_delete_partitions();
+        buf::put_classic_nullable_string(buf, Some(&topic.topic))?;
+        let partitions = &topic.partitions;
         buf::put_array_len(buf, false, Some(partitions.len()))?;
         for p in partitions {
             buf.put_i32(*p);
@@ -6053,12 +5649,9 @@ pub fn encode_offset_delete_response(
 
 /// Encode OffsetDelete v0 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+` (INT32, ignorable) but **after** ErrorCode
-/// (not first). Classic only (`flexibleVersions: "none"`). Kafka 4.0
-/// `validVersions` is `"0"`. This crate speaks 0. v1+ is not spoken.
-/// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-/// argument. Empty-Topics only one version. Top-level ErrorCode is at
-/// bytes 0–1 (throttle occupies bytes 2–5).
+/// ThrottleTimeMs is JSON `0+` (INT32, ignorable) but **after** ErrorCode (not
+/// first). Classic only (`flexibleVersions: "none"`). This crate speaks 0.
+/// Empty-Topics only one version.
 pub fn encode_offset_delete_response_with_throttle(
     buf: &mut BytesMut,
     error_code: i16,
@@ -6113,7 +5706,6 @@ fn write_offset_delete_partition(buf: &mut BytesMut, partition: i32, error_code:
 /// Decode OffsetDelete: `(error_code, results, throttle_time_ms)`.
 ///
 /// ThrottleTimeMs is JSON `0+` (always on the wire) after ErrorCode.
-/// Top-level ErrorCode is at bytes 0–1.
 pub fn decode_offset_delete_response<B: Buf>(
     buf: &mut B,
 ) -> Result<(i16, Vec<OffsetDeleteResult>, i32)> {
@@ -6423,21 +6015,6 @@ mod tests {
         assert_eq!(decoded.first().map(|(_, parts)| parts.len()), Some(20_033));
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn owned_offset_fetch_request_matches_the_sync_encoder() {
-        let topics = [OffsetFetchTopic {
-            topic: "orders".to_string(),
-            partitions: vec![0],
-        }];
-        let mut once = bytes::BytesMut::new();
-        let mut paced = bytes::BytesMut::new();
-        encode_offset_fetch_request(&mut once, 8, "group", None, -1, false, Some(&topics))
-            .unwrap_or_else(|error| panic!("{error}"));
-        encode_offset_fetch_request(&mut paced, 8, "group", None, -1, false, Some(&topics))
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(once, paced);
-    }
-
     #[test]
     fn coordinator_type_matches_java() {
         assert_eq!(CoordinatorType::Group.id(), COORDINATOR_GROUP);
@@ -6500,15 +6077,11 @@ mod tests {
 
     #[test]
     fn find_coordinator_response_has_error_matches_java() {
-        // Java 4.0 FindCoordinatorResponse.hasError is error() != NONE
-        // on the top-level errorCode. Official Java
-        // FindCoordinatorResponse.hasError. Java error() is
-        // Errors.forCode only (identity on i16; not mapped). v1-v3 fold
-        // that field into the single CoordinatorResult. v4+ has no
-        // top-level ErrorCode on the wire (JSON default NONE), so
-        // coordinator-level codes are ignored. This crate speaks 1-6.
-        // This is not errorCounts / coordinatorByKey / getErrorResponse
-        // / OffsetFetch hasError.
+        // Java 4.0 FindCoordinatorResponse.hasError is error() != NONE on the
+        // top-level errorCode. Java error() is Errors.forCode only (identity on i16;
+        // not mapped). v1-v3 fold that field into the single CoordinatorResult. v4+
+        // has no top-level ErrorCode on the wire (JSON default NONE), so
+        // coordinator-level codes are ignored.
         let none = CoordinatorResult::error(0);
         let err = CoordinatorResult::error(crate::error::COORDINATOR_NOT_AVAILABLE);
         let batched_err =
@@ -6545,11 +6118,7 @@ mod tests {
                 crate::error::COORDINATOR_NOT_AVAILABLE.to_be_bytes(),
                 "FindCoordinator v{version} top-level ErrorCode is at bytes 4-5"
             );
-            assert!(
-                cur.is_empty(),
-                "FindCoordinator v{version} hasError leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in 4..=6_i16 {
             assert!(
@@ -6570,27 +6139,18 @@ mod tests {
                 !FindCoordinatorResponse::has_error(version, &decoded),
                 "FindCoordinator v{version} hasError ignores Coordinators[].ErrorCode"
             );
-            assert!(
-                cur.is_empty(),
-                "FindCoordinator v{version} hasError leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn find_coordinator_request_build_matches_java() {
-        // Java 4.0 FindCoordinatorRequest.Builder.build: TRANSACTION
-        // below v1 is UnsupportedVersionException; more than one
-        // CoordinatorKey below MIN_BATCHED_VERSION is
-        // NoBatchedFindCoordinatorsException; a single CoordinatorKey
-        // below v4 is copied into Key; v4+ with empty CoordinatorKeys
-        // and a non-null Key copies that key into CoordinatorKeys and
-        // clears Key to "". Official Java
-        // FindCoordinatorRequest.Builder.build. Encode still writes Key
-        // on v1-v3 and CoordinatorKeys on v4+. This crate speaks 1-6.
-        // This is not hasError / errorCounts / getErrorResponse /
-        // OffsetFetch Builder.build.
+        // Java 4.0 FindCoordinatorRequest.Builder.build: TRANSACTION below v1 is
+        // UnsupportedVersionException; more than one CoordinatorKey below
+        // MIN_BATCHED_VERSION is NoBatchedFindCoordinatorsException; a single
+        // CoordinatorKey below v4 is copied into Key; v4+ with empty CoordinatorKeys
+        // and a non-null Key copies that key into CoordinatorKeys and clears Key to
+        // "".
         let v0_txn =
             FindCoordinatorRequest::build(0, Some("t"), COORDINATOR_TRANSACTION, &[]).unwrap_err();
         assert!(
@@ -6690,11 +6250,7 @@ mod tests {
                 decode_find_coordinator_request_keys(&mut cur, version).unwrap();
             assert_eq!(key_type, COORDINATOR_GROUP);
             assert_eq!(decoded, vec!["g".to_string()]);
-            assert!(
-                cur.is_empty(),
-                "FindCoordinator v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in 4..=6_i16 {
             let (key, keys) =
@@ -6718,11 +6274,7 @@ mod tests {
                 decode_find_coordinator_request_keys(&mut cur, version).unwrap();
             assert_eq!(key_type, COORDINATOR_GROUP);
             assert_eq!(decoded, vec!["g".to_string()]);
-            assert!(
-                cur.is_empty(),
-                "FindCoordinator v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
             let (kept_key, kept_keys) =
                 FindCoordinatorRequest::build(version, Some("old"), COORDINATOR_GROUP, &["h"])
@@ -6735,11 +6287,7 @@ mod tests {
             let mut cur = &buf[..];
             let (decoded, ..) = decode_find_coordinator_request_keys(&mut cur, version).unwrap();
             assert_eq!(decoded, vec!["h".to_string()]);
-            assert!(
-                cur.is_empty(),
-                "FindCoordinator v{version} Builder.build empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -6797,12 +6345,9 @@ mod tests {
 
     #[test]
     fn find_coordinator_response_node_matches_java() {
-        // Java 4.0 FindCoordinatorResponse.node: new Node(data.nodeId(),
-        // data.host(), data.port()). v1-v3 are the folded top-level
-        // fields. v4+ Coordinators are ignored (those fields are not on
-        // the wire; JSON defaults 0 / empty / 0). Official Java
-        // FindCoordinatorResponse.node. This is not Node.noNode /
-        // coordinatorByKey leftover / prepareResponse leftover.
+        // Java 4.0 FindCoordinatorResponse.node: new Node(data.nodeId(), data.host(),
+        // data.port()). v1-v3 are the folded top-level fields. v4+ Coordinators are
+        // ignored (those fields are not on the wire; JSON defaults 0 / empty / 0).
         let broker = CoordinatorResult {
             key: "g".into(),
             node_id: 1,
@@ -6863,13 +6408,8 @@ mod tests {
 
     #[test]
     fn find_coordinator_response_coordinators_matches_java() {
-        // Java 4.0 FindCoordinatorResponse.coordinators: non-empty
-        // Coordinators is the list as-is; empty synthesizes a singleton
-        // from JSON defaults with Key null. Official Java
-        // FindCoordinatorResponse.coordinators. coordinatorByKey stuffs
-        // the lookup key. node() on v4+ ignores Coordinators. This crate
-        // speaks 1-6. This is not coordinatorByKey leftover / node
-        // leftover / prepareResponse leftover / getErrorResponse leftover.
+        // Java 4.0 FindCoordinatorResponse.coordinators: non-empty Coordinators is the
+        // list as-is; empty synthesizes a singleton from JSON defaults with Key null.
         let broker = CoordinatorResult {
             key: "g".into(),
             node_id: 1,
@@ -6921,22 +6461,22 @@ mod tests {
             "node() ignores Coordinators on v4+"
         );
 
-        leftover_find_coordinator_coordinators_encode(1);
-        leftover_find_coordinator_coordinators_encode(3);
-        leftover_find_coordinator_coordinators_encode(4);
-        leftover_find_coordinator_coordinators_encode(6);
-        leftover_find_coordinator_coordinators_encode_body(1, std::slice::from_ref(&broker));
-        leftover_find_coordinator_coordinators_encode_body(4, &two);
+        check_find_coordinator_coordinators_encode(1);
+        check_find_coordinator_coordinators_encode(3);
+        check_find_coordinator_coordinators_encode(4);
+        check_find_coordinator_coordinators_encode(6);
+        check_find_coordinator_coordinators_encode_body(1, std::slice::from_ref(&broker));
+        check_find_coordinator_coordinators_encode_body(4, &two);
     }
 
-    fn leftover_find_coordinator_coordinators_encode(version: i16) {
-        leftover_find_coordinator_coordinators_encode_body(
+    fn check_find_coordinator_coordinators_encode(version: i16) {
+        check_find_coordinator_coordinators_encode_body(
             version,
             &FindCoordinatorResponse::coordinators(&[]),
         );
     }
 
-    fn leftover_find_coordinator_coordinators_encode_body(
+    fn check_find_coordinator_coordinators_encode_body(
         version: i16,
         coordinators: &[CoordinatorResult],
     ) {
@@ -6949,18 +6489,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         drop(decode_find_coordinator_response_coordinators(&mut cur, version).unwrap());
-        leftover_find_coordinator_coordinators(version, cur);
-    }
-
-    fn leftover_find_coordinator_coordinators(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (1, true) => "FindCoordinator v1 Response.coordinators leftover-empty",
-            (3, true) => "FindCoordinator v3 Response.coordinators leftover-empty",
-            (4, true) => "FindCoordinator v4 Response.coordinators leftover-empty",
-            (6, true) => "FindCoordinator v6 Response.coordinators leftover-empty",
-            _ => "FindCoordinator Response.coordinators leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -7046,11 +6575,7 @@ mod tests {
             SyncGroupRequest::group_assignments(&decoded),
             HashMap::from([("a".into(), vec![1]), ("b".into(), vec![2, 3])])
         );
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v0 groupAssignments leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_sync_group_request(&mut buf, 5, &sync_req(&two)).unwrap();
         let mut cur = buf.as_ref();
@@ -7060,11 +6585,7 @@ mod tests {
             SyncGroupRequest::group_assignments(&decoded),
             SyncGroupRequest::group_assignments(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v5 groupAssignments leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -7122,11 +6643,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_sync_group_request(&mut cur, version).unwrap().2;
             assert_eq!(decoded, two);
-            assert!(
-                cur.is_empty(),
-                "SyncGroup v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [0_i16, 2, 3, 5] {
             SyncGroupRequest::build(version, None).unwrap();
@@ -7135,11 +6652,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let decoded = decode_sync_group_request(&mut cur, version).unwrap().2;
             assert_eq!(decoded, two);
-            assert!(
-                cur.is_empty(),
-                "SyncGroup v{version} Builder.build empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -7232,21 +6745,13 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 2).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v2 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_commit_topics_response(&mut buf, 8, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v8 from_errors leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -7289,24 +6794,21 @@ mod tests {
     #[test]
     fn offset_commit_response_encode_from_errors_matches_java() {
         // Java 4.0 OffsetCommitResponse(int, Map): Topics from from_errors;
-        // ThrottleTimeMs from the argument on v3+. Official Java
-        // OffsetCommitResponse(int, Map). Convenience encode still writes
-        // ThrottleTimeMs 0. This crate speaks 2-9. This is not from_errors
-        // leftover / addPartition leftover / merge leftover /
-        // getErrorResponse leftover.
+        // ThrottleTimeMs from the argument on v3+. Convenience encode still writes
+        // ThrottleTimeMs 0.
         let rows = [
             ("a", 0, crate::error::UNKNOWN_TOPIC_OR_PARTITION),
             ("b", 0, crate::error::NOT_LEADER_OR_FOLLOWER),
             ("a", 1, 0i16),
         ];
-        leftover_offset_commit_encode_from_errors(2, &rows, 3_600_000);
-        leftover_offset_commit_encode_from_errors(2, &[], 0);
-        leftover_offset_commit_encode_from_errors(3, &rows, 3_600_000);
-        leftover_offset_commit_encode_from_errors(3, &[], 0);
-        leftover_offset_commit_encode_from_errors(8, &rows, 3_600_000);
-        leftover_offset_commit_encode_from_errors(8, &[], 0);
-        leftover_offset_commit_encode_from_errors(9, &rows, 3_600_000);
-        leftover_offset_commit_encode_from_errors(9, &[], 0);
+        check_offset_commit_encode_from_errors(2, &rows, 3_600_000);
+        check_offset_commit_encode_from_errors(2, &[], 0);
+        check_offset_commit_encode_from_errors(3, &rows, 3_600_000);
+        check_offset_commit_encode_from_errors(3, &[], 0);
+        check_offset_commit_encode_from_errors(8, &rows, 3_600_000);
+        check_offset_commit_encode_from_errors(8, &[], 0);
+        check_offset_commit_encode_from_errors(9, &rows, 3_600_000);
+        check_offset_commit_encode_from_errors(9, &[], 0);
 
         let grouped = OffsetCommitResponse::from_errors(rows);
         let mut encoded = BytesMut::new();
@@ -7353,7 +6855,7 @@ mod tests {
         );
     }
 
-    fn leftover_offset_commit_encode_from_errors(
+    fn check_offset_commit_encode_from_errors(
         version: i16,
         response_data: &[(&str, i32, i16)],
         throttle_time_ms: i32,
@@ -7378,35 +6880,16 @@ mod tests {
         } else {
             assert_eq!(decoded_throttle, 0);
         }
-        leftover_offset_commit_encode_from_errors_bytes(version, response_data.is_empty(), cur);
-    }
-
-    fn leftover_offset_commit_encode_from_errors_bytes(version: i16, empty: bool, cur: &[u8]) {
-        let msg = match (version, empty, cur.is_empty()) {
-            (2, false, true) => "OffsetCommit v2 Response.from_errors throttle leftover-empty",
-            (3, false, true) => "OffsetCommit v3 Response.from_errors throttle leftover-empty",
-            (8, false, true) => "OffsetCommit v8 Response.from_errors throttle leftover-empty",
-            (9, false, true) => "OffsetCommit v9 Response.from_errors throttle leftover-empty",
-            (2, true, true) => "OffsetCommit v2 Response.from_errors throttle empty leftover-empty",
-            (3, true, true) => "OffsetCommit v3 Response.from_errors throttle empty leftover-empty",
-            (8, true, true) => "OffsetCommit v8 Response.from_errors throttle empty leftover-empty",
-            (9, true, true) => "OffsetCommit v9 Response.from_errors throttle empty leftover-empty",
-            _ => "OffsetCommit Response.from_errors throttle leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn offset_commit_response_add_partition_matches_java() {
-        // Java 4.0 OffsetCommitResponse.Builder.addPartition: getOrCreate
-        // topic by name, then partitions().add. Empty Topics plus one
-        // call is a singleton topic. A later call for the same name
-        // appends even when another topic sits between. Duplicate
-        // partitions for the same pair are kept (ArrayList).
-        // from_errors is a batch of this helper. Official Java
-        // OffsetCommitResponse.Builder.addPartition. Encode still writes
-        // independently. This crate speaks 2-9. This is not from_errors
-        // leftover / merge / getErrorResponse.
+        // Java 4.0 OffsetCommitResponse.Builder.addPartition: getOrCreate topic by
+        // name, then partitions().add. Empty Topics plus one call is a singleton
+        // topic. A later call for the same name appends even when another topic sits
+        // between. Duplicate partitions for the same pair are kept (ArrayList).
+        // from_errors is a batch of this helper.
         assert_eq!(
             OffsetCommitResponse::add_partition(&[], "t", 0, 0),
             OffsetCommitResponse::from_errors([("t", 0, 0i16)])
@@ -7448,42 +6931,32 @@ mod tests {
                 ("t", 0, crate::error::NOT_LEADER_OR_FOLLOWER),
             ])
         );
-        leftover_offset_commit_add_partition(2, &grouped);
-        leftover_offset_commit_add_partition(2, &[]);
-        leftover_offset_commit_add_partition(3, &grouped);
-        leftover_offset_commit_add_partition(3, &[]);
-        leftover_offset_commit_add_partition(8, &grouped);
-        leftover_offset_commit_add_partition(8, &[]);
-        leftover_offset_commit_add_partition(9, &grouped);
-        leftover_offset_commit_add_partition(9, &[]);
+        check_offset_commit_add_partition(2, &grouped);
+        check_offset_commit_add_partition(2, &[]);
+        check_offset_commit_add_partition(3, &grouped);
+        check_offset_commit_add_partition(3, &[]);
+        check_offset_commit_add_partition(8, &grouped);
+        check_offset_commit_add_partition(8, &[]);
+        check_offset_commit_add_partition(9, &grouped);
+        check_offset_commit_add_partition(9, &[]);
     }
 
-    fn leftover_offset_commit_add_partition(version: i16, topics: &[OffsetCommitResponseTopic]) {
+    fn check_offset_commit_add_partition(version: i16, topics: &[OffsetCommitResponseTopic]) {
         let mut buf = BytesMut::new();
         encode_offset_commit_topics_response(&mut buf, version, topics).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, throttle) = decode_offset_commit_topics_response(&mut cur, version).unwrap();
         assert_eq!(throttle, 0);
         assert_eq!(decoded, topics);
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v{version} addPartition {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn offset_commit_response_add_partitions_matches_java() {
-        // Java 4.0 OffsetCommitResponse.Builder.addPartitions: getOrCreate
-        // topic by name, then partitions().add for each element with a
-        // shared Errors. Empty Topics plus an empty list still creates
-        // the topic (getOrCreateTopic before forEach). A non-empty list
-        // equals repeated addPartition. Official Java
-        // OffsetCommitResponse.Builder.addPartitions. Encode still
-        // writes independently. This crate speaks 2-9. This is not
-        // addPartition leftover / from_errors leftover / merge /
-        // getErrorResponse.
+        // Java 4.0 OffsetCommitResponse.Builder.addPartitions: getOrCreate topic by
+        // name, then partitions().add for each element with a shared Errors. Empty
+        // Topics plus an empty list still creates the topic (getOrCreateTopic before
+        // forEach). A non-empty list equals repeated addPartition.
         let empty_created = OffsetCommitResponse::add_partitions(&[], "t", &[], 0);
         assert_eq!(
             empty_created,
@@ -7525,29 +6998,24 @@ mod tests {
                 ("a", 1, crate::error::UNKNOWN_TOPIC_OR_PARTITION),
             ])
         );
-        leftover_offset_commit_add_partitions(2, &grouped);
-        leftover_offset_commit_add_partitions(2, &empty_created);
-        leftover_offset_commit_add_partitions(2, &[]);
-        leftover_offset_commit_add_partitions(3, &grouped);
-        leftover_offset_commit_add_partitions(8, &grouped);
-        leftover_offset_commit_add_partitions(8, &empty_created);
-        leftover_offset_commit_add_partitions(9, &grouped);
-        leftover_offset_commit_add_partitions(9, &[]);
+        check_offset_commit_add_partitions(2, &grouped);
+        check_offset_commit_add_partitions(2, &empty_created);
+        check_offset_commit_add_partitions(2, &[]);
+        check_offset_commit_add_partitions(3, &grouped);
+        check_offset_commit_add_partitions(8, &grouped);
+        check_offset_commit_add_partitions(8, &empty_created);
+        check_offset_commit_add_partitions(9, &grouped);
+        check_offset_commit_add_partitions(9, &[]);
     }
 
-    fn leftover_offset_commit_add_partitions(version: i16, topics: &[OffsetCommitResponseTopic]) {
+    fn check_offset_commit_add_partitions(version: i16, topics: &[OffsetCommitResponseTopic]) {
         let mut buf = BytesMut::new();
         encode_offset_commit_topics_response(&mut buf, version, topics).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, throttle) = decode_offset_commit_topics_response(&mut cur, version).unwrap();
         assert_eq!(throttle, 0);
         assert_eq!(decoded, topics);
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v{version} addPartitions {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -7618,11 +7086,7 @@ mod tests {
             let mut cur = &got[..];
             let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, version).unwrap();
             assert_eq!(decoded, merged_same, "v{version} same-topic merge decode");
-            assert!(
-                cur.is_empty(),
-                "OffsetCommit v{version} merge same-topic leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
 
         let merged_new = OffsetCommitResponse::merge(&current, std::slice::from_ref(&t2));
@@ -7632,11 +7096,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, merged_new);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v8 merge new-topic leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let from_empty = OffsetCommitResponse::merge(&[], &current);
         assert_eq!(from_empty, current, "empty current Topics takes new Topics");
@@ -7645,11 +7105,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 2).unwrap();
         assert_eq!(decoded, current);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v2 merge empty-current leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let empty_both = OffsetCommitResponse::merge(&[], &[]);
         assert!(empty_both.is_empty());
@@ -7658,11 +7114,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 3).unwrap();
         assert!(decoded.is_empty());
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v3 merge empty leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let grouped = OffsetCommitResponse::merge(&current, &[t2, t1_extra]);
         assert_eq!(
@@ -7692,11 +7144,7 @@ mod tests {
         let mut cur = &got[..];
         let (decoded, ..) = decode_offset_commit_topics_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v8 merge grouped leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -7944,11 +7392,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let decoded = decode_offset_fetch_response(&mut cur, 1).unwrap();
         assert_eq!(decoded, vec![v1]);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch getErrorResponse v1 leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut buf = BytesMut::new();
         encode_offset_fetch_response(
             &mut buf,
@@ -7968,11 +7412,7 @@ mod tests {
                 error_code: crate::error::NOT_COORDINATOR,
             }]
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch getErrorResponse v2 leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let ok = FetchedOffset {
             partition: 0,
             offset: 5,
@@ -7988,18 +7428,12 @@ mod tests {
 
     #[test]
     fn offset_fetch_response_partition_data_constructor_matches_java() {
-        // Java 4.0 OffsetFetchResponse.PartitionData(long, Optional, String,
-        // Errors): offset / leaderEpoch / metadata / error from the
-        // arguments. Official Java OffsetFetchResponse.PartitionData.
-        // This type stores partitionIndex. Optional.empty epoch is
-        // NO_PARTITION_LEADER_EPOCH. FetchedOffset::new is this helper
-        // with empty epoch and NO_METADATA. UNKNOWN_PARTITION /
-        // UNAUTHORIZED_PARTITION are this helper with INVALID_OFFSET /
-        // empty epoch / NO_METADATA. Encode still writes independently
-        // (below v5 omits CommittedLeaderEpoch; decode fills
-        // NO_PARTITION_LEADER_EPOCH). This crate speaks 1-9. This is not
-        // hasError / unknown_partition leftover / partition_data_map /
-        // from_partition_data / getErrorResponse.
+        // Java 4.0 OffsetFetchResponse.PartitionData(long, Optional, String, Errors):
+        // offset / leaderEpoch / metadata / error from the arguments. This type stores
+        // partitionIndex. Optional.empty epoch is NO_PARTITION_LEADER_EPOCH.
+        // FetchedOffset::new is this helper with empty epoch and NO_METADATA.
+        // UNKNOWN_PARTITION / UNAUTHORIZED_PARTITION are this helper with
+        // INVALID_OFFSET / empty epoch / NO_METADATA.
         let none = FetchedOffset::partition_data(0, FetchedOffset::INVALID_OFFSET, None, "", 0);
         assert_eq!(none.partition, 0);
         assert_eq!(none.offset, FetchedOffset::INVALID_OFFSET);
@@ -8040,17 +7474,17 @@ mod tests {
             topic: "t".into(),
             partitions: vec![with],
         }];
-        leftover_offset_fetch_partition_data(1, &topics);
-        leftover_offset_fetch_partition_data(1, &[]);
-        leftover_offset_fetch_partition_data(5, &topics);
-        leftover_offset_fetch_partition_data(5, &[]);
-        leftover_offset_fetch_partition_data(6, &topics);
-        leftover_offset_fetch_partition_data(6, &[]);
-        leftover_offset_fetch_partition_data(9, &topics);
-        leftover_offset_fetch_partition_data(9, &[]);
+        check_offset_fetch_partition_data(1, &topics);
+        check_offset_fetch_partition_data(1, &[]);
+        check_offset_fetch_partition_data(5, &topics);
+        check_offset_fetch_partition_data(5, &[]);
+        check_offset_fetch_partition_data(6, &topics);
+        check_offset_fetch_partition_data(6, &[]);
+        check_offset_fetch_partition_data(9, &topics);
+        check_offset_fetch_partition_data(9, &[]);
     }
 
-    fn leftover_offset_fetch_partition_data(version: i16, topics: &[FetchedOffsetTopic]) {
+    fn check_offset_fetch_partition_data(version: i16, topics: &[FetchedOffsetTopic]) {
         let mut buf = BytesMut::new();
         encode_offset_fetch_response(&mut buf, version, "g", topics, 0).unwrap();
         let mut cur = buf.as_ref();
@@ -8084,12 +7518,7 @@ mod tests {
                 );
             }
         }
-        let empty = if topics.is_empty() { "empty " } else { "" };
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v{version} PartitionData {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8352,17 +7781,17 @@ mod tests {
             (
                 8_i16,
                 groups.as_slice(),
-                "OffsetFetch v8 Response.error leftover-empty",
+                "OffsetFetch v8 Response.error has unread bytes",
             ),
             (
                 7,
                 v7.as_slice(),
-                "OffsetFetch v7 Response.error leftover-empty",
+                "OffsetFetch v7 Response.error has unread bytes",
             ),
             (
                 1,
                 v1_coord.as_slice(),
-                "OffsetFetch v1 Response.error leftover-empty",
+                "OffsetFetch v1 Response.error has unread bytes",
             ),
         ] {
             let mut buf = BytesMut::new();
@@ -8375,7 +7804,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "{what}; leftover {} bytes",
+                "{what}; {} bytes left over",
                 cur.remaining()
             );
         }
@@ -8390,7 +7819,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Response.error empty leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Response.error empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -8399,7 +7828,7 @@ mod tests {
     #[test]
     fn offset_fetch_response_partition_data_map_matches_java() {
         // Java OffsetFetchResponse.partitionDataMap: v1–v7 ignore
-        // group_id and flatten data.topics(). v8+ with no groups is
+        // group_id and flatten &data.topics. v8+ with no groups is
         // empty (groupLevelErrors empty → v0–v7 path). v8+ with groups
         // uses the first matching group_id (stream filter get(0)).
         // Missing group is IndexOutOfBoundsException. HashMap.put
@@ -8506,11 +7935,7 @@ mod tests {
             OffsetFetchResponse::partition_data_map(2, &decoded, "ignored").unwrap(),
             OffsetFetchResponse::partition_data_map(2, &v2, "ignored").unwrap()
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 partitionDataMap leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_response(&mut buf, 8, &v8).unwrap();
         let mut cur = buf.as_ref();
@@ -8520,11 +7945,7 @@ mod tests {
             OffsetFetchResponse::partition_data_map(8, &decoded, "g").unwrap(),
             OffsetFetchResponse::partition_data_map(8, &v8, "g").unwrap()
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 partitionDataMap leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8590,21 +8011,13 @@ mod tests {
             decoded.first().map(|g| g.topics.as_slice()),
             Some(grouped.as_slice())
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 from_partition_data leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_response(&mut buf, 6, &groups).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 6).unwrap();
         assert_eq!(decoded, groups);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v6 from_partition_data leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8693,12 +8106,9 @@ mod tests {
     #[test]
     fn offset_fetch_response_encode_from_partition_data_matches_java() {
         // Java 4.0 OffsetFetchResponse(int, Errors, Map): Topics from
-        // from_partition_data; ErrorCode from the argument on v2+;
-        // ThrottleTimeMs from the argument on v3+. Official Java
-        // OffsetFetchResponse(int, Errors, Map). Convenience encode still
-        // writes ThrottleTimeMs 0. Java constructor is v0-v7. This crate
-        // speaks 1-7 for this helper. This is not from_partition_data
-        // leftover / from_groups leftover / Request getErrorResponse leftover.
+        // from_partition_data; ErrorCode from the argument on v2+; ThrottleTimeMs from
+        // the argument on v3+. Convenience encode still writes ThrottleTimeMs 0. Java
+        // constructor is v0-v7.
         let a0 = FetchedOffset {
             partition: 0,
             offset: 5,
@@ -8709,34 +8119,34 @@ mod tests {
         let b2 = FetchedOffset::new(2, 7, 0);
         let a1 = FetchedOffset::error(1, crate::error::UNKNOWN_TOPIC_OR_PARTITION);
         let rows = [("a", a0.clone()), ("b", b2.clone()), ("a", a1.clone())];
-        leftover_offset_fetch_encode_from_partition_data(
+        check_offset_fetch_encode_from_partition_data(
             1,
             &rows,
             crate::error::NOT_COORDINATOR,
             3_600_000,
         );
-        leftover_offset_fetch_encode_from_partition_data(1, &[], crate::error::NONE, 0);
-        leftover_offset_fetch_encode_from_partition_data(
+        check_offset_fetch_encode_from_partition_data(1, &[], crate::error::NONE, 0);
+        check_offset_fetch_encode_from_partition_data(
             3,
             &rows,
             crate::error::NOT_COORDINATOR,
             3_600_000,
         );
-        leftover_offset_fetch_encode_from_partition_data(3, &[], crate::error::NONE, 0);
-        leftover_offset_fetch_encode_from_partition_data(
+        check_offset_fetch_encode_from_partition_data(3, &[], crate::error::NONE, 0);
+        check_offset_fetch_encode_from_partition_data(
             6,
             &rows,
             crate::error::NOT_COORDINATOR,
             3_600_000,
         );
-        leftover_offset_fetch_encode_from_partition_data(6, &[], crate::error::NONE, 0);
-        leftover_offset_fetch_encode_from_partition_data(
+        check_offset_fetch_encode_from_partition_data(6, &[], crate::error::NONE, 0);
+        check_offset_fetch_encode_from_partition_data(
             7,
             &rows,
             crate::error::NOT_COORDINATOR,
             3_600_000,
         );
-        leftover_offset_fetch_encode_from_partition_data(7, &[], crate::error::NONE, 0);
+        check_offset_fetch_encode_from_partition_data(7, &[], crate::error::NONE, 0);
 
         let grouped = OffsetFetchResponse::from_partition_data(rows.clone());
         let groups = [OffsetFetchGroupResult {
@@ -8846,7 +8256,7 @@ mod tests {
         );
     }
 
-    fn leftover_offset_fetch_encode_from_partition_data(
+    fn check_offset_fetch_encode_from_partition_data(
         version: i16,
         response_data: &[(&str, FetchedOffset)],
         error_code: i16,
@@ -8883,46 +8293,7 @@ mod tests {
         } else {
             assert_eq!(decoded_throttle, 0);
         }
-        leftover_offset_fetch_encode_from_partition_data_bytes(
-            version,
-            response_data.is_empty(),
-            cur,
-        );
-    }
-
-    fn leftover_offset_fetch_encode_from_partition_data_bytes(
-        version: i16,
-        empty: bool,
-        cur: &[u8],
-    ) {
-        let msg = match (version, empty, cur.is_empty()) {
-            (1, false, true) => {
-                "OffsetFetch v1 Response.from_partition_data throttle leftover-empty"
-            }
-            (3, false, true) => {
-                "OffsetFetch v3 Response.from_partition_data throttle leftover-empty"
-            }
-            (6, false, true) => {
-                "OffsetFetch v6 Response.from_partition_data throttle leftover-empty"
-            }
-            (7, false, true) => {
-                "OffsetFetch v7 Response.from_partition_data throttle leftover-empty"
-            }
-            (1, true, true) => {
-                "OffsetFetch v1 Response.from_partition_data throttle empty leftover-empty"
-            }
-            (3, true, true) => {
-                "OffsetFetch v3 Response.from_partition_data throttle empty leftover-empty"
-            }
-            (6, true, true) => {
-                "OffsetFetch v6 Response.from_partition_data throttle empty leftover-empty"
-            }
-            (7, true, true) => {
-                "OffsetFetch v7 Response.from_partition_data throttle empty leftover-empty"
-            }
-            _ => "OffsetFetch Response.from_partition_data throttle leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -8996,21 +8367,13 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 from_groups_partition_data leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_response(&mut buf, 9, &grouped).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 9).unwrap();
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v9 from_groups_partition_data leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -9096,12 +8459,8 @@ mod tests {
     #[test]
     fn offset_fetch_response_encode_from_groups_partition_data_matches_java() {
         // Java 4.0 OffsetFetchResponse(int, Map, Map): Groups from
-        // from_groups_partition_data; ThrottleTimeMs from the argument.
-        // Official Java OffsetFetchResponse(int, Map, Map). Convenience
+        // from_groups_partition_data; ThrottleTimeMs from the argument. Convenience
         // encode still writes ThrottleTimeMs 0. Java constructor is v8+.
-        // This crate speaks 8-9 for this helper. This is not
-        // from_groups_partition_data leftover / from_groups leftover /
-        // Request getErrorResponse leftover.
         let errors = HashMap::from([
             ("g".into(), 0i16),
             ("h".into(), crate::error::NOT_COORDINATOR),
@@ -9123,10 +8482,10 @@ mod tests {
             ),
             ("h", Vec::new()),
         ];
-        leftover_offset_fetch_encode_from_groups_partition_data(8, &errors, &rows, 3_600_000);
-        leftover_offset_fetch_encode_from_groups_partition_data(8, &errors, &[], 0);
-        leftover_offset_fetch_encode_from_groups_partition_data(9, &errors, &rows, 3_600_000);
-        leftover_offset_fetch_encode_from_groups_partition_data(9, &errors, &[], 0);
+        check_offset_fetch_encode_from_groups_partition_data(8, &errors, &rows, 3_600_000);
+        check_offset_fetch_encode_from_groups_partition_data(8, &errors, &[], 0);
+        check_offset_fetch_encode_from_groups_partition_data(9, &errors, &rows, 3_600_000);
+        check_offset_fetch_encode_from_groups_partition_data(9, &errors, &[], 0);
 
         let grouped =
             OffsetFetchResponse::from_groups_partition_data(&errors, rows.clone()).unwrap();
@@ -9183,7 +8542,7 @@ mod tests {
         );
     }
 
-    fn leftover_offset_fetch_encode_from_groups_partition_data(
+    fn check_offset_fetch_encode_from_groups_partition_data(
         version: i16,
         errors: &HashMap<String, i16>,
         response_data: &[(&str, Vec<(&str, FetchedOffset)>)],
@@ -9218,34 +8577,7 @@ mod tests {
         .unwrap();
         assert_eq!(decoded, grouped);
         assert_eq!(decoded_throttle, throttle_time_ms);
-        leftover_offset_fetch_encode_from_groups_partition_data_bytes(
-            version,
-            response_data.is_empty(),
-            cur,
-        );
-    }
-
-    fn leftover_offset_fetch_encode_from_groups_partition_data_bytes(
-        version: i16,
-        empty: bool,
-        cur: &[u8],
-    ) {
-        let msg = match (version, empty, cur.is_empty()) {
-            (8, false, true) => {
-                "OffsetFetch v8 Response.from_groups_partition_data throttle leftover-empty"
-            }
-            (9, false, true) => {
-                "OffsetFetch v9 Response.from_groups_partition_data throttle leftover-empty"
-            }
-            (8, true, true) => {
-                "OffsetFetch v8 Response.from_groups_partition_data throttle empty leftover-empty"
-            }
-            (9, true, true) => {
-                "OffsetFetch v9 Response.from_groups_partition_data throttle empty leftover-empty"
-            }
-            _ => "OffsetFetch Response.from_groups_partition_data throttle leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -9328,35 +8660,23 @@ mod tests {
             Some(0),
             "v1 wire has no top-level error"
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v1 from_groups leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_response(&mut buf, 2, &v2_err).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 2).unwrap();
         assert_eq!(decoded, v2_err);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 from_groups leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_response(&mut buf, 8, &two).unwrap();
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, OffsetFetchResponse::from_groups(8, &two).unwrap());
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 from_groups leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
-    fn find_coordinator_v2_sends_key_type_and_is_leftover_empty() {
+    fn find_coordinator_v2_sends_key_type_and_reads_every_byte() {
         let mut buf = BytesMut::new();
         encode_find_coordinator_request_typed(&mut buf, 2, "tx-1", COORDINATOR_TRANSACTION)
             .unwrap();
@@ -9365,7 +8685,7 @@ mod tests {
         assert_eq!((key.as_str(), key_type), ("tx-1", COORDINATOR_TRANSACTION));
         assert!(
             cur.is_empty(),
-            "v2 decoder must consume key_type; leftover {} bytes",
+            "v2 decoder must consume key_type; {} bytes left over",
             cur.len()
         );
 
@@ -9418,11 +8738,7 @@ mod tests {
                 .0,
             err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v2 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_find_coordinator_response_coordinators(&mut buf, 1, &err).unwrap();
         let mut cur = buf.as_ref();
@@ -9432,26 +8748,17 @@ mod tests {
                 .0,
             err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v1 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn find_coordinator_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 FindCoordinatorResponse.json ThrottleTimeMs is
-        // versions 1+ (INT32 on spoken v1–v6; first field; ignorable).
-        // Official Java FindCoordinatorRequest.getErrorResponse sets
-        // throttleTimeMs from the argument on v2+; v1 leaves the JSON
-        // default 0. encode_find_coordinator_response_coordinators still
-        // writes 0. KIP-219 only changes shouldClientThrottle (v2+).
-        // Empty-error v1 == v2 (classic); v3 is compact; empty-Coordinators
-        // v4 == v5 == v6 (KIP-699; TRANSACTION_ABORTABLE / share groups
-        // same layout). Top-level ErrorCode is at bytes 4–5 on v1–v3;
-        // v4+ has no top-level ErrorCode. This crate supports 0–6. This is
-        // not JoinGroup / OffsetDelete ThrottleTimeMs.
+        // Kafka 4.0.0 FindCoordinatorResponse.json ThrottleTimeMs is versions 1+
+        // (INT32 on spoken v1–v6; first field; ignorable). KIP-219 only changes
+        // shouldClientThrottle (v2+). Empty-error v1 == v2 (classic); v3 is compact;
+        // empty-Coordinators v4 == v5 == v6 (KIP-699; TRANSACTION_ABORTABLE / share
+        // groups same layout). Top-level ErrorCode is at bytes 4–5 on v1–v3; v4+ has
+        // no top-level ErrorCode. This crate supports 0–6.
         let one = vec![CoordinatorResult::error(0)];
         for version in [1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -9466,7 +8773,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "FindCoordinator v{version} ThrottleTimeMs leftover-empty"
+                "FindCoordinator v{version} ThrottleTimeMs has unread bytes"
             );
         }
         let empty: Vec<CoordinatorResult> = vec![];
@@ -9483,7 +8790,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "FindCoordinator v{version} ThrottleTimeMs leftover-empty"
+                "FindCoordinator v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -9575,17 +8882,14 @@ mod tests {
     }
 
     #[test]
-    fn find_coordinator_v3_roundtrip_is_leftover_empty() {
+    fn find_coordinator_v3_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_find_coordinator_request_typed(&mut req, 3, "tx-1", COORDINATOR_TRANSACTION)
             .unwrap();
         let mut cur = &req[..];
         let (key, key_type) = decode_find_coordinator_request(&mut cur, 3).unwrap();
         assert_eq!((key.as_str(), key_type), ("tx-1", COORDINATOR_TRANSACTION));
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v3 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_find_coordinator_response(&mut resp, 3, 1, "h", 9092, "tx-1").unwrap();
@@ -9595,10 +8899,7 @@ mod tests {
         assert_eq!(node, 1);
         assert_eq!(host, "h");
         assert_eq!(port, 9092);
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v3 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let err = FindCoordinatorResponse::error_results(
             3,
@@ -9621,11 +8922,7 @@ mod tests {
                 .0,
             err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v3 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -9650,16 +8947,13 @@ mod tests {
     }
 
     #[test]
-    fn find_coordinator_v4_roundtrip_is_leftover_empty() {
+    fn find_coordinator_v4_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_find_coordinator_request_typed(&mut req, 4, "g", COORDINATOR_GROUP).unwrap();
         let mut cur = &req[..];
         let (key, key_type) = decode_find_coordinator_request(&mut cur, 4).unwrap();
         assert_eq!((key.as_str(), key_type), ("g", COORDINATOR_GROUP));
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 request must consume CoordinatorKeys tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_find_coordinator_response(&mut resp, 4, 1, "h", 9092, "g").unwrap();
@@ -9669,10 +8963,7 @@ mod tests {
         assert_eq!(node, 1);
         assert_eq!(host, "h");
         assert_eq!(port, 9092);
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 response must consume Coordinators tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let err = FindCoordinatorResponse::error_results(
             4,
@@ -9695,11 +8986,7 @@ mod tests {
                 .0,
             err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -9751,10 +9038,7 @@ mod tests {
         let (keys, key_type) = decode_find_coordinator_request_keys(&mut cur, 4).unwrap();
         assert_eq!(key_type, COORDINATOR_GROUP);
         assert_eq!(keys, vec!["g".to_string(), "h".to_string()]);
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 CoordinatorKeys-of-2 leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         // KeyType 0, compact CoordinatorKeys of 2 ("g", "h"), tagged.
         const REQ: &[u8] = &[0x00, 0x03, 0x02, 0x67, 0x02, 0x68, 0x00];
         assert_eq!(&buf[..], REQ);
@@ -9807,10 +9091,7 @@ mod tests {
         let mut cur = &buf[..];
         let (decoded, ..) = decode_find_coordinator_response_coordinators(&mut cur, 4).unwrap();
         assert_eq!(decoded, coords);
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 Coordinators-of-2 leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut via_one = BytesMut::new();
         encode_find_coordinator_response(&mut via_one, 4, 1, "h", 9092, "g").unwrap();
         let one = coords.first().cloned().map(|c| vec![c]).unwrap_or_default();
@@ -9849,11 +9130,7 @@ mod tests {
                 .0,
             two_err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 prepareErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_find_coordinator_response_coordinators(&mut buf, 6, &two_err).unwrap();
         let mut cur = buf.as_ref();
@@ -9863,11 +9140,7 @@ mod tests {
                 .0,
             two_err
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v6 prepareErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let batched =
             FindCoordinatorResponse::error_results(4, ["g", "h"], crate::error::NOT_COORDINATOR);
@@ -9892,23 +9165,15 @@ mod tests {
                 .0,
             empty
         );
-        assert!(
-            cur.is_empty(),
-            "FindCoordinator v4 empty prepareErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn find_coordinator_response_prepare_response_matches_java() {
-        // Java 4.0 FindCoordinatorResponse.prepareResponse: singleton
-        // Coordinators from prepareCoordinatorResponse(error, key, node).
-        // ErrorMessage stays the generated default null. Official Java
-        // FindCoordinatorResponse.prepareResponse. Convenience encode
-        // still writes ErrorCode 0. error_for_key / prepareErrorResponse
-        // still use Node.noNode. This crate speaks 1-6. This is not
-        // prepareErrorResponse leftover / getErrorResponse leftover /
-        // Builder.build leftover.
+        // Java 4.0 FindCoordinatorResponse.prepareResponse: singleton Coordinators
+        // from prepareCoordinatorResponse(error, key, node). ErrorMessage stays the
+        // generated default null. Convenience encode still writes ErrorCode 0.
+        // error_for_key / prepareErrorResponse still use Node.noNode.
         let err = crate::error::COORDINATOR_NOT_AVAILABLE;
         let body = FindCoordinatorResponse::prepare_coordinator_response(err, "g", 1, "h", 9092);
         assert_eq!(body.key, "g");
@@ -9942,13 +9207,13 @@ mod tests {
                 via_prepare, via_conv,
                 "prepareResponse(NONE, node) matches convenience encode"
             );
-            leftover_find_coordinator_prepare_response_encode(version, 0, "g", 1, "h", 9092);
+            check_find_coordinator_prepare_response_encode(version, 0, "g", 1, "h", 9092);
         }
 
-        leftover_find_coordinator_prepare_response_encode(1, err, "g", 1, "h", 9092);
-        leftover_find_coordinator_prepare_response_encode(3, err, "g", 1, "h", 9092);
-        leftover_find_coordinator_prepare_response_encode(4, err, "g", 1, "h", 9092);
-        leftover_find_coordinator_prepare_response_encode(6, err, "g", 1, "h", 9092);
+        check_find_coordinator_prepare_response_encode(1, err, "g", 1, "h", 9092);
+        check_find_coordinator_prepare_response_encode(3, err, "g", 1, "h", 9092);
+        check_find_coordinator_prepare_response_encode(4, err, "g", 1, "h", 9092);
+        check_find_coordinator_prepare_response_encode(6, err, "g", 1, "h", 9092);
 
         for version in [1_i16, 3] {
             let mut buf = BytesMut::new();
@@ -9956,7 +9221,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, throttle) =
                 decode_find_coordinator_response_coordinators(&mut cur, version).unwrap();
-            leftover_find_coordinator_prepare_response(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded.len(), 1);
             let first = decoded.first().expect("v1-v3 coordinator");
             assert_eq!(first.key, "", "v1-v3 omit Key even when the body has one");
@@ -9973,13 +9238,13 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, throttle) =
                 decode_find_coordinator_response_coordinators(&mut cur, version).unwrap();
-            leftover_find_coordinator_prepare_response(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded, prepared);
             assert_eq!(throttle, 0);
         }
     }
 
-    fn leftover_find_coordinator_prepare_response_encode(
+    fn check_find_coordinator_prepare_response_encode(
         version: i16,
         error_code: i16,
         key: &str,
@@ -9993,18 +9258,7 @@ mod tests {
         encode_find_coordinator_response_coordinators(&mut buf, version, &prepared).unwrap();
         let mut cur = buf.as_ref();
         drop(decode_find_coordinator_response_coordinators(&mut cur, version).unwrap());
-        leftover_find_coordinator_prepare_response(version, cur);
-    }
-
-    fn leftover_find_coordinator_prepare_response(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (1, true) => "FindCoordinator v1 Response.prepareResponse leftover-empty",
-            (3, true) => "FindCoordinator v3 Response.prepareResponse leftover-empty",
-            (4, true) => "FindCoordinator v4 Response.prepareResponse leftover-empty",
-            (6, true) => "FindCoordinator v6 Response.prepareResponse leftover-empty",
-            _ => "FindCoordinator Response.prepareResponse leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -10078,14 +9332,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![("b", vec![1, 3]), ("a", vec![2])]
         );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn cooperative_assignment_matches_one_shot() {
-        let parts: Vec<(String, i32)> = (0..10_000).map(|index| ("orders".into(), index)).collect();
-        let one = encode_tp_assignment(&parts).unwrap();
-        let two = encode_tp_assignment(&parts).unwrap();
-        assert_eq!(one, two);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -10205,7 +9451,7 @@ mod tests {
             ConsumerProtocolSubscription::new(Vec::new()).to_string(),
             "Subscription(topics=[], ownedPartitions=[], groupInstanceId=null, generationId=-1, rackId=null)"
         );
-        assert_eq!(sub.topics(), &["u".to_string(), "t".to_string()]);
+        assert_eq!(&sub.topics, &["u".to_string(), "t".to_string()]);
         assert_eq!(
             sub.owned_partitions(),
             &[("u".into(), 1), ("t".into(), 2), ("t".into(), 0)]
@@ -10468,10 +9714,8 @@ mod tests {
 
     #[test]
     fn join_group_v2_v4_match_and_omit_instance() {
-        // Official JSON: "Version 2 and 3 are the same as version 1."
-        // Kafka 4.0 removed v0–v1. Request: "g", session/rebalance 10000,
-        // "m1", "consumer", one protocol "range" metadata [1,2,3].
-        // Instance id is v5+.
+        // Request: "g", session/rebalance 10000, "m1", "consumer", one protocol
+        // "range" metadata [1,2,3]. Instance id is v5+.
         const REQ: &[u8] = &[
             0x00, 0x01, 0x67, 0x00, 0x00, 0x27, 0x10, 0x00, 0x00, 0x27, 0x10, 0x00, 0x02, 0x6d,
             0x31, 0x00, 0x08, 0x63, 0x6f, 0x6e, 0x73, 0x75, 0x6d, 0x65, 0x72, 0x00, 0x00, 0x00,
@@ -10504,12 +9748,12 @@ mod tests {
         assert_eq!(instance, None);
         assert_eq!(meta, vec![1, 2, 3]);
         assert_eq!(reason, None);
-        assert!(cur.is_empty(), "v2 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v4.as_ref();
         let (_gid, _member, instance, _meta, _reason) =
             decode_join_group_request(&mut cur, 4).unwrap();
         assert_eq!(instance, None);
-        assert!(cur.is_empty(), "v4 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v5 = BytesMut::new();
         encode_join_group_request(&mut v5, 5, &req).unwrap();
@@ -10551,7 +9795,7 @@ mod tests {
         );
         assert_eq!(got[0].member_id, "m1");
         assert_eq!(got[0].metadata, vec![1, 2, 3]);
-        assert!(cur.is_empty(), "v2 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v2.clear();
         let err = encode_join_group_request(&mut v2, 0, &req).unwrap_err();
@@ -10572,7 +9816,7 @@ mod tests {
     }
 
     #[test]
-    fn join_group_v6_roundtrip_is_leftover_empty() {
+    fn join_group_v6_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_join_group_request(&mut req, 6, &join_req(&[1, 2, 3])).unwrap();
         let mut cur = &req[..];
@@ -10583,7 +9827,7 @@ mod tests {
         assert_eq!(reason, None);
         assert!(
             cur.is_empty(),
-            "v6 decoder must consume compact fields and tagged fields; leftover {} bytes",
+            "v6 decoder must consume compact fields and tagged fields; {} bytes left over",
             cur.len()
         );
 
@@ -10614,7 +9858,7 @@ mod tests {
     }
 
     #[test]
-    fn join_group_v8_roundtrip_is_leftover_empty() {
+    fn join_group_v8_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         let mut body = join_req(&[1, 2, 3]);
         body.reason = Some("rejoin");
@@ -10626,7 +9870,7 @@ mod tests {
         assert_eq!(reason.as_deref(), Some("rejoin"));
         assert!(
             cur.is_empty(),
-            "v8 decoder must consume Reason; leftover {} bytes",
+            "v8 decoder must consume Reason; {} bytes left over",
             cur.len()
         );
 
@@ -10639,7 +9883,7 @@ mod tests {
     }
 
     #[test]
-    fn join_group_v9_roundtrip_is_leftover_empty() {
+    fn join_group_v9_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_join_group_request(&mut req, 9, &join_req(&[1, 2, 3])).unwrap();
         let mut v8 = BytesMut::new();
@@ -10656,7 +9900,7 @@ mod tests {
         assert_eq!((err, skip), (0, false));
         assert!(
             cur.is_empty(),
-            "v9 response must consume SkipAssignment; leftover {} bytes",
+            "v9 response must consume SkipAssignment; {} bytes left over",
             cur.len()
         );
     }
@@ -10749,7 +9993,7 @@ mod tests {
             assert_eq!(reason, None);
             assert!(
                 !cur.has_remaining(),
-                "JoinGroup v{version} Builder.build leftover-empty; leftover {} bytes",
+                "JoinGroup v{version} Builder.build {} bytes left over",
                 cur.remaining()
             );
         }
@@ -10766,7 +10010,7 @@ mod tests {
             assert_eq!(reason, None);
             assert!(
                 !cur.has_remaining(),
-                "JoinGroup v{version} Builder.build empty leftover-empty; leftover {} bytes",
+                "JoinGroup v{version} Builder.build empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -10813,10 +10057,7 @@ mod tests {
         assert_eq!(got[0].metadata, meta);
         assert_eq!(got[1].name, "sticky");
         assert_eq!(got[1].metadata, meta);
-        assert!(
-            cur.is_empty(),
-            "JoinGroup v6 Protocols of 2 must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_join_group_protocols_request(
             &mut buf,
@@ -10860,11 +10101,9 @@ mod tests {
 
     #[test]
     fn join_group_request_session_timeout_ms_matches_java() {
-        // Kafka 4.0 JoinGroupRequest.json SessionTimeoutMs is versions 0+
-        // (INT32 after GroupId). Official Java JoinGroupRequestData.sessionTimeoutMs
-        // reads it. Encode already takes session_timeout_ms; decode previously
-        // discarded it. This crate speaks 2–9. This is not RebalanceTimeoutMs
-        // / ProtocolType.
+        // Kafka 4.0 JoinGroupRequest.json SessionTimeoutMs is versions 0+ (INT32 after
+        // GroupId). Encode already takes session_timeout_ms; decode previously
+        // discarded it.
         let meta = [1u8, 2, 3];
         let req = JoinGroupRequest {
             group_id: "g",
@@ -10893,7 +10132,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "JoinGroup request v{version} SessionTimeoutMs leftover-empty"
+                "JoinGroup request v{version} SessionTimeoutMs has unread bytes"
             );
         }
 
@@ -10914,12 +10153,10 @@ mod tests {
 
     #[test]
     fn join_group_request_rebalance_timeout_ms_matches_java() {
-        // Kafka 4.0 JoinGroupRequest.json RebalanceTimeoutMs is versions 1+
-        // (INT32 after SessionTimeoutMs; default -1; ignorable). Spoken v2–v9
-        // always write the field. Official Java JoinGroupRequestData.rebalanceTimeoutMs
-        // reads it. Encode previously copied session_timeout_ms; decode discarded
-        // it. Classic Java ClassicKafkaConsumer sends max.poll.interval.ms.
-        // This crate speaks 2–9. This is not SessionTimeoutMs / ProtocolType.
+        // Kafka 4.0 JoinGroupRequest.json RebalanceTimeoutMs is versions 1+ (INT32
+        // after SessionTimeoutMs; default -1; ignorable). Spoken v2–v9 always write
+        // the field. Encode previously copied session_timeout_ms; decode discarded it.
+        // Classic Java ClassicKafkaConsumer sends max.poll.interval.ms.
         let meta = [1u8, 2, 3];
         let req = JoinGroupRequest {
             group_id: "g",
@@ -10949,7 +10186,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "JoinGroup request v{version} RebalanceTimeoutMs leftover-empty"
+                "JoinGroup request v{version} RebalanceTimeoutMs has unread bytes"
             );
         }
 
@@ -10970,12 +10207,9 @@ mod tests {
 
     #[test]
     fn join_group_request_protocol_type_matches_java() {
-        // Kafka 4.0 JoinGroupRequest.json ProtocolType is versions 0+
-        // (STRING after GroupInstanceId on v5+ / after MemberId below v5).
-        // Official Java JoinGroupRequestData.protocolType reads it. Encode
-        // already takes protocol_type; decode previously discarded it. This
-        // crate speaks 2–9. This is not response ProtocolType / ProtocolName
-        // / SessionTimeoutMs / RebalanceTimeoutMs.
+        // Kafka 4.0 JoinGroupRequest.json ProtocolType is versions 0+ (STRING after
+        // GroupInstanceId on v5+ / after MemberId below v5). Encode already takes
+        // protocol_type; decode previously discarded it.
         let meta = [1u8, 2, 3];
         let req = JoinGroupRequest {
             group_id: "g",
@@ -11006,7 +10240,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "JoinGroup request v{version} ProtocolType leftover-empty"
+                "JoinGroup request v{version} ProtocolType has unread bytes"
             );
         }
 
@@ -11026,17 +10260,12 @@ mod tests {
 
     #[test]
     fn join_group_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 JoinGroupResponse.json ThrottleTimeMs is versions
-        // 2+ (INT32 on spoken v2–v9; first field; ignorable). Official
-        // Java JoinGroupRequest.getErrorResponse /
-        // JoinGroupResponse.throttleTimeMs set / read it.
-        // encode_join_group_response still writes the JSON default 0.
-        // KIP-219 only changes shouldClientThrottle (v3+). Empty-Members
-        // v2 == v3 == v4 == v5 (classic; GroupInstanceId is on members);
-        // v6 is compact; v7 == v8 (ProtocolType / nullable ProtocolName;
-        // Reason is on the request); v9 adds SkipAssignment. Top-level
-        // ErrorCode is at bytes 4–5. This crate speaks 2–9. This is not
-        // FindCoordinator / OffsetDelete ThrottleTimeMs.
+        // Kafka 4.0.0 JoinGroupResponse.json ThrottleTimeMs is versions 2+ (INT32 on
+        // spoken v2–v9; first field; ignorable). KIP-219 only changes
+        // shouldClientThrottle (v3+). Empty-Members v2 == v3 == v4 == v5 (classic;
+        // GroupInstanceId is on members); v6 is compact; v7 == v8 (ProtocolType /
+        // nullable ProtocolName; Reason is on the request); v9 adds SkipAssignment.
+        // Top-level ErrorCode is at bytes 4–5.
         let members: &[JoinMember] = &[];
         for version in [2, 3, 4, 5, 6, 7, 8, 9] {
             let mut buf = BytesMut::new();
@@ -11058,7 +10287,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} ThrottleTimeMs leftover-empty"
+                "JoinGroup v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -11265,13 +10494,9 @@ mod tests {
 
     #[test]
     fn join_group_response_skip_assignment_matches_java() {
-        // Kafka 4.0.0 JoinGroupResponse.json SkipAssignment is versions
-        // 9+ (BOOL after Leader / before MemberId; default false).
-        // Official Java JoinGroupResponseData.skipAssignment. Encode
-        // previously always wrote false. Decode already returns it.
-        // Kafka 4.0 validVersions is 2-9 (v0–v1 removed). This crate
-        // speaks 2–9. This is not member GroupInstanceId / ProtocolType /
-        // ThrottleTimeMs / JoinGroupRequest.supportsSkippingAssignment.
+        // Kafka 4.0.0 JoinGroupResponse.json SkipAssignment is versions 9+ (BOOL after
+        // Leader / before MemberId; default false). Encode previously always wrote
+        // false. Decode already returns it.
         let members: [JoinMember; 0] = [];
         let mut buf = BytesMut::new();
         encode_join_group_response_with_skip_assignment(
@@ -11293,7 +10518,7 @@ mod tests {
             (0, 7, "range", "l", "m1", true)
         );
         assert!(got.is_empty());
-        assert!(cur.is_empty(), "JoinGroup v9 SkipAssignment leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         for version in [2_i16, 3, 4, 5, 6, 7, 8] {
             let mut buf = BytesMut::new();
@@ -11309,7 +10534,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} SkipAssignment leftover-empty"
+                "JoinGroup v{version} SkipAssignment has unread bytes"
             );
             let mut omit = BytesMut::new();
             encode_join_group_response(&mut omit, version, 0, 7, "range", "l", "m1", &members)
@@ -11465,11 +10690,7 @@ mod tests {
             let (err, _, protocol, ..) = decode_join_group_response(&mut cur, version).unwrap();
             assert_eq!(err, 16);
             assert_eq!(protocol, JoinGroupRequest::UNKNOWN_PROTOCOL_NAME);
-            assert!(
-                cur.is_empty(),
-                "JoinGroup v{version} protocolName leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [2_i16, 6, 7, 9] {
             let rewritten = JoinGroupResponse::protocol_name(version, None);
@@ -11489,11 +10710,7 @@ mod tests {
             let (err, _, protocol, ..) = decode_join_group_response(&mut cur, version).unwrap();
             assert_eq!(err, 16);
             assert_eq!(protocol, JoinGroupRequest::UNKNOWN_PROTOCOL_NAME);
-            assert!(
-                cur.is_empty(),
-                "JoinGroup v{version} protocolName empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -11540,11 +10757,7 @@ mod tests {
             assert_eq!(member, JoinGroupRequest::UNKNOWN_MEMBER_ID);
             assert!(!skip, "v{version} SkipAssignment JSON default is false");
             assert!(members.is_empty());
-            assert!(
-                cur.is_empty(),
-                "JoinGroup v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v6 = BytesMut::new();
         JoinGroupRequest::error_response(&mut v6, 6, 16, 0).unwrap();
@@ -11566,16 +10779,11 @@ mod tests {
 
     #[test]
     fn join_group_request_error_response_matches_java() {
-        // Java 4.0 JoinGroupRequest.getErrorResponse writes UNKNOWN
-        // generation / protocol / member sentinels, empty Members, and
-        // ThrottleTimeMs from the argument. ProtocolName is null on v7+
-        // and empty below. ProtocolType stays JSON-null. SkipAssignment
-        // stays JSON-false on v9+. Official Java
-        // JoinGroupRequest.getErrorResponse. Convenience encode still
-        // writes ThrottleTimeMs 0. This crate speaks 2–9. This is not
-        // Builder.build leftover / ProtocolType leftover /
-        // SkipAssignment leftover / ThrottleTimeMs leftover / sentinel
-        // leftover.
+        // Java 4.0 JoinGroupRequest.getErrorResponse writes UNKNOWN generation /
+        // protocol / member sentinels, empty Members, and ThrottleTimeMs from the
+        // argument. ProtocolName is null on v7+ and empty below. ProtocolType stays
+        // JSON-null. SkipAssignment stays JSON-false on v9+. Convenience encode still
+        // writes ThrottleTimeMs 0.
         let code = 16_i16;
         for version in [2_i16, 6, 7, 9] {
             let mut buf = BytesMut::new();
@@ -11592,7 +10800,7 @@ mod tests {
             assert!(members.is_empty());
             assert!(ptype.is_none(), "v{version} ProtocolType stays JSON-null");
             assert_eq!(throttle, 3_600_000);
-            leftover_join_group_error_response(version, cur);
+            check_join_group_error_response(version, cur);
 
             let mut expected = BytesMut::new();
             encode_join_group_response_with_throttle(
@@ -11638,25 +10846,22 @@ mod tests {
         );
     }
 
-    fn leftover_join_group_error_response(version: i16, cur: &[u8]) {
+    fn check_join_group_error_response(version: i16, cur: &[u8]) {
         let msg = match version {
-            2 => "JoinGroup v2 Request.getErrorResponse leftover-empty",
-            6 => "JoinGroup v6 Request.getErrorResponse leftover-empty",
-            7 => "JoinGroup v7 Request.getErrorResponse leftover-empty",
-            9 => "JoinGroup v9 Request.getErrorResponse leftover-empty",
-            _ => "JoinGroup Request.getErrorResponse leftover-empty",
+            2 => "JoinGroup v2 Request.getErrorResponse has unread bytes",
+            6 => "JoinGroup v6 Request.getErrorResponse has unread bytes",
+            7 => "JoinGroup v7 Request.getErrorResponse has unread bytes",
+            9 => "JoinGroup v9 Request.getErrorResponse has unread bytes",
+            _ => "JoinGroup Request.getErrorResponse has unread bytes",
         };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{msg}; {} bytes left over", cur.len());
     }
 
     #[test]
     fn join_group_response_error_counts_matches_java() {
         // Java JoinGroupResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java JoinGroupResponse.errorCounts.
-        // This is not JoinGroupResponse.error / Heartbeat errorCounts /
-        // SyncGroup errorCounts / InitProducerId errorCounts / EndTxn
-        // errorCounts / AddOffsetsToTxn errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             JoinGroupResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -11686,11 +10891,7 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "JoinGroup v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "JoinGroup v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -11723,7 +10924,7 @@ mod tests {
             assert_eq!(ptype.as_deref(), Some("consumer"));
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} response ProtocolType leftover-empty"
+                "JoinGroup v{version} response ProtocolType has unread bytes"
             );
         }
 
@@ -11745,7 +10946,7 @@ mod tests {
             let (.., ptype, _) = decode_join_group_response(&mut cur, version).unwrap();
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} response ProtocolType leftover-empty"
+                "JoinGroup v{version} response ProtocolType has unread bytes"
             );
             assert_eq!(
                 ptype, None,
@@ -11844,10 +11045,7 @@ mod tests {
         let mut cur = empty_buf.as_ref();
         let (.., ptype, _) = decode_join_group_response(&mut cur, 7).unwrap();
         assert_eq!(ptype.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "JoinGroup v7 empty response ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty_buf[..],
             &none[..],
@@ -11857,15 +11055,9 @@ mod tests {
 
     #[test]
     fn join_group_response_member_group_instance_id_matches_java() {
-        // Kafka 4.0.0 JoinGroupResponse.json member GroupInstanceId is
-        // versions 5+ (nullable STRING after member MemberId / before
-        // Metadata; default null). Official Java
-        // JoinGroupResponseData.JoinGroupResponseMember.groupInstanceId.
-        // Encode previously always wrote null. Decode previously discarded
-        // it. Kafka 4.0 validVersions is 2-9 (v0–v1 removed). This crate
-        // speaks 2–9. This is not JoinGroup request GroupInstanceId /
-        // SyncGroup GroupInstanceId / Heartbeat GroupInstanceId /
-        // OffsetCommit GroupInstanceId / LeaveGroup GroupInstanceId.
+        // Kafka 4.0.0 JoinGroupResponse.json member GroupInstanceId is versions 5+
+        // (nullable STRING after member MemberId / before Metadata; default null).
+        // Encode previously always wrote null. Decode previously discarded it.
         let with_member = [JoinMember {
             member_id: "m1".into(),
             group_instance_id: Some("i".into()),
@@ -11900,7 +11092,7 @@ mod tests {
             assert_eq!(member.metadata, vec![1, 2, 3]);
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} member GroupInstanceId leftover-empty"
+                "JoinGroup v{version} member GroupInstanceId has unread bytes"
             );
         }
 
@@ -11912,7 +11104,7 @@ mod tests {
             let (.., got, _, _) = decode_join_group_response(&mut cur, version).unwrap();
             assert!(
                 cur.is_empty(),
-                "JoinGroup v{version} member GroupInstanceId leftover-empty"
+                "JoinGroup v{version} member GroupInstanceId has unread bytes"
             );
             let member = got.first().expect("one member");
             assert_eq!(
@@ -11998,10 +11190,7 @@ mod tests {
             got.first().and_then(|m| m.group_instance_id.as_deref()),
             Some("")
         );
-        assert!(
-            cur.is_empty(),
-            "JoinGroup v5 empty member GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty[..],
             &none[..],
@@ -12026,9 +11215,7 @@ mod tests {
 
     #[test]
     fn offset_commit_v2_v4_match_and_v5_drops_retention() {
-        // Official JSON: "Version 3 and 4 are the same as version 2."
-        // Request: "g", gen 7, "m1", RetentionTimeMs -1, topic "t" p0
-        // offset 3, null metadata. Leader epoch is v6+. Instance is v7+.
+        // Leader epoch is v6+. Instance is v7+.
         const REQ: &[u8] = &[
             0x00, 0x01, 0x67, 0x00, 0x00, 0x00, 0x07, 0x00, 0x02, 0x6d, 0x31, 0xff, 0xff, 0xff,
             0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x74, 0x00, 0x00,
@@ -12092,7 +11279,7 @@ mod tests {
             got[0].partitions[0].leader_epoch,
             RecordBatch::NO_PARTITION_LEADER_EPOCH
         );
-        assert!(cur.is_empty(), "v2 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v5 = BytesMut::new();
         encode_offset_commit_request(
@@ -12114,7 +11301,7 @@ mod tests {
             got[0].partitions[0].leader_epoch,
             RecordBatch::NO_PARTITION_LEADER_EPOCH
         );
-        assert!(cur.is_empty(), "v5 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v6 = BytesMut::new();
         encode_offset_commit_request(
@@ -12133,7 +11320,7 @@ mod tests {
         let (_gid, _mid, got, retention, ..) = decode_offset_commit_request(&mut cur, 6).unwrap();
         assert_eq!(retention, DEFAULT_RETENTION_TIME);
         assert_eq!(got[0].partitions[0].leader_epoch, 4);
-        assert!(cur.is_empty(), "v6 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v2.clear();
         encode_offset_commit_response(&mut v2, 2, &topics, 0).unwrap();
@@ -12142,10 +11329,10 @@ mod tests {
         assert_ne!(v2.as_ref(), v3.as_ref(), "v3 response adds ThrottleTimeMs");
         let mut cur = v2.as_ref();
         assert_eq!(decode_offset_commit_response(&mut cur, 2).unwrap(), 0);
-        assert!(cur.is_empty(), "v2 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v3.as_ref();
         assert_eq!(decode_offset_commit_response(&mut cur, 3).unwrap(), 0);
-        assert!(cur.is_empty(), "v3 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v2.clear();
         let err = encode_offset_commit_request(
@@ -12191,7 +11378,7 @@ mod tests {
             assert_eq!(retention, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} RetentionTimeMs leftover-empty"
+                "OffsetCommit v{version} RetentionTimeMs has unread bytes"
             );
         }
 
@@ -12199,10 +11386,7 @@ mod tests {
         encode_offset_commit_request(&mut buf, 5, "g", 7, "m1", None, 3_600_000, &topics).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, retention, ..) = decode_offset_commit_request(&mut cur, 5).unwrap();
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v5 RetentionTimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             retention, DEFAULT_RETENTION_TIME,
             "OffsetCommit v5 omits RetentionTimeMs even when the body has a non-default value"
@@ -12256,7 +11440,7 @@ mod tests {
             let (_, _, _, retention, ..) = decode_offset_commit_request(&mut cur, version).unwrap();
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} RetentionTimeMs leftover-empty"
+                "OffsetCommit v{version} RetentionTimeMs has unread bytes"
             );
             assert_eq!(
                 retention, DEFAULT_RETENTION_TIME,
@@ -12298,7 +11482,7 @@ mod tests {
             assert_eq!(inst.as_deref(), Some("i"));
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} GroupInstanceId leftover-empty"
+                "OffsetCommit v{version} GroupInstanceId has unread bytes"
             );
         }
 
@@ -12316,10 +11500,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, _, inst, ..) = decode_offset_commit_request(&mut cur, 2).unwrap();
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v2 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "OffsetCommit v2 omits GroupInstanceId even when the body has an instance id"
@@ -12339,10 +11520,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, _, inst, ..) = decode_offset_commit_request(&mut cur, 6).unwrap();
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v6 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "OffsetCommit v6 omits GroupInstanceId even when the body has an instance id"
@@ -12427,10 +11605,7 @@ mod tests {
         let mut cur = empty.as_ref();
         let (_, _, _, _, inst, ..) = decode_offset_commit_request(&mut cur, 7).unwrap();
         assert_eq!(inst.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v7 empty GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty[..],
             &none[..],
@@ -12440,15 +11615,9 @@ mod tests {
 
     #[test]
     fn offset_commit_generation_id_or_member_epoch_matches_java() {
-        // Kafka 4.0.0 OffsetCommitRequest.json GenerationIdOrMemberEpoch is
-        // versions 1+ (INT32 after GroupId / before MemberId; default -1).
-        // Official Java OffsetCommitRequestData.generationIdOrMemberEpoch /
-        // OffsetCommitRequest.DEFAULT_GENERATION_ID. Encode already writes
-        // generation_id. Decode previously discarded it. Kafka 4.0
-        // validVersions is 2-9 (v0–v1 removed). This crate speaks 2–9.
-        // This is not SyncGroup GenerationId / Heartbeat GenerationId /
-        // JoinGroup response GenerationId / TxnOffsetCommit GenerationId /
-        // GroupInstanceId.
+        // Kafka 4.0.0 OffsetCommitRequest.json GenerationIdOrMemberEpoch is versions
+        // 1+ (INT32 after GroupId / before MemberId; default -1). Encode already
+        // writes generation_id. Decode previously discarded it.
         let topics = [OffsetTopic {
             topic: "t".into(),
             partitions: vec![OffsetPartition {
@@ -12469,7 +11638,7 @@ mod tests {
             assert_eq!(gen, 7);
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} GenerationIdOrMemberEpoch leftover-empty"
+                "OffsetCommit v{version} GenerationIdOrMemberEpoch has unread bytes"
             );
         }
 
@@ -12486,10 +11655,7 @@ mod tests {
         let mut cur = seven.as_ref();
         let (.., gen) = decode_offset_commit_request(&mut cur, 2).unwrap();
         assert_eq!(gen, 7);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v2 GenerationIdOrMemberEpoch leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = one.as_ref();
         let (.., gen) = decode_offset_commit_request(&mut cur, 2).unwrap();
         assert_eq!(gen, 1);
@@ -12570,7 +11736,7 @@ mod tests {
         assert_eq!(retention, DEFAULT_RETENTION_TIME);
         assert!(
             cur.is_empty(),
-            "v7 decoder must consume leader epoch and metadata; leftover {} bytes",
+            "v7 decoder must consume leader epoch and metadata; {} bytes left over",
             cur.len()
         );
 
@@ -12582,7 +11748,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_commit_v8_roundtrip_is_leftover_empty() {
+    fn offset_commit_v8_roundtrip_reads_every_byte() {
         let topics = offset_commit_topics();
         let mut req = BytesMut::new();
         encode_offset_commit_request(
@@ -12603,7 +11769,7 @@ mod tests {
         assert_eq!(retention, DEFAULT_RETENTION_TIME);
         assert!(
             cur.is_empty(),
-            "v8 decoder must consume compact strings and tagged fields; leftover {} bytes",
+            "v8 decoder must consume compact strings and tagged fields; {} bytes left over",
             cur.len()
         );
 
@@ -12613,7 +11779,7 @@ mod tests {
         assert_eq!(decode_offset_commit_response(&mut cur, 8).unwrap(), 0);
         assert!(
             cur.is_empty(),
-            "v8 response must consume tagged fields; leftover {} bytes",
+            "v8 response must consume tagged fields; {} bytes left over",
             cur.len()
         );
     }
@@ -12729,71 +11895,6 @@ mod tests {
     }
 
     #[test]
-    fn offset_commit_named_topics_match_owned_topics() {
-        let owned = [OffsetTopic {
-            topic: "orders-topic-name-is-long".into(),
-            partitions: vec![
-                OffsetPartition {
-                    partition: 0,
-                    offset: 10,
-                    leader_epoch: 3,
-                    metadata: String::new(),
-                },
-                OffsetPartition {
-                    partition: 2,
-                    offset: 40,
-                    leader_epoch: -1,
-                    metadata: "cursor".into(),
-                },
-            ],
-        }];
-        let named = [BorrowedOffsetTopic {
-            topic: "orders-topic-name-is-long",
-            partitions: vec![
-                BorrowedOffsetPartition {
-                    partition: 0,
-                    offset: 10,
-                    leader_epoch: 3,
-                    metadata: "",
-                },
-                BorrowedOffsetPartition {
-                    partition: 2,
-                    offset: 40,
-                    leader_epoch: -1,
-                    metadata: "cursor",
-                },
-            ],
-        }];
-        for version in 2..=9 {
-            let mut expected = BytesMut::new();
-            encode_offset_commit_request(
-                &mut expected,
-                version,
-                "group",
-                -1,
-                "",
-                None,
-                DEFAULT_RETENTION_TIME,
-                &owned,
-            )
-            .unwrap();
-            let mut got = BytesMut::new();
-            encode_offset_commit_named(
-                &mut got,
-                version,
-                "group",
-                -1,
-                "",
-                None,
-                DEFAULT_RETENTION_TIME,
-                &named,
-            )
-            .unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
     fn offset_commit_v8_response_matches_compact_layout() {
         // Throttle 0, one topic "t" partition 0 error 0, tagged.
         const RESP: &[u8] = &[
@@ -12874,7 +11975,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "OffsetCommit v{version} getErrorResponse leftover-empty; leftover {} bytes",
+                "OffsetCommit v{version} getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -12896,7 +11997,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "OffsetCommit v{version} empty getErrorResponse leftover-empty; leftover {} bytes",
+                "OffsetCommit v{version} empty getErrorResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -13004,7 +12105,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} ThrottleTimeMs leftover-empty"
+                "OffsetCommit v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -13013,10 +12114,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, throttle) = decode_offset_commit_topics_response(&mut cur, 2).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "OffsetCommit v2 ThrottleTimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             throttle, 0,
             "OffsetCommit v2 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -13081,7 +12179,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "OffsetCommit v{version} getErrorResponse leftover-empty"
+                "OffsetCommit v{version} getErrorResponse has unread bytes"
             );
         }
     }
@@ -13139,7 +12237,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetCommit v2 offsets leftover-empty; leftover {} bytes",
+            "OffsetCommit v2 offsets {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -13163,7 +12261,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetCommit v8 offsets leftover-empty; leftover {} bytes",
+            "OffsetCommit v8 offsets {} bytes left over",
             cur.remaining()
         );
     }
@@ -13229,7 +12327,7 @@ mod tests {
             assert_eq!(decoded, topics);
             assert!(
                 !cur.has_remaining(),
-                "OffsetCommit v{version} Builder.build leftover-empty; leftover {} bytes",
+                "OffsetCommit v{version} Builder.build {} bytes left over",
                 cur.remaining()
             );
         }
@@ -13252,7 +12350,7 @@ mod tests {
             assert_eq!(decoded, topics);
             assert!(
                 !cur.has_remaining(),
-                "OffsetCommit v{version} Builder.build empty leftover-empty; leftover {} bytes",
+                "OffsetCommit v{version} Builder.build empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -13291,10 +12389,7 @@ mod tests {
         let mut cur = &buf[..];
         let decoded = decode_offset_fetch_response(&mut cur, 5).unwrap();
         assert_eq!(decoded, resp);
-        assert!(
-            cur.is_empty(),
-            "v5 decoder must consume epoch, metadata, partition error, and top-level error"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     fn offset_fetch_one_topic() -> Vec<OffsetFetchTopic> {
@@ -13306,9 +12401,7 @@ mod tests {
 
     #[test]
     fn offset_fetch_v1_v5_match_and_v5_adds_epoch() {
-        // Official JSON: "Version 3, 4, and 5 are the same as version 2."
-        // Request: STRING "g", one topic "t" partition 0. Topics is non-null
-        // so v1 matches v2–v5.
+        // Topics is non-null so v1 matches v2–v5.
         const REQ: &[u8] = &[
             0x00, 0x01, 0x67, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x74, 0x00, 0x00, 0x00, 0x01,
             0x00, 0x00, 0x00, 0x00,
@@ -13333,7 +12426,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 1).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got.as_deref(), Some(req.as_slice()));
-        assert!(cur.is_empty(), "v1 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let resp = vec![FetchedOffsetTopic {
             topic: "t".into(),
@@ -13357,11 +12450,11 @@ mod tests {
         let mut cur = v1.as_ref();
         let decoded = decode_offset_fetch_response(&mut cur, 1).unwrap();
         assert_eq!(decoded[0].partitions[0].leader_epoch, -1);
-        assert!(cur.is_empty(), "v1 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v2.as_ref();
         let decoded = decode_offset_fetch_response(&mut cur, 2).unwrap();
         assert_eq!(decoded[0].partitions[0].leader_epoch, -1);
-        assert!(cur.is_empty(), "v2 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v3.clear();
         encode_offset_fetch_response(&mut v3, 3, "g", &resp, 0).unwrap();
@@ -13372,7 +12465,7 @@ mod tests {
         let mut cur = v4.as_ref();
         let decoded = decode_offset_fetch_response(&mut cur, 4).unwrap();
         assert_eq!(decoded[0].partitions[0].leader_epoch, -1);
-        assert!(cur.is_empty(), "v4 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v5.clear();
         encode_offset_fetch_response(&mut v5, 5, "g", &resp, 0).unwrap();
@@ -13384,7 +12477,7 @@ mod tests {
         let mut cur = v5.as_ref();
         let decoded = decode_offset_fetch_response(&mut cur, 5).unwrap();
         assert_eq!(decoded[0].partitions[0].leader_epoch, 2);
-        assert!(cur.is_empty(), "v5 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v1.clear();
         let err =
@@ -13400,84 +12493,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_fetch_named_topics_match_owned_topics() {
-        let owned = [OffsetFetchTopic {
-            topic: "orders-topic-name-is-long".into(),
-            partitions: vec![0, 2],
-        }];
-        let named = [("orders-topic-name-is-long", vec![0, 2])];
-        for version in 1..=9 {
-            for (owned_topics, named_topics) in [
-                (None, None),
-                (Some(owned.as_slice()), Some(named.as_slice())),
-            ] {
-                if version < 2 && owned_topics.is_none() {
-                    continue;
-                }
-                let mut expected = BytesMut::new();
-                encode_offset_fetch_request(
-                    &mut expected,
-                    version,
-                    "group",
-                    None,
-                    -1,
-                    version >= 7,
-                    owned_topics,
-                )
-                .unwrap();
-                let mut got = BytesMut::new();
-                encode_offset_fetch_named(
-                    &mut got,
-                    version,
-                    "group",
-                    None,
-                    -1,
-                    version >= 7,
-                    named_topics,
-                )
-                .unwrap();
-                assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-            }
-        }
-    }
-
-    #[test]
-    fn offset_fetch_named_groups_match_owned_groups() {
-        let owned = [
-            OffsetFetchGroup::new(
-                "orders-group",
-                Some(vec![OffsetFetchTopic {
-                    topic: "orders-topic-name-is-long".into(),
-                    partitions: vec![0, 2],
-                }]),
-            ),
-            OffsetFetchGroup::new("payments-group", None),
-        ];
-        let named = [
-            BorrowedOffsetFetchRequestGroup {
-                group_id: "orders-group",
-                member_id: None,
-                member_epoch: -1,
-                topics: Some(vec![("orders-topic-name-is-long", vec![0, 2])]),
-            },
-            BorrowedOffsetFetchRequestGroup {
-                group_id: "payments-group",
-                member_id: None,
-                member_epoch: -1,
-                topics: None,
-            },
-        ];
-        for version in 8..=9 {
-            let mut expected = BytesMut::new();
-            encode_offset_fetch_groups_request(&mut expected, version, &owned, true).unwrap();
-            let mut got = BytesMut::new();
-            encode_offset_fetch_groups_named(&mut got, version, &named, true).unwrap();
-            assert_eq!(got.as_ref(), expected.as_ref(), "version {version}");
-        }
-    }
-
-    #[test]
-    fn offset_fetch_v6_roundtrip_is_leftover_empty() {
+    fn offset_fetch_v6_roundtrip_reads_every_byte() {
         let req = offset_fetch_one_topic();
         let mut buf = BytesMut::new();
         encode_offset_fetch_request(&mut buf, 6, "g", None, -1, false, Some(&req)).unwrap();
@@ -13487,7 +12503,7 @@ mod tests {
         assert_eq!(got, Some(req));
         assert!(
             cur.is_empty(),
-            "v6 request must consume tagged fields; leftover {} bytes",
+            "v6 request must consume tagged fields; {} bytes left over",
             cur.len()
         );
 
@@ -13502,7 +12518,7 @@ mod tests {
         assert_eq!(decoded, resp);
         assert!(
             cur.is_empty(),
-            "v6 response must consume tagged fields; leftover {} bytes",
+            "v6 response must consume tagged fields; {} bytes left over",
             cur.len()
         );
     }
@@ -13552,7 +12568,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_fetch_v8_groups_roundtrip_is_leftover_empty() {
+    fn offset_fetch_v8_groups_roundtrip_reads_every_byte() {
         let req = offset_fetch_one_topic();
         let mut buf = BytesMut::new();
         encode_offset_fetch_request(&mut buf, 8, "g", None, -1, false, Some(&req)).unwrap();
@@ -13562,7 +12578,7 @@ mod tests {
         assert_eq!(got, Some(req));
         assert!(
             cur.is_empty(),
-            "v8 request must consume Groups tagged fields; leftover {} bytes",
+            "v8 request must consume Groups tagged fields; {} bytes left over",
             cur.len()
         );
         // Compact Groups of 1 ("g"), one topic "t" p0, group tags, RequireStable 0, top tags.
@@ -13583,7 +12599,7 @@ mod tests {
         assert_eq!(decoded, resp);
         assert!(
             cur.is_empty(),
-            "v8 response must consume Groups tagged fields; leftover {} bytes",
+            "v8 response must consume Groups tagged fields; {} bytes left over",
             cur.len()
         );
     }
@@ -13646,7 +12662,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 1).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, Some(Vec::new()));
-        assert!(cur.is_empty(), "v1 empty Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v2 = BytesMut::new();
         encode_offset_fetch_request(&mut v2, 2, "g", None, -1, false, None).unwrap();
@@ -13654,7 +12670,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 2).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, None);
-        assert!(cur.is_empty(), "v2 null Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         const V2: &[u8] = &[0x00, 0x01, 0x67, 0xFF, 0xFF, 0xFF, 0xFF];
         assert_eq!(&v2[..], V2);
 
@@ -13664,7 +12680,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 2).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, Some(Vec::new()));
-        assert!(cur.is_empty(), "v2 empty Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             v2.as_ref(),
             v2_empty.as_ref(),
@@ -13677,7 +12693,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 8).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, None);
-        assert!(cur.is_empty(), "v8 null Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         const V8: &[u8] = &[0x02, 0x02, 0x67, 0x00, 0x00, 0x00, 0x00];
         assert_eq!(&v8[..], V8);
 
@@ -13687,7 +12703,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 8).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, Some(Vec::new()));
-        assert!(cur.is_empty(), "v8 empty Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             v8.as_ref(),
             v8_empty.as_ref(),
@@ -13700,7 +12716,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 9).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, None);
-        assert!(cur.is_empty(), "v9 null Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v9_empty = BytesMut::new();
         encode_offset_fetch_request(&mut v9_empty, 9, "g", None, -1, false, Some(&[])).unwrap();
@@ -13708,7 +12724,7 @@ mod tests {
         let (gid, got, stable) = decode_offset_fetch_request(&mut cur, 9).unwrap();
         assert_eq!((gid.as_str(), stable), ("g", false));
         assert_eq!(got, Some(Vec::new()));
-        assert!(cur.is_empty(), "v9 empty Topics leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             v9.as_ref(),
             v9_empty.as_ref(),
@@ -13767,11 +12783,7 @@ mod tests {
             OffsetFetchRequest::group_ids_to_partitions(&decoded),
             OffsetFetchRequest::group_ids_to_partitions(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 groupIdsToPartitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_request(&mut buf, 9, &two, false).unwrap();
         let mut cur = buf.as_ref();
@@ -13782,11 +12794,7 @@ mod tests {
             OffsetFetchRequest::group_ids_to_partitions(&decoded),
             OffsetFetchRequest::group_ids_to_partitions(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v9 groupIdsToPartitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -13860,11 +12868,7 @@ mod tests {
             OffsetFetchRequest::group_ids_to_topics(&decoded),
             OffsetFetchRequest::group_ids_to_topics(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 groupIdsToTopics leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_request(&mut buf, 9, &two, false).unwrap();
         let mut cur = buf.as_ref();
@@ -13875,11 +12879,7 @@ mod tests {
             OffsetFetchRequest::group_ids_to_topics(&decoded),
             OffsetFetchRequest::group_ids_to_topics(&two)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v9 groupIdsToTopics leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -13913,11 +12913,7 @@ mod tests {
             OffsetFetchRequest::group_ids(&decoded),
             OffsetFetchRequest::group_ids(&groups)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v8 groupIds leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_groups_request(&mut buf, 9, &groups, false).unwrap();
         let mut cur = buf.as_ref();
@@ -13928,11 +12924,7 @@ mod tests {
             OffsetFetchRequest::group_ids(&decoded),
             OffsetFetchRequest::group_ids(&groups)
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v9 groupIds leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -13971,11 +12963,7 @@ mod tests {
             OffsetFetchRequest::partitions(decoded.as_deref()),
             OffsetFetchRequest::partitions(Some(&two))
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_request(&mut buf, 7, "g", None, -1, false, Some(&two)).unwrap();
         let mut cur = buf.as_ref();
@@ -13986,21 +12974,13 @@ mod tests {
             OffsetFetchRequest::partitions(decoded.as_deref()),
             OffsetFetchRequest::partitions(Some(&two))
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v7 partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_request(&mut buf, 2, "g", None, -1, false, None).unwrap();
         let mut cur = buf.as_ref();
         let (_gid, decoded, _stable) = decode_offset_fetch_request(&mut cur, 2).unwrap();
         assert_eq!(OffsetFetchRequest::partitions(decoded.as_deref()), None);
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 null partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -14048,22 +13028,14 @@ mod tests {
         let (_gid, decoded, stable) = decode_offset_fetch_request(&mut cur, 2).unwrap();
         assert!(!stable);
         assert_eq!(decoded.as_deref(), Some(grouped.as_slice()));
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 from_partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_request(&mut buf, 7, "g", None, -1, false, Some(&grouped)).unwrap();
         let mut cur = buf.as_ref();
         let (_gid, decoded, stable) = decode_offset_fetch_request(&mut cur, 7).unwrap();
         assert!(!stable);
         assert_eq!(decoded.as_deref(), Some(grouped.as_slice()));
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v7 from_partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_offset_fetch_request(&mut buf, 2, "g", None, -1, false, None).unwrap();
         let mut cur = buf.as_ref();
@@ -14073,26 +13045,17 @@ mod tests {
             OffsetFetchRequest::from_partitions(None::<std::iter::Empty<(&str, i32)>>),
             None
         );
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v2 null from_partitions leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn offset_fetch_request_for_group_matches_java() {
-        // Java 4.0 OffsetFetchRequest.Builder(String groupId, String
-        // memberId, int memberEpoch, boolean requireStable, List
-        // partitions, boolean throwOnFetchStableOffsetsUnsupported):
-        // Groups is a singleton; Topics from the partition list;
-        // MemberId / MemberEpoch from the arguments; RequireStable from
-        // the argument. Official Java OffsetFetchRequest.Builder(String,
-        // String, int, boolean, List, boolean). The four-argument
-        // Builder is this helper with MemberId null and MemberEpoch -1.
-        // Encode still writes independently. This crate speaks 1-9.
-        // This is not from_partitions / Builder.build / groups /
-        // OffsetFetchGroup.new / getErrorResponse.
+        // Java 4.0 OffsetFetchRequest.Builder(String groupId, String memberId, int
+        // memberEpoch, boolean requireStable, List partitions, boolean
+        // throwOnFetchStableOffsetsUnsupported): Groups is a singleton; Topics from
+        // the partition list; MemberId / MemberEpoch from the arguments; RequireStable
+        // from the argument. The four-argument Builder is this helper with MemberId
+        // null and MemberEpoch -1.
         let (empty, empty_stable) = OffsetFetchRequest::for_group(
             "g",
             None,
@@ -14102,9 +13065,9 @@ mod tests {
         );
         assert_eq!(empty, OffsetFetchGroup::new("g", Some(Vec::new())));
         assert!(!empty_stable);
-        leftover_offset_fetch_for_group(1, &empty, empty_stable);
-        leftover_offset_fetch_for_group(7, &empty, empty_stable);
-        leftover_offset_fetch_for_group(9, &empty, empty_stable);
+        check_offset_fetch_for_group(1, &empty, empty_stable);
+        check_offset_fetch_for_group(7, &empty, empty_stable);
+        check_offset_fetch_for_group(9, &empty, empty_stable);
 
         let (all, all_stable) = OffsetFetchRequest::for_group(
             "g",
@@ -14115,9 +13078,9 @@ mod tests {
         );
         assert_eq!(all, OffsetFetchGroup::new("g", None));
         assert!(all_stable);
-        leftover_offset_fetch_for_group(2, &all, all_stable);
-        leftover_offset_fetch_for_group(7, &all, all_stable);
-        leftover_offset_fetch_for_group(9, &all, all_stable);
+        check_offset_fetch_for_group(2, &all, all_stable);
+        check_offset_fetch_for_group(7, &all, all_stable);
+        check_offset_fetch_for_group(9, &all, all_stable);
 
         let (grouped, grouped_stable) = OffsetFetchRequest::for_group(
             "g",
@@ -14131,9 +13094,9 @@ mod tests {
             OffsetFetchRequest::from_partitions(Some([("a", 0), ("b", 2), ("a", 1)]))
         );
         assert!(!grouped_stable);
-        leftover_offset_fetch_for_group(1, &grouped, grouped_stable);
-        leftover_offset_fetch_for_group(7, &grouped, grouped_stable);
-        leftover_offset_fetch_for_group(9, &grouped, grouped_stable);
+        check_offset_fetch_for_group(1, &grouped, grouped_stable);
+        check_offset_fetch_for_group(7, &grouped, grouped_stable);
+        check_offset_fetch_for_group(9, &grouped, grouped_stable);
 
         let (with_member, member_stable) =
             OffsetFetchRequest::for_group("g", Some("m".into()), 3, true, Some([("t", 0)]));
@@ -14141,16 +13104,12 @@ mod tests {
         assert_eq!(with_member.member_id.as_deref(), Some("m"));
         assert_eq!(with_member.member_epoch, 3);
         assert!(member_stable);
-        leftover_offset_fetch_for_group(1, &with_member, member_stable);
-        leftover_offset_fetch_for_group(7, &with_member, member_stable);
-        leftover_offset_fetch_for_group(9, &with_member, member_stable);
+        check_offset_fetch_for_group(1, &with_member, member_stable);
+        check_offset_fetch_for_group(7, &with_member, member_stable);
+        check_offset_fetch_for_group(9, &with_member, member_stable);
     }
 
-    fn leftover_offset_fetch_for_group(
-        version: i16,
-        group: &OffsetFetchGroup,
-        require_stable: bool,
-    ) {
+    fn check_offset_fetch_for_group(version: i16, group: &OffsetFetchGroup, require_stable: bool) {
         let mut buf = BytesMut::new();
         encode_offset_fetch_request(
             &mut buf,
@@ -14179,38 +13138,23 @@ mod tests {
         } else {
             assert!(!got_stable);
         }
-        let empty = match group.topics.as_deref() {
-            None => "all ",
-            Some([]) => "empty ",
-            Some(_) => "",
-        };
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v{version} Builder.groupId.memberId {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn offset_fetch_request_for_groups_matches_java() {
-        // Java 4.0 OffsetFetchRequest.Builder(Map
-        // groupIdToTopicPartitionMap, boolean requireStable, boolean
-        // throwOnFetchStableOffsetsUnsupported): one group per map
-        // entry; Topics from the partition list; null list is all
-        // partitions; MemberId null / MemberEpoch -1; RequireStable from
-        // the argument. Official Java OffsetFetchRequest.Builder(Map,
-        // boolean, boolean). Encode still writes independently. This
-        // crate speaks 1-9 (batched Groups need v8+). This is not
-        // for_group / from_partitions / Builder.build / groups /
-        // getErrorResponse.
+        // Java 4.0 OffsetFetchRequest.Builder(Map groupIdToTopicPartitionMap, boolean
+        // requireStable, boolean throwOnFetchStableOffsetsUnsupported): one group per
+        // map entry; Topics from the partition list; null list is all partitions;
+        // MemberId null / MemberEpoch -1; RequireStable from the argument.
         let (empty, empty_stable) = OffsetFetchRequest::for_groups(
             std::iter::empty::<(&str, Option<Vec<(&str, i32)>>)>(),
             false,
         );
         assert!(empty.is_empty());
         assert!(!empty_stable);
-        leftover_offset_fetch_for_groups(8, &empty, empty_stable);
-        leftover_offset_fetch_for_groups(9, &empty, empty_stable);
+        check_offset_fetch_for_groups(8, &empty, empty_stable);
+        check_offset_fetch_for_groups(9, &empty, empty_stable);
 
         let (one, one_stable) = OffsetFetchRequest::for_groups(
             [("g", Some(vec![("a", 0), ("b", 2), ("a", 1)]))],
@@ -14226,15 +13170,15 @@ mod tests {
             OffsetFetchRequest::from_partitions(Some([("a", 0), ("b", 2), ("a", 1)]))
         );
         assert!(!one_stable);
-        leftover_offset_fetch_for_groups(8, &one, one_stable);
-        leftover_offset_fetch_for_groups(9, &one, one_stable);
+        check_offset_fetch_for_groups(8, &one, one_stable);
+        check_offset_fetch_for_groups(9, &one, one_stable);
 
         let (all, all_stable) =
             OffsetFetchRequest::for_groups([("g", None::<Vec<(&str, i32)>>)], true);
         assert_eq!(all, vec![OffsetFetchGroup::new("g", None)]);
         assert!(all_stable);
-        leftover_offset_fetch_for_groups(8, &all, all_stable);
-        leftover_offset_fetch_for_groups(9, &all, all_stable);
+        check_offset_fetch_for_groups(8, &all, all_stable);
+        check_offset_fetch_for_groups(9, &all, all_stable);
 
         let (two, two_stable) = OffsetFetchRequest::for_groups(
             [("g", Some(vec![("t", 0)])), ("h", None::<Vec<(&str, i32)>>)],
@@ -14248,11 +13192,11 @@ mod tests {
             ]
         );
         assert!(!two_stable);
-        leftover_offset_fetch_for_groups(8, &two, two_stable);
-        leftover_offset_fetch_for_groups(9, &two, two_stable);
+        check_offset_fetch_for_groups(8, &two, two_stable);
+        check_offset_fetch_for_groups(9, &two, two_stable);
     }
 
-    fn leftover_offset_fetch_for_groups(
+    fn check_offset_fetch_for_groups(
         version: i16,
         groups: &[OffsetFetchGroup],
         require_stable: bool,
@@ -14267,20 +13211,7 @@ mod tests {
             assert!(group.member_id.is_none());
             assert_eq!(group.member_epoch, -1);
         }
-        let empty = if groups.is_empty() {
-            "empty "
-        } else if groups.len() > 1 {
-            "batched "
-        } else if groups.first().is_some_and(|g| g.topics.is_none()) {
-            "all "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch v{version} Builder.groupIdToTopicPartitionMap {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -14319,7 +13250,7 @@ mod tests {
             assert_eq!(decoded.as_deref(), Some(req.as_slice()));
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Builder.build leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Builder.build {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14334,7 +13265,7 @@ mod tests {
             assert_eq!(decoded.as_deref(), Some(req.as_slice()));
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Builder.build empty leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Builder.build empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14387,7 +13318,7 @@ mod tests {
             assert_eq!(decoded.as_deref(), Some(req.as_slice()));
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} groups leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} groups {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14402,7 +13333,7 @@ mod tests {
             assert!(decoded.is_empty());
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} groups empty leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} groups empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14418,7 +13349,7 @@ mod tests {
             assert_eq!(decoded, None);
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} groups singleton leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} groups singleton {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14489,7 +13420,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} isAllPartitionsForGroup leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} isAllPartitionsForGroup {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14508,7 +13439,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} isAllPartitionsForGroup empty leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} isAllPartitionsForGroup empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14517,7 +13448,7 @@ mod tests {
     #[test]
     fn offset_fetch_request_error_response_matches_java() {
         // Java OffsetFetchRequest.getErrorResponse: v1 fills unique
-        // partitions from data.topics() (null is NPE). v2–v7 omit
+        // partitions from &data.topics (null is NPE). v2–v7 omit
         // partitions. Below v8 is the groups() singleton. v8+ unique
         // GroupId (HashMap.put); error_results keeps duplicates.
         let named = OffsetFetchGroup::new("g", Some(offset_fetch_one_topic()));
@@ -14643,7 +13574,7 @@ mod tests {
             }
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Request.getErrorResponse leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Request.getErrorResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14658,7 +13589,7 @@ mod tests {
             assert_eq!(decoded, got);
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Request.getErrorResponse leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Request.getErrorResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -14672,14 +13603,14 @@ mod tests {
             assert!(decoded.is_empty());
             assert!(
                 !cur.has_remaining(),
-                "OffsetFetch v{version} Request.getErrorResponse empty leftover-empty; leftover {} bytes",
+                "OffsetFetch v{version} Request.getErrorResponse empty {} bytes left over",
                 cur.remaining()
             );
         }
     }
 
     #[test]
-    fn offset_fetch_group_error_result_leftover_empty() {
+    fn offset_fetch_group_error_result_reads_every_byte() {
         let topic = OffsetFetchTopic {
             topic: "t".into(),
             partitions: vec![0, 3],
@@ -14713,11 +13644,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, version).unwrap();
             assert_eq!(decoded, err);
-            assert!(
-                cur.is_empty(),
-                "OffsetFetch getErrorResponse v{version} leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
 
         let mut v8 = BytesMut::new();
@@ -14739,11 +13666,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 8).unwrap();
         assert!(decoded.is_empty());
-        assert!(
-            cur.is_empty(),
-            "OffsetFetch getErrorResponse n=0 leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         const ZERO: &[u8] = &[0x00, 0x00, 0x00, 0x00, 0x01, 0x00];
         assert_eq!(&buf[..], ZERO);
     }
@@ -14775,7 +13698,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "OffsetFetch v{version} ThrottleTimeMs leftover-empty"
+                "OffsetFetch v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -14790,7 +13713,7 @@ mod tests {
                 decode_offset_fetch_groups_response(&mut cur, version).unwrap();
             assert!(
                 cur.is_empty(),
-                "OffsetFetch v{version} ThrottleTimeMs leftover-empty"
+                "OffsetFetch v{version} ThrottleTimeMs has unread bytes"
             );
             assert_eq!(
                 throttle, 0,
@@ -14867,7 +13790,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "OffsetFetch v{version} getErrorResponse leftover-empty"
+                "OffsetFetch v{version} getErrorResponse has unread bytes"
             );
         }
     }
@@ -14945,11 +13868,7 @@ mod tests {
         let (got, stable) = decode_offset_fetch_groups_request(&mut cur, 8).unwrap();
         assert!(!stable);
         assert_eq!(got, groups);
-        assert!(
-            cur.is_empty(),
-            "v8 Groups-of-2 request leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         // Compact Groups of 2 ("a", "b"), each one topic "t" p0, RequireStable 0.
         const REQ: &[u8] = &[
             0x03, 0x02, 0x61, 0x02, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
@@ -15000,11 +13919,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_fetch_groups_response(&mut cur, 8).unwrap();
         assert_eq!(decoded, resp);
-        assert!(
-            cur.is_empty(),
-            "v8 Groups-of-2 response leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let err = encode_offset_fetch_groups_request(&mut BytesMut::new(), 7, &groups, false)
             .unwrap_err();
@@ -15053,7 +13968,7 @@ mod tests {
         let (got, stable) = decode_offset_fetch_groups_request(&mut cur, 8).unwrap();
         assert!(stable);
         assert_eq!(got, groups);
-        assert!(cur.is_empty(), "v8 null-Topics Groups leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         const REQ: &[u8] = &[
             0x03, 0x02, 0x61, 0x00, 0x00, 0x02, 0x62, 0x00, 0x00, 0x01, 0x00,
         ];
@@ -15092,11 +14007,11 @@ mod tests {
         let mut cur = v0.as_ref();
         let (gid, gen, mid, ..) = decode_heartbeat_request(&mut cur, 0).unwrap();
         assert_eq!((gid.as_str(), gen, mid.as_str()), ("g", 7, "m1"));
-        assert!(cur.is_empty(), "v0 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v2.as_ref();
         let (_gid, _gen, mid, ..) = decode_heartbeat_request(&mut cur, 2).unwrap();
         assert_eq!(mid, "m1");
-        assert!(cur.is_empty(), "v2 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v0.clear();
         encode_heartbeat_response(&mut v0, 0, 0).unwrap();
@@ -15113,10 +14028,10 @@ mod tests {
         assert_eq!(v1.as_ref(), v2.as_ref(), "v1 and v2 response bodies match");
         let mut cur = v0.as_ref();
         assert_eq!(decode_heartbeat_response(&mut cur, 0).unwrap().0, 0);
-        assert!(cur.is_empty(), "v0 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v1.as_ref();
         assert_eq!(decode_heartbeat_response(&mut cur, 1).unwrap().0, 0);
-        assert!(cur.is_empty(), "v1 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v0.clear();
         let err = encode_heartbeat_request(&mut v0, 5, "g", 7, "m1", None).unwrap_err();
@@ -15131,7 +14046,7 @@ mod tests {
     }
 
     #[test]
-    fn heartbeat_v3_roundtrip_is_leftover_empty() {
+    fn heartbeat_v3_roundtrip_reads_every_byte() {
         let mut buf = BytesMut::new();
         encode_heartbeat_request(&mut buf, 3, "g", 7, "m1", Some("i")).unwrap();
         let mut cur = &buf[..];
@@ -15139,7 +14054,7 @@ mod tests {
         assert_eq!((gid.as_str(), gen, mid.as_str()), ("g", 7, "m1"));
         assert!(
             cur.is_empty(),
-            "v3 decoder must consume instance id; leftover {} bytes",
+            "v3 decoder must consume instance id; {} bytes left over",
             cur.len()
         );
 
@@ -15151,7 +14066,7 @@ mod tests {
     }
 
     #[test]
-    fn heartbeat_v4_roundtrip_is_leftover_empty() {
+    fn heartbeat_v4_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_heartbeat_request(&mut req, 4, "g", 7, "m1", Some("i")).unwrap();
         let mut cur = &req[..];
@@ -15159,7 +14074,7 @@ mod tests {
         assert_eq!((gid.as_str(), gen, mid.as_str()), ("g", 7, "m1"));
         assert!(
             cur.is_empty(),
-            "v4 decoder must consume compact strings and tagged fields; leftover {} bytes",
+            "v4 decoder must consume compact strings and tagged fields; {} bytes left over",
             cur.len()
         );
 
@@ -15169,7 +14084,7 @@ mod tests {
         assert_eq!(decode_heartbeat_response(&mut cur, 4).unwrap().0, 0);
         assert!(
             cur.is_empty(),
-            "v4 response must consume tagged fields; leftover {} bytes",
+            "v4 response must consume tagged fields; {} bytes left over",
             cur.len()
         );
     }
@@ -15246,7 +14161,7 @@ mod tests {
             assert_eq!((gid.as_str(), gen, mid.as_str()), ("g", 7, "m1"));
             assert!(
                 !cur.has_remaining(),
-                "Heartbeat v{version} Builder.build leftover-empty; leftover {} bytes",
+                "Heartbeat v{version} Builder.build {} bytes left over",
                 cur.remaining()
             );
         }
@@ -15259,7 +14174,7 @@ mod tests {
             assert_eq!((gid.as_str(), gen, mid.as_str()), ("g", 7, "m1"));
             assert!(
                 !cur.has_remaining(),
-                "Heartbeat v{version} Builder.build empty leftover-empty; leftover {} bytes",
+                "Heartbeat v{version} Builder.build empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -15276,7 +14191,7 @@ mod tests {
             assert_eq!(inst.as_deref(), Some("i"));
             assert!(
                 cur.is_empty(),
-                "Heartbeat v{version} GroupInstanceId leftover-empty"
+                "Heartbeat v{version} GroupInstanceId has unread bytes"
             );
         }
 
@@ -15284,10 +14199,7 @@ mod tests {
         encode_heartbeat_request(&mut buf, 0, "g", 7, "m1", Some("i")).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, inst) = decode_heartbeat_request(&mut cur, 0).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Heartbeat v0 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "Heartbeat v0 omits GroupInstanceId even when the body has an instance id"
@@ -15297,10 +14209,7 @@ mod tests {
         encode_heartbeat_request(&mut buf, 2, "g", 7, "m1", Some("i")).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, inst) = decode_heartbeat_request(&mut cur, 2).unwrap();
-        assert!(
-            cur.is_empty(),
-            "Heartbeat v2 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "Heartbeat v2 omits GroupInstanceId even when the body has an instance id"
@@ -15342,10 +14251,7 @@ mod tests {
         let mut cur = empty.as_ref();
         let (_, _, _, inst) = decode_heartbeat_request(&mut cur, 3).unwrap();
         assert_eq!(inst.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "Heartbeat v3 empty GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty[..],
             &none[..],
@@ -15364,7 +14270,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "Heartbeat v{version} ThrottleTimeMs leftover-empty"
+                "Heartbeat v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -15373,7 +14279,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (err, throttle) = decode_heartbeat_response(&mut cur, 0).unwrap();
         assert_eq!(err, 16);
-        assert!(cur.is_empty(), "Heartbeat v0 ThrottleTimeMs leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             throttle, 0,
             "Heartbeat v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -15430,7 +14336,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "Heartbeat v{version} getErrorResponse leftover-empty"
+                "Heartbeat v{version} getErrorResponse has unread bytes"
             );
         }
     }
@@ -15438,11 +14344,8 @@ mod tests {
     #[test]
     fn heartbeat_response_error_counts_matches_java() {
         // Java HeartbeatResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java HeartbeatResponse.errorCounts.
-        // This is not HeartbeatResponse.error / InitProducerId errorCounts /
-        // EndTxn errorCounts / AddOffsetsToTxn errorCounts / JoinGroup
-        // errorCounts / SyncGroup errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             HeartbeatResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -15462,11 +14365,7 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "Heartbeat v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "Heartbeat v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -15484,8 +14383,6 @@ mod tests {
 
     #[test]
     fn sync_group_v0_v2_match_and_v1_adds_throttle() {
-        // Official JSON: "Versions 1 and 2 are the same as version 0."
-        // Request: STRING "g", INT32 7, STRING "m1", empty assignments.
         // Instance id is v3+. ProtocolType / ProtocolName are v5+.
         const REQ: &[u8] = &[
             0x00, 0x01, 0x67, 0x00, 0x00, 0x00, 0x07, 0x00, 0x02, 0x6d, 0x31, 0x00, 0x00, 0x00,
@@ -15514,11 +14411,11 @@ mod tests {
         let (gid, mid, got, ..) = decode_sync_group_request(&mut cur, 0).unwrap();
         assert_eq!((gid.as_str(), mid.as_str()), ("g", "m1"));
         assert!(got.is_empty());
-        assert!(cur.is_empty(), "v0 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v2.as_ref();
         let (_gid, mid, _got, ..) = decode_sync_group_request(&mut cur, 2).unwrap();
         assert_eq!(mid, "m1");
-        assert!(cur.is_empty(), "v2 request leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v0.clear();
         encode_sync_group_response(&mut v0, 0, 0, &[]).unwrap();
@@ -15536,11 +14433,11 @@ mod tests {
         let mut cur = v0.as_ref();
         let (err, asg, ..) = decode_sync_group_response(&mut cur, 0).unwrap();
         assert_eq!((err, asg.as_slice()), (0, &[][..]));
-        assert!(cur.is_empty(), "v0 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = v1.as_ref();
         let (err, asg, ..) = decode_sync_group_response(&mut cur, 1).unwrap();
         assert_eq!((err, asg.as_slice()), (0, &[][..]));
-        assert!(cur.is_empty(), "v1 response leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         v0.clear();
         let err = encode_sync_group_request(&mut v0, 6, &req).unwrap_err();
@@ -15555,7 +14452,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_group_v3_roundtrip_is_leftover_empty() {
+    fn sync_group_v3_roundtrip_reads_every_byte() {
         let assignments = vec![("m1".into(), vec![1, 2, 3])];
         let mut buf = BytesMut::new();
         encode_sync_group_request(&mut buf, 3, &sync_req(&assignments)).unwrap();
@@ -15565,7 +14462,7 @@ mod tests {
         assert_eq!(got, assignments);
         assert!(
             cur.is_empty(),
-            "v3 decoder must consume instance id and assignments; leftover {} bytes",
+            "v3 decoder must consume instance id and assignments; {} bytes left over",
             cur.len()
         );
 
@@ -15578,7 +14475,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_group_v4_roundtrip_is_leftover_empty() {
+    fn sync_group_v4_roundtrip_reads_every_byte() {
         let assignments = vec![("m1".into(), vec![1, 2, 3])];
         let mut req = BytesMut::new();
         encode_sync_group_request(&mut req, 4, &sync_req(&assignments)).unwrap();
@@ -15588,7 +14485,7 @@ mod tests {
         assert_eq!(got, assignments);
         assert!(
             cur.is_empty(),
-            "v4 decoder must consume compact fields and tagged fields; leftover {} bytes",
+            "v4 decoder must consume compact fields and tagged fields; {} bytes left over",
             cur.len()
         );
 
@@ -15599,13 +14496,13 @@ mod tests {
         assert_eq!((err, asg.as_slice()), (0, &[1, 2, 3][..]));
         assert!(
             cur.is_empty(),
-            "v4 response must consume tagged fields; leftover {} bytes",
+            "v4 response must consume tagged fields; {} bytes left over",
             cur.len()
         );
     }
 
     #[test]
-    fn sync_group_v5_roundtrip_is_leftover_empty() {
+    fn sync_group_v5_roundtrip_reads_every_byte() {
         let assignments = vec![("m1".into(), vec![1, 2, 3])];
         let mut req = BytesMut::new();
         encode_sync_group_request(&mut req, 5, &sync_req(&assignments)).unwrap();
@@ -15615,7 +14512,7 @@ mod tests {
         assert_eq!(got, assignments);
         assert!(
             cur.is_empty(),
-            "v5 decoder must consume ProtocolType / ProtocolName; leftover {} bytes",
+            "v5 decoder must consume ProtocolType / ProtocolName; {} bytes left over",
             cur.len()
         );
 
@@ -15626,7 +14523,7 @@ mod tests {
         assert_eq!((err, asg.as_slice()), (0, &[1, 2, 3][..]));
         assert!(
             cur.is_empty(),
-            "v5 response must consume ProtocolType / ProtocolName; leftover {} bytes",
+            "v5 response must consume ProtocolType / ProtocolName; {} bytes left over",
             cur.len()
         );
     }
@@ -15646,7 +14543,7 @@ mod tests {
             assert_eq!(inst.as_deref(), Some("i"));
             assert!(
                 cur.is_empty(),
-                "SyncGroup v{version} GroupInstanceId leftover-empty"
+                "SyncGroup v{version} GroupInstanceId has unread bytes"
             );
         }
 
@@ -15656,10 +14553,7 @@ mod tests {
         encode_sync_group_request(&mut buf, 0, &req).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, inst, ..) = decode_sync_group_request(&mut cur, 0).unwrap();
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v0 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "SyncGroup v0 omits GroupInstanceId even when the body has an instance id"
@@ -15669,10 +14563,7 @@ mod tests {
         encode_sync_group_request(&mut buf, 2, &req).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, inst, ..) = decode_sync_group_request(&mut cur, 2).unwrap();
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v2 GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             inst, None,
             "SyncGroup v2 omits GroupInstanceId even when the body has an instance id"
@@ -15717,10 +14608,7 @@ mod tests {
         let mut cur = empty_buf.as_ref();
         let (_, _, _, inst, ..) = decode_sync_group_request(&mut cur, 3).unwrap();
         assert_eq!(inst.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v3 empty GroupInstanceId leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty_buf[..],
             &none[..],
@@ -15730,12 +14618,9 @@ mod tests {
 
     #[test]
     fn sync_group_generation_id_matches_java() {
-        // Kafka 4.0.0 SyncGroupRequest.json GenerationId is versions 0+
-        // (INT32 after GroupId / before MemberId on spoken v0–v5). Official
-        // Java SyncGroupRequestData.generationId. Encode already writes
-        // generation_id. Decode previously discarded it. This crate
-        // speaks 0–5. This is not OffsetCommit GenerationId / Heartbeat
-        // GenerationId / JoinGroup response GenerationId / GroupInstanceId.
+        // Kafka 4.0.0 SyncGroupRequest.json GenerationId is versions 0+ (INT32 after
+        // GroupId / before MemberId on spoken v0–v5). Encode already writes
+        // generation_id. Decode previously discarded it.
         let empty: [(String, Vec<u8>); 0] = [];
         for version in [0_i16, 1, 2, 3, 4, 5] {
             let req = sync_req(&empty);
@@ -15748,7 +14633,7 @@ mod tests {
             assert_eq!(gen, 7);
             assert!(
                 cur.is_empty(),
-                "SyncGroup v{version} GenerationId leftover-empty"
+                "SyncGroup v{version} GenerationId has unread bytes"
             );
         }
 
@@ -15768,7 +14653,7 @@ mod tests {
         let mut cur = seven.as_ref();
         let (.., gen) = decode_sync_group_request(&mut cur, 0).unwrap();
         assert_eq!(gen, 7);
-        assert!(cur.is_empty(), "SyncGroup v0 GenerationId leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let mut cur = one.as_ref();
         let (.., gen) = decode_sync_group_request(&mut cur, 0).unwrap();
         assert_eq!(gen, 1);
@@ -15819,13 +14704,13 @@ mod tests {
         assert!(got.is_empty());
         assert_eq!(ptype.as_deref(), Some("consumer"));
         assert_eq!(pname.as_deref(), Some("range"));
-        assert!(cur.is_empty(), "SyncGroup v5 ProtocolType leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut buf = BytesMut::new();
         encode_sync_group_request(&mut buf, 4, &req).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, _, ptype, pname, ..) = decode_sync_group_request(&mut cur, 4).unwrap();
-        assert!(cur.is_empty(), "SyncGroup v4 ProtocolType leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             (ptype, pname),
             (None, None),
@@ -15836,7 +14721,7 @@ mod tests {
         encode_sync_group_request(&mut buf, 0, &req).unwrap();
         let mut cur = buf.as_ref();
         let (_, _, _, _, ptype, pname, ..) = decode_sync_group_request(&mut cur, 0).unwrap();
-        assert!(cur.is_empty(), "SyncGroup v0 ProtocolType leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             (ptype, pname),
             (None, None),
@@ -15879,10 +14764,7 @@ mod tests {
         let (_, _, _, _, ptype, pname, ..) = decode_sync_group_request(&mut cur, 5).unwrap();
         assert_eq!(ptype.as_deref(), Some(""));
         assert_eq!(pname.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v5 empty ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty_buf[..],
             &v5_consumer[..],
@@ -15909,10 +14791,7 @@ mod tests {
         assert_eq!(asg, assignment);
         assert_eq!(ptype.as_deref(), Some("consumer"));
         assert_eq!(pname.as_deref(), Some("range"));
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v5 response ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut buf = BytesMut::new();
         encode_sync_group_response_with_protocol(
@@ -15927,10 +14806,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (_, asg, ptype, pname, ..) = decode_sync_group_response(&mut cur, 4).unwrap();
         assert_eq!(asg, assignment);
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v4 response ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             (ptype, pname),
             (None, None),
@@ -15949,10 +14825,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         let (_, _, ptype, pname, ..) = decode_sync_group_response(&mut cur, 0).unwrap();
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v0 response ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             (ptype, pname),
             (None, None),
@@ -16021,10 +14894,7 @@ mod tests {
         let (_, _, ptype, pname, ..) = decode_sync_group_response(&mut cur, 5).unwrap();
         assert_eq!(ptype.as_deref(), Some(""));
         assert_eq!(pname.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "SyncGroup v5 empty response ProtocolType leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_ne!(
             &empty_buf[..],
             &none[..],
@@ -16120,7 +14990,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "SyncGroup v{version} ThrottleTimeMs leftover-empty"
+                "SyncGroup v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -16129,7 +14999,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (err, _, _, _, throttle) = decode_sync_group_response(&mut cur, 0).unwrap();
         assert_eq!(err, 16);
-        assert!(cur.is_empty(), "SyncGroup v0 ThrottleTimeMs leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             throttle, 0,
             "SyncGroup v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -16188,7 +15058,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "SyncGroup v{version} getErrorResponse leftover-empty"
+                "SyncGroup v{version} getErrorResponse has unread bytes"
             );
         }
     }
@@ -16216,11 +15086,7 @@ mod tests {
             let (err, assignment, ..) = decode_sync_group_response(&mut cur, version).unwrap();
             assert_eq!(err, 16);
             assert!(assignment.is_empty(), "v{version} assignment must be empty");
-            assert!(
-                cur.is_empty(),
-                "SyncGroup v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v4 = BytesMut::new();
         SyncGroupRequest::error_response(&mut v4, 4, 16, 0).unwrap();
@@ -16241,11 +15107,8 @@ mod tests {
     #[test]
     fn sync_group_response_error_counts_matches_java() {
         // Java SyncGroupResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java SyncGroupResponse.errorCounts.
-        // This is not SyncGroupResponse.error / Heartbeat errorCounts /
-        // InitProducerId errorCounts / EndTxn errorCounts /
-        // AddOffsetsToTxn errorCounts / JoinGroup errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             SyncGroupResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -16266,11 +15129,7 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "SyncGroup v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "SyncGroup v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -16299,15 +15158,9 @@ mod tests {
 
     #[test]
     fn offset_delete_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 OffsetDeleteResponse.json ThrottleTimeMs is versions
-        // 0+ (INT32 on spoken v0; second field; ignorable). ErrorCode is
-        // first (bytes 0–1); throttle occupies bytes 2–5. Official Java
-        // OffsetDeleteRequest.getErrorResponse /
-        // OffsetDeleteResponse.throttleTimeMs set / read it.
-        // encode_offset_delete_response still writes the JSON default 0.
-        // shouldClientThrottle is already v0+. Empty-Topics only one
-        // version. This crate speaks 0. This is not JoinGroup /
-        // FindCoordinator ThrottleTimeMs.
+        // Kafka 4.0.0 OffsetDeleteResponse.json ThrottleTimeMs is versions 0+ (INT32
+        // on spoken v0; second field; ignorable). ErrorCode is first (bytes 0–1);
+        // throttle occupies bytes 2–5. Empty-Topics only one version.
         let results: Vec<OffsetDeleteResult> = vec![];
         let mut buf = BytesMut::new();
         encode_offset_delete_response_with_throttle(&mut buf, 0, &results, 3_600_000).unwrap();
@@ -16316,10 +15169,7 @@ mod tests {
         assert_eq!(err, 0);
         assert_eq!(decoded, results);
         assert_eq!(throttle, 3_600_000);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete v0 ThrottleTimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut with = BytesMut::new();
         encode_offset_delete_response_with_throttle(&mut with, 0, &results, 3_600_000).unwrap();
@@ -16350,21 +15200,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_delete_named_topics_match_owned_topics() {
-        let owned = [OffsetDeleteTopic::new(
-            "orders-topic-name-is-long",
-            vec![0, 2],
-        )];
-        let named = [("orders-topic-name-is-long", vec![0, 2])];
-        let mut expected = BytesMut::new();
-        encode_offset_delete_request(&mut expected, "group", &owned).unwrap();
-        let mut got = BytesMut::new();
-        encode_offset_delete_named_topics(&mut got, "group", &named).unwrap();
-        assert_eq!(got.as_ref(), expected.as_ref());
-    }
-
-    #[test]
-    fn offset_delete_v0_roundtrip_is_leftover_empty() {
+    fn offset_delete_v0_roundtrip_reads_every_byte() {
         let topics = vec![OffsetDeleteTopic::new("t", vec![0, 1])];
         let mut buf = BytesMut::new();
         encode_offset_delete_request(&mut buf, "g", &topics).unwrap();
@@ -16372,10 +15208,7 @@ mod tests {
         let (gid, got) = decode_offset_delete_request(&mut cur).unwrap();
         assert_eq!(gid, "g");
         assert_eq!(got, topics);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete v0 request must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let results = vec![
             OffsetDeleteResult::new("orders-topic-name-is-long", 0, 0),
@@ -16387,10 +15220,7 @@ mod tests {
         let (err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(err, 0);
         assert_eq!(decoded, results);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete v0 response must be leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let topic = OffsetDeleteTopic::new("t", vec![0, 3]);
         assert_eq!(topic.topic(), "t");
@@ -16406,7 +15236,7 @@ mod tests {
         let first = part_err.first().expect("error partition");
         assert_eq!(first.topic(), "t");
         assert_eq!(first.partition(), 0);
-        assert_eq!(first.error_code(), crate::error::UNKNOWN_TOPIC_OR_PARTITION);
+        assert_eq!(first.error_code, crate::error::UNKNOWN_TOPIC_OR_PARTITION);
         buf.clear();
         encode_offset_delete_response(&mut buf, 0, &part_err).unwrap();
         let mut cur = buf.as_ref();
@@ -16415,7 +15245,7 @@ mod tests {
         assert_eq!(decoded, part_err);
         assert!(
             !cur.has_remaining(),
-            "OffsetDelete addPartitions leftover-empty; leftover {} bytes",
+            "OffsetDelete addPartitions {} bytes left over",
             cur.remaining()
         );
     }
@@ -16437,7 +15267,7 @@ mod tests {
         assert!(results.is_empty());
         assert!(
             !cur.has_remaining(),
-            "OffsetDelete v0 NOT_COORDINATOR must be leftover-empty"
+            "OffsetDelete v0 NOT_COORDINATOR must be read in full"
         );
     }
 
@@ -16459,11 +15289,7 @@ mod tests {
         let (err, results, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(err, 16);
         assert!(results.is_empty(), "getErrorResponse Topics must be empty");
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         let copied = OffsetDeleteTopic::new("t", vec![0, 1]).error_result(16);
         let mut with_topics = BytesMut::new();
         encode_offset_delete_response(&mut with_topics, 16, &copied).unwrap();
@@ -16476,13 +15302,10 @@ mod tests {
 
     #[test]
     fn offset_delete_request_error_response_matches_java() {
-        // Java 4.0 OffsetDeleteRequest.getErrorResponse writes only the
-        // top-level ErrorCode (Topics stay empty) and ThrottleTimeMs from
-        // the argument. ErrorCode is before throttle. Official Java
-        // OffsetDeleteRequest.getErrorResponse. Convenience encode still
-        // writes ThrottleTimeMs 0. This crate speaks 0. This is not
-        // addPartition leftover / addPartitions leftover / merge leftover
-        // / ThrottleTimeMs leftover / empty-Topics leftover.
+        // Java 4.0 OffsetDeleteRequest.getErrorResponse writes only the top-level
+        // ErrorCode (Topics stay empty) and ThrottleTimeMs from the argument.
+        // ErrorCode is before throttle. Convenience encode still writes ThrottleTimeMs
+        // 0.
         let code = crate::error::NOT_COORDINATOR;
         let mut buf = BytesMut::new();
         OffsetDeleteRequest::error_response(&mut buf, code, 3_600_000).unwrap();
@@ -16491,7 +15314,7 @@ mod tests {
         assert_eq!(err, code);
         assert!(results.is_empty(), "getErrorResponse Topics must be empty");
         assert_eq!(throttle, 3_600_000);
-        leftover_offset_delete_error_response(cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut expected = BytesMut::new();
         encode_offset_delete_response_with_throttle(&mut expected, code, &[], 3_600_000).unwrap();
@@ -16519,14 +15342,6 @@ mod tests {
             &zero[..],
             &conv[..],
             "OffsetDelete Request.getErrorResponse throttle 0 matches convenience encode"
-        );
-    }
-
-    fn leftover_offset_delete_error_response(cur: &[u8]) {
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete v0 Request.getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
         );
     }
 
@@ -16588,11 +15403,7 @@ mod tests {
         let (decoded_err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(decoded_err, 0);
         assert_eq!(decoded, merged);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete merge same-topic leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let (err, merged) =
             OffsetDeleteResponse::merge(0, &current, 0, std::slice::from_ref(&t2_p0));
@@ -16604,11 +15415,7 @@ mod tests {
         let (decoded_err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(decoded_err, 0);
         assert_eq!(decoded, merged);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete merge new-topic leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let (err, replaced) =
             OffsetDeleteResponse::merge(0, &current, crate::error::NOT_COORDINATOR, &[]);
@@ -16631,11 +15438,7 @@ mod tests {
         let (decoded_err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(decoded_err, crate::error::NOT_COORDINATOR);
         assert!(decoded.is_empty());
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete merge replace leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let (err, from_empty) =
             OffsetDeleteResponse::merge(crate::error::NOT_COORDINATOR, &[], 0, &current);
@@ -16647,11 +15450,7 @@ mod tests {
         let (decoded_err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(decoded_err, 0);
         assert_eq!(decoded, current);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete merge empty-current leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let (err, empty_both) = OffsetDeleteResponse::merge(0, &[], 0, &[]);
         assert_eq!(err, 0);
@@ -16670,18 +15469,11 @@ mod tests {
         let (decoded_err, decoded, ..) = decode_offset_delete_response(&mut cur).unwrap();
         assert_eq!(decoded_err, 0);
         assert_eq!(decoded, grouped);
-        assert!(
-            cur.is_empty(),
-            "OffsetDelete merge grouped leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn leave_group_v0_v1_v2_match_and_do_not_speak_v6() {
-        // Official Kafka 4.0 JSON: validVersions 0-5, flexibleVersions 4+.
-        // "Version 1 and 2 are the same as version 0." MemberId is v0–v2.
-        // This crate speaks 0–5. v6+ is not spoken.
         let members = [LeaveGroupMember {
             member_id: "m1".into(),
             group_instance_id: Some("ignored-on-v0".into()),
@@ -16700,12 +15492,12 @@ mod tests {
         assert_eq!(gid, "g");
         assert_eq!(got[0].member_id, "m1");
         assert_eq!(got[0].group_instance_id, None);
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let mut cur = v2.as_ref();
         let (_gid, got) = decode_leave_group_request_version(&mut cur, 2).unwrap();
         assert_eq!(got[0].member_id, "m1");
         assert_eq!(got[0].group_instance_id, None);
-        assert!(!cur.has_remaining(), "v2 request leftover-empty");
+        assert!(!cur.has_remaining(), "v2 request has unread bytes");
 
         v0.clear();
         encode_leave_group_response_version(&mut v0, 0, 0, &[]).unwrap();
@@ -16720,13 +15512,13 @@ mod tests {
             decode_leave_group_response_version(&mut cur, 0).unwrap().0,
             0
         );
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         let mut cur = v1.as_ref();
         assert_eq!(
             decode_leave_group_response_version(&mut cur, 1).unwrap().0,
             0
         );
-        assert!(!cur.has_remaining(), "v1 response leftover-empty");
+        assert!(!cur.has_remaining(), "v1 response has unread bytes");
 
         v0.clear();
         let err = encode_leave_group_request_members(&mut v0, 6, "g", &members).unwrap_err();
@@ -16741,7 +15533,7 @@ mod tests {
     }
 
     #[test]
-    fn leave_group_v3_roundtrip_is_leftover_empty() {
+    fn leave_group_v3_roundtrip_reads_every_byte() {
         let members = vec![LeaveGroupMember {
             member_id: String::new(),
             group_instance_id: Some("worker-1".into()),
@@ -16778,7 +15570,7 @@ mod tests {
     }
 
     #[test]
-    fn leave_group_v4_roundtrip_is_leftover_empty() {
+    fn leave_group_v4_roundtrip_reads_every_byte() {
         let members = vec![LeaveGroupMember {
             member_id: String::new(),
             group_instance_id: Some("worker-1".into()),
@@ -16817,7 +15609,7 @@ mod tests {
     }
 
     #[test]
-    fn leave_group_v5_reason_roundtrip_is_leftover_empty() {
+    fn leave_group_v5_reason_roundtrip_reads_every_byte() {
         let members = vec![LeaveGroupMember {
             member_id: String::new(),
             group_instance_id: Some("worker-1".into()),
@@ -16918,22 +15710,14 @@ mod tests {
         let mut cur = buf.as_ref();
         let (_gid, decoded) = decode_leave_group_request_version(&mut cur, 0).unwrap();
         assert_eq!(LeaveGroupRequest::members(0, &decoded), v2);
-        assert!(
-            cur.is_empty(),
-            "LeaveGroup v0 members leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         buf.clear();
         encode_leave_group_request_members(&mut buf, 5, "g", &two).unwrap();
         let mut cur = buf.as_ref();
         let (_gid, decoded) = decode_leave_group_request_version(&mut cur, 5).unwrap();
         assert_eq!(decoded, two);
         assert_eq!(LeaveGroupRequest::members(5, &decoded), two);
-        assert!(
-            cur.is_empty(),
-            "LeaveGroup v5 members leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -16950,7 +15734,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "LeaveGroup v{version} ThrottleTimeMs leftover-empty"
+                "LeaveGroup v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -16959,10 +15743,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (err, _, throttle) = decode_leave_group_response_version(&mut cur, 0).unwrap();
         assert_eq!(err, 16);
-        assert!(
-            cur.is_empty(),
-            "LeaveGroup v0 ThrottleTimeMs leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         assert_eq!(
             throttle, 0,
             "LeaveGroup v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -17022,7 +15803,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "LeaveGroup v{version} getErrorResponse leftover-empty"
+                "LeaveGroup v{version} getErrorResponse has unread bytes"
             );
         }
     }
@@ -17047,11 +15828,7 @@ mod tests {
                 decode_leave_group_response_version(&mut cur, version).unwrap();
             assert_eq!(err, 16);
             assert!(members.is_empty(), "v{version} Members must be empty");
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v0 = BytesMut::new();
         LeaveGroupRequest::error_response(&mut v0, 0, 16, 0).unwrap();
@@ -17228,11 +16005,7 @@ mod tests {
                     "v{version} members must be dropped"
                 );
             }
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} (data, version) leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [0_i16, 1, 3, 5] {
             let (error_code, rewritten) =
@@ -17247,11 +16020,7 @@ mod tests {
                 decode_leave_group_response_version(&mut cur, version).unwrap();
             assert_eq!(decoded_err, crate::error::NOT_COORDINATOR);
             assert!(decoded_members.is_empty());
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} (data, version) empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -17326,11 +16095,7 @@ mod tests {
                     "v{version} members must be dropped"
                 );
             }
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} from_members leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in [0_i16, 1, 3, 5] {
             let (error_code, rewritten) = LeaveGroupResponse::from_members(version, 0, &[]);
@@ -17343,22 +16108,15 @@ mod tests {
                 decode_leave_group_response_version(&mut cur, version).unwrap();
             assert_eq!(decoded_err, 0);
             assert!(decoded_members.is_empty());
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} from_members empty leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn leave_group_response_encode_from_members_matches_java() {
-        // Java 4.0 LeaveGroupResponse(List, Errors, int, short): body is
-        // from_members; ThrottleTimeMs from the argument on v1+. Official
-        // Java LeaveGroupResponse(List, Errors, int, short). Convenience
-        // encode still writes ThrottleTimeMs 0. This crate speaks 0-5.
-        // This is not from_members leftover / (data, version) leftover /
-        // LeaveGroupRequest.getErrorResponse leftover.
+        // Java 4.0 LeaveGroupResponse(List, Errors, int, short): body is from_members;
+        // ThrottleTimeMs from the argument on v1+. Convenience encode still writes
+        // ThrottleTimeMs 0.
         let members = [
             LeaveGroupMemberResult {
                 member_id: "ok".into(),
@@ -17371,14 +16129,14 @@ mod tests {
                 error_code: crate::error::UNKNOWN_MEMBER_ID,
             },
         ];
-        leftover_leave_group_encode_from_members(0, &members, crate::error::NONE, 3_600_000);
-        leftover_leave_group_encode_from_members(0, &[], crate::error::NONE, 0);
-        leftover_leave_group_encode_from_members(1, &members, crate::error::NONE, 3_600_000);
-        leftover_leave_group_encode_from_members(1, &[], crate::error::NONE, 0);
-        leftover_leave_group_encode_from_members(3, &members, crate::error::NONE, 3_600_000);
-        leftover_leave_group_encode_from_members(3, &[], crate::error::NONE, 0);
-        leftover_leave_group_encode_from_members(5, &members, crate::error::NONE, 3_600_000);
-        leftover_leave_group_encode_from_members(5, &[], crate::error::NONE, 0);
+        check_leave_group_encode_from_members(0, &members, crate::error::NONE, 3_600_000);
+        check_leave_group_encode_from_members(0, &[], crate::error::NONE, 0);
+        check_leave_group_encode_from_members(1, &members, crate::error::NONE, 3_600_000);
+        check_leave_group_encode_from_members(1, &[], crate::error::NONE, 0);
+        check_leave_group_encode_from_members(3, &members, crate::error::NONE, 3_600_000);
+        check_leave_group_encode_from_members(3, &[], crate::error::NONE, 0);
+        check_leave_group_encode_from_members(5, &members, crate::error::NONE, 3_600_000);
+        check_leave_group_encode_from_members(5, &[], crate::error::NONE, 0);
 
         let (folded, dropped) = LeaveGroupResponse::from_members(1, 0, &members);
         assert_eq!(folded, crate::error::UNKNOWN_MEMBER_ID);
@@ -17445,7 +16203,7 @@ mod tests {
         );
     }
 
-    fn leftover_leave_group_encode_from_members(
+    fn check_leave_group_encode_from_members(
         version: i16,
         members: &[LeaveGroupMemberResult],
         error_code: i16,
@@ -17472,22 +16230,7 @@ mod tests {
         } else {
             assert_eq!(decoded_throttle, 0);
         }
-        leftover_leave_group_encode_from_members_bytes(version, members.is_empty(), cur);
-    }
-
-    fn leftover_leave_group_encode_from_members_bytes(version: i16, empty: bool, cur: &[u8]) {
-        let msg = match (version, empty, cur.is_empty()) {
-            (0, false, true) => "LeaveGroup v0 Response.from_members throttle leftover-empty",
-            (1, false, true) => "LeaveGroup v1 Response.from_members throttle leftover-empty",
-            (3, false, true) => "LeaveGroup v3 Response.from_members throttle leftover-empty",
-            (5, false, true) => "LeaveGroup v5 Response.from_members throttle leftover-empty",
-            (0, true, true) => "LeaveGroup v0 Response.from_members throttle empty leftover-empty",
-            (1, true, true) => "LeaveGroup v1 Response.from_members throttle empty leftover-empty",
-            (3, true, true) => "LeaveGroup v3 Response.from_members throttle empty leftover-empty",
-            (5, true, true) => "LeaveGroup v5 Response.from_members throttle empty leftover-empty",
-            _ => "LeaveGroup Response.from_members throttle leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -17534,12 +16277,10 @@ mod tests {
     #[test]
     fn leave_group_request_build_matches_java() {
         // Java 4.0 LeaveGroupRequest.Builder.build: empty members is
-        // IllegalArgumentException (the Builder constructor); more than
-        // one member below v3 is UnsupportedVersionException; below v3
-        // the body is the first member's memberId only. Official Java
-        // LeaveGroupRequest.Builder.build. Encode still rejects empty
-        // and batched members below v3. This crate speaks 0-5. This is
-        // not members / getErrorResponse / JoinGroup Builder.build.
+        // IllegalArgumentException (the Builder constructor); more than one member
+        // below v3 is UnsupportedVersionException; below v3 the body is the first
+        // member's memberId only. Encode still rejects empty and batched members below
+        // v3.
         let empty = LeaveGroupRequest::build(5, &[]).unwrap_err();
         assert!(
             matches!(empty, Error::Protocol(_)),
@@ -17626,11 +16367,7 @@ mod tests {
             let (gid, decoded) = decode_leave_group_request_version(&mut cur, version).unwrap();
             assert_eq!(gid, "g");
             assert_eq!(decoded, built);
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         for version in 3..=5_i16 {
             let built = LeaveGroupRequest::build(version, &two).unwrap();
@@ -17660,11 +16397,7 @@ mod tests {
                     "v{version} omits Reason"
                 );
             }
-            assert!(
-                cur.is_empty(),
-                "LeaveGroup v{version} Builder.build leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 }

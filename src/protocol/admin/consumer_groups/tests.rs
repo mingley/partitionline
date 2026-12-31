@@ -36,12 +36,10 @@ fn consumer_group_describe_request_round_trips() {
 
 #[test]
 fn consumer_group_describe_v1_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 69
-    // validVersions 0-1, flexibleVersions 0+, listeners broker only.
-    // This crate speaks 0–1; this fixture is v1. Not copied from DescribeClientQuotas
-    // (top-level ErrorCode at bytes 4-5) or DescribeProducers
-    // (first-partition ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from DescribeClientQuotas
+    // (top-level ErrorCode at bytes 4-5) or DescribeProducers (first-partition
+    // ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x02, 0x67, 0x00, 0x00];
     const RESP_16: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x10, 0x00, 0x02, 0x67, 0x01, 0x00, 0x00, 0x00, 0x00,
@@ -73,7 +71,7 @@ fn consumer_group_describe_v1_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn consumer_group_describe_v1_roundtrip_is_leftover_empty() {
+fn consumer_group_describe_v1_roundtrip_reads_every_byte() {
     let ids = vec!["g".to_string(), "g2".to_string()];
     let mut buf = BytesMut::new();
     encode_consumer_group_describe_request(&mut buf, 1, &ids, true).unwrap();
@@ -83,7 +81,7 @@ fn consumer_group_describe_v1_roundtrip_is_leftover_empty() {
     assert!(include);
     assert!(
         !cur.has_remaining(),
-        "ConsumerGroupDescribe v1 request must be leftover-empty"
+        "ConsumerGroupDescribe v1 request must be read in full"
     );
 
     let mut member = ConsumerGroupMember::new("m1", 1, "c", "h");
@@ -117,18 +115,14 @@ fn consumer_group_describe_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ConsumerGroupDescribe v1 response must be leftover-empty"
+        "ConsumerGroupDescribe v1 response must be read in full"
     );
 }
 
 #[test]
 fn consumer_group_describe_first_group_error_code_is_at_bytes_5_6() {
-    // Official v1 body: throttle INT32, compact Groups of
-    // {ErrorCode, ...}. Measured independently from Apache
-    // ConsumerGroupDescribeResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture group "g". Do not assume bytes 4-5 from
-    // DescribeClientQuotas or bytes 12-13 from DescribeProducers.
+    // Do not assume bytes 4-5 from DescribeClientQuotas or bytes 12-13 from
+    // DescribeProducers.
     let resp = vec![DescribedConsumerGroup::new(
         "g",
         crate::error::NOT_COORDINATOR,
@@ -165,7 +159,7 @@ fn consumer_group_describe_first_group_error_code_is_at_bytes_5_6() {
     );
     assert!(
         !cur.has_remaining(),
-        "ConsumerGroupDescribe v1 ErrorCode body must be leftover-empty"
+        "ConsumerGroupDescribe v1 ErrorCode body must be read in full"
     );
 }
 
@@ -222,7 +216,7 @@ fn consumer_group_describe_v0_omits_member_type() {
     let (got, ..) = decode_consumer_group_describe_response(&mut cur, 0).unwrap();
     assert!(
         !cur.has_remaining(),
-        "ConsumerGroupDescribe v0 response must be leftover-empty"
+        "ConsumerGroupDescribe v0 response must be read in full"
     );
     assert_eq!(
         got[0].members[0].member_type, -1,
@@ -236,14 +230,9 @@ fn consumer_group_describe_v0_omits_member_type() {
 
 #[test]
 fn consumer_group_describe_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 ConsumerGroupDescribeResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on every spoken version). Official Java
-    // ConsumerGroupDescribeRequest.getErrorResponse /
-    // ConsumerGroupDescribeResponse.throttleTimeMs set / read it.
-    // encode_consumer_group_describe_response still writes the JSON
-    // default 0. Empty-member error bodies match on v0 and v1
-    // (MemberType is v1+ on each member). This is not
-    // ShareGroupDescribe ThrottleTimeMs.
+    // Kafka 4.0.0 ConsumerGroupDescribeResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on every spoken version). Empty-member error bodies match on v0 and
+    // v1 (MemberType is v1+ on each member).
     let groups = ConsumerGroupDescribeRequest::error_described_group_list(
         ["g"],
         crate::error::NOT_COORDINATOR,
@@ -261,7 +250,7 @@ fn consumer_group_describe_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "ConsumerGroupDescribe v{version} ThrottleTimeMs leftover-empty"
+            "ConsumerGroupDescribe v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -295,18 +284,11 @@ fn consumer_group_describe_response_throttle_time_ms_matches_java() {
 
 #[test]
 fn consumer_group_describe_request_error_response_matches_java() {
-    // Java 4.0 ConsumerGroupDescribeRequest.getErrorResponse:
-    // setThrottleTimeMs, then for each request groupId add a
-    // DescribedGroup with GroupId + ErrorCode. ErrorMessage stays
-    // the JSON default (null). IncludeAuthorizedOperations is not
-    // copied. Official Java
-    // ConsumerGroupDescribeRequest.getErrorResponse. Official Java
-    // sets throttleTimeMs from the argument; convenience encode
-    // still writes 0. Empty-member v0 == v1 (MemberType is v1+).
-    // This crate speaks 0-1. First-group ErrorCode is at bytes 5-6.
-    // This is not errorCounts / getErrorDescribedGroupList /
-    // ShareGroupDescribe getErrorResponse / DescribeGroups
-    // getErrorResponse.
+    // Java 4.0 ConsumerGroupDescribeRequest.getErrorResponse: setThrottleTimeMs,
+    // then for each request groupId add a DescribedGroup with GroupId + ErrorCode.
+    // ErrorMessage stays the JSON default (null). IncludeAuthorizedOperations is
+    // not copied. Empty-member v0 == v1 (MemberType is v1+). First-group ErrorCode
+    // is at bytes 5-6.
     let err = crate::error::INVALID_REQUEST;
     let empty = ConsumerGroupDescribeRequest::error_described_group_list(Vec::<String>::new(), err);
     assert!(empty.is_empty(), "empty request copies no groups");
@@ -331,11 +313,7 @@ fn consumer_group_describe_request_error_response_matches_java() {
                 decode_consumer_group_describe_response(&mut cur, version).unwrap();
             assert_eq!(decoded, *groups);
             assert_eq!(throttle, 0);
-            assert!(
-                cur.is_empty(),
-                "ConsumerGroupDescribe v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut buf = BytesMut::new();
         ConsumerGroupDescribeRequest::error_response(&mut buf, version, ["g"], err, 0).unwrap();

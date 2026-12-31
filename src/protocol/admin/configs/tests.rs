@@ -29,41 +29,7 @@ fn sample_describe_configs_resources() -> Vec<DescribeConfigsResource> {
     }]
 }
 
-fn leftover_incremental_alter_configs_error_response(version: i16, empty: bool, cur: &[u8]) {
-    let msg = match (version, empty) {
-        (0, false) => "IncrementalAlterConfigs v0 Request.getErrorResponse leftover-empty",
-        (1, false) => "IncrementalAlterConfigs v1 Request.getErrorResponse leftover-empty",
-        (0, true) => "IncrementalAlterConfigs v0 empty Request.getErrorResponse leftover-empty",
-        (1, true) => "IncrementalAlterConfigs v1 empty Request.getErrorResponse leftover-empty",
-        _ => "IncrementalAlterConfigs Request.getErrorResponse leftover-empty",
-    };
-    assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
-}
-
-fn leftover_incremental_alter_configs_encode_from_errors_bytes(
-    version: i16,
-    empty: bool,
-    cur: &[u8],
-) {
-    let msg = match (version, empty, cur.is_empty()) {
-        (0, false, true) => {
-            "IncrementalAlterConfigs v0 Response.from_errors throttle leftover-empty"
-        }
-        (1, false, true) => {
-            "IncrementalAlterConfigs v1 Response.from_errors throttle leftover-empty"
-        }
-        (0, true, true) => {
-            "IncrementalAlterConfigs v0 Response.from_errors throttle empty leftover-empty"
-        }
-        (1, true, true) => {
-            "IncrementalAlterConfigs v1 Response.from_errors throttle empty leftover-empty"
-        }
-        _ => "IncrementalAlterConfigs Response.from_errors throttle leftover-empty",
-    };
-    assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
-}
-
-fn leftover_incremental_alter_configs_encode_from_errors(
+fn check_incremental_alter_configs_encode_from_errors(
     version: i16,
     results: &[(i8, &str, crate::error::ApiError)],
     throttle_time_ms: i32,
@@ -92,7 +58,7 @@ fn leftover_incremental_alter_configs_encode_from_errors(
         )
     );
     assert_eq!(decoded_throttle, throttle_time_ms);
-    leftover_incremental_alter_configs_encode_from_errors_bytes(version, results.is_empty(), cur);
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
@@ -216,7 +182,7 @@ fn incremental_alter_configs_from_errors_matches_java() {
         assert_eq!(got, results);
         assert!(
             !cur.has_remaining(),
-            "IncrementalAlterConfigs v{version} from_errors leftover-empty; leftover {} bytes",
+            "IncrementalAlterConfigs v{version} from_errors {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -227,7 +193,7 @@ fn incremental_alter_configs_from_errors_matches_java() {
         assert_eq!(got, empty);
         assert!(
             !cur.has_remaining(),
-            "IncrementalAlterConfigs v{version} from_errors empty leftover-empty; leftover {} bytes",
+            "IncrementalAlterConfigs v{version} from_errors empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -288,12 +254,9 @@ fn incremental_alter_configs_encode_from_errors_matches_reported_results() {
 
 #[test]
 fn incremental_alter_configs_response_encode_from_errors_matches_java() {
-    // Java 4.0 IncrementalAlterConfigsResponse(int, Map): Responses
-    // from from_errors; ThrottleTimeMs from the argument on every
-    // spoken version. Official Java IncrementalAlterConfigsResponse(int,
-    // Map). Convenience encode still writes ThrottleTimeMs 0. This
-    // crate speaks 0-1. This is not from_errors leftover /
-    // from_configs leftover / Request getErrorResponse leftover.
+    // Java 4.0 IncrementalAlterConfigsResponse(int, Map): Responses from
+    // from_errors; ThrottleTimeMs from the argument on every spoken version.
+    // Convenience encode still writes ThrottleTimeMs 0.
     let denied = crate::error::ApiError::from_code(
         crate::error::TOPIC_AUTHORIZATION_FAILED,
         Some("no".into()),
@@ -305,10 +268,10 @@ fn incremental_alter_configs_response_encode_from_errors_matches_java() {
         (RESOURCE_BROKER, "1", none),
         (RESOURCE_TOPIC, "t", invalid),
     ];
-    leftover_incremental_alter_configs_encode_from_errors(0, &rows, 3_600_000);
-    leftover_incremental_alter_configs_encode_from_errors(0, &[], 0);
-    leftover_incremental_alter_configs_encode_from_errors(1, &rows, 3_600_000);
-    leftover_incremental_alter_configs_encode_from_errors(1, &[], 0);
+    check_incremental_alter_configs_encode_from_errors(0, &rows, 3_600_000);
+    check_incremental_alter_configs_encode_from_errors(0, &[], 0);
+    check_incremental_alter_configs_encode_from_errors(1, &rows, 3_600_000);
+    check_incremental_alter_configs_encode_from_errors(1, &[], 0);
 
     let grouped = IncrementalAlterConfigsResponse::from_errors(rows.clone());
     let mut encoded = BytesMut::new();
@@ -432,7 +395,7 @@ fn incremental_alter_configs_from_configs_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "IncrementalAlterConfigs v{version} from_configs leftover-empty; leftover {} bytes",
+            "IncrementalAlterConfigs v{version} from_configs {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -445,7 +408,7 @@ fn incremental_alter_configs_from_configs_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "IncrementalAlterConfigs v{version} from_configs empty leftover-empty; leftover {} bytes",
+            "IncrementalAlterConfigs v{version} from_configs empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -557,7 +520,7 @@ fn alter_configs_from_configs_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "AlterConfigs v{version} from_configs leftover-empty; leftover {} bytes",
+            "AlterConfigs v{version} from_configs {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -569,7 +532,7 @@ fn alter_configs_from_configs_matches_java() {
         assert!(!validate_only);
         assert!(
             !cur.has_remaining(),
-            "AlterConfigs v{version} from_configs empty leftover-empty; leftover {} bytes",
+            "AlterConfigs v{version} from_configs empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -577,16 +540,12 @@ fn alter_configs_from_configs_matches_java() {
 
 #[test]
 fn incremental_alter_configs_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 IncrementalAlterConfigsResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v0–v1; first field). Official
-    // Java IncrementalAlterConfigsResponse constructor /
-    // throttleTimeMs / maybeSetThrottleTimeMs set / read it.
-    // IncrementalAlterConfigsRequest.getErrorResponse leaves
-    // ThrottleTimeMs at the JSON default (does not set the
-    // argument). encode_incremental_alter_configs_resource_results
-    // still writes 0. Empty-Responses v0 != v1 (classic vs
-    // compact+tagged). This crate speaks 0–1. This is not
-    // CreatePartitions ThrottleTimeMs.
+    // Kafka 4.0.0 IncrementalAlterConfigsResponse.json ThrottleTimeMs is versions
+    // 0+ (INT32 on spoken v0–v1; first field).
+    // IncrementalAlterConfigsRequest.getErrorResponse leaves ThrottleTimeMs at the
+    // JSON default (does not set the argument).
+    // encode_incremental_alter_configs_resource_results still writes 0.
+    // Empty-Responses v0 != v1 (classic vs compact+tagged).
     let results: Vec<AlterConfigsResourceResult> = vec![];
     for version in [0, 1] {
         let mut buf = BytesMut::new();
@@ -601,7 +560,7 @@ fn incremental_alter_configs_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "IncrementalAlterConfigs v{version} ThrottleTimeMs leftover-empty"
+            "IncrementalAlterConfigs v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -687,13 +646,9 @@ fn incremental_alter_configs_error_response_matches_named_results() {
 
 #[test]
 fn incremental_alter_configs_request_error_response_matches_java() {
-    // Java 4.0 IncrementalAlterConfigsRequest.getErrorResponse copies
-    // ResourceName / ResourceType and leaves ThrottleTimeMs at the
-    // JSON default (does not set the argument). Official Java
-    // IncrementalAlterConfigsRequest.getErrorResponse. Convenience
-    // encode still writes ThrottleTimeMs 0. This crate speaks 0–1.
-    // This is not from_configs leftover / error_result leftover /
-    // from_errors leftover / ThrottleTimeMs leftover.
+    // Java 4.0 IncrementalAlterConfigsRequest.getErrorResponse copies ResourceName
+    // / ResourceType and leaves ThrottleTimeMs at the JSON default (does not set
+    // the argument). Convenience encode still writes ThrottleTimeMs 0.
     let resources = [
         AlterableResource {
             resource_type: RESOURCE_TOPIC,
@@ -723,7 +678,7 @@ fn incremental_alter_configs_request_error_response_matches_java() {
             decode_incremental_alter_configs_resource_results(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
         assert_eq!(throttle, 0);
-        leftover_incremental_alter_configs_error_response(version, false, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     for version in [0_i16, 1] {
@@ -768,7 +723,7 @@ fn incremental_alter_configs_request_error_response_matches_java() {
             decode_incremental_alter_configs_resource_results(&mut cur, version).unwrap();
         assert!(decoded.is_empty());
         assert_eq!(throttle, 0);
-        leftover_incremental_alter_configs_error_response(version, true, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -797,7 +752,7 @@ fn incremental_alter_configs_not_controller_is_not_at_byte_four() {
         );
         assert!(
             !cur.has_remaining(),
-            "IncrementalAlterConfigs v{version} NOT_CONTROLLER must be leftover-empty"
+            "IncrementalAlterConfigs v{version} NOT_CONTROLLER must be read in full"
         );
     }
 }
@@ -905,7 +860,7 @@ fn incremental_alter_configs_v1_compact_layout_matches_independent_encode() {
     assert!(!validate0);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v0 request must be leftover-empty"
+        "IncrementalAlterConfigs v0 request must be read in full"
     );
     assert!(
         encode_incremental_alter_configs_request(
@@ -929,7 +884,7 @@ fn incremental_alter_configs_v1_compact_layout_matches_independent_encode() {
     );
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v1 response must be leftover-empty"
+        "IncrementalAlterConfigs v1 response must be read in full"
     );
     let mut v0r = BytesMut::new();
     encode_incremental_alter_configs_response(&mut v0r, 0, 0, "t").unwrap();
@@ -960,7 +915,7 @@ fn incremental_alter_configs_append_subtract_ops_roundtrip() {
     assert_eq!(decoded, append);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs APPEND request must be leftover-empty"
+        "IncrementalAlterConfigs APPEND request must be read in full"
     );
     let subtract = [AlterConfig::subtract("k", "v")];
     buf.clear();
@@ -972,7 +927,7 @@ fn incremental_alter_configs_append_subtract_ops_roundtrip() {
     assert_eq!(decoded, subtract);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs SUBTRACT request must be leftover-empty"
+        "IncrementalAlterConfigs SUBTRACT request must be read in full"
     );
 }
 
@@ -1003,7 +958,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v1 Resources of 2 must be leftover-empty"
+        "IncrementalAlterConfigs v1 Resources of 2 must be read in full"
     );
 
     let mut v0 = BytesMut::new();
@@ -1021,7 +976,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert!(!validate0);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v0 Resources of 2 must be leftover-empty"
+        "IncrementalAlterConfigs v0 Resources of 2 must be read in full"
     );
 
     let err_results =
@@ -1058,7 +1013,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert_eq!(got, err_results);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v1 getErrorResponse leftover-empty; leftover {} bytes",
+        "IncrementalAlterConfigs v1 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1068,7 +1023,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert_eq!(got, err_results);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs v0 getErrorResponse leftover-empty; leftover {} bytes",
+        "IncrementalAlterConfigs v0 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1083,7 +1038,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert_eq!(got, vec![broker_err]);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs broker getErrorResponse leftover-empty; leftover {} bytes",
+        "IncrementalAlterConfigs broker getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1093,7 +1048,7 @@ fn incremental_alter_configs_v1_resources_of_two_matches_independent_encode() {
     assert_eq!(got, empty);
     assert!(
         !cur.has_remaining(),
-        "IncrementalAlterConfigs empty getErrorResponse leftover-empty; leftover {} bytes",
+        "IncrementalAlterConfigs empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -1173,7 +1128,7 @@ fn describe_configs_v1_roundtrip() {
     assert!(!docs);
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v1 request must be leftover-empty"
+        "DescribeConfigs v1 request must be read in full"
     );
 
     let results = vec![DescribeConfigsResult {
@@ -1205,7 +1160,7 @@ fn describe_configs_v1_roundtrip() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v1 response must be leftover-empty"
+        "DescribeConfigs v1 response must be read in full"
     );
 
     let err_resources = vec![
@@ -1251,7 +1206,7 @@ fn describe_configs_v1_roundtrip() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v1 getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeConfigs v1 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1263,7 +1218,7 @@ fn describe_configs_v1_roundtrip() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v4 getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeConfigs v4 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1275,7 +1230,7 @@ fn describe_configs_v1_roundtrip() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs empty getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeConfigs empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -1306,7 +1261,7 @@ fn describe_configs_v0_is_default() {
     assert!(decoded[0].entries[0].synonyms.is_empty());
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v0 response must be leftover-empty"
+        "DescribeConfigs v0 response must be read in full"
     );
 }
 
@@ -1325,7 +1280,7 @@ fn describe_configs_v2_request_matches_v1() {
     assert!(!docs);
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v2 request must be leftover-empty"
+        "DescribeConfigs v2 request must be read in full"
     );
 }
 
@@ -1348,7 +1303,7 @@ fn describe_configs_v3_adds_include_documentation_and_config_type() {
     assert!(docs);
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v3 request must be leftover-empty"
+        "DescribeConfigs v3 request must be read in full"
     );
 
     let results = sample_describe_configs_results();
@@ -1368,7 +1323,7 @@ fn describe_configs_v3_adds_include_documentation_and_config_type() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v3 response must be leftover-empty"
+        "DescribeConfigs v3 response must be read in full"
     );
     let mut cur = &v2r[..];
     let (got2, ..) = decode_describe_configs_response(&mut cur, 2).unwrap();
@@ -1376,7 +1331,7 @@ fn describe_configs_v3_adds_include_documentation_and_config_type() {
     assert_eq!(got2[0].entries[0].documentation, None);
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v2 response must be leftover-empty"
+        "DescribeConfigs v2 response must be read in full"
     );
 }
 
@@ -1420,7 +1375,7 @@ fn describe_configs_v4_compact_layout_matches_independent_encode() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeConfigs v4 response must be leftover-empty"
+        "DescribeConfigs v4 response must be read in full"
     );
     let mut v3r = BytesMut::new();
     encode_describe_configs_response(&mut v3r, 3, &results).unwrap();
@@ -1505,7 +1460,7 @@ fn describe_configs_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DescribeConfigs v{version} ThrottleTimeMs leftover-empty"
+            "DescribeConfigs v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1566,7 +1521,7 @@ fn describe_configs_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DescribeConfigs v{version} getErrorResponse leftover-empty"
+            "DescribeConfigs v{version} getErrorResponse has unread bytes"
         );
     }
 }
@@ -1655,7 +1610,7 @@ fn alter_configs_v1_roundtrip() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v1 request must be leftover-empty"
+        "AlterConfigs v1 request must be read in full"
     );
     buf.clear();
     encode_alter_configs_response(&mut buf, 1, 0, "t").unwrap();
@@ -1663,7 +1618,7 @@ fn alter_configs_v1_roundtrip() {
     assert_eq!(decode_alter_configs_response(&mut cur, 1).unwrap(), 0);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v1 response must be leftover-empty"
+        "AlterConfigs v1 response must be read in full"
     );
 }
 
@@ -1713,7 +1668,7 @@ fn alter_configs_v2_compact_layout_matches_independent_encode() {
     assert_eq!(decode_alter_configs_response(&mut cur, 2).unwrap(), 0);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v2 response must be leftover-empty"
+        "AlterConfigs v2 response must be read in full"
     );
     let mut v1r = BytesMut::new();
     encode_alter_configs_response(&mut v1r, 1, 0, "t").unwrap();
@@ -1733,7 +1688,7 @@ fn alter_configs_v2_compact_layout_matches_independent_encode() {
     assert_eq!(decode_alter_configs_response(&mut cur, 0).unwrap(), 0);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v0 response must be leftover-empty"
+        "AlterConfigs v0 response must be read in full"
     );
 }
 
@@ -1770,7 +1725,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v2 Resources of 2 must be leftover-empty"
+        "AlterConfigs v2 Resources of 2 must be read in full"
     );
 
     let mut v1 = BytesMut::new();
@@ -1787,7 +1742,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert!(!validate1);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v1 Resources of 2 must be leftover-empty"
+        "AlterConfigs v1 Resources of 2 must be read in full"
     );
 
     let err_results = AlterConfigsResource::error_results(&resources, crate::error::NOT_CONTROLLER);
@@ -1826,7 +1781,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert_eq!(decoded, err_results);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v2 getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterConfigs v2 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1836,7 +1791,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert_eq!(decoded, err_results);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v1 getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterConfigs v1 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1846,7 +1801,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert_eq!(decoded, err_results);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs v0 getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterConfigs v0 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1856,7 +1811,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert_eq!(decoded, vec![broker_err]);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs broker getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterConfigs broker getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1866,7 +1821,7 @@ fn alter_configs_v2_resources_of_two_matches_independent_encode() {
     assert_eq!(decoded, empty);
     assert!(
         !cur.has_remaining(),
-        "AlterConfigs empty getErrorResponse leftover-empty; leftover {} bytes",
+        "AlterConfigs empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -1950,7 +1905,7 @@ fn alter_configs_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "AlterConfigs v{version} ThrottleTimeMs leftover-empty"
+            "AlterConfigs v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -2008,7 +1963,7 @@ fn alter_configs_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "AlterConfigs v{version} getErrorResponse leftover-empty"
+            "AlterConfigs v{version} getErrorResponse has unread bytes"
         );
     }
 }
@@ -2148,15 +2103,11 @@ fn config_new_get_matches_java() {
 
 #[test]
 fn list_config_resources_response_throttle_time_ms_matches_java() {
-    // Kafka 4.1.0 ListConfigResourcesResponse.json ThrottleTimeMs
-    // is versions 0+ (INT32 on spoken v0–v1). Kafka 4.0.0 api 74 is
-    // ListClientMetricsResourcesResponse.json, same ThrottleTimeMs
-    // 0+. Official Java ListConfigResourcesRequest.getErrorResponse
-    // / ListConfigResourcesResponse.throttleTimeMs set / read it.
-    // Encode writes ListConfigResourcesResponse.throttle_time_ms
-    // (JSON default 0; ListConfigResourcesResponse::new fills 0).
-    // This crate speaks 0–1. Empty-resource bodies: v0 == v1. This
-    // is not DescribeTopicPartitions ThrottleTimeMs.
+    // Kafka 4.1.0 ListConfigResourcesResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0–v1). Kafka 4.0.0 api 74 is
+    // ListClientMetricsResourcesResponse.json, same ThrottleTimeMs 0+. Encode
+    // writes ListConfigResourcesResponse.throttle_time_ms (JSON default 0;
+    // ListConfigResourcesResponse::new fills 0). Empty-resource bodies: v0 == v1.
     let zero =
         ListConfigResourcesResponse::new(crate::error::CLUSTER_AUTHORIZATION_FAILED, Vec::new());
     let mut with = zero.clone();
@@ -2170,7 +2121,7 @@ fn list_config_resources_response_throttle_time_ms_matches_java() {
         assert_eq!(got.throttle_time_ms, 3_600_000);
         assert!(
             cur.is_empty(),
-            "ListConfigResources v{version} ThrottleTimeMs leftover-empty"
+            "ListConfigResources v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -2199,15 +2150,10 @@ fn list_config_resources_response_throttle_time_ms_matches_java() {
 #[test]
 fn list_config_resources_response_error_counts_matches_java() {
     // Java 4.1.0 ListConfigResourcesResponse.errorCounts:
-    // errorCounts(Errors.forCode(data.errorCode())), including
-    // NONE (AbstractResponse.errorCounts is Collections.singletonMap).
-    // Official Java ListConfigResourcesResponse.errorCounts (4.1.0;
-    // 4.0.0 404 as the current name). Config resources are not
-    // counted (no per-resource errorCode). Java error() is ApiError
-    // from the top-level code. This crate speaks 0-1 (v0 Kafka 4.0
-    // ListClientMetricsResources; v1 Kafka 4.1). This is not
-    // GetTelemetrySubscriptions errorCounts / PushTelemetry
-    // errorCounts / DescribeConfigs errorCounts.
+    // errorCounts(Errors.forCode(data.errorCode())), including NONE
+    // (AbstractResponse.errorCounts is Collections.singletonMap). Config resources
+    // are not counted (no per-resource errorCode). Java error() is ApiError from
+    // the top-level code.
     let resources = vec![ListedConfigResource::new("r", RESOURCE_CLIENT_METRICS)];
     assert_eq!(
         ListConfigResourcesResponse::new(0, resources.clone()).error_counts(),
@@ -2229,25 +2175,16 @@ fn list_config_resources_response_error_counts_matches_java() {
             HashMap::from([(crate::error::UNSUPPORTED_VERSION, 1)]),
             "ListConfigResources v{version} errorCounts must count the decoded code"
         );
-        assert!(
-            cur.is_empty(),
-            "ListConfigResources v{version} errorCounts leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
 #[test]
 fn list_config_resources_response_error_matches_java() {
-    // Java 4.1.0 ListConfigResourcesResponse.error:
-    // new ApiError(Errors.forCode(data.errorCode())). Official Java
-    // ListConfigResourcesResponse.error (4.1.0; 4.0.0 404 as the
-    // current name). JSON has no ErrorMessage; this crate fills a
-    // null message. Official Java's one-arg ApiError(Errors) also
-    // sets the English Errors.message string. Unknown codes become
-    // UNKNOWN_SERVER_ERROR (Java Errors.forCode). This crate speaks
-    // 0-1. This is not errorCounts / DescribeAcls error /
-    // DescribeConfigs error.
+    // Java 4.1.0 ListConfigResourcesResponse.error: new
+    // ApiError(Errors.forCode(data.errorCode())). JSON has no ErrorMessage; this
+    // crate fills a null message. Unknown codes become UNKNOWN_SERVER_ERROR (Java
+    // Errors.forCode).
     assert_eq!(
         ListConfigResourcesResponse::new(0, Vec::new()).error(),
         crate::error::ApiError::NONE,
@@ -2276,25 +2213,15 @@ fn list_config_resources_response_error_matches_java() {
             crate::error::ApiError::from_code(crate::error::INVALID_REQUEST, None),
             "ListConfigResources v{version} error must wrap the decoded ErrorCode"
         );
-        assert!(
-            cur.is_empty(),
-            "ListConfigResources v{version} error leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
 #[test]
 fn list_config_resources_request_error_response_matches_java() {
-    // Java 4.1.0 ListConfigResourcesRequest.getErrorResponse:
-    // Errors.forException then setErrorCode / setThrottleTimeMs;
-    // ConfigResources stay empty. Official Java
-    // ListConfigResourcesRequest.getErrorResponse (4.1.0; 4.0.0 404
-    // as the current name). Request ResourceTypes are not copied.
-    // Official Java sets throttleTimeMs from the argument;
-    // ListConfigResourcesResponse::new fills 0. This crate speaks
-    // 0-1. This is not ListConfigResourcesResponse.error /
-    // errorCounts / DescribeTopicPartitions getErrorResponse.
+    // Java 4.1.0 ListConfigResourcesRequest.getErrorResponse: Errors.forException
+    // then setErrorCode / setThrottleTimeMs; ConfigResources stay empty. Request
+    // ResourceTypes are not copied.
     assert_eq!(
         ListConfigResourcesRequest::error_response(0),
         ListConfigResourcesResponse::new(0, Vec::new())
@@ -2312,11 +2239,7 @@ fn list_config_resources_request_error_response_matches_java() {
         let mut cur = &resp[..];
         let decoded = decode_list_config_resources_response(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
-        assert!(
-            cur.is_empty(),
-            "ListConfigResources v{version} getErrorResponse leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
@@ -2340,13 +2263,9 @@ fn list_config_resources_request_error_response_matches_java() {
 
 #[test]
 fn list_config_resources_request_supported_resource_types_matches_java() {
-    // Java 4.1.0 ListConfigResourcesRequest.supportedResourceTypes:
-    // version() == 0 is CLIENT_METRICS only; otherwise TOPIC, BROKER,
-    // BROKER_LOGGER, CLIENT_METRICS, and GROUP. Official Java
-    // ListConfigResourcesRequest.supportedResourceTypes (4.1.0;
-    // 4.0.0 404 as the current name). UNKNOWN is not included. This
-    // crate speaks 0-1. This is not getErrorResponse / Builder.build
-    // / DescribeConfigs resource types.
+    // Java 4.1.0 ListConfigResourcesRequest.supportedResourceTypes: version() == 0
+    // is CLIENT_METRICS only; otherwise TOPIC, BROKER, BROKER_LOGGER,
+    // CLIENT_METRICS, and GROUP. UNKNOWN is not included.
     assert_eq!(
         ListConfigResourcesRequest::supported_resource_types(0),
         BTreeSet::from([RESOURCE_CLIENT_METRICS])
@@ -2371,13 +2290,9 @@ fn list_config_resources_request_supported_resource_types_matches_java() {
 #[test]
 fn list_config_resources_request_build_matches_java() {
     // Java 4.1.0 ListConfigResourcesRequest.Builder.build: v0 is
-    // UnsupportedVersionException unless HashSet(resourceTypes) is
-    // size 1 and contains CLIENT_METRICS. Official Java
-    // ListConfigResourcesRequest.Builder.build (4.1.0; 4.0.0 404 as
-    // the current name). Encode still omits ResourceTypes on v0.
-    // v1 does not check ResourceTypes. This crate speaks 0-1. This
-    // is not supportedResourceTypes / getErrorResponse / ListGroups
-    // Builder.build.
+    // UnsupportedVersionException unless HashSet(resourceTypes) is size 1 and
+    // contains CLIENT_METRICS. Encode still omits ResourceTypes on v0. v1 does not
+    // check ResourceTypes.
     ListConfigResourcesRequest::build(0, &[RESOURCE_CLIENT_METRICS]).unwrap();
     ListConfigResourcesRequest::build(0, &[RESOURCE_CLIENT_METRICS, RESOURCE_CLIENT_METRICS])
         .unwrap();
@@ -2427,11 +2342,7 @@ fn list_config_resources_request_build_matches_java() {
         } else {
             assert_eq!(got, vec![RESOURCE_CLIENT_METRICS]);
         }
-        assert!(
-            cur.is_empty(),
-            "ListConfigResources v{version} Builder.build leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -2479,18 +2390,14 @@ fn list_config_resources_response_round_trips() {
 
 #[test]
 fn list_config_resources_v1_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 74
-    // validVersions 0-1, flexibleVersions 0+, listeners broker only.
-    // This crate speaks 0–1; this fixture is v1. Not copied from
-    // DeleteShareGroupOffsets / AlterShareGroupOffsets / ListGroups
-    // (top-level ErrorCode at bytes 4-5, different fields after),
-    // DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups
-    // (first-topic / first-group ErrorCode at bytes 5-6),
-    // DeleteGroups (after GroupId at bytes 7-8),
-    // DescribeShareGroupOffsets (first-group after GroupId and
-    // Topics at bytes 8-9), or DescribeProducers (first-partition
-    // ErrorCode at bytes 12-13).
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). Not copied from DeleteShareGroupOffsets /
+    // AlterShareGroupOffsets / ListGroups (top-level ErrorCode at bytes 4-5,
+    // different fields after), DescribeTopicPartitions / ShareGroupDescribe /
+    // DescribeGroups (first-topic / first-group ErrorCode at bytes 5-6),
+    // DeleteGroups (after GroupId at bytes 7-8), DescribeShareGroupOffsets
+    // (first-group after GroupId and Topics at bytes 8-9), or DescribeProducers
+    // (first-partition ErrorCode at bytes 12-13).
     const REQ: &[u8] = &[0x02, 0x10, 0x00];
     const RESP_31: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x02, 0x02, 0x72, 0x10, 0x00, 0x00,
@@ -2508,7 +2415,7 @@ fn list_config_resources_v1_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn list_config_resources_v1_roundtrip_is_leftover_empty() {
+fn list_config_resources_v1_roundtrip_reads_every_byte() {
     let types = vec![RESOURCE_CLIENT_METRICS, RESOURCE_TOPIC];
     let mut buf = BytesMut::new();
     encode_list_config_resources_request(&mut buf, 1, &types).unwrap();
@@ -2519,7 +2426,7 @@ fn list_config_resources_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListConfigResources v1 request must be leftover-empty"
+        "ListConfigResources v1 request must be read in full"
     );
 
     let resp = ListConfigResourcesResponse::new(
@@ -2538,28 +2445,18 @@ fn list_config_resources_v1_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListConfigResources v1 response must be leftover-empty"
+        "ListConfigResources v1 response must be read in full"
     );
 }
 
 #[test]
 fn list_config_resources_top_level_error_code_is_at_bytes_4_5() {
-    // Official v1 body: throttle INT32, then top-level ErrorCode
-    // INT16, then compact ConfigResources. There is no first-
-    // resource ErrorCode. Measured independently from Apache
-    // ListConfigResourcesResponse.json and a kafka-protocol
-    // 0.18.0 broker encode (`features = ["broker"]`) on leftover-
-    // empty fixture resource "r" type CLIENT_METRICS (16). Do not
-    // assume bytes 4-5 from DeleteShareGroupOffsets /
-    // AlterShareGroupOffsets / ListGroups, bytes 5-6 from
-    // DescribeTopicPartitions / ShareGroupDescribe /
-    // DescribeGroups / ConsumerGroupDescribe, bytes 7-8 from
-    // DeleteGroups after GroupId, bytes 8-9 from
-    // DescribeShareGroupOffsets first-group, or bytes 12-13 from
-    // DescribeProducers. The leftover-empty body is 12 bytes, so
-    // bytes 12-13 are not present. Official JSON lists no
-    // errorCodes; official handler writes
-    // CLUSTER_AUTHORIZATION_FAILED (31) via getErrorResponse.
+    // There is no first- resource ErrorCode. Do not assume bytes 4-5 from
+    // DeleteShareGroupOffsets / AlterShareGroupOffsets / ListGroups, bytes 5-6
+    // from DescribeTopicPartitions / ShareGroupDescribe / DescribeGroups /
+    // ConsumerGroupDescribe, bytes 7-8 from DeleteGroups after GroupId, bytes 8-9
+    // from DescribeShareGroupOffsets first-group, or bytes 12-13 from
+    // DescribeProducers.
     let resp = ListConfigResourcesResponse::new(
         crate::error::CLUSTER_AUTHORIZATION_FAILED,
         vec![ListedConfigResource::new("r", RESOURCE_CLIENT_METRICS)],
@@ -2596,7 +2493,7 @@ fn list_config_resources_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         buf.get(12).is_none(),
-        "v1 leftover-empty body is 12 bytes; DescribeProducers bytes 12-13 are not present"
+        "v1 body is 12 bytes; DescribeProducers bytes 12-13 are not present"
     );
     let mut cur = &buf[..];
     assert_eq!(
@@ -2605,7 +2502,7 @@ fn list_config_resources_top_level_error_code_is_at_bytes_4_5() {
     );
     assert!(
         !cur.has_remaining(),
-        "ListConfigResources v1 ErrorCode body must be leftover-empty"
+        "ListConfigResources v1 ErrorCode body must be read in full"
     );
 }
 

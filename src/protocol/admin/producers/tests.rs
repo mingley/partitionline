@@ -9,7 +9,7 @@ use crate::protocol::admin::transactions::{
 };
 use std::collections::HashMap;
 
-fn leftover_describe_producers_add_topic(topics: &[DescribeProducersTopicRequest]) {
+fn check_describe_producers_add_topic(topics: &[DescribeProducersTopicRequest]) {
     let built: Vec<DescribeProducersTopicRequest> = topics
         .iter()
         .map(|topic| {
@@ -24,12 +24,7 @@ fn leftover_describe_producers_add_topic(topics: &[DescribeProducersTopicRequest
     let mut cur = buf.as_ref();
     let got = decode_describe_producers_topics_request(&mut cur).unwrap();
     assert_eq!(got, built);
-    let empty = if topics.is_empty() { "empty " } else { "" };
-    assert!(
-        cur.is_empty(),
-        "DescribeProducers v0 Builder.addTopic {empty}leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
@@ -133,7 +128,7 @@ fn producer_and_transaction_getters_match_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeProducers getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeProducers getErrorResponse {} bytes left over",
         cur.remaining()
     );
     let resp = DescribeProducersResponse::new(vec![topic.clone()]);
@@ -194,7 +189,7 @@ fn producer_and_transaction_getters_match_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeTransactions getErrorResponse leftover-empty; leftover {} bytes",
+        "DescribeTransactions getErrorResponse {} bytes left over",
         cur.remaining()
     );
     let empty_start = TransactionState {
@@ -222,15 +217,11 @@ fn producer_and_transaction_getters_match_java() {
 
 #[test]
 fn allocate_producer_ids_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 AllocateProducerIdsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0; first field). Official Java
-    // AllocateProducerIdsRequest.getErrorResponse /
-    // AllocateProducerIdsResponse.throttleTimeMs set / read it.
-    // Encode writes AllocateProducerIdsResponse.throttle_time_ms
-    // (JSON default 0; AllocateProducerIdsResponse::new fills 0).
-    // Top-level ErrorCode is at bytes 4–5. Only one spoken version.
-    // This crate speaks v0 only. This is not DescribeProducers
-    // ThrottleTimeMs.
+    // Kafka 4.0.0 AllocateProducerIdsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0; first field). Encode writes
+    // AllocateProducerIdsResponse.throttle_time_ms (JSON default 0;
+    // AllocateProducerIdsResponse::new fills 0). Top-level ErrorCode is at bytes
+    // 4–5. Only one spoken version.
     let zero = AllocateProducerIdsResponse::new(0, 0, 0);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -240,10 +231,7 @@ fn allocate_producer_ids_response_throttle_time_ms_matches_java() {
     let got = decode_allocate_producer_ids_response(&mut cur).unwrap();
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "AllocateProducerIds v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_allocate_producer_ids_response(&mut with_buf, &with).unwrap();
@@ -263,11 +251,9 @@ fn allocate_producer_ids_response_throttle_time_ms_matches_java() {
 #[test]
 fn allocate_producer_ids_response_error_counts_matches_java() {
     // Java AllocateProducerIdsResponse.errorCounts:
-    // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-    // including NONE. Official Java AllocateProducerIdsResponse.errorCounts.
-    // Java error() is Errors.forCode only (identity on i16; not mapped).
-    // ProducerIdStart / ProducerIdLen are not counted. This is not
-    // InitProducerId errorCounts / DescribeCluster errorCounts.
+    // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+    // NONE. Java error() is Errors.forCode only (identity on i16; not mapped).
+    // ProducerIdStart / ProducerIdLen are not counted.
     assert_eq!(
         AllocateProducerIdsResponse::new(0, 1000, 1000).error_counts(),
         HashMap::from([(0, 1)]),
@@ -290,25 +276,15 @@ fn allocate_producer_ids_response_error_counts_matches_java() {
         HashMap::from([(crate::error::NOT_CONTROLLER, 1)]),
         "AllocateProducerIds v0 errorCounts must count the decoded code"
     );
-    assert!(
-        cur.is_empty(),
-        "AllocateProducerIds v0 errorCounts leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 #[test]
 fn allocate_producer_ids_request_error_response_matches_java() {
-    // Java 4.0 AllocateProducerIdsRequest.getErrorResponse:
-    // Errors.forException then setErrorCode / setThrottleTimeMs.
-    // ProducerIdStart / ProducerIdLen stay the JSON default (0).
-    // Request BrokerId / BrokerEpoch are not copied. Official Java
-    // AllocateProducerIdsRequest.getErrorResponse. Official Java
-    // sets throttleTimeMs from the argument;
-    // AllocateProducerIdsResponse::new fills 0. Java error() is
-    // Errors.forCode only (identity on i16; not mapped). This crate
-    // speaks 0. This is not errorCounts / DescribeDelegationToken
-    // getErrorResponse / UnregisterBroker getErrorResponse.
+    // Java 4.0 AllocateProducerIdsRequest.getErrorResponse: Errors.forException
+    // then setErrorCode / setThrottleTimeMs. ProducerIdStart / ProducerIdLen stay
+    // the JSON default (0). Request BrokerId / BrokerEpoch are not copied. Java
+    // error() is Errors.forCode only (identity on i16; not mapped).
     assert_eq!(
         AllocateProducerIdsRequest::error_response(0),
         AllocateProducerIdsResponse::new(0, 0, 0)
@@ -336,11 +312,7 @@ fn allocate_producer_ids_request_error_response_matches_java() {
     let mut cur = &resp[..];
     let decoded = decode_allocate_producer_ids_response(&mut cur).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "AllocateProducerIds v0 getErrorResponse leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     let mut with = err.clone();
     with.throttle_time_ms = 3_600_000;
     let mut with_buf = BytesMut::new();
@@ -402,10 +374,9 @@ fn allocate_and_unregister_broker_round_trips() {
 
 #[test]
 fn allocate_producer_ids_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes the
-    // request; broker encodes the response). Apache JSON api 67
-    // validVersions 0, flexibleVersions 0+. This crate targets v0.
-    // Not copied from AlterClientQuotas / UpdateFeatures / OffsetDelete.
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0. Not copied from
+    // AlterClientQuotas / UpdateFeatures / OffsetDelete.
     const REQ: &[u8] = &[
         0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2a, 0x00,
     ];
@@ -423,7 +394,7 @@ fn allocate_producer_ids_v0_matches_kafka_protocol_0_18() {
 }
 
 #[test]
-fn allocate_producer_ids_v0_roundtrip_is_leftover_empty() {
+fn allocate_producer_ids_v0_roundtrip_reads_every_byte() {
     let mut buf = BytesMut::new();
     encode_allocate_producer_ids_request(&mut buf, 7, 42).unwrap();
     let mut cur = &buf[..];
@@ -432,7 +403,7 @@ fn allocate_producer_ids_v0_roundtrip_is_leftover_empty() {
     assert_eq!(broker_epoch, 42);
     assert!(
         !cur.has_remaining(),
-        "AllocateProducerIds v0 request must be leftover-empty"
+        "AllocateProducerIds v0 request must be read in full"
     );
 
     let resp = AllocateProducerIdsResponse::new(0, 1000, 1000);
@@ -445,19 +416,17 @@ fn allocate_producer_ids_v0_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "AllocateProducerIds v0 response must be leftover-empty"
+        "AllocateProducerIds v0 response must be read in full"
     );
 }
 
 #[test]
 fn allocate_producer_ids_not_controller_is_at_byte_four() {
-    // Official v0 body: throttle INT32, then top-level ErrorCode INT16,
-    // ProducerIdStart INT64, ProducerIdLen INT32, tagged. Measured from
-    // Apache AllocateProducerIdsResponse.json and an independent
-    // kafka-protocol 0.18.0 broker encode. Not copied from
-    // UpdateFeatures (same byte offset, different fields after 41),
-    // AlterClientQuotas (41 at bytes 5-6), AlterUserScramCredentials
-    // (41 after compact User), or OffsetDelete (error before throttle).
+    // Measured from Apache AllocateProducerIdsResponse.json and an independent
+    // kafka-protocol 0.18.0 broker encode. Not copied from UpdateFeatures (same
+    // byte offset, different fields after 41), AlterClientQuotas (41 at bytes
+    // 5-6), AlterUserScramCredentials (41 after compact User), or OffsetDelete
+    // (error before throttle).
     let resp = AllocateProducerIdsResponse::new(crate::error::NOT_CONTROLLER, 0, 0);
     let mut buf = BytesMut::new();
     encode_allocate_producer_ids_response(&mut buf, &resp).unwrap();
@@ -475,22 +444,18 @@ fn allocate_producer_ids_not_controller_is_at_byte_four() {
     );
     assert!(
         !cur.has_remaining(),
-        "AllocateProducerIds v0 NOT_CONTROLLER must be leftover-empty"
+        "AllocateProducerIds v0 NOT_CONTROLLER must be read in full"
     );
 }
 
 #[test]
 fn describe_producers_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 DescribeProducersResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0; first field). Official Java
-    // DescribeProducersResponse.throttleTimeMs /
-    // maybeSetThrottleTimeMs set / read it.
-    // DescribeProducersRequest.getErrorResponse leaves ThrottleTimeMs
-    // at the JSON default (does not set the argument). Encode writes
-    // DescribeProducersResponse.throttle_time_ms (JSON default 0;
-    // DescribeProducersResponse::new fills 0). Empty-topics only one
-    // version. There is no top-level ErrorCode. This crate speaks v0
-    // only. This is not DescribeClientQuotas ThrottleTimeMs.
+    // Kafka 4.0.0 DescribeProducersResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0; first field). DescribeProducersRequest.getErrorResponse
+    // leaves ThrottleTimeMs at the JSON default (does not set the argument).
+    // Encode writes DescribeProducersResponse.throttle_time_ms (JSON default 0;
+    // DescribeProducersResponse::new fills 0). Empty-topics only one version.
+    // There is no top-level ErrorCode.
     let zero = DescribeProducersResponse::new(vec![]);
     let mut with = zero.clone();
     with.throttle_time_ms = 3_600_000;
@@ -501,10 +466,7 @@ fn describe_producers_response_throttle_time_ms_matches_java() {
     assert_eq!(got, with);
     assert_eq!(got.throttle_time_ms, 3_600_000);
     assert_eq!(got.throttle_time_ms(), 3_600_000);
-    assert!(
-        cur.is_empty(),
-        "DescribeProducers v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
     let mut with_buf = BytesMut::new();
     encode_describe_producers_response(&mut with_buf, &with).unwrap();
@@ -580,11 +542,9 @@ fn describe_producers_response_round_trips() {
 
 #[test]
 fn describe_producers_v0_matches_kafka_protocol_0_18() {
-    // Independent encode from kafka-protocol 0.18.0 (client encodes
-    // the request; broker encodes the response). Apache JSON api 61
-    // validVersions 0, flexibleVersions 0+, listeners broker only.
-    // This crate targets v0. Not copied from DescribeClientQuotas
-    // (top-level ErrorCode at bytes 4-5) or DeleteRecords.
+    // Independent encode from kafka-protocol 0.18.0 (client encodes the request;
+    // broker encodes the response). This crate targets v0. Not copied from
+    // DescribeClientQuotas (top-level ErrorCode at bytes 4-5) or DeleteRecords.
     const REQ: &[u8] = &[0x02, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
     const RESP_6: &[u8] = &[
         0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x00,
@@ -631,12 +591,12 @@ fn describe_producers_v0_topics_of_two_matches_independent_encode() {
     assert_eq!(got, topics);
     assert!(
         !cur.has_remaining(),
-        "DescribeProducers v0 Topics of 2 must be leftover-empty"
+        "DescribeProducers v0 Topics of 2 must be read in full"
     );
 }
 
 #[test]
-fn describe_producers_v0_roundtrip_is_leftover_empty() {
+fn describe_producers_v0_roundtrip_reads_every_byte() {
     let mut buf = BytesMut::new();
     encode_describe_producers_request(&mut buf, "t", &[0]).unwrap();
     let mut cur = &buf[..];
@@ -645,7 +605,7 @@ fn describe_producers_v0_roundtrip_is_leftover_empty() {
     assert_eq!(parts, vec![0]);
     assert!(
         !cur.has_remaining(),
-        "DescribeProducers v0 request must be leftover-empty"
+        "DescribeProducers v0 request must be read in full"
     );
 
     let resp = DescribeProducersResponse::new(vec![DescribeProducersTopic::new(
@@ -663,60 +623,52 @@ fn describe_producers_v0_roundtrip_is_leftover_empty() {
     assert_eq!(decode_describe_producers_response(&mut cur).unwrap(), resp);
     assert!(
         !cur.has_remaining(),
-        "DescribeProducers v0 response must be leftover-empty"
+        "DescribeProducers v0 response must be read in full"
     );
 }
 
 #[test]
 fn describe_producers_request_add_topic_matches_java() {
-    // Java 4.0 DescribeProducersRequest.Builder.addTopic: new
-    // TopicRequest with Name and JSON-default empty PartitionIndexes,
-    // appended to Topics, returned so the caller can add indexes.
-    // Official Java DescribeProducersRequest.Builder.addTopic. Encode
-    // still writes independently. This crate speaks 0. This is not
-    // getErrorResponse.
+    // Java 4.0 DescribeProducersRequest.Builder.addTopic: new TopicRequest with
+    // Name and JSON-default empty PartitionIndexes, appended to Topics, returned
+    // so the caller can add indexes.
     let empty_name = DescribeProducersRequest::add_topic("");
     assert_eq!(empty_name.name, "");
     assert!(
         empty_name.partition_indexes.is_empty(),
         "addTopic PartitionIndexes is the JSON default empty array"
     );
-    leftover_describe_producers_add_topic(std::slice::from_ref(&empty_name));
+    check_describe_producers_add_topic(std::slice::from_ref(&empty_name));
 
     let named = DescribeProducersRequest::add_topic("t");
     assert_eq!(named.name, "t");
     assert!(named.partition_indexes.is_empty());
-    leftover_describe_producers_add_topic(std::slice::from_ref(&named));
+    check_describe_producers_add_topic(std::slice::from_ref(&named));
 
-    leftover_describe_producers_add_topic(&[]);
+    check_describe_producers_add_topic(&[]);
 
     let two = [
         DescribeProducersRequest::add_topic("t"),
         DescribeProducersRequest::add_topic("t2"),
     ];
-    leftover_describe_producers_add_topic(&two);
+    check_describe_producers_add_topic(&two);
 
     let dup = [
         DescribeProducersRequest::add_topic("t"),
         DescribeProducersRequest::add_topic("t"),
     ];
-    leftover_describe_producers_add_topic(&dup);
+    check_describe_producers_add_topic(&dup);
 
     let mut with_parts = DescribeProducersRequest::add_topic("t");
     with_parts.partition_indexes.push(0);
     with_parts.partition_indexes.push(1);
-    leftover_describe_producers_add_topic(std::slice::from_ref(&with_parts));
+    check_describe_producers_add_topic(std::slice::from_ref(&with_parts));
 }
 
 #[test]
 fn describe_producers_first_partition_error_code_is_at_bytes_12_13() {
-    // Official v0 body: throttle INT32, compact Topics of {Name,
-    // compact Partitions of {PartitionIndex, ErrorCode, ...}}.
-    // Measured independently from Apache DescribeProducersResponse.json
-    // and a kafka-protocol 0.18.0 broker encode (`features =
-    // ["broker"]`) on leftover-empty fixture topic "t" partition 0.
-    // Do not assume bytes 4-5 from DescribeClientQuotas /
-    // UnregisterBroker / ListTransactions (top-level ErrorCode).
+    // Do not assume bytes 4-5 from DescribeClientQuotas / UnregisterBroker /
+    // ListTransactions (top-level ErrorCode).
     let resp = DescribeProducersResponse::new(vec![DescribeProducersTopic::new(
         "t",
         vec![DescribeProducersPartition::new(
@@ -746,6 +698,6 @@ fn describe_producers_first_partition_error_code_is_at_bytes_12_13() {
     assert_eq!(decode_describe_producers_response(&mut cur).unwrap(), resp);
     assert!(
         !cur.has_remaining(),
-        "DescribeProducers v0 ErrorCode body must be leftover-empty"
+        "DescribeProducers v0 ErrorCode body must be read in full"
     );
 }

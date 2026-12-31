@@ -91,9 +91,7 @@ impl fmt::Display for ShareGroupAssignment {
 
 /// One member in a ShareGroupDescribe v0–v1 group.
 ///
-/// Java `ShareMemberDescription`. Official member fields are MemberId,
-/// RackId, MemberEpoch, ClientId, ClientHost, SubscribedTopicNames,
-/// Assignment. There is no InstanceId, SubscribedTopicRegex,
+/// Java `ShareMemberDescription`. There is no InstanceId, SubscribedTopicRegex,
 /// TargetAssignment, or MemberType.
 ///
 /// [`std::fmt::Display`] is Java `ShareMemberDescription.toString` (memberId,
@@ -332,18 +330,14 @@ impl ShareGroupDescribeRequest {
 
     /// Java `ShareGroupDescribeRequest.getErrorResponse`.
     ///
-    /// Groups copy ids through [`Self::error_described_group_list`].
-    /// `ErrorMessage` stays the JSON default (`null`); official Java
-    /// `getErrorResponse` does not set it (4.1
-    /// `getErrorDescribedGroupList` sets English `Errors.message`).
-    /// Request `IncludeAuthorizedOperations` is not copied.
-    /// ThrottleTimeMs is JSON `0+` (written on every spoken version
-    /// from `throttle_time_ms`). Convenience encode still writes `0`.
-    /// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-    /// argument. This is not [`Self::error_described_group_list`] /
-    /// [`ShareGroupDescribeResponse::error_counts`] /
-    /// ConsumerGroupDescribe `getErrorResponse` / DescribeGroups
-    /// `getErrorResponse`.
+    /// Groups copy ids through [`Self::error_described_group_list`]. `ErrorMessage`
+    /// stays the JSON default (`null`); official Java `getErrorResponse` does not
+    /// set it (4.1 `getErrorDescribedGroupList` sets English `Errors.message`).
+    /// Request `IncludeAuthorizedOperations` is not copied. ThrottleTimeMs is JSON
+    /// `0+` (written on every spoken version from `throttle_time_ms`). Convenience
+    /// encode still writes `0`. This is not [`Self::error_described_group_list`] /
+    /// [`ShareGroupDescribeResponse::error_counts`] / ConsumerGroupDescribe
+    /// `getErrorResponse` / DescribeGroups `getErrorResponse`.
     pub fn error_response<I>(
         buf: &mut BytesMut,
         version: i16,
@@ -366,43 +360,20 @@ impl ShareGroupDescribeRequest {
 
 /// Encode a ShareGroupDescribe request (`version` 0–1).
 ///
-/// Official Apache JSON (`apiKey: 77`, request `listeners: ["broker"]`,
-/// Kafka 4.0 `validVersions: "0"` / Kafka 4.1 `"1"`,
-/// `flexibleVersions: "0+"`). kafka-protocol 0.18.0
-/// (`ShareGroupDescribeRequest` / `ShareGroupDescribeResponse`)
-/// `VERSIONS` min=1 max=1 names only the 4.1-stable version; Kafka 4.0
-/// still advertises v0. This crate speaks 0–1. Request and response
-/// fields are identical on v0 and v1. Request encode used
-/// `features = ["client"]`; response encode used `broker`.
-/// Official listed errors (`ShareGroupDescribeResponse.json` /
-/// `ShareGroupDescribeResponse.java`): `GROUP_AUTHORIZATION_FAILED`,
-/// `TOPIC_AUTHORIZATION_FAILED` (commented as v1+ in 4.1 JSON; not a
-/// wire field), `NOT_COORDINATOR` (16), `COORDINATOR_NOT_AVAILABLE`,
-/// `COORDINATOR_LOAD_IN_PROGRESS`, `INVALID_GROUP_ID`,
-/// `GROUP_ID_NOT_FOUND`, `INVALID_REQUEST`.
-/// Request: compact `GroupIds`, `IncludeAuthorizedOperations` BOOLEAN,
-/// tagged. Response: `ThrottleTimeMs` INT32, compact `Groups` of
-/// `{ErrorCode INT16, compact nullable ErrorMessage, GroupId,
-/// GroupState, GroupEpoch INT32, AssignmentEpoch INT32, AssignorName,
-/// compact Members of {MemberId, compact nullable RackId, MemberEpoch
-/// INT32, ClientId, ClientHost, compact SubscribedTopicNames,
-/// Assignment, tagged}, AuthorizedOperations INT32, tagged}`, tagged.
-/// Assignment is compact TopicPartitions of `{TopicId UUID, TopicName,
-/// compact Partitions INT32[], tagged}`. **ErrorCode is per-group**,
-/// the first field of each DescribedGroup — not a top-level code after
-/// throttle. Measured independently from kafka-protocol 0.18.0
-/// (`broker` encodes the response) on leftover-empty fixture group
-/// `"g"`: the first-group ErrorCode is the INT16 at **bytes 5–6**,
-/// after throttle and the compact groups length — not bytes 4–5
-/// (ListGroups / DescribeClientQuotas top-level), 7–8 (DeleteGroups
-/// after GroupId), or 12–13 (DescribeProducers first partition).
-/// Official Java `DescribeShareGroupsHandler` looks up
-/// `CoordinatorType.GROUP` (`FindCoordinator` `key_type=0`). Official
-/// FindCoordinator JSON names SHARE (`key_type=2`) for the share-state
-/// key `"groupId:topicId:partition"` (v6), which this API does not use.
-/// Because `NOT_COORDINATOR` (16) is listed, this is a
-/// share-group coordinator hop (group coordinator), not a controller
-/// hop and not a partition-leader hop.
+/// This crate speaks 0–1. Request and response fields are identical on v0 and
+/// v1. Request encode used `features = ["client"]`; response encode used
+/// `broker`. Request: compact `GroupIds`, `IncludeAuthorizedOperations`
+/// BOOLEAN, tagged. Response: `ThrottleTimeMs` INT32, compact `Groups` of
+/// `{ErrorCode INT16, compact nullable ErrorMessage, GroupId, GroupState,
+/// GroupEpoch INT32, AssignmentEpoch INT32, AssignorName, compact Members of
+/// {MemberId, compact nullable RackId, MemberEpoch INT32, ClientId, ClientHost,
+/// compact SubscribedTopicNames, Assignment, tagged}, AuthorizedOperations
+/// INT32, tagged}`, tagged. Assignment is compact TopicPartitions of `{TopicId
+/// UUID, TopicName, compact Partitions INT32[], tagged}`. **ErrorCode is
+/// per-group**, the first field of each DescribedGroup — not a top-level code
+/// after throttle. Because `NOT_COORDINATOR` (16) is listed, this is a
+/// share-group coordinator hop (group coordinator), not a controller hop and
+/// not a partition-leader hop.
 pub fn encode_share_group_describe_request(
     buf: &mut BytesMut,
     version: i16,
@@ -562,9 +533,8 @@ pub fn encode_share_group_describe_response(
 
 /// Encode ShareGroupDescribe v0–v1 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// Kafka 4.0 `validVersions` is `"0"`; Kafka 4.1 is `"1"` (v0 removed).
-/// This crate speaks 0–1. v0 and v1 bodies match.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. This crate
+/// speaks 0–1. v0 and v1 bodies match.
 pub fn encode_share_group_describe_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,

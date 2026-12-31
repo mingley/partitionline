@@ -332,11 +332,9 @@ impl fmt::Display for CreatedTopicConfig {
 
 /// `true` when CreateTopics `version` is flexible.
 ///
-/// v0–v4 are classic. v5 is the first flexible version (KIP-525 configs on
-/// the response). v6 is the same layout (KIP-599 THROTTLING_QUOTA_EXCEEDED).
-/// v7 adds TopicId UUID on the response (KIP-516). Kafka 4.0
-/// `validVersions` is `2-7` (v0–v1 removed). This crate speaks 0–7.
-/// v8+ is not spoken.
+/// v0–v4 are classic. v5 is the first flexible version (KIP-525 configs on the
+/// response). v6 is the same layout (KIP-599 THROTTLING_QUOTA_EXCEEDED). v7
+/// adds TopicId UUID on the response (KIP-516). This crate speaks 0–7.
 fn create_topics_flexible(version: i16) -> Result<bool> {
     match version {
         0..=4 => Ok(false),
@@ -529,10 +527,8 @@ pub fn encode_create_topics_response(
 
 /// Encode CreateTopics v0–v7 with ThrottleTimeMs.
 ///
-/// Below v2 ThrottleTimeMs is omitted even when the body has a non-zero
-/// value. Decode fills `0`. v5+ is flexible. v7 writes TopicId. Kafka
-/// 4.0 `validVersions` is `2-7` (v0–v1 removed); this crate still
-/// speaks 0–7.
+/// Below v2 ThrottleTimeMs is omitted even when the body has a non-zero value.
+/// Decode fills `0`. v5+ is flexible. v7 writes TopicId.
 pub fn encode_create_topics_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -682,11 +678,9 @@ pub fn decode_create_topics_response<B: Buf>(
 
 /// `true` when DeleteTopics `version` is flexible.
 ///
-/// v0–v3 are classic TopicNames. v4 is the first flexible version.
-/// v5 is the same request (ErrorMessage on the response, KIP-599).
-/// v6 replaces TopicNames with Topics of Name + TopicId (KIP-516).
-/// Kafka 4.0 `validVersions` is `1-6` (v0 removed). This crate speaks
-/// 0–6. v7+ is not spoken.
+/// v0–v3 are classic TopicNames. v4 is the first flexible version. v5 is the
+/// same request (ErrorMessage on the response, KIP-599). v6 replaces TopicNames
+/// with Topics of Name + TopicId (KIP-516). This crate speaks 0–6.
 fn delete_topics_flexible(version: i16) -> Result<bool> {
     match version {
         0..=3 => Ok(false),
@@ -1023,10 +1017,9 @@ pub fn encode_delete_topics_response(
 
 /// Encode DeleteTopics v0–v6 with ThrottleTimeMs.
 ///
-/// Below v1 ThrottleTimeMs is omitted even when the body has a non-zero
-/// value. Decode fills `0`. v4+ is flexible. v5 writes ErrorMessage. v6
-/// writes TopicId. Kafka 4.0 `validVersions` is `1-6` (v0 removed); this
-/// crate still speaks 0–6.
+/// Below v1 ThrottleTimeMs is omitted even when the body has a non-zero value.
+/// Decode fills `0`. v4+ is flexible. v5 writes ErrorMessage. v6 writes
+/// TopicId.
 pub fn encode_delete_topics_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -1156,10 +1149,9 @@ pub fn decode_delete_topics_response<B: Buf>(
 
 /// `true` when CreatePartitions `version` is flexible.
 ///
-/// v0–v1 are classic (v1 is quota-throttle timing only). v2 is the
-/// first flexible version. v3 is the same layout (KIP-599
-/// THROTTLING_QUOTA_EXCEEDED). Kafka 4.0 `validVersions` is `0-3`.
-/// This crate speaks 0–3. v4+ is not spoken.
+/// v0–v1 are classic (v1 is quota-throttle timing only). v2 is the first
+/// flexible version. v3 is the same layout (KIP-599 THROTTLING_QUOTA_EXCEEDED).
+/// This crate speaks 0–3.
 fn create_partitions_flexible(version: i16) -> Result<bool> {
     match version {
         0..=1 => Ok(false),
@@ -1224,12 +1216,10 @@ impl CreatePartitionsTopic {
 
     /// Java `CreatePartitionsRequest.getErrorResponse` one topic.
     ///
-    /// Sets `Name` and `ErrorCode`. `ErrorMessage` is the JSON default
-    /// (null); official Java also sets the English `Errors.message`
-    /// string. Request count and assignments are not copied. Throttle
-    /// is the JSON default (`0`); [`encode_create_partitions_response`]
-    /// still writes `0`. Official Java `getErrorResponse` also sets
-    /// `throttleTimeMs` from the argument.
+    /// Sets `Name` and `ErrorCode`. `ErrorMessage` is the JSON default (null);
+    /// official Java also sets the English `Errors.message` string. Request count
+    /// and assignments are not copied. Throttle is the JSON default (`0`);
+    /// [`encode_create_partitions_response`] still writes `0`.
     #[must_use]
     pub fn error_result(&self, error_code: i16) -> TopicResult {
         TopicResult::error(error_code, Some(self.name.as_str()), [0; 16])
@@ -1253,15 +1243,12 @@ pub struct CreatePartitionsRequest;
 impl CreatePartitionsRequest {
     /// Java `CreatePartitionsRequest.getErrorResponse`.
     ///
-    /// Each topic name is written from the caller. `ErrorMessage` stays
-    /// the JSON default (null); official Java also sets the English
-    /// `Errors.message` string. Request count and assignments are not
-    /// written. ThrottleTimeMs is written on every spoken version from
-    /// `throttle_time_ms` (Java always calls `setThrottleTimeMs`).
-    /// Convenience encode still writes `0`. This crate speaks 0–3. This
-    /// is not [`CreatePartitionsTopic::error_result`] /
-    /// [`CreatePartitionsTopic::error_results`] leftover /
-    /// [`CreatePartitionsResponse::error_counts`].
+    /// Each topic name is written from the caller. `ErrorMessage` stays the JSON
+    /// default (null); official Java also sets the English `Errors.message` string.
+    /// Request count and assignments are not written. ThrottleTimeMs is written on
+    /// every spoken version from `throttle_time_ms` (Java always calls
+    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This crate speaks
+    /// 0–3.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1370,10 +1357,9 @@ pub fn encode_create_partitions_response(
 
 /// Encode CreatePartitions v0–v3 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v1 are classic. v2–v3 are flexible. v3 is the same layout
-/// (KIP-599). Kafka 4.0 `validVersions` is `0-3`. This crate speaks
-/// 0–3. v4+ is not spoken.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v1 are
+/// classic. v2–v3 are flexible. v3 is the same layout (KIP-599). This crate
+/// speaks 0–3.
 pub fn encode_create_partitions_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,

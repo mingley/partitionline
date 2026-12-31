@@ -1258,16 +1258,13 @@ pub struct DeleteAclsRequest;
 impl DeleteAclsRequest {
     /// Java `DeleteAclsRequest.getErrorResponse`.
     ///
-    /// Writes `n` filter results with `error_code`
-    /// (`Collections.nCopies`). MatchingAcls stay the JSON default
-    /// (empty); request filter fields are not written. `ErrorMessage`
-    /// stays the JSON default (null); official Java also sets the
-    /// English `Errors.message` string. ThrottleTimeMs is written on
-    /// every spoken version from `throttle_time_ms` (Java always calls
-    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This
-    /// crate speaks 0–3. This is not [`DeletedAclsFilterResult::error`] /
-    /// [`DeletedAclsFilterResult::error_results`] leftover /
-    /// [`DeleteAclsResponse::error_counts`].
+    /// Writes `n` filter results with `error_code` (`Collections.nCopies`).
+    /// MatchingAcls stay the JSON default (empty); request filter fields are not
+    /// written. `ErrorMessage` stays the JSON default (null); official Java also
+    /// sets the English `Errors.message` string. ThrottleTimeMs is written on every
+    /// spoken version from `throttle_time_ms` (Java always calls
+    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This crate speaks
+    /// 0–3.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1367,9 +1364,8 @@ impl DeleteAclsMatchingAcl {
 
 /// `true` when CreateAcls / DescribeAcls / DeleteAcls `version` is flexible.
 ///
-/// v0–v1 are classic. v2 is the first flexible version. v3 is the same
-/// layout. Kafka 4.0 `validVersions` is `1-3`. This crate speaks 0–3.
-/// v4+ is not spoken.
+/// v0–v1 are classic. v2 is the first flexible version. v3 is the same layout.
+/// This crate speaks 0–3.
 fn acl_api_flexible(version: i16) -> Result<bool> {
     match version {
         0 | 1 => Ok(false),
@@ -1458,15 +1454,12 @@ pub struct CreateAclsRequest;
 impl CreateAclsRequest {
     /// Java `CreateAclsRequest.getErrorResponse`.
     ///
-    /// Writes `n` results with `error_code` (`Collections.nCopies`).
-    /// Request ACL bindings are not written. `ErrorMessage` stays the
-    /// JSON default (null); official Java also sets the English
-    /// `Errors.message` string. ThrottleTimeMs is written on every
-    /// spoken version from `throttle_time_ms` (Java always calls
-    /// `setThrottleTimeMs`). Convenience encode still writes `0`. This
-    /// crate speaks 0–3. This is not [`AclCreationResult::error`] /
-    /// [`AclCreationResult::error_results`] leftover /
-    /// [`CreateAclsResponse::error_counts`].
+    /// Writes `n` results with `error_code` (`Collections.nCopies`). Request ACL
+    /// bindings are not written. `ErrorMessage` stays the JSON default (null);
+    /// official Java also sets the English `Errors.message` string. ThrottleTimeMs
+    /// is written on every spoken version from `throttle_time_ms` (Java always
+    /// calls `setThrottleTimeMs`). Convenience encode still writes `0`. This crate
+    /// speaks 0–3.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1640,16 +1633,12 @@ pub struct DescribeAclsRequest;
 impl DescribeAclsRequest {
     /// Java `DescribeAclsRequest.getErrorResponse`.
     ///
-    /// Resources stay the JSON default (empty); the request filter is not
-    /// copied. `ErrorMessage` stays the JSON default (null); official Java
-    /// also sets the English `Errors.message` string. ThrottleTimeMs and
-    /// ErrorCode are written on every spoken version from the arguments
-    /// (Java always calls `setThrottleTimeMs` / `setErrorCode`).
-    /// Convenience encode still writes throttle `0` and ErrorCode `0`.
-    /// This crate speaks 0–3. This is not
-    /// [`encode_describe_acls_response_with_throttle`] /
-    /// [`encode_describe_acls_response_with_error_code`] leftover /
-    /// [`DescribeAclsResponse::error_counts`].
+    /// Resources stay the JSON default (empty); the request filter is not copied.
+    /// `ErrorMessage` stays the JSON default (null); official Java also sets the
+    /// English `Errors.message` string. ThrottleTimeMs and ErrorCode are written on
+    /// every spoken version from the arguments (Java always calls
+    /// `setThrottleTimeMs` / `setErrorCode`). Convenience encode still writes
+    /// throttle `0` and ErrorCode `0`. This crate speaks 0–3.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -1748,9 +1737,8 @@ fn reject_v0_non_literal_acl_patterns<'a>(
 
 /// Java `CreateAclsRequest.validate` unknown-element check.
 ///
-/// Official Java appends generated `AclCreation.toString` after the
-/// colon. This crate omits that generated list (crate [`AclBinding`]
-/// `Display` is `AclBinding.toString`, not `AclCreation`).
+/// This crate omits that generated list (crate [`AclBinding`] `Display` is
+/// `AclBinding.toString`, not `AclCreation`).
 fn reject_create_acls_unknown_elements(acls: &[AclBinding]) -> Result<()> {
     if acls.iter().any(AclBinding::is_unknown) {
         return Err(Error::protocol("CreatableAcls contain unknown elements"));
@@ -1760,8 +1748,7 @@ fn reject_create_acls_unknown_elements(acls: &[AclBinding]) -> Result<()> {
 
 /// Java `DescribeAclsRequest.normalizeAndValidate` unknown-element check.
 ///
-/// Official Java appends generated `DescribeAclsRequestData.toString`
-/// after the colon. This crate omits that generated body.
+/// This crate omits that generated body.
 fn reject_describe_acls_unknown_elements(filter: &AclBindingFilter) -> Result<()> {
     if filter.is_unknown() {
         return Err(Error::protocol(
@@ -1773,8 +1760,7 @@ fn reject_describe_acls_unknown_elements(filter: &AclBindingFilter) -> Result<()
 
 /// Java `DeleteAclsRequest.normalizeAndValidate` unknown-element check.
 ///
-/// Official Java appends generated `DeleteAclsFilter.toString` after
-/// `filters: `. This crate omits that generated list.
+/// This crate omits that generated list.
 fn reject_delete_acls_unknown_elements(filters: &[AclBindingFilter]) -> Result<()> {
     if filters.iter().any(AclBindingFilter::is_unknown) {
         return Err(Error::protocol("Filters contain UNKNOWN elements"));
@@ -1916,11 +1902,9 @@ pub fn encode_create_acls_response(
 
 /// Encode CreateAcls v0–v3 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v1 are classic. v2–v3 are flexible. v3 is the same layout
-/// (user resource type). Kafka 4.0 `validVersions` is `1-3` (v0
-/// removed). This crate speaks 0–3. v4+ is not spoken. There is no
-/// top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v1 are
+/// classic. v2–v3 are flexible. v3 is the same layout (user resource type).
+/// This crate speaks 0–3. There is no top-level ErrorCode.
 pub fn encode_create_acls_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -2061,14 +2045,12 @@ pub fn encode_describe_acls_response(
 
 /// Encode DescribeAcls v0–v3 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v1 are classic. v2–v3 are flexible. v1 adds PatternType on each
-/// resource. v3 is the same layout (user resource type). Kafka 4.0
-/// `validVersions` is `1-3` (v0 removed). This crate speaks 0–3. v4+
-/// is not spoken. Top-level ErrorCode is at bytes 4–5. ErrorMessage
-/// stays the JSON default (null)
-/// ([`encode_describe_acls_response_with_error_message`]; this helper
-/// still writes null). ErrorCode stays `0`
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v1 are
+/// classic. v2–v3 are flexible. v1 adds PatternType on each resource. v3 is the
+/// same layout (user resource type). This crate speaks 0–3. ErrorMessage stays
+/// the JSON default (null)
+/// ([`encode_describe_acls_response_with_error_message`]; this helper still
+/// writes null). ErrorCode stays `0`
 /// ([`encode_describe_acls_response_with_error_code`]).
 pub fn encode_describe_acls_response_with_throttle(
     buf: &mut BytesMut,
@@ -2098,14 +2080,11 @@ pub fn encode_describe_acls_response_with_error_message(
 
 /// Encode DescribeAcls v0–v3 with top-level ErrorCode.
 ///
-/// ErrorCode is JSON `0+` (INT16 after ThrottleTimeMs / before
-/// ErrorMessage). Official Java `DescribeAclsResponse.error` /
-/// `DescribeAclsResponseData.errorCode` /
-/// `DescribeAclsRequest.getErrorResponse` set / read it.
-/// [`encode_describe_acls_response`] still writes `0`. ThrottleTimeMs
-/// stays `0`. ErrorMessage stays null. This is not CreateAcls result
-/// ErrorCode, not DeleteAcls filter ErrorCode, not DeleteAcls matching
-/// ErrorCode, and not Metadata ErrorCode.
+/// ErrorCode is JSON `0+` (INT16 after ThrottleTimeMs / before ErrorMessage).
+/// [`encode_describe_acls_response`] still writes `0`. ThrottleTimeMs stays
+/// `0`. ErrorMessage stays null. This is not CreateAcls result ErrorCode, not
+/// DeleteAcls filter ErrorCode, not DeleteAcls matching ErrorCode, and not
+/// Metadata ErrorCode.
 pub fn encode_describe_acls_response_with_error_code(
     buf: &mut BytesMut,
     version: i16,
@@ -2160,12 +2139,11 @@ fn encode_describe_acls_response_body(
 /// Decode DescribeAcls bindings. Top-level error returns an empty list.
 ///
 /// Returns `(bindings, throttle_time_ms, error_message, error_code)`.
-/// ThrottleTimeMs is JSON `0+` (always on the wire). ErrorMessage is
-/// JSON `0+` (nullable STRING). ErrorCode is JSON `0+` (INT16 after
-/// ThrottleTimeMs / before ErrorMessage; last). Top-level ErrorCode is
-/// at bytes 4–5. Flattens grouped resources with
-/// [`DescribeAclsResponse::acl_bindings`]
-/// (Java `DescribeAclsResponse.aclBindings`).
+/// ThrottleTimeMs is JSON `0+` (always on the wire). ErrorMessage is JSON `0+`
+/// (nullable STRING). ErrorCode is JSON `0+` (INT16 after ThrottleTimeMs /
+/// before ErrorMessage; last). Flattens grouped resources with
+/// [`DescribeAclsResponse::acl_bindings`] (Java
+/// `DescribeAclsResponse.aclBindings`).
 pub fn decode_describe_acls_response<B: Buf>(
     buf: &mut B,
     version: i16,
@@ -2429,11 +2407,10 @@ pub fn encode_delete_acls_filter_results(
 
 /// Encode DeleteAcls v0–v3 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`: written on every spoken version.
-/// v0–v1 are classic. v2–v3 are flexible. v1 adds PatternType on each
-/// matching ACL. v3 is the same layout (user resource type). Kafka 4.0
-/// `validVersions` is `1-3` (v0 removed). This crate speaks 0–3. v4+
-/// is not spoken. There is no top-level ErrorCode.
+/// ThrottleTimeMs is JSON `0+`: written on every spoken version. v0–v1 are
+/// classic. v2–v3 are flexible. v1 adds PatternType on each matching ACL. v3 is
+/// the same layout (user resource type). This crate speaks 0–3. There is no
+/// top-level ErrorCode.
 pub fn encode_delete_acls_filter_results_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -2543,15 +2520,10 @@ mod tests {
 
     #[test]
     fn create_acls_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 CreateAclsResponse.json ThrottleTimeMs is versions
-        // 0+ (INT32 on spoken v0–v3; first field). Official Java
-        // CreateAclsRequest.getErrorResponse /
-        // CreateAclsResponse.throttleTimeMs set / read it.
-        // encode_create_acls_response still writes the JSON default 0.
-        // KIP-219 only changes shouldClientThrottle (v1+). Empty-Results
-        // v0 == v1 (classic); v2 == v3 (flexible; user resource type is
-        // the same layout). There is no top-level ErrorCode. This crate
-        // speaks 0–3. This is not DescribeAcls ThrottleTimeMs.
+        // Kafka 4.0.0 CreateAclsResponse.json ThrottleTimeMs is versions 0+ (INT32 on
+        // spoken v0–v3; first field). KIP-219 only changes shouldClientThrottle (v1+).
+        // Empty-Results v0 == v1 (classic); v2 == v3 (flexible; user resource type is
+        // the same layout). There is no top-level ErrorCode.
         let results: Vec<AclCreationResult> = vec![];
         for version in [0, 1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -2563,7 +2535,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "CreateAcls v{version} ThrottleTimeMs leftover-empty"
+                "CreateAcls v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -2627,7 +2599,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "CreateAcls v{version} NOT_CONTROLLER must be leftover-empty"
+                "CreateAcls v{version} NOT_CONTROLLER must be read in full"
             );
         }
     }
@@ -2735,7 +2707,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "CreateAcls v{version} getErrorResponse leftover-empty; leftover {} bytes",
+                "CreateAcls v{version} getErrorResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -2751,7 +2723,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "CreateAcls v{version} empty getErrorResponse leftover-empty; leftover {} bytes",
+                "CreateAcls v{version} empty getErrorResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -2796,13 +2768,10 @@ mod tests {
 
     #[test]
     fn create_acls_request_error_response_matches_java() {
-        // Java 4.0 CreateAclsRequest.getErrorResponse writes
-        // Collections.nCopies of one AclCreationResult and sets
-        // ThrottleTimeMs from the argument. Request bindings are not
-        // copied. ErrorMessage stays JSON-null. Official Java
-        // CreateAclsRequest.getErrorResponse. Convenience encode still
-        // writes ThrottleTimeMs 0. This crate speaks 0–3. This is not
-        // error_results leftover / error_counts / ThrottleTimeMs leftover.
+        // Java 4.0 CreateAclsRequest.getErrorResponse writes Collections.nCopies of
+        // one AclCreationResult and sets ThrottleTimeMs from the argument. Request
+        // bindings are not copied. ErrorMessage stays JSON-null. Convenience encode
+        // still writes ThrottleTimeMs 0.
         let n = 2_usize;
         let err = AclCreationResult::error_results(n, crate::error::CLUSTER_AUTHORIZATION_FAILED);
         assert_eq!(err.len(), 2);
@@ -2821,7 +2790,7 @@ mod tests {
             let (decoded, throttle) = decode_create_acls_response(&mut cur, version).unwrap();
             assert_eq!(decoded, err);
             assert_eq!(throttle, 3_600_000);
-            leftover_create_acls_error_response(version, false, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
 
         for version in [0_i16, 1, 2, 3] {
@@ -2882,21 +2851,8 @@ mod tests {
             let (decoded, throttle) = decode_create_acls_response(&mut cur, version).unwrap();
             assert!(decoded.is_empty());
             assert_eq!(throttle, 3_600_000);
-            leftover_create_acls_error_response(version, true, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
-    }
-
-    fn leftover_create_acls_error_response(version: i16, empty: bool, cur: &[u8]) {
-        let msg = match (version, empty) {
-            (0, false) => "CreateAcls v0 Request.getErrorResponse leftover-empty",
-            (1, false) => "CreateAcls v1 Request.getErrorResponse leftover-empty",
-            (2, false) => "CreateAcls v2 Request.getErrorResponse leftover-empty",
-            (3, false) => "CreateAcls v3 Request.getErrorResponse leftover-empty",
-            (0, true) => "CreateAcls v0 empty Request.getErrorResponse leftover-empty",
-            (2, true) => "CreateAcls v2 empty Request.getErrorResponse leftover-empty",
-            _ => "CreateAcls Request.getErrorResponse leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
     }
 
     #[test]
@@ -2938,14 +2894,10 @@ mod tests {
 
     #[test]
     fn delete_acls_request_error_response_matches_java() {
-        // Java 4.0 DeleteAclsRequest.getErrorResponse writes
-        // Collections.nCopies of one FilterResult and sets
-        // ThrottleTimeMs from the argument. MatchingAcls stay empty.
-        // Request filters are not copied. ErrorMessage stays JSON-null.
-        // Official Java DeleteAclsRequest.getErrorResponse. Convenience
-        // encode still writes ThrottleTimeMs 0. This crate speaks 0–3.
-        // This is not error_results leftover / error_counts /
-        // ThrottleTimeMs leftover.
+        // Java 4.0 DeleteAclsRequest.getErrorResponse writes Collections.nCopies of
+        // one FilterResult and sets ThrottleTimeMs from the argument. MatchingAcls
+        // stay empty. Request filters are not copied. ErrorMessage stays JSON-null.
+        // Convenience encode still writes ThrottleTimeMs 0.
         let n = 2_usize;
         let err =
             DeletedAclsFilterResult::error_results(n, crate::error::CLUSTER_AUTHORIZATION_FAILED);
@@ -2967,7 +2919,7 @@ mod tests {
             let (decoded, throttle) = decode_delete_acls_filter_results(&mut cur, version).unwrap();
             assert_eq!(decoded, err);
             assert_eq!(throttle, 3_600_000);
-            leftover_delete_acls_error_response(version, false, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
 
         for version in [0_i16, 1, 2, 3] {
@@ -3033,33 +2985,17 @@ mod tests {
             let (decoded, throttle) = decode_delete_acls_filter_results(&mut cur, version).unwrap();
             assert!(decoded.is_empty());
             assert_eq!(throttle, 3_600_000);
-            leftover_delete_acls_error_response(version, true, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
-    }
-
-    fn leftover_delete_acls_error_response(version: i16, empty: bool, cur: &[u8]) {
-        let msg = match (version, empty) {
-            (0, false) => "DeleteAcls v0 Request.getErrorResponse leftover-empty",
-            (1, false) => "DeleteAcls v1 Request.getErrorResponse leftover-empty",
-            (2, false) => "DeleteAcls v2 Request.getErrorResponse leftover-empty",
-            (3, false) => "DeleteAcls v3 Request.getErrorResponse leftover-empty",
-            (0, true) => "DeleteAcls v0 empty Request.getErrorResponse leftover-empty",
-            (2, true) => "DeleteAcls v2 empty Request.getErrorResponse leftover-empty",
-            _ => "DeleteAcls Request.getErrorResponse leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
     }
 
     #[test]
     fn describe_acls_request_error_response_matches_java() {
-        // Java 4.0 DescribeAclsRequest.getErrorResponse writes empty
-        // Resources, ErrorCode from ApiError, and ThrottleTimeMs from
-        // the argument. ErrorMessage stays JSON-null. Official Java
-        // DescribeAclsRequest.getErrorResponse. Convenience encode still
-        // writes ThrottleTimeMs 0 and ErrorCode 0. with_throttle still
-        // writes ErrorCode 0; with_error_code still writes throttle 0.
-        // This crate speaks 0–3. This is not ThrottleTimeMs leftover /
-        // ErrorCode leftover / ErrorMessage leftover.
+        // Java 4.0 DescribeAclsRequest.getErrorResponse writes empty Resources,
+        // ErrorCode from ApiError, and ThrottleTimeMs from the argument. ErrorMessage
+        // stays JSON-null. Convenience encode still writes ThrottleTimeMs 0 and
+        // ErrorCode 0. with_throttle still writes ErrorCode 0; with_error_code still
+        // writes throttle 0.
         let code = crate::error::CLUSTER_AUTHORIZATION_FAILED;
         for version in [0_i16, 1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -3071,7 +3007,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert_eq!(msg, None);
             assert_eq!(error_code, code);
-            leftover_describe_acls_error_response(version, cur);
+            check_describe_acls_error_response(version, cur);
         }
 
         let mut got = BytesMut::new();
@@ -3099,15 +3035,15 @@ mod tests {
         );
     }
 
-    fn leftover_describe_acls_error_response(version: i16, cur: &[u8]) {
+    fn check_describe_acls_error_response(version: i16, cur: &[u8]) {
         let msg = match version {
-            0 => "DescribeAcls v0 Request.getErrorResponse leftover-empty",
-            1 => "DescribeAcls v1 Request.getErrorResponse leftover-empty",
-            2 => "DescribeAcls v2 Request.getErrorResponse leftover-empty",
-            3 => "DescribeAcls v3 Request.getErrorResponse leftover-empty",
-            _ => "DescribeAcls Request.getErrorResponse leftover-empty",
+            0 => "DescribeAcls v0 Request.getErrorResponse has unread bytes",
+            1 => "DescribeAcls v1 Request.getErrorResponse has unread bytes",
+            2 => "DescribeAcls v2 Request.getErrorResponse has unread bytes",
+            3 => "DescribeAcls v3 Request.getErrorResponse has unread bytes",
+            _ => "DescribeAcls Request.getErrorResponse has unread bytes",
         };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{msg}; {} bytes left over", cur.len());
     }
 
     #[test]
@@ -3123,7 +3059,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "CreateAcls v{version} request must be leftover-empty"
+                "CreateAcls v{version} request must be read in full"
             );
 
             let mut resp = BytesMut::new();
@@ -3135,7 +3071,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "DescribeAcls v{version} response must be leftover-empty"
+                "DescribeAcls v{version} response must be read in full"
             );
 
             let mut del = BytesMut::new();
@@ -3153,7 +3089,7 @@ mod tests {
             assert_eq!(got[0].permission, ACL_PERMISSION_ANY);
             assert!(
                 !cur.has_remaining(),
-                "DeleteAcls v{version} request must be leftover-empty"
+                "DeleteAcls v{version} request must be read in full"
             );
 
             let mut delr = BytesMut::new();
@@ -3162,7 +3098,7 @@ mod tests {
             assert_eq!(decode_delete_acls_response(&mut cur, version).unwrap(), 0);
             assert!(
                 !cur.has_remaining(),
-                "DeleteAcls v{version} response must be leftover-empty"
+                "DeleteAcls v{version} response must be read in full"
             );
         }
         assert!(
@@ -3174,16 +3110,11 @@ mod tests {
 
     #[test]
     fn describe_acls_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 DescribeAclsResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on spoken v0–v3; first field). Official
-        // Java DescribeAclsRequest.getErrorResponse /
-        // DescribeAclsResponse.throttleTimeMs set / read it.
-        // encode_describe_acls_response still writes the JSON default 0.
-        // KIP-219 only changes shouldClientThrottle (v1+). Empty-Resources
-        // v0 == v1 (classic; PatternType is on each resource); v2 == v3
-        // (flexible; user resource type is the same layout). Top-level
-        // ErrorCode is at bytes 4–5. This crate speaks 0–3. This is not
-        // CreateAcls ThrottleTimeMs.
+        // Kafka 4.0.0 DescribeAclsResponse.json ThrottleTimeMs is versions 0+ (INT32
+        // on spoken v0–v3; first field). KIP-219 only changes shouldClientThrottle
+        // (v1+). Empty-Resources v0 == v1 (classic; PatternType is on each resource);
+        // v2 == v3 (flexible; user resource type is the same layout). Top-level
+        // ErrorCode is at bytes 4–5.
         let acls: Vec<AclBinding> = vec![];
         for version in [0, 1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -3195,7 +3126,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "DescribeAcls v{version} ThrottleTimeMs leftover-empty"
+                "DescribeAcls v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -3237,19 +3168,10 @@ mod tests {
 
     #[test]
     fn describe_acls_response_error_message_matches_java() {
-        // Kafka 4.0.0 DescribeAclsResponse.json ErrorMessage is versions
-        // 0+ (nullable STRING on spoken v0–v3; after ErrorCode / before
-        // Resources). Official Java DescribeAclsResponseData.errorMessage /
-        // DescribeAclsResponse.error() / DescribeAclsRequest.getErrorResponse
-        // set / read it (getErrorResponse sets errorMessage from
-        // ApiError.fromThrowable). encode_describe_acls_response still
-        // writes the JSON default null. Empty-Resources v0 == v1
-        // (classic); v2 == v3 (flexible). Compact null is 0x00; empty
-        // compact STRING is 0x01; classic null STRING is INT16 -1. This
-        // crate speaks 0–3. This is not CreateAcls result ErrorMessage /
-        // DeleteAcls filter ErrorMessage / DeleteAcls matching
-        // ErrorMessage / ShareFetch ErrorMessage /
-        // ApiError.messageWithFallback.
+        // Kafka 4.0.0 DescribeAclsResponse.json ErrorMessage is versions 0+ (nullable
+        // STRING on spoken v0–v3; after ErrorCode / before Resources). Empty-Resources
+        // v0 == v1 (classic); v2 == v3 (flexible). Compact null is 0x00; empty compact
+        // STRING is 0x01; classic null STRING is INT16 -1.
         let acls: Vec<AclBinding> = vec![];
         let bound = vec![AclBinding::allow_topic("t", "User:alice")];
         for version in [0, 1, 2, 3] {
@@ -3264,7 +3186,7 @@ mod tests {
             assert_eq!(msg.as_deref(), Some("no"));
             assert!(
                 cur.is_empty(),
-                "DescribeAcls v{version} ErrorMessage leftover-empty"
+                "DescribeAcls v{version} ErrorMessage has unread bytes"
             );
         }
 
@@ -3315,10 +3237,7 @@ mod tests {
         let (decoded, _, msg, ..) = decode_describe_acls_response(&mut cur, 0).unwrap();
         assert!(decoded.is_empty());
         assert_eq!(msg.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "DescribeAcls v0 ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v1_with = BytesMut::new();
         encode_describe_acls_response_with_error_message(&mut v1_with, 1, &acls, Some("no"))
@@ -3381,26 +3300,17 @@ mod tests {
         assert_eq!(throttle, 0);
         assert_eq!(msg.as_deref(), Some("no"));
         assert_eq!(error_code, crate::error::SECURITY_DISABLED);
-        assert!(
-            cur.is_empty(),
-            "DescribeAcls v0 ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn describe_acls_response_error_code_matches_java() {
-        // Kafka 4.0.0 DescribeAclsResponse.json ErrorCode is versions 0+
-        // (INT16 after ThrottleTimeMs / before ErrorMessage). Official
-        // Java DescribeAclsResponse.error / DescribeAclsResponseData.errorCode
-        // / DescribeAclsRequest.getErrorResponse set / read it
-        // (getErrorResponse sets errorCode from ApiError.fromThrowable).
-        // Encode previously always wrote 0. Decode previously read it
-        // without returning it. encode_describe_acls_response still writes
-        // the JSON default 0. Empty-Resources v0 == v1 (classic); v2 == v3
-        // (flexible). Top-level ErrorCode is at bytes 4–5. This crate
-        // speaks 0–3. This is not CreateAcls result ErrorCode / DeleteAcls
-        // filter ErrorCode / DeleteAcls matching ErrorCode / Metadata
-        // ErrorCode.
+        // Kafka 4.0.0 DescribeAclsResponse.json ErrorCode is versions 0+ (INT16 after
+        // ThrottleTimeMs / before ErrorMessage). Encode previously always wrote 0.
+        // Decode previously read it without returning it.
+        // encode_describe_acls_response still writes the JSON default 0.
+        // Empty-Resources v0 == v1 (classic); v2 == v3 (flexible). Top-level ErrorCode
+        // is at bytes 4–5.
         let acls: Vec<AclBinding> = vec![];
         let code = crate::error::SECURITY_DISABLED;
         for version in [0_i16, 1, 2, 3] {
@@ -3415,7 +3325,7 @@ mod tests {
             assert_eq!(error_code, code);
             assert!(
                 cur.is_empty(),
-                "DescribeAcls v{version} ErrorCode leftover-empty"
+                "DescribeAcls v{version} ErrorCode has unread bytes"
             );
         }
 
@@ -3468,10 +3378,8 @@ mod tests {
     #[test]
     fn describe_acls_response_error_counts_matches_java() {
         // Java DescribeAclsResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java DescribeAclsResponse.errorCounts.
-        // This is not DescribeAclsResponse.error (ApiError) / CreateAcls
-        // errorCounts / DeleteAcls errorCounts / EndTxn errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             DescribeAclsResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -3498,21 +3406,15 @@ mod tests {
                 HashMap::from([(crate::error::SECURITY_DISABLED, 1)]),
                 "DescribeAcls v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "DescribeAcls v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
     #[test]
     fn describe_acls_response_error_matches_java() {
-        // Java DescribeAclsResponse.error:
-        // new ApiError(Errors.forCode(data.errorCode()), data.errorMessage()).
-        // Official Java DescribeAclsResponse.error. Unknown codes become
-        // UNKNOWN_SERVER_ERROR (Java Errors.forCode). This is not
-        // errorCounts / CreateAcls result error / DeleteAcls filter error.
+        // Java DescribeAclsResponse.error: new
+        // ApiError(Errors.forCode(data.errorCode()), data.errorMessage()). Unknown
+        // codes become UNKNOWN_SERVER_ERROR (Java Errors.forCode).
         assert_eq!(
             DescribeAclsResponse::error(0, None),
             ApiError::NONE,
@@ -3544,11 +3446,7 @@ mod tests {
                 ApiError::from_code(crate::error::SECURITY_DISABLED, None),
                 "DescribeAcls v{version} error must wrap the decoded ErrorCode"
             );
-            assert!(
-                cur.is_empty(),
-                "DescribeAcls v{version} error leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
             let mut msg_body = BytesMut::new();
             encode_describe_acls_response_with_error_message(
@@ -3565,11 +3463,7 @@ mod tests {
                 ApiError::from_code(0, Some("no".into())),
                 "DescribeAcls v{version} error must wrap the decoded ErrorMessage"
             );
-            assert!(
-                cur.is_empty(),
-                "DescribeAcls v{version} error ErrorMessage leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -3611,7 +3505,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "DescribeAcls v{version} grouped leftover-empty; leftover {} bytes",
+                "DescribeAcls v{version} grouped {} bytes left over",
                 cur.remaining()
             );
         }
@@ -3759,7 +3653,7 @@ mod tests {
         assert_eq!(got.permission, ACL_PERMISSION_ANY);
         assert!(
             !cur.has_remaining(),
-            "DescribeAcls v2 request must be leftover-empty"
+            "DescribeAcls v2 request must be read in full"
         );
 
         // DeleteAcls v2: compact 1 filter, same fields as Describe plus
@@ -3779,7 +3673,7 @@ mod tests {
         assert_eq!(got[0].resource_type, ACL_RESOURCE_TOPIC);
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v2 request must be leftover-empty"
+            "DeleteAcls v2 request must be read in full"
         );
     }
 
@@ -3969,16 +3863,11 @@ mod tests {
 
     #[test]
     fn delete_acls_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 DeleteAclsResponse.json ThrottleTimeMs is versions
-        // 0+ (INT32 on spoken v0–v3; first field). Official Java
-        // DeleteAclsRequest.getErrorResponse /
-        // DeleteAclsResponse.throttleTimeMs set / read it.
-        // encode_delete_acls_filter_results still writes the JSON
-        // default 0. KIP-219 only changes shouldClientThrottle (v1+).
-        // Empty-FilterResults v0 == v1 (classic; PatternType is on each
-        // matching ACL); v2 == v3 (flexible; user resource type is the
-        // same layout). There is no top-level ErrorCode. This crate
-        // speaks 0–3. This is not DescribeAcls ThrottleTimeMs.
+        // Kafka 4.0.0 DeleteAclsResponse.json ThrottleTimeMs is versions 0+ (INT32 on
+        // spoken v0–v3; first field). KIP-219 only changes shouldClientThrottle (v1+).
+        // Empty-FilterResults v0 == v1 (classic; PatternType is on each matching ACL);
+        // v2 == v3 (flexible; user resource type is the same layout). There is no
+        // top-level ErrorCode.
         let results: Vec<DeletedAclsFilterResult> = vec![];
         for version in [0, 1, 2, 3] {
             let mut buf = BytesMut::new();
@@ -3990,7 +3879,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "DeleteAcls v{version} ThrottleTimeMs leftover-empty"
+                "DeleteAcls v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -4035,17 +3924,10 @@ mod tests {
 
     #[test]
     fn delete_acls_matching_error_message_matches_java() {
-        // Kafka 4.0.0 DeleteAclsResponse.json MatchingAcl ErrorMessage is
-        // versions 0+ (nullable STRING on spoken v0–v3; after matching
-        // ErrorCode / before ResourceType). Official Java
-        // DeleteAclsMatchingAcl.errorMessage /
-        // DeleteAclsResponse.matchingAcl / aclBinding set / read it.
-        // encode_delete_acls_response still writes ApiError::NONE (null).
-        // Compact null is 0x00; empty compact STRING is 0x01; classic
-        // null STRING is INT16 -1. This crate speaks 0–3. This is not
-        // DescribeAcls ErrorMessage / CreateAcls result ErrorMessage /
-        // DeleteAcls filter ErrorMessage / ShareFetch ErrorMessage /
-        // ApiError.messageWithFallback.
+        // Kafka 4.0.0 DeleteAclsResponse.json MatchingAcl ErrorMessage is versions 0+
+        // (nullable STRING on spoken v0–v3; after matching ErrorCode / before
+        // ResourceType). Compact null is 0x00; empty compact STRING is 0x01; classic
+        // null STRING is INT16 -1.
         let acl = AclBinding::allow_topic("t", "User:alice");
         let none = DeleteAclsResponse::matching_acl(&acl, &ApiError::NONE);
         let with_msg =
@@ -4075,7 +3957,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "DeleteAcls v{version} matching ErrorMessage leftover-empty"
+                "DeleteAcls v{version} matching ErrorMessage has unread bytes"
             );
         }
 
@@ -4142,10 +4024,7 @@ mod tests {
                 .and_then(DeleteAclsMatchingAcl::error_message),
             Some("")
         );
-        assert!(
-            cur.is_empty(),
-            "DeleteAcls v0 matching ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v1_with = BytesMut::new();
         encode_delete_acls_filter_results(&mut v1_with, 1, &with_results).unwrap();
@@ -4230,7 +4109,7 @@ mod tests {
         assert_eq!(got, filters);
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v2 Filters of 2 must be leftover-empty"
+            "DeleteAcls v2 Filters of 2 must be read in full"
         );
 
         let err =
@@ -4259,7 +4138,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v2 getErrorResponse leftover-empty; leftover {} bytes",
+            "DeleteAcls v2 getErrorResponse {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -4271,7 +4150,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v3 getErrorResponse leftover-empty; leftover {} bytes",
+            "DeleteAcls v3 getErrorResponse {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -4283,7 +4162,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v1 getErrorResponse leftover-empty; leftover {} bytes",
+            "DeleteAcls v1 getErrorResponse {} bytes left over",
             cur.remaining()
         );
         buf.clear();
@@ -4295,7 +4174,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls v0 getErrorResponse leftover-empty; leftover {} bytes",
+            "DeleteAcls v0 getErrorResponse {} bytes left over",
             cur.remaining()
         );
         let empty =
@@ -4310,7 +4189,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "DeleteAcls empty getErrorResponse leftover-empty; leftover {} bytes",
+            "DeleteAcls empty getErrorResponse {} bytes left over",
             cur.remaining()
         );
     }

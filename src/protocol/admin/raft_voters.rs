@@ -67,8 +67,7 @@ pub enum RaftVoterAcknowledgement {
     /// The caller asked for a committed voter set, or the bytes were decoded
     /// outside that local-append Admin path. v0 has only this mode.
     Committed,
-    /// The leader reported that it wrote the voter change locally. This is
-    /// not a committed or voting membership.
+    /// The leader reported that it wrote the voter change locally.
     LocalAppend,
 }
 
@@ -236,8 +235,7 @@ pub fn decode_add_raft_voter_response<B: Buf>(
     })
 }
 
-/// RemoveRaftVoter (api 81) v0 request (always flexible). The schema has no
-/// TimeoutMs field; the high-level Admin deadline is enforced locally.
+/// RemoveRaftVoter (api 81) v0 request (always flexible).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveRaftVoterRequest {
     /// Optional expected cluster identity.

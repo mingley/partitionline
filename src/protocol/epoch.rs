@@ -26,11 +26,10 @@ pub const fn supports_topic_permission(latest_usable_version: i16) -> bool {
 /// Check that OffsetForLeaderEpoch `version` is spoken (0–4).
 ///
 /// v0–v1 have no ReplicaId and no CurrentLeaderEpoch. v1 response adds
-/// LeaderEpoch. v2 adds CurrentLeaderEpoch and response ThrottleTimeMs.
-/// v3 adds ReplicaId ([`CONSUMER_REPLICA_ID`] for a consumer). v4 is flexible (compact
-/// strings/arrays plus tagged fields; request header 2, response header
-/// 1). Kafka 4.0 `validVersions` is `2-4` (v0–v1 removed). This crate
-/// speaks 0–4. v5+ is not spoken.
+/// LeaderEpoch. v2 adds CurrentLeaderEpoch and response ThrottleTimeMs. v3 adds
+/// ReplicaId ([`CONSUMER_REPLICA_ID`] for a consumer). v4 is flexible (compact
+/// strings/arrays plus tagged fields; request header 2, response header 1).
+/// This crate speaks 0–4.
 fn offset_for_leader_epoch_spoken(version: i16) -> Result<i16> {
     match version {
         0..=4 => Ok(version),
@@ -268,13 +267,12 @@ pub fn encode_offset_for_leader_epoch_topics_request(
 
 /// Encode OffsetForLeaderEpoch with ReplicaId.
 ///
-/// ReplicaId is JSON `3+` (INT32 first field; default `-2`). Official Java
-/// `OffsetsForLeaderEpochRequest.replicaId()` /
-/// `OffsetForLeaderEpochRequestData.replicaId`. Below v3 the field is
-/// omitted even when `replica_id` is not [`DEBUGGING_REPLICA_ID`]. Decode
-/// fills [`DEBUGGING_REPLICA_ID`]. [`encode_offset_for_leader_epoch_topics_request`]
-/// still writes [`CONSUMER_REPLICA_ID`] on v3+. This is not Fetch ReplicaId
-/// / ListOffsets ReplicaId.
+/// ReplicaId is JSON `3+` (INT32 first field; default `-2`). Below v3 the field
+/// is omitted even when `replica_id` is not [`DEBUGGING_REPLICA_ID`]. Decode
+/// fills [`DEBUGGING_REPLICA_ID`].
+/// [`encode_offset_for_leader_epoch_topics_request`] still writes
+/// [`CONSUMER_REPLICA_ID`] on v3+. This is not Fetch ReplicaId / ListOffsets
+/// ReplicaId.
 pub fn encode_offset_for_leader_epoch_topics_request_with_replica_id(
     buf: &mut BytesMut,
     version: i16,
@@ -458,13 +456,10 @@ pub fn encode_offset_for_leader_epoch_topics_response(
 
 /// Encode OffsetForLeaderEpoch v0–v4 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `2+`: written on v2–v4. Below v2 it is omitted
-/// even when the body has a non-zero value; decode fills `0`. v0–v3 are
-/// classic. v4 is flexible. v1 adds LeaderEpoch on partitions. v3 ReplicaId
-/// is on the request. Kafka 4.0 `validVersions` is `2-4` (v0–v1 removed).
-/// This crate speaks 0–4. v5+ is not spoken. Official Java
-/// `getErrorResponse` does not set `throttleTimeMs` (JSON default `0`).
-/// There is no top-level ErrorCode.
+/// ThrottleTimeMs is JSON `2+`: written on v2–v4. Below v2 it is omitted even
+/// when the body has a non-zero value; decode fills `0`. v0–v3 are classic. v4
+/// is flexible. v1 adds LeaderEpoch on partitions. v3 ReplicaId is on the
+/// request. This crate speaks 0–4. There is no top-level ErrorCode.
 pub fn encode_offset_for_leader_epoch_topics_response_with_throttle(
     buf: &mut BytesMut,
     version: i16,
@@ -706,11 +701,7 @@ mod tests {
         let mut cur = buf.as_ref();
         let (decoded, ..) = decode_offset_for_leader_epoch_topics_response(&mut cur, 4).unwrap();
         assert_eq!(decoded, vec![result]);
-        assert!(
-            cur.is_empty(),
-            "error-response leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -756,15 +747,10 @@ mod tests {
 
     #[test]
     fn offsets_for_leader_epoch_request_for_consumer_matches_java() {
-        // Java 4.0 OffsetsForLeaderEpochRequest.Builder.forConsumer:
-        // ReplicaId is CONSUMER_REPLICA_ID, oldest allowed version is 3
-        // (topic Describe instead of Cluster), latest is
-        // ApiKeys.OFFSET_FOR_LEADER_EPOCH.latestVersion() (4 on Kafka
-        // 4.0). Official Java
-        // OffsetsForLeaderEpochRequest.Builder.forConsumer. Topics are
-        // the caller's collection. This crate speaks 0-4. This is not
-        // supportsTopicPermission / forFollower / Builder.build /
-        // replicaId encode.
+        // Java 4.0 OffsetsForLeaderEpochRequest.Builder.forConsumer: ReplicaId is
+        // CONSUMER_REPLICA_ID, oldest allowed version is 3 (topic Describe instead of
+        // Cluster), latest is ApiKeys.OFFSET_FOR_LEADER_EPOCH.latestVersion() (4 on
+        // Kafka 4.0). Topics are the caller's collection.
         let (oldest, latest, replica_id) = OffsetsForLeaderEpochRequest::for_consumer();
         assert_eq!(oldest, 3);
         assert_eq!(latest, 4);
@@ -775,22 +761,17 @@ mod tests {
             "t",
             vec![OffsetForLeaderPartition::new(0, 3, 3)],
         )];
-        leftover_for_consumer(oldest, replica_id, &topics);
-        leftover_for_consumer(oldest, replica_id, &[]);
-        leftover_for_consumer(latest, replica_id, &topics);
-        leftover_for_consumer(latest, replica_id, &[]);
+        check_for_consumer(oldest, replica_id, &topics);
+        check_for_consumer(oldest, replica_id, &[]);
+        check_for_consumer(latest, replica_id, &topics);
+        check_for_consumer(latest, replica_id, &[]);
     }
 
     #[test]
     fn offsets_for_leader_epoch_request_for_follower_matches_java() {
-        // Java 4.0 OffsetsForLeaderEpochRequest.Builder.forFollower:
-        // ReplicaId is the argument; oldest and latest allowed versions
-        // are both 4. Official Java
-        // OffsetsForLeaderEpochRequest.Builder.forFollower. Topics are
-        // the caller's collection. Encode still writes ReplicaId on v3+
-        // independently of this Builder range. This crate speaks 0-4.
-        // This is not forConsumer / supportsTopicPermission /
-        // Builder.build / replicaId encode.
+        // Java 4.0 OffsetsForLeaderEpochRequest.Builder.forFollower: ReplicaId is the
+        // argument; oldest and latest allowed versions are both 4. Topics are the
+        // caller's collection.
         let (oldest, latest, replica_id) = OffsetsForLeaderEpochRequest::for_follower(7);
         assert_eq!(oldest, 4);
         assert_eq!(latest, 4);
@@ -803,13 +784,13 @@ mod tests {
             "t",
             vec![OffsetForLeaderPartition::new(0, 3, 3)],
         )];
-        leftover_for_follower(oldest, replica_id, &topics);
-        leftover_for_follower(oldest, replica_id, &[]);
-        leftover_for_follower(latest, replica_id, &topics);
-        leftover_for_follower(latest, replica_id, &[]);
+        check_for_follower(oldest, replica_id, &topics);
+        check_for_follower(oldest, replica_id, &[]);
+        check_for_follower(latest, replica_id, &topics);
+        check_for_follower(latest, replica_id, &[]);
     }
 
-    fn leftover_for_follower(version: i16, replica_id: i32, topics: &[OffsetForLeaderTopic]) {
+    fn check_for_follower(version: i16, replica_id: i32, topics: &[OffsetForLeaderTopic]) {
         let mut buf = BytesMut::new();
         encode_offset_for_leader_epoch_topics_request_with_replica_id(
             &mut buf, version, topics, replica_id,
@@ -822,19 +803,19 @@ mod tests {
         assert_eq!(decoded, topics);
         let leftover = if topics.is_empty() {
             format!(
-                "OffsetForLeaderEpoch v{version} forFollower empty leftover-empty; leftover {} bytes",
+                "OffsetForLeaderEpoch v{version} forFollower empty {} bytes left over",
                 cur.len()
             )
         } else {
             format!(
-                "OffsetForLeaderEpoch v{version} forFollower leftover-empty; leftover {} bytes",
+                "OffsetForLeaderEpoch v{version} forFollower {} bytes left over",
                 cur.len()
             )
         };
         assert!(cur.is_empty(), "{leftover}");
     }
 
-    fn leftover_for_consumer(version: i16, replica_id: i32, topics: &[OffsetForLeaderTopic]) {
+    fn check_for_consumer(version: i16, replica_id: i32, topics: &[OffsetForLeaderTopic]) {
         let mut buf = BytesMut::new();
         encode_offset_for_leader_epoch_topics_request_with_replica_id(
             &mut buf, version, topics, replica_id,
@@ -847,12 +828,12 @@ mod tests {
         assert_eq!(decoded, topics);
         let leftover = if topics.is_empty() {
             format!(
-                "OffsetForLeaderEpoch v{version} forConsumer empty leftover-empty; leftover {} bytes",
+                "OffsetForLeaderEpoch v{version} forConsumer empty {} bytes left over",
                 cur.len()
             )
         } else {
             format!(
-                "OffsetForLeaderEpoch v{version} forConsumer leftover-empty; leftover {} bytes",
+                "OffsetForLeaderEpoch v{version} forConsumer {} bytes left over",
                 cur.len()
             )
         };
@@ -861,14 +842,10 @@ mod tests {
 
     #[test]
     fn offset_for_leader_epoch_request_replica_id_matches_java() {
-        // Kafka 4.0 OffsetForLeaderEpochRequest.json ReplicaId is versions
-        // 3+ (INT32 first field; default -2; ignorable). Official Java
-        // OffsetsForLeaderEpochRequest.replicaId() /
-        // OffsetForLeaderEpochRequestData.replicaId read it. Encode
-        // previously always wrote CONSUMER_REPLICA_ID on v3+; decode
-        // discarded it. Below v3 encode omits even when non-default;
-        // decode fills DEBUGGING_REPLICA_ID. This crate speaks 0–4. This
-        // is not Fetch ReplicaId / ListOffsets ReplicaId.
+        // Kafka 4.0 OffsetForLeaderEpochRequest.json ReplicaId is versions 3+ (INT32
+        // first field; default -2; ignorable). Encode previously always wrote
+        // CONSUMER_REPLICA_ID on v3+; decode discarded it. Below v3 encode omits even
+        // when non-default; decode fills DEBUGGING_REPLICA_ID.
         let topics = [OffsetForLeaderTopic::new(
             "t",
             vec![OffsetForLeaderPartition::new(0, 3, 3)],
@@ -889,7 +866,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "OffsetForLeaderEpoch request v{version} ReplicaId leftover-empty"
+                "OffsetForLeaderEpoch request v{version} ReplicaId has unread bytes"
             );
         }
 
@@ -1027,7 +1004,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_for_leader_epoch_v4_roundtrip_is_leftover_empty() {
+    fn offset_for_leader_epoch_v4_roundtrip_reads_every_byte() {
         let mut buf = BytesMut::new();
         encode_offset_for_leader_epoch_request(&mut buf, 4, "t", 0, 3, 3).unwrap();
         let mut cur = &buf[..];
@@ -1037,7 +1014,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetForLeaderEpoch v4 request must be leftover-empty"
+            "OffsetForLeaderEpoch v4 request must be read in full"
         );
 
         buf.clear();
@@ -1049,23 +1026,18 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetForLeaderEpoch v4 response must be leftover-empty"
+            "OffsetForLeaderEpoch v4 response must be read in full"
         );
     }
 
     #[test]
     fn offset_for_leader_epoch_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 OffsetForLeaderEpochResponse.json ThrottleTimeMs is
-        // versions 2+ (INT32 on spoken v2–v4; first field; ignorable).
-        // Official Java OffsetsForLeaderEpochRequest.getErrorResponse does
-        // not set throttleTimeMs (JSON default 0).
-        // encode_offset_for_leader_epoch_topics_response still writes 0
-        // on v2+. Below v2 encode omits ThrottleTimeMs even when the body
-        // is non-zero and decode fills 0. Empty-Topics v0 == v1 (classic;
-        // LeaderEpoch is on partitions); v2 == v3 (ReplicaId is on the
-        // request); v4 is compact. There is no top-level ErrorCode. This
-        // crate speaks 0–4. This is not OffsetDelete / JoinGroup /
-        // Fetch ThrottleTimeMs.
+        // Kafka 4.0.0 OffsetForLeaderEpochResponse.json ThrottleTimeMs is versions 2+
+        // (INT32 on spoken v2–v4; first field; ignorable). Below v2 encode omits
+        // ThrottleTimeMs even when the body is non-zero and decode fills 0.
+        // Empty-Topics v0 == v1 (classic; LeaderEpoch is on partitions); v2 == v3
+        // (ReplicaId is on the request); v4 is compact. There is no top-level
+        // ErrorCode.
         let topics: Vec<OffsetForLeaderTopicResult> = vec![];
         for version in [0, 1, 2, 3, 4] {
             let mut buf = BytesMut::new();
@@ -1087,7 +1059,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "OffsetForLeaderEpoch v{version} ThrottleTimeMs leftover-empty"
+                "OffsetForLeaderEpoch v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -1226,7 +1198,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetForLeaderEpoch v4 Topics of 1 / Partitions of 2 must be leftover-empty"
+            "OffsetForLeaderEpoch v4 Topics of 1 / Partitions of 2 must be read in full"
         );
 
         let two = [
@@ -1243,7 +1215,7 @@ mod tests {
                 .0,
             two
         );
-        assert!(!cur.has_remaining(), "Topics of 2 must be leftover-empty");
+        assert!(!cur.has_remaining(), "Topics of 2 must be read in full");
 
         let resp = [OffsetForLeaderTopicResult::new(
             "t",
@@ -1264,7 +1236,7 @@ mod tests {
         );
         assert!(
             !cur.has_remaining(),
-            "OffsetForLeaderEpoch v4 response Partitions of 2 must be leftover-empty"
+            "OffsetForLeaderEpoch v4 response Partitions of 2 must be read in full"
         );
 
         buf.clear();

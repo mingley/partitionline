@@ -103,8 +103,8 @@ pub struct ShareGroupHeartbeatRequest {
     pub member_epoch: i32,
     /// Kafka `client.rack` (JSON `0+`).
     ///
-    /// `None` if not provided or unchanged since the last heartbeat (JSON
-    /// default null). Official Java `ShareGroupHeartbeatRequestData.rackId`.
+    /// `None` if not provided or unchanged since the last heartbeat (JSON default
+    /// null).
     pub rack_id: Option<String>,
     /// Subscribed topic names (`None` means unchanged).
     pub subscribed_topic_names: Option<Vec<String>>,
@@ -438,15 +438,13 @@ impl ShareFetchRequest {
 
     /// Java `ShareFetchRequest.getErrorResponse`.
     ///
-    /// Empty Responses. ThrottleTimeMs is `throttle_time_ms` (JSON `0+`).
-    /// Top-level ErrorCode is `error_code`. v1 AcquisitionLockTimeoutMs
-    /// stays `0` (Java `ShareFetchResponse.of` last argument), not the
-    /// success-path 15000. Official Java sets `throttleTimeMs` from the
-    /// argument. [`encode_share_fetch_error`] still writes `0`. This crate
-    /// speaks 0–2. This is not
-    /// [`encode_share_fetch_response_with_throttle`] /
-    /// [`encode_share_fetch_response_with_error_code`] /
-    /// ShareAcknowledge getErrorResponse.
+    /// Empty Responses. ThrottleTimeMs is `throttle_time_ms` (JSON `0+`). Top-level
+    /// ErrorCode is `error_code`. v1 AcquisitionLockTimeoutMs stays `0` (Java
+    /// `ShareFetchResponse.of` last argument), not the success-path 15000.
+    /// [`encode_share_fetch_error`] still writes `0`. This crate speaks 0–2. This
+    /// is not [`encode_share_fetch_response_with_throttle`] /
+    /// [`encode_share_fetch_response_with_error_code`] / ShareAcknowledge
+    /// getErrorResponse.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -471,23 +469,20 @@ pub struct AcquiredRange {
 /// One partition in a ShareFetch response.
 ///
 /// [`Self::partition_response`] is Java `ShareFetchResponse.partitionResponse`
-/// (`PartitionIndex` and `ErrorCode`). Records and acquired ranges stay
-/// empty. Official Java leaves ErrorMessage, AcknowledgeErrorCode,
-/// AcknowledgeErrorMessage, CurrentLeader, and Records at JSON defaults
-/// (null / 0 / 0/0 / null). Crate encode writes ErrorMessage from the
-/// partition fields (JSON default null), AcknowledgeErrorCode from the
-/// partition fields (JSON default 0), AcknowledgeErrorMessage from the
-/// partition fields (JSON default null), CurrentLeader from the partition
-/// fields (JSON default 0/0), empty Records, empty AcquiredRecords.
-/// NodeEndpoints stay empty on [`encode_share_fetch_response`];
-/// [`encode_share_fetch_response_with_endpoints`] writes a non-empty list.
-/// v1 AcquisitionLockTimeoutMs is JSON `1+`
+/// (`PartitionIndex` and `ErrorCode`). Records and acquired ranges stay empty.
+/// Crate encode writes ErrorMessage from the partition fields (JSON default
+/// null), AcknowledgeErrorCode from the partition fields (JSON default 0),
+/// AcknowledgeErrorMessage from the partition fields (JSON default null),
+/// CurrentLeader from the partition fields (JSON default 0/0), empty Records,
+/// empty AcquiredRecords. NodeEndpoints stay empty on
+/// [`encode_share_fetch_response`];
+/// [`encode_share_fetch_response_with_endpoints`] writes a non-empty list. v1
+/// AcquisitionLockTimeoutMs is JSON `1+`
 /// ([`encode_share_fetch_response_with_acquisition_lock_timeout`];
-/// [`encode_share_fetch_response`] still writes 15000). Top-level
-/// ErrorCode is JSON `0+`
-/// ([`encode_share_fetch_response_with_error_code`];
-/// [`encode_share_fetch_response`] still writes `0`). ThrottleTimeMs is
-/// JSON `0+` ([`encode_share_fetch_response_with_throttle`];
+/// [`encode_share_fetch_response`] still writes 15000). Top-level ErrorCode is
+/// JSON `0+` ([`encode_share_fetch_response_with_error_code`];
+/// [`encode_share_fetch_response`] still writes `0`). ThrottleTimeMs is JSON
+/// `0+` ([`encode_share_fetch_response_with_throttle`];
 /// [`encode_share_fetch_response`] still writes `0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShareFetchedPartition {
@@ -521,24 +516,20 @@ pub struct ShareFetchedPartition {
 impl ShareFetchedPartition {
     /// Java `ShareFetchResponse.partitionResponse(int, Errors)`.
     ///
-    /// Sets `PartitionIndex` and `ErrorCode`. Records and acquired ranges
-    /// stay empty. Official Java leaves ErrorMessage, AcknowledgeErrorCode,
-    /// AcknowledgeErrorMessage, CurrentLeader, and Records at JSON defaults
-    /// (null / 0 / 0/0 / null). Crate encode writes ErrorMessage from the
-    /// partition fields (JSON default null), AcknowledgeErrorCode from the
-    /// partition fields (JSON default 0), AcknowledgeErrorMessage from the
-    /// partition fields (JSON default null), CurrentLeader from the
-    /// partition fields (JSON default 0/0), empty Records, empty
-    /// AcquiredRecords. NodeEndpoints stay empty on
+    /// Sets `PartitionIndex` and `ErrorCode`. Records and acquired ranges stay
+    /// empty. Crate encode writes ErrorMessage from the partition fields (JSON
+    /// default null), AcknowledgeErrorCode from the partition fields (JSON default
+    /// 0), AcknowledgeErrorMessage from the partition fields (JSON default null),
+    /// CurrentLeader from the partition fields (JSON default 0/0), empty Records,
+    /// empty AcquiredRecords. NodeEndpoints stay empty on
     /// [`encode_share_fetch_response`];
-    /// [`encode_share_fetch_response_with_endpoints`] writes a non-empty
-    /// list. v1 AcquisitionLockTimeoutMs is JSON `1+`
+    /// [`encode_share_fetch_response_with_endpoints`] writes a non-empty list. v1
+    /// AcquisitionLockTimeoutMs is JSON `1+`
     /// ([`encode_share_fetch_response_with_acquisition_lock_timeout`];
-    /// [`encode_share_fetch_response`] still writes 15000). Top-level
-    /// ErrorCode is JSON `0+`
-    /// ([`encode_share_fetch_response_with_error_code`];
-    /// [`encode_share_fetch_response`] still writes `0`). ThrottleTimeMs
-    /// is JSON `0+` ([`encode_share_fetch_response_with_throttle`];
+    /// [`encode_share_fetch_response`] still writes 15000). Top-level ErrorCode is
+    /// JSON `0+` ([`encode_share_fetch_response_with_error_code`];
+    /// [`encode_share_fetch_response`] still writes `0`). ThrottleTimeMs is JSON
+    /// `0+` ([`encode_share_fetch_response_with_throttle`];
     /// [`encode_share_fetch_response`] still writes `0`).
     #[must_use]
     pub fn partition_response(partition: i32, error_code: i16) -> Self {
@@ -728,21 +719,17 @@ impl ShareFetchResponse {
 
 /// One partition in a ShareAcknowledge response.
 ///
-/// [`Self::partition_response`] is Java `ShareAcknowledgeResponse.partitionResponse`
-/// (`PartitionIndex` and `ErrorCode`). Official Java leaves ErrorMessage
-/// and CurrentLeader at JSON defaults (null / 0/0). Crate encode writes
-/// ErrorMessage from the partition fields (JSON default null),
-/// CurrentLeader from the partition fields (JSON default 0/0).
-/// NodeEndpoints stay empty on
+/// [`Self::partition_response`] is Java
+/// `ShareAcknowledgeResponse.partitionResponse` (`PartitionIndex` and
+/// `ErrorCode`). Crate encode writes ErrorMessage from the partition fields
+/// (JSON default null), CurrentLeader from the partition fields (JSON default
+/// 0/0). NodeEndpoints stay empty on
 /// [`encode_share_acknowledge_topics_response`];
 /// [`encode_share_acknowledge_topics_response_with_endpoints`] writes a
-/// non-empty list.
-/// Top-level ErrorCode stays 0 (crate encode of this factory). ThrottleTimeMs
-/// is JSON `0+` ([`encode_share_acknowledge_topics_response_with_throttle`];
-/// [`encode_share_acknowledge_topics_response`] still writes `0`). Official
-/// Java `ShareAcknowledgeRequest.getErrorResponse` writes ThrottleTimeMs
-/// plus the top-level ErrorCode (empty Responses); crate
-/// [`encode_share_acknowledge_response`] still writes ThrottleTimeMs `0`.
+/// non-empty list. Top-level ErrorCode stays 0 (crate encode of this factory).
+/// ThrottleTimeMs is JSON `0+`
+/// ([`encode_share_acknowledge_topics_response_with_throttle`];
+/// [`encode_share_acknowledge_topics_response`] still writes `0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShareAcknowledgeResponsePartition {
     /// Partition index.
@@ -764,15 +751,13 @@ pub struct ShareAcknowledgeResponsePartition {
 impl ShareAcknowledgeResponsePartition {
     /// Java `ShareAcknowledgeResponse.partitionResponse(int, Errors)`.
     ///
-    /// Sets `PartitionIndex` and `ErrorCode`. Official Java leaves
-    /// ErrorMessage and CurrentLeader at JSON defaults (null / 0/0).
-    /// Crate encode writes ErrorMessage from the partition fields (JSON
-    /// default null), CurrentLeader from the partition fields (JSON
-    /// default 0/0). NodeEndpoints stay empty on
+    /// Sets `PartitionIndex` and `ErrorCode`. Crate encode writes ErrorMessage from
+    /// the partition fields (JSON default null), CurrentLeader from the partition
+    /// fields (JSON default 0/0). NodeEndpoints stay empty on
     /// [`encode_share_acknowledge_topics_response`];
-    /// [`encode_share_acknowledge_topics_response_with_endpoints`] writes
-    /// a non-empty list. Top-level ErrorCode stays 0 (crate encode
-    /// of this factory). ThrottleTimeMs is JSON `0+`
+    /// [`encode_share_acknowledge_topics_response_with_endpoints`] writes a
+    /// non-empty list. Top-level ErrorCode stays 0 (crate encode of this factory).
+    /// ThrottleTimeMs is JSON `0+`
     /// ([`encode_share_acknowledge_topics_response_with_throttle`];
     /// [`encode_share_acknowledge_topics_response`] still writes `0`).
     #[must_use]
@@ -892,10 +877,8 @@ impl ShareAcknowledgeResponse {
 
 /// `true` when ShareGroupHeartbeat `version` is flexible.
 ///
-/// v0 and v1 are both flexible (`flexibleVersions: "0+"`). Kafka 4.0
-/// `validVersions` is `"0"` (`latestVersionUnstable`). Kafka 4.1
-/// `validVersions` is `"1"` (v0 removed). This crate speaks 0–2.
-/// Same fields. v2+ is not spoken.
+/// v0 and v1 are both flexible (`flexibleVersions: "0+"`). This crate speaks
+/// 0–2. Same fields.
 fn share_group_heartbeat_flexible(version: i16) -> Result<bool> {
     match version {
         0..=1 => Ok(true),
@@ -1210,14 +1193,12 @@ pub fn encode_share_fetch_request_with_forgotten(
 
 /// Encode ShareFetch v0–v2 with BatchSize.
 ///
-/// BatchSize is JSON `1+` (INT32 after MaxRecords). Kafka 4.1.0 JSON has
-/// no default; generated Java int32 default is `0`. Official Java
-/// `ShareFetchRequest.Builder.forConsumer` takes `maxRecords` and
-/// `batchSize` as separate arguments. [`encode_share_fetch_request`]
-/// still writes BatchSize as MaxRecords. v0 omits the field even when
-/// the body is non-zero; decode fills `0`. ForgottenTopicsData stays
-/// empty on this helper. This is not MaxRecords, not MaxBytes, not v0
-/// PartitionMaxBytes, and not response AcquisitionLockTimeoutMs.
+/// BatchSize is JSON `1+` (INT32 after MaxRecords). Kafka 4.1.0 JSON has no
+/// default; generated Java int32 default is `0`. [`encode_share_fetch_request`]
+/// still writes BatchSize as MaxRecords. v0 omits the field even when the body
+/// is non-zero; decode fills `0`. ForgottenTopicsData stays empty on this
+/// helper. This is not MaxRecords, not MaxBytes, not v0 PartitionMaxBytes, and
+/// not response AcquisitionLockTimeoutMs.
 #[expect(
     clippy::too_many_arguments,
     reason = "ShareFetch BatchSize is encoded with the rest of the v0–v2 body"
@@ -1662,15 +1643,13 @@ pub fn encode_share_fetch_response_with_error_message(
 
 /// Encode ShareFetch v0–v2 with AcquisitionLockTimeoutMs.
 ///
-/// AcquisitionLockTimeoutMs is JSON `1+` (INT32 after ErrorMessage).
-/// Kafka 4.1.0 JSON has no default; generated Java int32 default is `0`.
-/// Official Java `ShareFetchResponse.of` / `toMessage` / `sizeOf` take
-/// `acquisitionLockTimeout` as an argument (not a named constant).
-/// [`encode_share_fetch_response`] still writes 15000 on v1. v0 omits
-/// the field even when the body is non-zero; decode fills `0`.
-/// ThrottleTimeMs stays `0`, ErrorMessage stays null, and NodeEndpoints
-/// stay empty. Error-path encode still writes `0` (Java `of` last
-/// argument). This is not ThrottleTimeMs and not ShareAcknowledge.
+/// AcquisitionLockTimeoutMs is JSON `1+` (INT32 after ErrorMessage). Kafka
+/// 4.1.0 JSON has no default; generated Java int32 default is `0`.
+/// [`encode_share_fetch_response`] still writes 15000 on v1. v0 omits the field
+/// even when the body is non-zero; decode fills `0`. ThrottleTimeMs stays `0`,
+/// ErrorMessage stays null, and NodeEndpoints stay empty. Error-path encode
+/// still writes `0` (Java `of` last argument). This is not ThrottleTimeMs and
+/// not ShareAcknowledge.
 pub fn encode_share_fetch_response_with_acquisition_lock_timeout(
     buf: &mut BytesMut,
     version: i16,
@@ -1691,15 +1670,12 @@ pub fn encode_share_fetch_response_with_acquisition_lock_timeout(
 
 /// Encode ShareFetch v0–v2 with top-level ErrorCode.
 ///
-/// ErrorCode is JSON `0+` (INT16 after ThrottleTimeMs). JSON default is
-/// `0`. [`encode_share_fetch_response`] still writes `0`. Decode returns
-/// it and does not fail on a non-zero code. Official Java
-/// `ShareFetchResponse.of` / `toMessage` / `error` /
-/// `ShareFetchRequest.getErrorResponse` set it. ThrottleTimeMs stays `0`,
-/// ErrorMessage stays null, NodeEndpoints stay empty, and v1
-/// AcquisitionLockTimeoutMs stays 15000 on this helper.
-/// [`encode_share_fetch_error`] still writes empty Responses and v1
-/// AcquisitionLockTimeoutMs `0`. This is not partition `ErrorCode` and
+/// ErrorCode is JSON `0+` (INT16 after ThrottleTimeMs). JSON default is `0`.
+/// [`encode_share_fetch_response`] still writes `0`. Decode returns it and does
+/// not fail on a non-zero code. ThrottleTimeMs stays `0`, ErrorMessage stays
+/// null, NodeEndpoints stay empty, and v1 AcquisitionLockTimeoutMs stays 15000
+/// on this helper. [`encode_share_fetch_error`] still writes empty Responses
+/// and v1 AcquisitionLockTimeoutMs `0`. This is not partition `ErrorCode` and
 /// not ShareAcknowledge ErrorCode.
 pub fn encode_share_fetch_response_with_error_code(
     buf: &mut BytesMut,
@@ -2447,14 +2423,11 @@ impl ShareAcknowledgeRequest {
 
     /// Java `ShareAcknowledgeRequest.getErrorResponse`.
     ///
-    /// Empty Responses. ThrottleTimeMs is `throttle_time_ms` (JSON `0+`).
-    /// Top-level ErrorCode is `error_code`. Official Java sets
-    /// `throttleTimeMs` from the argument.
-    /// [`encode_share_acknowledge_response`] still writes `0`. This crate
-    /// speaks 0–2. This is not
+    /// Empty Responses. ThrottleTimeMs is `throttle_time_ms` (JSON `0+`). Top-level
+    /// ErrorCode is `error_code`. [`encode_share_acknowledge_response`] still
+    /// writes `0`. This crate speaks 0–2. This is not
     /// [`ShareAcknowledgeResponsePartition::partition_response`] /
-    /// [`ShareAcknowledgeResponse::error_counts`] / ShareFetch
-    /// getErrorResponse.
+    /// [`ShareAcknowledgeResponse::error_counts`] / ShareFetch getErrorResponse.
     pub fn error_response(
         buf: &mut BytesMut,
         version: i16,
@@ -2592,11 +2565,8 @@ pub(crate) fn encode_one_share_acknowledge(
 
 /// Top-level ShareFetch error (session not found / bad epoch).
 ///
-/// ThrottleTimeMs is the JSON default (`0`). Official Java
-/// `ShareFetchRequest.getErrorResponse` sets `throttleTimeMs` from the
-/// argument via `ShareFetchResponse.of`. AcquisitionLockTimeoutMs stays
-/// `0` on this path (Java `of` last argument), not the success-path
-/// 15000.
+/// ThrottleTimeMs is the JSON default (`0`). AcquisitionLockTimeoutMs stays `0`
+/// on this path (Java `of` last argument), not the success-path 15000.
 pub fn encode_share_fetch_error(
     buf: &mut BytesMut,
     version: i16,
@@ -2607,13 +2577,11 @@ pub fn encode_share_fetch_error(
 
 /// Encode a top-level ShareFetch error with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+` (first field). Official Java
-/// `ShareFetchRequest.getErrorResponse` / `ShareFetchResponse.of` sets it.
-/// Convenience encode still writes `0`. Empty Responses and NodeEndpoints.
-/// ErrorMessage stays null. v1 AcquisitionLockTimeoutMs stays `0` (Java
-/// `of` last argument), not 15000. Decode returns the top-level ErrorCode
-/// and does not fail on a non-zero code. This is not
-/// [`encode_share_fetch_response_with_throttle`] and not
+/// ThrottleTimeMs is JSON `0+` (first field). Convenience encode still writes
+/// `0`. Empty Responses and NodeEndpoints. ErrorMessage stays null. v1
+/// AcquisitionLockTimeoutMs stays `0` (Java `of` last argument), not 15000.
+/// Decode returns the top-level ErrorCode and does not fail on a non-zero code.
+/// This is not [`encode_share_fetch_response_with_throttle`] and not
 /// [`encode_share_fetch_response_with_error_code`].
 pub fn encode_share_fetch_error_with_throttle(
     buf: &mut BytesMut,
@@ -2703,9 +2671,7 @@ pub fn decode_share_acknowledge_request_with_renew<B: Buf>(
 /// Encode a ShareAcknowledge response (`version` 0–2): throttle `0` plus
 /// top-level error code and empty Responses.
 ///
-/// Official Java `ShareAcknowledgeRequest.getErrorResponse` writes
-/// ThrottleTimeMs plus the top-level ErrorCode (empty Responses). This
-/// helper still writes ThrottleTimeMs `0`. For partition bodies, use
+/// This helper still writes ThrottleTimeMs `0`. For partition bodies, use
 /// [`encode_share_acknowledge_topics_response`] with
 /// [`ShareAcknowledgeResponsePartition::partition_response`].
 pub fn encode_share_acknowledge_response(
@@ -2801,13 +2767,11 @@ pub fn encode_share_acknowledge_topics_response_with_throttle(
 
 /// Encode ShareAcknowledge v0–v2 with top-level ErrorMessage.
 ///
-/// ErrorMessage is JSON `0+` (nullable compact STRING on every spoken
-/// version). JSON default is null. [`encode_share_acknowledge_topics_response`]
-/// still writes null. ThrottleTimeMs stays `0` and NodeEndpoints stay
-/// empty. v0 and v1 bodies match. This is not partition ErrorMessage and
-/// not ShareFetch top-level ErrorMessage (ShareFetch v1 still adds
-/// AcquisitionLockTimeoutMs). Official Java `of` / `toMessage` /
-/// `getErrorResponse` leave it at JSON null.
+/// ErrorMessage is JSON `0+` (nullable compact STRING on every spoken version).
+/// JSON default is null. [`encode_share_acknowledge_topics_response`] still
+/// writes null. ThrottleTimeMs stays `0` and NodeEndpoints stay empty. v0 and
+/// v1 bodies match. This is not partition ErrorMessage and not ShareFetch
+/// top-level ErrorMessage (ShareFetch v1 still adds AcquisitionLockTimeoutMs).
 pub fn encode_share_acknowledge_topics_response_with_error_message(
     buf: &mut BytesMut,
     version: i16,
@@ -3028,7 +2992,7 @@ mod tests {
         encode_share_group_heartbeat_request(&mut buf, 1, &req).unwrap();
         let mut cur = &buf[..];
         let decoded = decode_share_group_heartbeat_request(&mut cur, 1).unwrap();
-        assert!(!cur.has_remaining(), "v1 request leftover-empty");
+        assert!(!cur.has_remaining(), "v1 request has unread bytes");
         assert_eq!(
             decoded.member_epoch,
             ShareGroupHeartbeatRequest::JOIN_GROUP_MEMBER_EPOCH
@@ -3055,7 +3019,7 @@ mod tests {
             decode_share_group_heartbeat_response(&mut cur, 1).unwrap(),
             resp
         );
-        assert!(!cur.has_remaining(), "v1 response leftover-empty");
+        assert!(!cur.has_remaining(), "v1 response has unread bytes");
 
         let leave = ShareGroupHeartbeatRequest {
             group_id: "sg".into(),
@@ -3073,14 +3037,12 @@ mod tests {
                 .member_epoch,
             ShareGroupHeartbeatRequest::LEAVE_GROUP_MEMBER_EPOCH
         );
-        assert!(!cur.has_remaining(), "v1 leave leftover-empty");
+        assert!(!cur.has_remaining(), "v1 leave has unread bytes");
     }
 
     #[test]
     fn share_group_heartbeat_v0_matches_v1_and_does_not_speak_v2() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+",
-        // latestVersionUnstable. Official Kafka 4.1 JSON: validVersions "1"
-        // (v0 removed). Same request/response fields. This crate speaks 0–1.
+        // Same request/response fields.
         let req = ShareGroupHeartbeatRequest {
             group_id: "sg".into(),
             member_id: "m1".into(),
@@ -3098,7 +3060,7 @@ mod tests {
             decode_share_group_heartbeat_request(&mut cur, 0).unwrap(),
             req
         );
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let err = encode_share_group_heartbeat_request(&mut BytesMut::new(), 2, &req).unwrap_err();
         assert!(
             err.to_string().contains("not implemented"),
@@ -3136,7 +3098,7 @@ mod tests {
             decode_share_group_heartbeat_response(&mut cur, 0).unwrap(),
             resp
         );
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         v0.clear();
         let err = encode_share_group_heartbeat_response(&mut v0, 2, &resp).unwrap_err();
         assert!(
@@ -3147,12 +3109,10 @@ mod tests {
 
     #[test]
     fn share_group_heartbeat_request_rack_id_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareGroupHeartbeatRequest.json RackId is versions
-        // 0+ (nullable STRING after MemberEpoch; default null). Official Java
-        // ShareGroupHeartbeatRequestData.rackId reads it. Encode previously
-        // always wrote null; decode discarded it. JSON default null means not
-        // provided or unchanged since the last heartbeat. This crate speaks
-        // 0–1. This is not Fetch RackId / ConsumerGroupHeartbeat RackId.
+        // Kafka 4.0.0 / 4.1 ShareGroupHeartbeatRequest.json RackId is versions 0+
+        // (nullable STRING after MemberEpoch; default null). Encode previously always
+        // wrote null; decode discarded it. JSON default null means not provided or
+        // unchanged since the last heartbeat.
         let req = ShareGroupHeartbeatRequest {
             group_id: "sg".into(),
             member_id: "m1".into(),
@@ -3169,7 +3129,7 @@ mod tests {
             assert_eq!(got, req);
             assert!(
                 cur.is_empty(),
-                "ShareGroupHeartbeat request v{version} RackId leftover-empty"
+                "ShareGroupHeartbeat request v{version} RackId has unread bytes"
             );
         }
 
@@ -3203,13 +3163,10 @@ mod tests {
 
     #[test]
     fn share_group_heartbeat_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareGroupHeartbeatResponse.json ThrottleTimeMs
-        // is versions 0+ (INT32 on every spoken version). Official Java
-        // ShareGroupHeartbeatRequest.getErrorResponse /
-        // ShareGroupHeartbeatResponse.throttleTimeMs set / read it.
-        // Encode writes ShareGroupHeartbeatResponse.throttle_time_ms
-        // (JSON default 0). v0 and v1 bodies match. This is not
-        // ShareFetch / ShareAcknowledge ThrottleTimeMs.
+        // Kafka 4.0.0 / 4.1 ShareGroupHeartbeatResponse.json ThrottleTimeMs is
+        // versions 0+ (INT32 on every spoken version). Encode writes
+        // ShareGroupHeartbeatResponse.throttle_time_ms (JSON default 0). v0 and v1
+        // bodies match.
         let zero = ShareGroupHeartbeatResponse {
             throttle_time_ms: 0,
             error_code: 0,
@@ -3237,7 +3194,7 @@ mod tests {
             assert_eq!(got.throttle_time_ms, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "ShareGroupHeartbeat v{version} ThrottleTimeMs leftover-empty"
+                "ShareGroupHeartbeat v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -3262,13 +3219,8 @@ mod tests {
 
     #[test]
     fn share_group_heartbeat_request_error_response_matches_java() {
-        // Java 4.0 ShareGroupHeartbeatRequest.getErrorResponse: ThrottleTimeMs
-        // from the argument, ErrorCode from the exception, other fields at
-        // JSON defaults. Official Java
-        // ShareGroupHeartbeatRequest.getErrorResponse. Encode still writes
-        // the struct fields independently. This crate speaks 0-1. This is
-        // not errorCounts / ShareFetch / ShareAcknowledge /
-        // ConsumerGroupHeartbeat getErrorResponse.
+        // Java 4.0 ShareGroupHeartbeatRequest.getErrorResponse: ThrottleTimeMs from
+        // the argument, ErrorCode from the exception, other fields at JSON defaults.
         let err = ShareGroupHeartbeatRequest::error_response(16, 3_600_000);
         assert_eq!(err.throttle_time_ms, 3_600_000);
         assert_eq!(err.error_code, 16);
@@ -3289,19 +3241,19 @@ mod tests {
                 assignment: None,
             }
         );
-        leftover_share_group_heartbeat_error_response(0, &err);
-        leftover_share_group_heartbeat_error_response(
+        check_share_group_heartbeat_error_response(0, &err);
+        check_share_group_heartbeat_error_response(
             0,
             &ShareGroupHeartbeatRequest::error_response(0, 0),
         );
-        leftover_share_group_heartbeat_error_response(1, &err);
-        leftover_share_group_heartbeat_error_response(
+        check_share_group_heartbeat_error_response(1, &err);
+        check_share_group_heartbeat_error_response(
             1,
             &ShareGroupHeartbeatRequest::error_response(0, 0),
         );
     }
 
-    fn leftover_share_group_heartbeat_error_response(
+    fn check_share_group_heartbeat_error_response(
         version: i16,
         resp: &ShareGroupHeartbeatResponse,
     ) {
@@ -3310,26 +3262,15 @@ mod tests {
         let mut cur = buf.as_ref();
         let got = decode_share_group_heartbeat_response(&mut cur, version).unwrap();
         assert_eq!(got, *resp);
-        let empty = if resp.error_code == 0 && resp.throttle_time_ms == 0 {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "ShareGroupHeartbeat v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn share_group_heartbeat_response_error_counts_matches_java() {
         // Java ShareGroupHeartbeatResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java ShareGroupHeartbeatResponse.errorCounts.
-        // Java ShareGroupHeartbeatResponse has no error() helper.
-        // Assignment is not counted. This is not ConsumerGroupHeartbeat
-        // errorCounts / Heartbeat errorCounts / ShareFetch errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE. Java ShareGroupHeartbeatResponse has no error() helper. Assignment is
+        // not counted.
         let none = ShareGroupHeartbeatResponse {
             throttle_time_ms: 0,
             error_code: 0,
@@ -3373,11 +3314,7 @@ mod tests {
                 HashMap::from([(crate::error::GROUP_MAX_SIZE_REACHED, 1)]),
                 "ShareGroupHeartbeat v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "ShareGroupHeartbeat v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 
@@ -3454,7 +3391,7 @@ mod tests {
             got[0].partitions[0].partition_max_bytes, 0,
             "v1 omits PartitionMaxBytes; decode fills 0"
         );
-        assert!(!cur.has_remaining(), "v1 request leftover-empty");
+        assert!(!cur.has_remaining(), "v1 request has unread bytes");
 
         buf.clear();
         encode_share_acknowledge_request(
@@ -3536,9 +3473,7 @@ mod tests {
 
     #[test]
     fn share_acknowledge_v0_matches_v1_and_rejects_v3() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+",
-        // latestVersionUnstable. Official Kafka 4.1 JSON: validVersions "1"
-        // (v0 removed). Same request/response fields. This crate speaks 0–1.
+        // Same request/response fields.
         let partitions = [(
             0,
             vec![AcknowledgementBatch {
@@ -3558,7 +3493,7 @@ mod tests {
         let (gid, mid, epoch, acks) = decode_share_acknowledge_request(&mut cur, 0).unwrap();
         assert_eq!((gid.as_str(), mid.as_str(), epoch), ("sg", "m1", 1));
         assert_eq!(acks[0].2[0].types, vec![ACK_ACCEPT]);
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let err = encode_share_acknowledge_request(
             &mut BytesMut::new(),
             3,
@@ -3591,7 +3526,7 @@ mod tests {
         assert_eq!(v0.as_ref(), v1.as_ref(), "v0 and v1 response bodies match");
         let mut cur = v0.as_ref();
         assert_eq!(decode_share_acknowledge_response(&mut cur, 0).unwrap(), 0);
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         v0.clear();
         let err = encode_share_acknowledge_response(&mut v0, 3, 0).unwrap_err();
         assert!(
@@ -3613,15 +3548,12 @@ mod tests {
     #[test]
     fn share_fetch_error_throttle_time_ms_matches_java() {
         // Kafka 4.1 ShareFetchRequest.getErrorResponse calls
-        // ShareFetchResponse.of(error, throttleTimeMs, empty map, empty
-        // endpoints, 0). ThrottleTimeMs is JSON 0+ INT32 first field.
-        // encode_share_fetch_error still writes 0. v1
-        // AcquisitionLockTimeoutMs stays 0 on this path (Java of last
-        // argument), not the success-path 15000. Decode returns the
-        // top-level ErrorCode and does not fail on a non-zero code.
-        // Empty-Responses v0 != v1 (AcquisitionLockTimeoutMs). Top-level
-        // ErrorCode is at bytes 4–5. This crate speaks 0–1. This is not
-        // ShareFetch success-path / ShareAcknowledge / Fetch ThrottleTimeMs.
+        // ShareFetchResponse.of(error, throttleTimeMs, empty map, empty endpoints, 0).
+        // ThrottleTimeMs is JSON 0+ INT32 first field. encode_share_fetch_error still
+        // writes 0. v1 AcquisitionLockTimeoutMs stays 0 on this path (Java of last
+        // argument), not the success-path 15000. Decode returns the top-level
+        // ErrorCode and does not fail on a non-zero code. Empty-Responses v0 != v1
+        // (AcquisitionLockTimeoutMs). Top-level ErrorCode is at bytes 4–5.
         let err = crate::error::INVALID_SHARE_SESSION_EPOCH;
         for version in [0_i16, 1] {
             let mut buf = BytesMut::new();
@@ -3655,7 +3587,7 @@ mod tests {
             crate::protocol::buf::skip_tagged_fields(&mut cur).unwrap();
             assert!(
                 cur.is_empty(),
-                "ShareFetch error v{version} ThrottleTimeMs leftover-empty"
+                "ShareFetch error v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -3697,18 +3629,14 @@ mod tests {
 
     #[test]
     fn share_fetch_request_error_response_matches_java() {
-        // Java 4.1 ShareFetchRequest.getErrorResponse: empty Responses,
-        // ThrottleTimeMs from the argument, top-level ErrorCode from the
-        // exception, AcquisitionLockTimeoutMs 0 (Java of last argument).
-        // Official Java ShareFetchRequest.getErrorResponse.
-        // encode_share_fetch_error still writes ThrottleTimeMs 0. This
-        // crate speaks 0-1. This is not success-path throttle / ErrorCode
-        // helpers / ShareAcknowledge getErrorResponse.
+        // Java 4.1 ShareFetchRequest.getErrorResponse: empty Responses, ThrottleTimeMs
+        // from the argument, top-level ErrorCode from the exception,
+        // AcquisitionLockTimeoutMs 0 (Java of last argument).
         let err = crate::error::INVALID_SHARE_SESSION_EPOCH;
-        leftover_share_fetch_error_response(0, err, 3_600_000);
-        leftover_share_fetch_error_response(0, 0, 0);
-        leftover_share_fetch_error_response(1, err, 3_600_000);
-        leftover_share_fetch_error_response(1, 0, 0);
+        check_share_fetch_error_response(0, err, 3_600_000);
+        check_share_fetch_error_response(0, 0, 0);
+        check_share_fetch_error_response(1, err, 3_600_000);
+        check_share_fetch_error_response(1, 0, 0);
         let mut named = BytesMut::new();
         ShareFetchRequest::error_response(&mut named, 0, err, 0).unwrap();
         let mut conv = BytesMut::new();
@@ -3727,7 +3655,7 @@ mod tests {
         );
     }
 
-    fn leftover_share_fetch_error_response(version: i16, error_code: i16, throttle_time_ms: i32) {
+    fn check_share_fetch_error_response(version: i16, error_code: i16, throttle_time_ms: i32) {
         let mut buf = BytesMut::new();
         ShareFetchRequest::error_response(&mut buf, version, error_code, throttle_time_ms).unwrap();
         let mut cur = buf.as_ref();
@@ -3739,25 +3667,11 @@ mod tests {
         assert_eq!(got_throttle, throttle_time_ms);
         assert!(error_message.is_none());
         assert_eq!(lock, 0, "Java ShareFetchResponse.of last argument is 0");
-        let empty = if error_code == 0 && throttle_time_ms == 0 {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "ShareFetch v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn share_fetch_v0_omits_v1_fields_and_rejects_v3() {
-        // Official Kafka 4.0 JSON: validVersions "0", PartitionMaxBytes on
-        // each partition, no MaxRecords / BatchSize / AcquisitionLockTimeoutMs.
-        // Official Kafka 4.1 JSON: validVersions "1" (v0 removed); MaxRecords
-        // and BatchSize after MaxBytes; no PartitionMaxBytes;
-        // AcquisitionLockTimeoutMs after ErrorMessage. This crate speaks 0–1.
         let req_topics = vec![ShareFetchTopic {
             topic_id: [0u8; 16],
             partitions: vec![ShareFetchPartition {
@@ -3790,7 +3704,7 @@ mod tests {
             got[0].partitions[0].partition_max_bytes, 1024,
             "v0 stores PartitionMaxBytes"
         );
-        assert!(!cur.has_remaining(), "v0 request leftover-empty");
+        assert!(!cur.has_remaining(), "v0 request has unread bytes");
         let err = encode_share_fetch_request(
             &mut BytesMut::new(),
             3,
@@ -3846,7 +3760,7 @@ mod tests {
         let (decoded, endpoints, ..) = decode_share_fetch_response(&mut cur, 0).unwrap();
         assert_eq!(decoded, resp);
         assert!(endpoints.is_empty());
-        assert!(!cur.has_remaining(), "v0 response leftover-empty");
+        assert!(!cur.has_remaining(), "v0 response has unread bytes");
         v0.clear();
         let err = encode_share_fetch_response(&mut v0, 3, &resp).unwrap_err();
         assert!(
@@ -3857,11 +3771,9 @@ mod tests {
 
     #[test]
     fn share_fetch_response_node_endpoints_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json NodeEndpoints is
-        // versions 0+ (untagged compact array on every spoken version).
-        // Inner layout matches Produce / Fetch NodeEndpoint. This is not
-        // Fetch v16 tagged field 0. encode_share_fetch_response still
-        // writes empty.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json NodeEndpoints is versions 0+
+        // (untagged compact array on every spoken version). Inner layout matches
+        // Produce / Fetch NodeEndpoint.
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -3892,7 +3804,7 @@ mod tests {
             assert_eq!(eps, endpoints);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} NodeEndpoints leftover-empty"
+                "ShareFetch v{version} NodeEndpoints has unread bytes"
             );
         }
 
@@ -3925,12 +3837,10 @@ mod tests {
     #[test]
     fn share_fetch_response_current_leader_matches_java() {
         // Kafka 4.0.0 / 4.1 ShareFetchResponse.json partition CurrentLeader is
-        // versions 0+ (untagged nested LeaderIdAndEpoch on every spoken
-        // version). LeaderId INT32 then LeaderEpoch INT32 then nested tagged
-        // fields. Official Java ShareFetchResponse.partitionResponse leaves
-        // CurrentLeader at JSON 0/0. Apache ShareFetchResponse.java has no
-        // currentLeader helper. This is not Fetch v12+ tagged field 1. This
-        // does not start ShareAcknowledge CurrentLeader.
+        // versions 0+ (untagged nested LeaderIdAndEpoch on every spoken version).
+        // LeaderId INT32 then LeaderEpoch INT32 then nested tagged fields. Apache
+        // ShareFetchResponse.java has no currentLeader helper. This does not start
+        // ShareAcknowledge CurrentLeader.
         let defaults = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -3967,7 +3877,7 @@ mod tests {
             assert_eq!(got, with_leader);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} CurrentLeader leftover-empty"
+                "ShareFetch v{version} CurrentLeader has unread bytes"
             );
         }
 
@@ -4011,12 +3921,10 @@ mod tests {
 
     #[test]
     fn share_fetch_response_error_message_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json partition ErrorMessage
-        // is versions 0+ (nullable compact STRING on every spoken version).
-        // Official Java ShareFetchResponse.partitionResponse leaves it at
-        // JSON null. Apache ShareFetchResponse.java has no errorMessage
-        // helper. This is not the top-level ErrorMessage. This does not
-        // start AcknowledgeErrorCode / AcknowledgeErrorMessage.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json partition ErrorMessage is versions
+        // 0+ (nullable compact STRING on every spoken version). Apache
+        // ShareFetchResponse.java has no errorMessage helper. This does not start
+        // AcknowledgeErrorCode / AcknowledgeErrorMessage.
         let defaults = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4067,7 +3975,7 @@ mod tests {
             assert_eq!(got, with_msg);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} ErrorMessage leftover-empty"
+                "ShareFetch v{version} ErrorMessage has unread bytes"
             );
         }
 
@@ -4091,7 +3999,7 @@ mod tests {
         let mut cur = empty_present.as_ref();
         let (got, ..) = decode_share_fetch_response(&mut cur, 0).unwrap();
         assert_eq!(got, with_empty);
-        assert!(cur.is_empty(), "ShareFetch v0 ErrorMessage leftover-empty");
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let pr = ShareFetchedPartition::partition_response(0, 6);
         assert!(pr.error_message.is_none());
@@ -4122,14 +4030,11 @@ mod tests {
 
     #[test]
     fn share_fetch_response_acknowledge_error_code_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json AcknowledgeErrorCode
-        // is versions 0+ (INT16 on every spoken version). Official Java
-        // ShareFetchResponse.partitionResponse leaves it at JSON 0.
-        // Apache ShareFetchResponse.java has no acknowledgeErrorCode
-        // helper. errorCounts uses ErrorCode, not AcknowledgeErrorCode.
-        // JSON lists INVALID_RECORD_STATE as acknowledge-only. This is
-        // not fetch ErrorCode. This does not start
-        // AcknowledgeErrorMessage.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json AcknowledgeErrorCode is versions
+        // 0+ (INT16 on every spoken version). Apache ShareFetchResponse.java has no
+        // acknowledgeErrorCode helper. errorCounts uses ErrorCode, not
+        // AcknowledgeErrorCode. JSON lists INVALID_RECORD_STATE as acknowledge-only.
+        // This does not start AcknowledgeErrorMessage.
         let defaults = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4166,7 +4071,7 @@ mod tests {
             assert_eq!(got, with_ack);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} AcknowledgeErrorCode leftover-empty"
+                "ShareFetch v{version} AcknowledgeErrorCode has unread bytes"
             );
         }
 
@@ -4215,13 +4120,10 @@ mod tests {
 
     #[test]
     fn share_fetch_response_acknowledge_error_message_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json AcknowledgeErrorMessage
-        // is versions 0+ (nullable compact STRING on every spoken version).
-        // Official Java ShareFetchResponse.partitionResponse leaves it at
-        // JSON null. Apache ShareFetchResponse.java has no
-        // acknowledgeErrorMessage helper. This is not fetch ErrorMessage
-        // and not the top-level ErrorMessage. This does not start
-        // ShareAcknowledge ErrorMessage.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json AcknowledgeErrorMessage is
+        // versions 0+ (nullable compact STRING on every spoken version). Apache
+        // ShareFetchResponse.java has no acknowledgeErrorMessage helper. This does not
+        // start ShareAcknowledge ErrorMessage.
         let defaults = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4286,7 +4188,7 @@ mod tests {
             assert_eq!(got, with_msg);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} AcknowledgeErrorMessage leftover-empty"
+                "ShareFetch v{version} AcknowledgeErrorMessage has unread bytes"
             );
         }
 
@@ -4318,10 +4220,7 @@ mod tests {
         let mut cur = empty_present.as_ref();
         let (got, ..) = decode_share_fetch_response(&mut cur, 0).unwrap();
         assert_eq!(got, with_empty);
-        assert!(
-            cur.is_empty(),
-            "ShareFetch v0 AcknowledgeErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let pr = ShareFetchedPartition::partition_response(0, 6);
         assert!(pr.acknowledge_error_message.is_none());
@@ -4352,13 +4251,8 @@ mod tests {
 
     #[test]
     fn share_fetch_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on every spoken version). Official Java
-        // ShareFetchResponse.of / toMessage / getErrorResponse set it;
-        // ShareFetchResponse.throttleTimeMs reads it. encode_share_fetch_response
-        // still writes the JSON default 0. This is not v1
-        // AcquisitionLockTimeoutMs, not the top-level ErrorMessage, and
-        // not ShareAcknowledge ThrottleTimeMs.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json ThrottleTimeMs is versions 0+
+        // (INT32 on every spoken version).
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4385,7 +4279,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} ThrottleTimeMs leftover-empty"
+                "ShareFetch v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -4424,15 +4318,11 @@ mod tests {
 
     #[test]
     fn share_fetch_response_top_level_error_message_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json top-level ErrorMessage
-        // is versions 0+ (nullable compact STRING on every spoken version).
-        // Official Java ShareFetchResponse.of / toMessage /
-        // ShareFetchRequest.getErrorResponse leave it at JSON null.
-        // Apache ShareFetchResponse.java has no errorMessage helper.
-        // encode_share_fetch_response still writes null. This is not
-        // partition ErrorMessage, not AcknowledgeErrorMessage, and not
-        // ShareAcknowledge top-level ErrorMessage. Convenience encode of
-        // this helper still writes ErrorCode 0.
+        // Kafka 4.0.0 / 4.1 ShareFetchResponse.json top-level ErrorMessage is versions
+        // 0+ (nullable compact STRING on every spoken version). Apache
+        // ShareFetchResponse.java has no errorMessage helper.
+        // encode_share_fetch_response still writes null. Convenience encode of this
+        // helper still writes ErrorCode 0.
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4474,7 +4364,7 @@ mod tests {
             assert_eq!(msg.as_deref(), Some("e"));
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} top-level ErrorMessage leftover-empty"
+                "ShareFetch v{version} top-level ErrorMessage has unread bytes"
             );
         }
 
@@ -4515,10 +4405,7 @@ mod tests {
         let (got, .., msg, _, _) = decode_share_fetch_response(&mut cur, 0).unwrap();
         assert_eq!(got, topics);
         assert_eq!(msg.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "ShareFetch v0 top-level ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v1_with = BytesMut::new();
         encode_share_fetch_response_with_error_message(&mut v1_with, 1, &topics, Some("e"))
@@ -4532,18 +4419,11 @@ mod tests {
 
     #[test]
     fn share_fetch_response_acquisition_lock_timeout_ms_matches_java() {
-        // Kafka 4.1 ShareFetchResponse.json AcquisitionLockTimeoutMs is
-        // versions 1+ (INT32 after ErrorMessage). Kafka 4.1.0 JSON has no
-        // default; generated Java int32 default is 0. Official Java
-        // ShareFetchResponse.of / toMessage / sizeOf take
-        // acquisitionLockTimeout as an argument (not a named constant).
-        // encode_share_fetch_response still writes 15000 on v1. v0 omits
-        // even when the body is non-zero and decode fills 0. Error-path
-        // encode still writes 0 (Java of last argument). Decode returns
+        // Kafka 4.1 ShareFetchResponse.json AcquisitionLockTimeoutMs is versions 1+
+        // (INT32 after ErrorMessage). Kafka 4.1.0 JSON has no default; generated Java
+        // int32 default is 0. v0 omits even when the body is non-zero and decode fills
+        // 0. Error-path encode still writes 0 (Java of last argument). Decode returns
         // the top-level ErrorCode and does not fail on a non-zero code.
-        // This crate speaks 0–1.
-        // This is not ThrottleTimeMs / top-level ErrorMessage /
-        // ShareAcknowledge.
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition {
@@ -4581,7 +4461,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} AcquisitionLockTimeoutMs leftover-empty"
+                "ShareFetch v{version} AcquisitionLockTimeoutMs has unread bytes"
             );
         }
 
@@ -4952,16 +4832,11 @@ mod tests {
 
     #[test]
     fn share_fetch_response_error_code_matches_java() {
-        // Kafka 4.1 ShareFetchResponse.json ErrorCode is versions 0+
-        // (INT16 after ThrottleTimeMs). JSON default is 0. Official Java
-        // ShareFetchResponse.of / toMessage / error /
-        // ShareFetchRequest.getErrorResponse set it.
-        // encode_share_fetch_response still writes 0. Decode returns it
-        // and does not fail on a non-zero code. v1 AcquisitionLockTimeoutMs
-        // stays 15000 on this helper; error-path encode still writes 0
-        // (Java of last argument) and empty Responses. This crate speaks
-        // 0–1. This is not partition ErrorCode / ThrottleTimeMs /
-        // ShareAcknowledge ErrorCode.
+        // Kafka 4.1 ShareFetchResponse.json ErrorCode is versions 0+ (INT16 after
+        // ThrottleTimeMs). JSON default is 0. Decode returns it and does not fail on a
+        // non-zero code. v1 AcquisitionLockTimeoutMs stays 15000 on this helper;
+        // error-path encode still writes 0 (Java of last argument) and empty
+        // Responses.
         let err = crate::error::INVALID_SHARE_SESSION_EPOCH;
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
@@ -4999,7 +4874,7 @@ mod tests {
             );
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} ErrorCode leftover-empty"
+                "ShareFetch v{version} ErrorCode has unread bytes"
             );
         }
 
@@ -5065,14 +4940,11 @@ mod tests {
             "ShareFetch error v1 AcquisitionLockTimeoutMs stays 0"
         );
         assert_eq!(error_code, err);
-        assert!(
-            err_cur.is_empty(),
-            "ShareFetch error v1 ErrorCode leftover-empty"
-        );
+        assert!(err_cur.is_empty(), "{} bytes left over", err_cur.len());
     }
 
     #[test]
-    fn share_fetch_partition_response_leftover_empty() {
+    fn share_fetch_partition_response_reads_every_byte() {
         let err = ShareFetchedPartition::partition_response(3, crate::error::UNKNOWN_TOPIC_ID);
         assert_eq!(
             err,
@@ -5103,7 +4975,7 @@ mod tests {
             assert_eq!(decoded, topics);
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} partitionResponse leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} partitionResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -5116,7 +4988,7 @@ mod tests {
             assert_eq!(decoded, empty);
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} empty partitionResponse leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} empty partitionResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -5157,7 +5029,7 @@ mod tests {
             let (decoded, ..) = decode_share_fetch_response(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} recordsSize leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} recordsSize {} bytes left over",
                 cur.remaining()
             );
             let got = decoded
@@ -5197,15 +5069,11 @@ mod tests {
 
     #[test]
     fn share_fetch_response_records_nullable_versions_matches_java() {
-        // Kafka 4.0.0 ShareFetchResponse.json Records nullableVersions is
-        // 0+. Kafka 4.1.0 nullableVersions is 0 only (v1 not nullable).
-        // Official Java toMessage / of convert null to MemoryRecords.EMPTY.
-        // parse does not. Generated decoder throws RuntimeException
-        // "non-nullable field records was serialized as null" on v1.
-        // recordsOrFail maps null to EMPTY. encode_share_fetch_response
-        // still writes empty (compact 0x01), not null (0x00). This is
-        // not Fetch Records (Fetch nullableVersions is 0+ and encode
-        // writes null when empty).
+        // Kafka 4.0.0 ShareFetchResponse.json Records nullableVersions is 0+. Kafka
+        // 4.1.0 nullableVersions is 0 only (v1 not nullable). Generated decoder throws
+        // RuntimeException "non-nullable field records was serialized as null" on v1.
+        // recordsOrFail maps null to EMPTY. encode_share_fetch_response still writes
+        // empty (compact 0x01), not null (0x00).
         let topics = vec![ShareFetchedTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchedPartition::partition_response(0, 0)],
@@ -5236,7 +5104,7 @@ mod tests {
                 assert_eq!(got.records_size().unwrap(), 0);
                 assert!(
                     cur.is_empty(),
-                    "ShareFetch v{version} Records nullableVersions leftover-empty"
+                    "ShareFetch v{version} Records nullableVersions has unread bytes"
                 );
             } else {
                 let mut cur = null_recs.as_ref();
@@ -5261,7 +5129,7 @@ mod tests {
     }
 
     #[test]
-    fn share_acknowledge_partition_response_leftover_empty() {
+    fn share_acknowledge_partition_response_reads_every_byte() {
         let err = ShareAcknowledgeResponsePartition::partition_response(
             3,
             crate::error::UNKNOWN_TOPIC_ID,
@@ -5299,7 +5167,7 @@ mod tests {
             assert_eq!(decoded, topics);
             assert!(
                 !cur.has_remaining(),
-                "ShareAcknowledge v{version} partitionResponse leftover-empty; leftover {} bytes",
+                "ShareAcknowledge v{version} partitionResponse {} bytes left over",
                 cur.remaining()
             );
             assert_eq!(
@@ -5325,7 +5193,7 @@ mod tests {
             assert_eq!(decoded, empty);
             assert!(
                 !cur.has_remaining(),
-                "ShareAcknowledge v{version} empty partitionResponse leftover-empty; leftover {} bytes",
+                "ShareAcknowledge v{version} empty partitionResponse {} bytes left over",
                 cur.remaining()
             );
         }
@@ -5333,11 +5201,9 @@ mod tests {
 
     #[test]
     fn share_acknowledge_response_node_endpoints_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json NodeEndpoints
-        // is versions 0+ (untagged compact array on every spoken version).
-        // v0 and v1 bodies match. Inner layout matches Produce / Fetch /
-        // ShareFetch NodeEndpoint. This is not Fetch v16 tagged field 0.
-        // encode_share_acknowledge_topics_response still writes empty.
+        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json NodeEndpoints is versions 0+
+        // (untagged compact array on every spoken version). v0 and v1 bodies match.
+        // Inner layout matches Produce / Fetch / ShareFetch NodeEndpoint.
         let topics = vec![ShareAcknowledgeResponseTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareAcknowledgeResponsePartition {
@@ -5368,7 +5234,7 @@ mod tests {
             assert_eq!(eps, endpoints);
             assert!(
                 cur.is_empty(),
-                "ShareAcknowledge v{version} NodeEndpoints leftover-empty"
+                "ShareAcknowledge v{version} NodeEndpoints has unread bytes"
             );
         }
 
@@ -5411,15 +5277,11 @@ mod tests {
 
     #[test]
     fn share_acknowledge_response_current_leader_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json partition
-        // CurrentLeader is versions 0+ (untagged nested LeaderIdAndEpoch
-        // on every spoken version). LeaderId INT32 then LeaderEpoch INT32
-        // then nested tagged fields. Official Java
-        // ShareAcknowledgeResponse.partitionResponse leaves CurrentLeader
-        // at JSON 0/0. Apache ShareAcknowledgeResponse.java has no
-        // currentLeader helper. v0 and v1 bodies match. This is not Fetch
-        // v12+ tagged field 1. This is not ShareFetch CurrentLeader
-        // (ShareFetch v1 still adds AcquisitionLockTimeoutMs).
+        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json partition CurrentLeader is
+        // versions 0+ (untagged nested LeaderIdAndEpoch on every spoken version).
+        // LeaderId INT32 then LeaderEpoch INT32 then nested tagged fields. Apache
+        // ShareAcknowledgeResponse.java has no currentLeader helper. v0 and v1 bodies
+        // match.
         let defaults = vec![ShareAcknowledgeResponseTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareAcknowledgeResponsePartition {
@@ -5450,7 +5312,7 @@ mod tests {
             assert_eq!(got, with_leader);
             assert!(
                 cur.is_empty(),
-                "ShareAcknowledge v{version} CurrentLeader leftover-empty"
+                "ShareAcknowledge v{version} CurrentLeader has unread bytes"
             );
         }
 
@@ -5495,14 +5357,10 @@ mod tests {
 
     #[test]
     fn share_acknowledge_response_error_message_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json partition
-        // ErrorMessage is versions 0+ (nullable compact STRING on every
-        // spoken version). Official Java
-        // ShareAcknowledgeResponse.partitionResponse leaves it at JSON
-        // null. Apache ShareAcknowledgeResponse.java has no errorMessage
-        // helper. v0 and v1 bodies match. This is not the top-level
-        // ErrorMessage. This is not ShareFetch ErrorMessage (ShareFetch v1
-        // still adds AcquisitionLockTimeoutMs).
+        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json partition ErrorMessage is
+        // versions 0+ (nullable compact STRING on every spoken version). Apache
+        // ShareAcknowledgeResponse.java has no errorMessage helper. v0 and v1 bodies
+        // match.
         let defaults = vec![ShareAcknowledgeResponseTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareAcknowledgeResponsePartition {
@@ -5543,7 +5401,7 @@ mod tests {
             assert_eq!(got, with_msg);
             assert!(
                 cur.is_empty(),
-                "ShareAcknowledge v{version} ErrorMessage leftover-empty"
+                "ShareAcknowledge v{version} ErrorMessage has unread bytes"
             );
         }
 
@@ -5568,10 +5426,7 @@ mod tests {
         let (top, got, ..) = decode_share_acknowledge_topics_response(&mut cur, 0).unwrap();
         assert_eq!(top, 0);
         assert_eq!(got, with_empty);
-        assert!(
-            cur.is_empty(),
-            "ShareAcknowledge v0 ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let pr = ShareAcknowledgeResponsePartition::partition_response(0, 6);
         assert!(pr.error_message.is_none());
@@ -5603,15 +5458,8 @@ mod tests {
 
     #[test]
     fn share_acknowledge_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on every spoken version; ignorable). Official
-        // Java ShareAcknowledgeRequest.getErrorResponse /
-        // ShareAcknowledgeResponse.of / toMessage set it;
-        // ShareAcknowledgeResponse.throttleTimeMs reads it.
-        // encode_share_acknowledge_topics_response still writes the JSON
-        // default 0. v0 and v1 bodies match. This is not the top-level
-        // ErrorMessage and not ShareFetch ThrottleTimeMs (ShareFetch v1
-        // still adds AcquisitionLockTimeoutMs).
+        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json ThrottleTimeMs is versions
+        // 0+ (INT32 on every spoken version; ignorable). v0 and v1 bodies match.
         let topics = vec![ShareAcknowledgeResponseTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareAcknowledgeResponsePartition {
@@ -5637,7 +5485,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "ShareAcknowledge v{version} ThrottleTimeMs leftover-empty"
+                "ShareAcknowledge v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -5702,17 +5550,12 @@ mod tests {
 
     #[test]
     fn share_acknowledge_request_error_response_matches_java() {
-        // Java 4.0 ShareAcknowledgeRequest.getErrorResponse: empty
-        // Responses, ThrottleTimeMs from the argument, top-level
-        // ErrorCode from the exception. Official Java
-        // ShareAcknowledgeRequest.getErrorResponse.
-        // encode_share_acknowledge_response still writes ThrottleTimeMs
-        // 0. This crate speaks 0-1. This is not partitionResponse /
-        // errorCounts / ShareFetch getErrorResponse.
-        leftover_error_response(0, 16, 3_600_000);
-        leftover_error_response(0, 0, 0);
-        leftover_error_response(1, 16, 3_600_000);
-        leftover_error_response(1, 0, 0);
+        // Java 4.0 ShareAcknowledgeRequest.getErrorResponse: empty Responses,
+        // ThrottleTimeMs from the argument, top-level ErrorCode from the exception.
+        check_error_response(0, 16, 3_600_000);
+        check_error_response(0, 0, 0);
+        check_error_response(1, 16, 3_600_000);
+        check_error_response(1, 0, 0);
         let mut named = BytesMut::new();
         ShareAcknowledgeRequest::error_response(&mut named, 0, 16, 0).unwrap();
         let mut conv = BytesMut::new();
@@ -5731,7 +5574,7 @@ mod tests {
         );
     }
 
-    fn leftover_error_response(version: i16, error_code: i16, throttle_time_ms: i32) {
+    fn check_error_response(version: i16, error_code: i16, throttle_time_ms: i32) {
         let mut buf = BytesMut::new();
         ShareAcknowledgeRequest::error_response(&mut buf, version, error_code, throttle_time_ms)
             .unwrap();
@@ -5743,29 +5586,16 @@ mod tests {
         assert!(endpoints.is_empty());
         assert_eq!(got_throttle, throttle_time_ms);
         assert!(error_message.is_none());
-        let empty = if error_code == 0 && throttle_time_ms == 0 {
-            "empty "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "ShareAcknowledge v{version} getErrorResponse {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn share_acknowledge_response_top_level_error_message_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json top-level
-        // ErrorMessage is versions 0+ (nullable compact STRING on every
-        // spoken version). Official Java ShareAcknowledgeResponse.of /
-        // toMessage / ShareAcknowledgeRequest.getErrorResponse leave it at
-        // JSON null. Apache ShareAcknowledgeResponse.java has no
-        // errorMessage helper. encode_share_acknowledge_topics_response
-        // still writes null. v0 and v1 bodies match. This is not partition
-        // ErrorMessage and not ShareFetch top-level ErrorMessage
-        // (ShareFetch v1 still adds AcquisitionLockTimeoutMs).
+        // Kafka 4.0.0 / 4.1 ShareAcknowledgeResponse.json top-level ErrorMessage is
+        // versions 0+ (nullable compact STRING on every spoken version). Apache
+        // ShareAcknowledgeResponse.java has no errorMessage helper.
+        // encode_share_acknowledge_topics_response still writes null. v0 and v1 bodies
+        // match.
         let topics = vec![ShareAcknowledgeResponseTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareAcknowledgeResponsePartition {
@@ -5806,7 +5636,7 @@ mod tests {
             assert_eq!(msg.as_deref(), Some("e"));
             assert!(
                 cur.is_empty(),
-                "ShareAcknowledge v{version} top-level ErrorMessage leftover-empty"
+                "ShareAcknowledge v{version} top-level ErrorMessage has unread bytes"
             );
         }
 
@@ -5864,10 +5694,7 @@ mod tests {
         assert_eq!(top, 0);
         assert_eq!(got, topics);
         assert_eq!(msg.as_deref(), Some(""));
-        assert!(
-            cur.is_empty(),
-            "ShareAcknowledge v0 top-level ErrorMessage leftover-empty"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut v1_with = BytesMut::new();
         encode_share_acknowledge_topics_response_with_error_message(
@@ -6002,7 +5829,7 @@ mod tests {
             assert_eq!(decoded, grouped);
             assert!(
                 !cur.has_remaining(),
-                "ShareAcknowledge v{version} toMessage leftover-empty; leftover {} bytes",
+                "ShareAcknowledge v{version} toMessage {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6174,10 +6001,10 @@ mod tests {
                 partitions: vec![(0, vec![b2]), (1, vec![b1])],
             }]
         );
-        leftover_share_ack_for_consumer(0, &grouped);
-        leftover_share_ack_for_consumer(0, &[]);
-        leftover_share_ack_for_consumer(1, &grouped);
-        leftover_share_ack_for_consumer(1, &[]);
+        check_share_ack_for_consumer(0, &grouped);
+        check_share_ack_for_consumer(0, &[]);
+        check_share_ack_for_consumer(1, &grouped);
+        check_share_ack_for_consumer(1, &[]);
     }
 
     #[test]
@@ -6211,7 +6038,7 @@ mod tests {
         }
     }
 
-    fn leftover_share_ack_for_consumer(version: i16, topics: &[ShareAckTopic]) {
+    fn check_share_ack_for_consumer(version: i16, topics: &[ShareAckTopic]) {
         let mut buf = BytesMut::new();
         encode_share_acknowledge_topics(&mut buf, version, "g", "m", 1, topics).unwrap();
         let mut cur = buf.as_ref();
@@ -6226,7 +6053,7 @@ mod tests {
         let empty = if topics.is_empty() { "empty " } else { "" };
         assert!(
             !cur.has_remaining(),
-            "ShareAcknowledge v{version} Builder.forConsumer {empty}leftover-empty; leftover {} bytes",
+            "ShareAcknowledge v{version} Builder.forConsumer {empty}{} bytes left over",
             cur.remaining()
         );
     }
@@ -6313,7 +6140,7 @@ mod tests {
             );
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} responseData leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} responseData {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6376,7 +6203,7 @@ mod tests {
                 decode_share_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} forgottenTopics leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} forgottenTopics {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6391,7 +6218,7 @@ mod tests {
                 decode_share_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} forgottenTopics empty leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} forgottenTopics empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6419,7 +6246,7 @@ mod tests {
             assert_eq!(got.as_slice(), forgotten.as_slice());
             assert!(
                 cur.is_empty(),
-                "ShareFetch v{version} ForgottenTopicsData leftover-empty"
+                "ShareFetch v{version} ForgottenTopicsData has unread bytes"
             );
         }
 
@@ -6480,15 +6307,9 @@ mod tests {
 
     #[test]
     fn share_fetch_request_batch_size_matches_java() {
-        // Kafka 4.1 ShareFetchRequest.json BatchSize is versions 1+
-        // (INT32 after MaxRecords). Kafka 4.1.0 JSON has no default;
-        // generated Java int32 default is 0. Official Java
-        // ShareFetchRequest.Builder.forConsumer takes maxRecords and
-        // batchSize as separate arguments. encode_share_fetch_request
-        // still writes BatchSize as MaxRecords. v0 omits even when the
-        // body is non-zero and decode fills 0. This crate speaks 0–1.
-        // This is not MaxRecords / MaxBytes / PartitionMaxBytes /
-        // AcquisitionLockTimeoutMs.
+        // Kafka 4.1 ShareFetchRequest.json BatchSize is versions 1+ (INT32 after
+        // MaxRecords). Kafka 4.1.0 JSON has no default; generated Java int32 default
+        // is 0. v0 omits even when the body is non-zero and decode fills 0.
         let topics = vec![ShareFetchTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchPartition {
@@ -6523,7 +6344,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ShareFetch request v{version} BatchSize leftover-empty"
+                "ShareFetch request v{version} BatchSize has unread bytes"
             );
         }
 
@@ -6632,12 +6453,9 @@ mod tests {
 
     #[test]
     fn share_fetch_request_max_wait_ms_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MaxWaitMs is versions
-        // 0+ (INT32 after ShareSessionEpoch). Official Java
-        // ShareFetchRequest.maxWait reads it. Encode already takes
-        // max_wait_ms; decode previously discarded it. This crate speaks
-        // 0–1. This is not MinBytes / MaxBytes / BatchSize / Fetch
-        // MaxWaitMs.
+        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MaxWaitMs is versions 0+ (INT32
+        // after ShareSessionEpoch). Encode already takes max_wait_ms; decode
+        // previously discarded it.
         let topics = vec![ShareFetchTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchPartition {
@@ -6670,7 +6488,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ShareFetch request v{version} MaxWaitMs leftover-empty"
+                "ShareFetch request v{version} MaxWaitMs has unread bytes"
             );
         }
 
@@ -6707,12 +6525,9 @@ mod tests {
 
     #[test]
     fn share_fetch_request_min_bytes_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MinBytes is versions
-        // 0+ (INT32 after MaxWaitMs). Official Java
-        // ShareFetchRequest.minBytes reads it. Encode already takes
-        // min_bytes; decode previously discarded it. This crate speaks
-        // 0–1. This is not MaxBytes / MaxWaitMs / BatchSize / Fetch
-        // MinBytes.
+        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MinBytes is versions 0+ (INT32
+        // after MaxWaitMs). Encode already takes min_bytes; decode previously
+        // discarded it.
         let topics = vec![ShareFetchTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchPartition {
@@ -6746,7 +6561,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ShareFetch request v{version} MinBytes leftover-empty"
+                "ShareFetch request v{version} MinBytes has unread bytes"
             );
         }
 
@@ -6785,12 +6600,9 @@ mod tests {
 
     #[test]
     fn share_fetch_request_max_bytes_matches_java() {
-        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MaxBytes is versions
-        // 0+ (INT32 after MinBytes; JSON default 0x7fffffff). Official
-        // Java ShareFetchRequest.maxBytes reads it. Encode already takes
-        // max_bytes; decode previously discarded it. This crate speaks
-        // 0–1. This is not MinBytes / MaxWaitMs / BatchSize /
-        // PartitionMaxBytes / Fetch MaxBytes.
+        // Kafka 4.0.0 / 4.1 ShareFetchRequest.json MaxBytes is versions 0+ (INT32
+        // after MinBytes; JSON default 0x7fffffff). Encode already takes max_bytes;
+        // decode previously discarded it.
         let topics = vec![ShareFetchTopic {
             topic_id: [7u8; 16],
             partitions: vec![ShareFetchPartition {
@@ -6835,7 +6647,7 @@ mod tests {
             }
             assert!(
                 cur.is_empty(),
-                "ShareFetch request v{version} MaxBytes leftover-empty"
+                "ShareFetch request v{version} MaxBytes has unread bytes"
             );
         }
 
@@ -6962,7 +6774,7 @@ mod tests {
                 decode_share_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} updateForgottenData leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} updateForgottenData {} bytes left over",
                 cur.remaining()
             );
         }
@@ -6977,7 +6789,7 @@ mod tests {
                 decode_share_fetch_request(&mut cur, version).unwrap();
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} updateForgottenData empty leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} updateForgottenData empty {} bytes left over",
                 cur.remaining()
             );
         }
@@ -7116,13 +6928,13 @@ mod tests {
             }],
             "closing skips send; ack-only PartitionMaxBytes is 0"
         );
-        leftover_share_fetch_for_consumer(0, &grouped);
-        leftover_share_fetch_for_consumer(0, &[]);
-        leftover_share_fetch_for_consumer(1, &grouped);
-        leftover_share_fetch_for_consumer(1, &[]);
+        check_share_fetch_for_consumer(0, &grouped);
+        check_share_fetch_for_consumer(0, &[]);
+        check_share_fetch_for_consumer(1, &grouped);
+        check_share_fetch_for_consumer(1, &[]);
     }
 
-    fn leftover_share_fetch_for_consumer(version: i16, topics: &[ShareFetchTopic]) {
+    fn check_share_fetch_for_consumer(version: i16, topics: &[ShareFetchTopic]) {
         let mut buf = BytesMut::new();
         encode_share_fetch_request(&mut buf, version, "g", "m", 1, 10, 1, 1024, 16, topics)
             .unwrap();
@@ -7155,7 +6967,7 @@ mod tests {
         let empty = if topics.is_empty() { "empty " } else { "" };
         assert!(
             !cur.has_remaining(),
-            "ShareFetch v{version} Builder.forConsumer {empty}leftover-empty; leftover {} bytes",
+            "ShareFetch v{version} Builder.forConsumer {empty}{} bytes left over",
             cur.remaining()
         );
     }
@@ -7218,13 +7030,13 @@ mod tests {
                 ((b, Some("u".into()), 2), 256),
             ])
         );
-        leftover_share_fetch_share_fetch_data(0, &topics);
-        leftover_share_fetch_share_fetch_data(0, &[]);
-        leftover_share_fetch_share_fetch_data(1, &topics);
-        leftover_share_fetch_share_fetch_data(1, &[]);
+        check_share_fetch_share_fetch_data(0, &topics);
+        check_share_fetch_share_fetch_data(0, &[]);
+        check_share_fetch_share_fetch_data(1, &topics);
+        check_share_fetch_share_fetch_data(1, &[]);
     }
 
-    fn leftover_share_fetch_share_fetch_data(version: i16, topics: &[ShareFetchTopic]) {
+    fn check_share_fetch_share_fetch_data(version: i16, topics: &[ShareFetchTopic]) {
         let mut buf = BytesMut::new();
         encode_share_fetch_request(&mut buf, version, "g", "m", 1, 10, 1, 1024, 16, topics)
             .unwrap();
@@ -7236,7 +7048,7 @@ mod tests {
         let empty = if topics.is_empty() { "empty " } else { "" };
         assert!(
             !cur.has_remaining(),
-            "ShareFetch v{version} shareFetchData {empty}leftover-empty; leftover {} bytes",
+            "ShareFetch v{version} shareFetchData {empty}{} bytes left over",
             cur.remaining()
         );
     }
@@ -7320,7 +7132,7 @@ mod tests {
             assert_eq!(decoded, grouped);
             assert!(
                 !cur.has_remaining(),
-                "ShareFetch v{version} toMessage leftover-empty; leftover {} bytes",
+                "ShareFetch v{version} toMessage {} bytes left over",
                 cur.remaining()
             );
         }
@@ -7328,19 +7140,16 @@ mod tests {
 
     #[test]
     fn share_fetch_response_size_of_matches_java() {
-        // Java 4.0 ShareFetchResponse.sizeOf: 4 plus
-        // toMessage(NONE, 0, iterator, empty).size. Official Java
-        // ShareFetchResponse.sizeOf. Convenience encode still writes
-        // throttle 0, ErrorCode 0, v1 AcquisitionLockTimeoutMs 15000.
-        // This crate speaks 0-1. This is not toMessage leftover /
-        // recordsSize leftover / Request.getErrorResponse leftover.
+        // Java 4.0 ShareFetchResponse.sizeOf: 4 plus toMessage(NONE, 0, iterator,
+        // empty).size. Convenience encode still writes throttle 0, ErrorCode 0, v1
+        // AcquisitionLockTimeoutMs 15000.
         let empty = ShareFetchResponse::size_of(0, &[]).unwrap();
         let mut buf = BytesMut::new();
         encode_share_fetch_response(&mut buf, 0, &[]).unwrap();
         let body_len = buf::i32_from_usize(buf.len()).unwrap();
         assert_eq!(empty, body_len + 4, "sizeOf is 4 plus the encoded body");
         assert_ne!(empty, body_len);
-        leftover_share_fetch_size_of(0, &[]);
+        check_share_fetch_size_of(0, &[]);
 
         let a = [1u8; 16];
         let b = [2u8; 16];
@@ -7358,13 +7167,13 @@ mod tests {
             encode_share_fetch_response(&mut buf, version, &topics).unwrap();
             let encoded_len = buf::i32_from_usize(buf.len()).unwrap();
             assert_eq!(size, encoded_len + 4);
-            leftover_share_fetch_size_of(version, &topics);
+            check_share_fetch_size_of(version, &topics);
         }
 
-        leftover_share_fetch_size_of(0, &[]);
-        leftover_share_fetch_size_of(1, &[]);
-        leftover_share_fetch_size_of(0, &topics);
-        leftover_share_fetch_size_of(1, &topics);
+        check_share_fetch_size_of(0, &[]);
+        check_share_fetch_size_of(1, &[]);
+        check_share_fetch_size_of(0, &topics);
+        check_share_fetch_size_of(1, &topics);
 
         let consecutive = [
             (a, 0, body.clone()),
@@ -7408,33 +7217,20 @@ mod tests {
         );
     }
 
-    fn leftover_share_fetch_size_of(version: i16, topics: &[ShareFetchedTopic]) {
+    fn check_share_fetch_size_of(version: i16, topics: &[ShareFetchedTopic]) {
         let mut buf = BytesMut::new();
         encode_share_fetch_response(&mut buf, version, topics).unwrap();
         let mut cur = buf.as_ref();
         drop(decode_share_fetch_response(&mut cur, version).unwrap());
-        leftover_share_fetch_size_of_cur(version, cur);
-    }
-
-    fn leftover_share_fetch_size_of_cur(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (0, true) => "ShareFetch v0 Response.sizeOf leftover-empty",
-            (1, true) => "ShareFetch v1 Response.sizeOf leftover-empty",
-            _ => "ShareFetch Response.sizeOf leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn share_fetch_response_of_matches_java() {
-        // Java 4.0 ShareFetchResponse.of: toMessage(error, throttleTimeMs,
-        // iterator, nodeEndpoints). AcquisitionLockTimeoutMs stays the
-        // generated default 0. Official Java ShareFetchResponse.of.
+        // Java 4.0 ShareFetchResponse.of: toMessage(error, throttleTimeMs, iterator,
+        // nodeEndpoints). AcquisitionLockTimeoutMs stays the generated default 0.
         // Convenience encode still writes throttle 0, ErrorCode 0, v1
-        // AcquisitionLockTimeoutMs 15000, empty NodeEndpoints. This crate
-        // speaks 0-1. This is not toMessage leftover / sizeOf leftover /
-        // with_throttle leftover / with_endpoints leftover /
-        // Request.getErrorResponse leftover.
+        // AcquisitionLockTimeoutMs 15000, empty NodeEndpoints.
         let a = [1u8; 16];
         let b = [2u8; 16];
         let body = ShareFetchedPartition::partition_response(99, 0);
@@ -7472,7 +7268,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (decoded, endpoints, throttle_time_ms, error_message, lock_ms, error_code) =
                 decode_share_fetch_response(&mut cur, version).unwrap();
-            leftover_share_fetch_of(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded, topics);
             assert!(endpoints.is_empty());
             assert_eq!(throttle_time_ms, throttle);
@@ -7481,10 +7277,10 @@ mod tests {
             assert_eq!(lock_ms, 0);
         }
 
-        leftover_share_fetch_of_encode(0, err, throttle, &entries, &[]);
-        leftover_share_fetch_of_encode(1, err, throttle, &entries, &[]);
-        leftover_share_fetch_of_encode(0, 0, 0, &[], &[]);
-        leftover_share_fetch_of_encode(1, 0, 0, &[], &[]);
+        check_share_fetch_of_encode(0, err, throttle, &entries, &[]);
+        check_share_fetch_of_encode(1, err, throttle, &entries, &[]);
+        check_share_fetch_of_encode(0, 0, 0, &[], &[]);
+        check_share_fetch_of_encode(1, 0, 0, &[], &[]);
 
         let mut of_buf = BytesMut::new();
         ShareFetchResponse::of(&mut of_buf, 1, err, throttle, &entries, &[]).unwrap();
@@ -7513,7 +7309,7 @@ mod tests {
             std::slice::from_ref(&endpoint),
         )
         .unwrap();
-        leftover_share_fetch_of_encode(1, err, throttle, &entries, std::slice::from_ref(&endpoint));
+        check_share_fetch_of_encode(1, err, throttle, &entries, std::slice::from_ref(&endpoint));
         let mut conv_ep = BytesMut::new();
         encode_share_fetch_response_with_endpoints(
             &mut conv_ep,
@@ -7528,7 +7324,7 @@ mod tests {
         );
     }
 
-    fn leftover_share_fetch_of_encode(
+    fn check_share_fetch_of_encode(
         version: i16,
         error_code: i16,
         throttle_time_ms: i32,
@@ -7547,27 +7343,14 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         drop(decode_share_fetch_response(&mut cur, version).unwrap());
-        leftover_share_fetch_of(version, cur);
-    }
-
-    fn leftover_share_fetch_of(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (0, true) => "ShareFetch v0 Response.of leftover-empty",
-            (1, true) => "ShareFetch v1 Response.of leftover-empty",
-            _ => "ShareFetch Response.of leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
     fn share_acknowledge_response_of_matches_java() {
-        // Java 4.0 ShareAcknowledgeResponse.of: toMessage(error,
-        // throttleTimeMs, iterator, nodeEndpoints). ErrorMessage stays
-        // the generated default null. Official Java
-        // ShareAcknowledgeResponse.of. Convenience encode still writes
-        // throttle 0 and empty NodeEndpoints. This crate speaks 0-1.
-        // This is not toMessage leftover / with_throttle leftover /
-        // with_endpoints leftover / Request.getErrorResponse leftover.
+        // Java 4.0 ShareAcknowledgeResponse.of: toMessage(error, throttleTimeMs,
+        // iterator, nodeEndpoints). ErrorMessage stays the generated default null.
+        // Convenience encode still writes throttle 0 and empty NodeEndpoints.
         let a = [1u8; 16];
         let b = [2u8; 16];
         let body = ShareAcknowledgeResponsePartition::partition_response(99, 0);
@@ -7596,7 +7379,7 @@ mod tests {
             let mut cur = buf.as_ref();
             let (error_code, decoded, endpoints, throttle_time_ms, error_message) =
                 decode_share_acknowledge_topics_response(&mut cur, version).unwrap();
-            leftover_share_acknowledge_of(version, cur);
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
             assert_eq!(decoded, topics);
             assert!(endpoints.is_empty());
             assert_eq!(throttle_time_ms, throttle);
@@ -7604,10 +7387,10 @@ mod tests {
             assert_eq!(error_code, err);
         }
 
-        leftover_share_acknowledge_of_encode(0, err, throttle, &entries, &[]);
-        leftover_share_acknowledge_of_encode(1, err, throttle, &entries, &[]);
-        leftover_share_acknowledge_of_encode(0, 0, 0, &[], &[]);
-        leftover_share_acknowledge_of_encode(1, 0, 0, &[], &[]);
+        check_share_acknowledge_of_encode(0, err, throttle, &entries, &[]);
+        check_share_acknowledge_of_encode(1, err, throttle, &entries, &[]);
+        check_share_acknowledge_of_encode(0, 0, 0, &[], &[]);
+        check_share_acknowledge_of_encode(1, 0, 0, &[], &[]);
 
         let mut of_throttle = BytesMut::new();
         ShareAcknowledgeResponse::of(&mut of_throttle, 1, err, throttle, &entries, &[]).unwrap();
@@ -7636,7 +7419,7 @@ mod tests {
             std::slice::from_ref(&endpoint),
         )
         .unwrap();
-        leftover_share_acknowledge_of_encode(1, err, 0, &entries, std::slice::from_ref(&endpoint));
+        check_share_acknowledge_of_encode(1, err, 0, &entries, std::slice::from_ref(&endpoint));
         let mut with_ep = BytesMut::new();
         encode_share_acknowledge_topics_response_with_endpoints(
             &mut with_ep,
@@ -7658,14 +7441,14 @@ mod tests {
             std::slice::from_ref(&endpoint),
         )
         .unwrap();
-        leftover_share_acknowledge_of_encode(
+        check_share_acknowledge_of_encode(
             0,
             err,
             throttle,
             &entries,
             std::slice::from_ref(&endpoint),
         );
-        leftover_share_acknowledge_of_encode(
+        check_share_acknowledge_of_encode(
             1,
             err,
             throttle,
@@ -7685,7 +7468,7 @@ mod tests {
         );
     }
 
-    fn leftover_share_acknowledge_of_encode(
+    fn check_share_acknowledge_of_encode(
         version: i16,
         error_code: i16,
         throttle_time_ms: i32,
@@ -7704,16 +7487,7 @@ mod tests {
         .unwrap();
         let mut cur = buf.as_ref();
         drop(decode_share_acknowledge_topics_response(&mut cur, version).unwrap());
-        leftover_share_acknowledge_of(version, cur);
-    }
-
-    fn leftover_share_acknowledge_of(version: i16, cur: &[u8]) {
-        let msg = match (version, cur.is_empty()) {
-            (0, true) => "ShareAcknowledge v0 Response.of leftover-empty",
-            (1, true) => "ShareAcknowledge v1 Response.of leftover-empty",
-            _ => "ShareAcknowledge Response.of leftover-empty",
-        };
-        assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]

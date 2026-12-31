@@ -52,9 +52,6 @@ pub struct DescribeShareGroupOffsetsGroup {
 
 impl DescribeShareGroupOffsetsGroup {
     /// Construct [`Self`] with empty Topics (`Some([])`, not null).
-    ///
-    /// Official nullable Topics `None` lists every topic-partition; use
-    /// [`Self::all`].
     pub fn new(group_id: impl Into<String>) -> Self {
         Self {
             group_id: group_id.into(),
@@ -279,17 +276,13 @@ pub struct DescribeShareGroupOffsetsRequest;
 impl DescribeShareGroupOffsetsRequest {
     /// Java `DescribeShareGroupOffsetsRequest.getErrorResponse`.
     ///
-    /// Copies group ids. Topics stay empty. Group-level `ErrorCode` is
-    /// the argument. `ErrorMessage` stays the JSON default (`null`).
-    /// Official Java sets `exception.getMessage()`, except
-    /// `UNKNOWN_SERVER_ERROR` which uses the English `Errors.message`.
-    /// Request Topics are not copied. ThrottleTimeMs is JSON `0+`
-    /// (JSON default `0`; convenience encode writes `0`). Official Java
-    /// `getErrorResponse` sets `throttleTimeMs` from the argument. This
-    /// is not [`DescribeShareGroupOffsetsResponse::error_counts`] /
+    /// Copies group ids. Topics stay empty. Group-level `ErrorCode` is the
+    /// argument. `ErrorMessage` stays the JSON default (`null`). Request Topics are
+    /// not copied. ThrottleTimeMs is JSON `0+` (JSON default `0`; convenience
+    /// encode writes `0`). This is not
+    /// [`DescribeShareGroupOffsetsResponse::error_counts`] /
     /// [`DescribeShareGroupOffsetsResponse::has_group_error`] /
-    /// [`Self::error_described_group`] / ListTransactions
-    /// `getErrorResponse`.
+    /// [`Self::error_described_group`] / ListTransactions `getErrorResponse`.
     #[must_use]
     pub fn error_response<I>(group_ids: I, error_code: i16) -> Vec<DescribedShareGroupOffsets>
     where
@@ -304,13 +297,10 @@ impl DescribeShareGroupOffsetsRequest {
 
     /// Java `DescribeShareGroupOffsetsRequest.getErrorDescribedGroup`.
     ///
-    /// One group: GroupId + ErrorCode. Topics stay empty.
-    /// `ErrorMessage` stays the JSON default (`null`). Official Java
-    /// sets `error.message()` (English `Errors.message`). This is not
-    /// [`Self::error_response`] /
-    /// [`DescribeShareGroupOffsetsResponse::has_group_error`] /
-    /// DescribeGroups / ConsumerGroupDescribe / ShareGroupDescribe
-    /// `getErrorDescribedGroupList`.
+    /// One group: GroupId + ErrorCode. Topics stay empty. `ErrorMessage` stays the
+    /// JSON default (`null`). This is not [`Self::error_response`] /
+    /// [`DescribeShareGroupOffsetsResponse::has_group_error`] / DescribeGroups /
+    /// ConsumerGroupDescribe / ShareGroupDescribe `getErrorDescribedGroupList`.
     #[must_use]
     pub fn error_described_group(
         group_id: impl Into<String>,
@@ -367,47 +357,20 @@ impl ShareOffsetsRequestGroup for &DescribeShareGroupOffsetsGroup {
 
 /// DescribeShareGroupOffsets v0 (flexible from v0; KIP-932).
 ///
-/// Official Apache JSON (`apiKey: 90`, request `listeners: ["broker"]`,
-/// `validVersions: "0-1"`, `flexibleVersions: "0+"`) and kafka-protocol
-/// 0.18.0 (`DescribeShareGroupOffsetsRequest` /
-/// `DescribeShareGroupOffsetsResponse`, `VERSIONS` min=0 max=0). The
-/// versionless helpers preserve the independently pinned v0 shape.
-/// Apache 4.2.1/4.3.1 v1 adds `Lag` INT64 (KIP-1226), retained by the
-/// versioned helpers and typed results. Request encode used
-/// `features = ["client"]`; response encode used `broker`.
-/// Official listed errors (`DescribeShareGroupOffsetsResponse.json`):
-/// `GROUP_AUTHORIZATION_FAILED`, `TOPIC_AUTHORIZATION_FAILED`,
-/// `NOT_COORDINATOR` (16), `COORDINATOR_NOT_AVAILABLE`,
-/// `COORDINATOR_LOAD_IN_PROGRESS`, `GROUP_ID_NOT_FOUND`,
-/// `INVALID_REQUEST`, `UNKNOWN_SERVER_ERROR`.
-/// Request: compact `Groups` of `{GroupId, compact nullable Topics of
-/// {TopicName, compact Partitions INT32[], tagged}, tagged}`, tagged.
-/// Response: `ThrottleTimeMs` INT32, compact `Groups` of `{GroupId,
-/// compact Topics of {TopicName, TopicId UUID, compact Partitions of
-/// {PartitionIndex INT32, StartOffset INT64, LeaderEpoch INT32,
-/// ErrorCode INT16, compact nullable ErrorMessage, tagged}, tagged},
-/// ErrorCode INT16, compact nullable ErrorMessage, tagged}`, tagged.
-/// **Group-level ErrorCode is per-group**, after GroupId and Topics —
-/// not a top-level code after throttle and not the first-partition
-/// code. Measured independently from kafka-protocol 0.18.0 (`broker`
-/// encodes the response) on leftover-empty fixture group `"g"`
-/// (empty Topics): the first-group ErrorCode is the INT16 at
-/// **bytes 8–9**, after throttle, the compact groups length, compact
-/// GroupId `"g"`, and the compact empty Topics length — not bytes
-/// 4–5 (ListGroups / DescribeClientQuotas top-level), 5–6
-/// (ShareGroupDescribe / DescribeGroups first-group first field),
-/// 7–8 (DeleteGroups after GroupId), or 12–13 (DescribeProducers
-/// first partition). First-partition ErrorCode, when a leftover-empty
-/// topic `"t"` partition `0` is present, is at **byte 43** and is not
-/// the hop code. Official Java `ListShareGroupOffsetsHandler` (the
-/// AdminClient handler for this RPC; there is no class named
-/// `DescribeShareGroupOffsetsHandler`) looks up
-/// `CoordinatorType.GROUP` (`FindCoordinator` `key_type=0`). Official
-/// FindCoordinator JSON names SHARE (`key_type=2`) for the
-/// share-state key `"groupId:topicId:partition"` (v6), which this
-/// API does not use. Because `NOT_COORDINATOR` (16) is listed, this
-/// is a share-group coordinator hop (group coordinator), not a
-/// controller hop and not a partition-leader hop.
+/// The versionless helpers preserve the independently pinned v0 shape. Apache
+/// 4.2.1/4.3.1 v1 adds `Lag` INT64 (KIP-1226), retained by the versioned
+/// helpers and typed results. Request encode used `features = ["client"]`;
+/// response encode used `broker`. Request: compact `Groups` of `{GroupId,
+/// compact nullable Topics of {TopicName, compact Partitions INT32[], tagged},
+/// tagged}`, tagged. Response: `ThrottleTimeMs` INT32, compact `Groups` of
+/// `{GroupId, compact Topics of {TopicName, TopicId UUID, compact Partitions of
+/// {PartitionIndex INT32, StartOffset INT64, LeaderEpoch INT32, ErrorCode
+/// INT16, compact nullable ErrorMessage, tagged}, tagged}, ErrorCode INT16,
+/// compact nullable ErrorMessage, tagged}`, tagged. **Group-level ErrorCode is
+/// per-group**, after GroupId and Topics — not a top-level code after throttle
+/// and not the first-partition code. Because `NOT_COORDINATOR` (16) is listed,
+/// this is a share-group coordinator hop (group coordinator), not a controller
+/// hop and not a partition-leader hop.
 pub fn encode_describe_share_group_offsets_request(
     buf: &mut BytesMut,
     groups: &[DescribeShareGroupOffsetsGroup],
@@ -492,8 +455,8 @@ pub fn encode_describe_share_group_offsets_response(
 
 /// Encode DescribeShareGroupOffsets v0 with ThrottleTimeMs.
 ///
-/// ThrottleTimeMs is JSON `0+`. Kafka 4.1 `validVersions` is `"0"`.
-/// Versioned helpers expose v1 `Lag` (KIP-1226); this legacy helper encodes v0.
+/// ThrottleTimeMs is JSON `0+`. Versioned helpers expose v1 `Lag` (KIP-1226);
+/// this legacy helper encodes v0.
 pub fn encode_describe_share_group_offsets_response_with_throttle(
     buf: &mut BytesMut,
     groups: &[DescribedShareGroupOffsets],
@@ -976,15 +939,12 @@ pub struct AlterShareGroupOffsetsRequest;
 impl AlterShareGroupOffsetsRequest {
     /// Java `AlterShareGroupOffsetsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Responses stay empty. Request
-    /// GroupId / Topics are not copied. `ErrorMessage` stays the JSON
-    /// default (`null`). Official Java also sets the English
-    /// `Errors.message` string. ThrottleTimeMs is JSON `0+` (JSON
-    /// default `0`; [`AlteredShareGroupOffsets::new`] fills `0`).
-    /// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-    /// argument. This is not [`AlteredShareGroupOffsets::error_counts`]
-    /// / DescribeShareGroupOffsets `getErrorResponse` /
-    /// DeleteShareGroupOffsets `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. Responses stay empty. Request GroupId /
+    /// Topics are not copied. `ErrorMessage` stays the JSON default (`null`).
+    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`AlteredShareGroupOffsets::new`] fills `0`). This is not
+    /// [`AlteredShareGroupOffsets::error_counts`] / DescribeShareGroupOffsets
+    /// `getErrorResponse` / DeleteShareGroupOffsets `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> AlteredShareGroupOffsets {
         AlteredShareGroupOffsets::new(error_code)
@@ -993,46 +953,18 @@ impl AlterShareGroupOffsetsRequest {
 
 /// AlterShareGroupOffsets v0 (flexible from v0; KIP-932).
 ///
-/// Official Apache JSON (`apiKey: 91`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`) and kafka-protocol
-/// 0.18.0 (`AlterShareGroupOffsetsRequest` /
-/// `AlterShareGroupOffsetsResponse`, `VERSIONS` min=0 max=0). This
-/// crate targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Official listed errors
-/// (`AlterShareGroupOffsetsResponse.json`):
-/// `GROUP_AUTHORIZATION_FAILED`, `TOPIC_AUTHORIZATION_FAILED`,
-/// `NOT_COORDINATOR` (16), `COORDINATOR_NOT_AVAILABLE`,
-/// `COORDINATOR_LOAD_IN_PROGRESS`, `GROUP_ID_NOT_FOUND`,
-/// `NON_EMPTY_GROUP`, `KAFKA_STORAGE_ERROR`, `INVALID_REQUEST`,
-/// `UNKNOWN_SERVER_ERROR`.
-/// Request: compact `GroupId`, compact `Topics` of `{TopicName,
-/// compact Partitions of {PartitionIndex INT32, StartOffset INT64,
-/// tagged}, tagged}`, tagged.
-/// Response: `ThrottleTimeMs` INT32, `ErrorCode` INT16, compact
-/// nullable `ErrorMessage`, compact `Responses` of `{TopicName,
-/// TopicId UUID, compact Partitions of {PartitionIndex INT32,
-/// ErrorCode INT16, compact nullable ErrorMessage, tagged}, tagged}`,
-/// tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-group
-/// field and not the first-partition code. Measured independently
-/// from kafka-protocol 0.18.0 (`broker` encodes the response) on
-/// leftover-empty fixture group `"g"` (empty Responses): the
-/// top-level ErrorCode is the INT16 at **bytes 4–5**, after throttle
-/// — not bytes 5–6 (ShareGroupDescribe / DescribeGroups first-group
-/// first field), 7–8 (DeleteGroups after GroupId), 8–9
-/// (DescribeShareGroupOffsets first-group after GroupId and Topics),
-/// or 12–13 (DescribeProducers first partition). The leftover-empty
-/// body is 9 bytes, so those later offsets are not present. First-
-/// partition ErrorCode, when a leftover-empty topic `"t"` partition
-/// `0` is present, is at **bytes 31–32** and is not the hop code.
-/// Official Java `AlterShareGroupOffsetsHandler` looks up
-/// `CoordinatorType.GROUP` (`FindCoordinator` `key_type=0`). Official
-/// FindCoordinator JSON names SHARE (`key_type=2`) for the
-/// share-state key `"groupId:topicId:partition"` (v6), which this
-/// API does not use. Because `NOT_COORDINATOR` (16) is listed, this
-/// is a share-group coordinator hop (group coordinator), not a
-/// controller hop and not a partition-leader hop.
+/// This crate targets v0, the version a client encodes (`VERSIONS.max`).
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// Request: compact `GroupId`, compact `Topics` of `{TopicName, compact
+/// Partitions of {PartitionIndex INT32, StartOffset INT64, tagged}, tagged}`,
+/// tagged. Response: `ThrottleTimeMs` INT32, `ErrorCode` INT16, compact
+/// nullable `ErrorMessage`, compact `Responses` of `{TopicName, TopicId UUID,
+/// compact Partitions of {PartitionIndex INT32, ErrorCode INT16, compact
+/// nullable ErrorMessage, tagged}, tagged}`, tagged. **ErrorCode is
+/// top-level**, after throttle — not a first-group field and not the
+/// first-partition code. Because `NOT_COORDINATOR` (16) is listed, this is a
+/// share-group coordinator hop (group coordinator), not a controller hop and
+/// not a partition-leader hop.
 pub fn encode_alter_share_group_offsets_request(
     buf: &mut BytesMut,
     group_id: &str,
@@ -1156,8 +1088,6 @@ pub fn decode_alter_share_group_offsets_response<B: Buf>(
 }
 
 /// One requested topic in DeleteShareGroupOffsets (api 92).
-///
-/// Official request topics are topic names only — no partitions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteShareGroupOffsetsTopic {
     /// Topic name.
@@ -1220,11 +1150,9 @@ impl DeletedShareGroupOffsetsTopic {
 
 /// DeleteShareGroupOffsets (api 92) v0 response body.
 ///
-/// **ErrorCode is top-level**, after throttle — not a first-group field
-/// and not the first-topic code. This API has a single GroupId on the
-/// request and no Groups array on the response. Official request topics
-/// have no partitions; the response ErrorCode after TopicName/TopicId
-/// is topic-level, not partition-level.
+/// **ErrorCode is top-level**, after throttle — not a first-group field and not
+/// the first-topic code. This API has a single GroupId on the request and no
+/// Groups array on the response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeletedShareGroupOffsets {
     /// DeleteShareGroupOffsets `ThrottleTimeMs` (JSON `0+`). JSON default is `0`.
@@ -1299,15 +1227,12 @@ pub struct DeleteShareGroupOffsetsRequest;
 impl DeleteShareGroupOffsetsRequest {
     /// Java `DeleteShareGroupOffsetsRequest.getErrorResponse`.
     ///
-    /// Sets the top-level `ErrorCode`. Responses stay empty. Request
-    /// GroupId / Topics are not copied. `ErrorMessage` stays the JSON
-    /// default (`null`). Official Java also sets the English
-    /// `Errors.message` string. ThrottleTimeMs is JSON `0+` (JSON
-    /// default `0`; [`DeletedShareGroupOffsets::new`] fills `0`).
-    /// Official Java `getErrorResponse` sets `throttleTimeMs` from the
-    /// argument. This is not [`DeletedShareGroupOffsets::error_counts`]
-    /// / `getErrorDeleteResponseData` / AlterShareGroupOffsets
-    /// `getErrorResponse`.
+    /// Sets the top-level `ErrorCode`. Responses stay empty. Request GroupId /
+    /// Topics are not copied. `ErrorMessage` stays the JSON default (`null`).
+    /// ThrottleTimeMs is JSON `0+` (JSON default `0`;
+    /// [`DeletedShareGroupOffsets::new`] fills `0`). This is not
+    /// [`DeletedShareGroupOffsets::error_counts`] / `getErrorDeleteResponseData` /
+    /// AlterShareGroupOffsets `getErrorResponse`.
     #[must_use]
     pub fn error_response(error_code: i16) -> DeletedShareGroupOffsets {
         DeletedShareGroupOffsets::new(error_code)
@@ -1316,45 +1241,17 @@ impl DeleteShareGroupOffsetsRequest {
 
 /// DeleteShareGroupOffsets v0 (flexible from v0; KIP-932).
 ///
-/// Official Apache JSON (`apiKey: 92`, request `listeners: ["broker"]`,
-/// `validVersions: "0"`, `flexibleVersions: "0+"`) and kafka-protocol
-/// 0.18.0 (`DeleteShareGroupOffsetsRequest` /
-/// `DeleteShareGroupOffsetsResponse`, `VERSIONS` min=0 max=0). This
-/// crate targets v0, the version a client encodes (`VERSIONS.max`).
-/// Request encode used `features = ["client"]`; response encode used
-/// `broker`. Official listed errors
-/// (`DeleteShareGroupOffsetsResponse.json`):
-/// `GROUP_AUTHORIZATION_FAILED`, `TOPIC_AUTHORIZATION_FAILED`,
-/// `NOT_COORDINATOR` (16), `COORDINATOR_NOT_AVAILABLE`,
-/// `COORDINATOR_LOAD_IN_PROGRESS`, `GROUP_ID_NOT_FOUND`,
-/// `NON_EMPTY_GROUP`, `KAFKA_STORAGE_ERROR`, `INVALID_REQUEST`,
-/// `UNKNOWN_SERVER_ERROR`, `UNKNOWN_TOPIC_OR_PARTITION`.
-/// Request: compact `GroupId`, compact `Topics` of `{TopicName,
-/// tagged}`, tagged. No partitions on the request.
-/// Response: `ThrottleTimeMs` INT32, `ErrorCode` INT16, compact
-/// nullable `ErrorMessage`, compact `Responses` of `{TopicName,
-/// TopicId UUID, ErrorCode INT16, compact nullable ErrorMessage,
-/// tagged}`, tagged.
-/// **ErrorCode is top-level**, after throttle — not a first-group
-/// field and not the first-topic code. Measured independently
-/// from kafka-protocol 0.18.0 (`broker` encodes the response) on
-/// leftover-empty fixture group `"g"` (empty Responses): the
-/// top-level ErrorCode is the INT16 at **bytes 4–5**, after throttle
-/// — not bytes 5–6 (ShareGroupDescribe / DescribeGroups first-group
-/// first field), 7–8 (DeleteGroups after GroupId), 8–9
-/// (DescribeShareGroupOffsets first-group after GroupId and Topics),
-/// or 12–13 (DescribeProducers first partition). The leftover-empty
-/// body is 9 bytes, so those later offsets are not present. First-
-/// topic ErrorCode, when a leftover-empty topic `"t"` is present, is
-/// at **bytes 26–27** and is not the hop code. This API has no
-/// first-partition ErrorCode (official request topics are names only).
-/// Official Java `DeleteShareGroupOffsetsHandler` looks up
-/// `CoordinatorType.GROUP` (`FindCoordinator` `key_type=0`). Official
-/// FindCoordinator JSON names SHARE (`key_type=2`) for the
-/// share-state key `"groupId:topicId:partition"` (v6), which this
-/// API does not use. Because `NOT_COORDINATOR` (16) is listed, this
-/// is a share-group coordinator hop (group coordinator), not a
-/// controller hop and not a partition-leader hop.
+/// This crate targets v0, the version a client encodes (`VERSIONS.max`).
+/// Request encode used `features = ["client"]`; response encode used `broker`.
+/// Request: compact `GroupId`, compact `Topics` of `{TopicName, tagged}`,
+/// tagged. No partitions on the request. Response: `ThrottleTimeMs` INT32,
+/// `ErrorCode` INT16, compact nullable `ErrorMessage`, compact `Responses` of
+/// `{TopicName, TopicId UUID, ErrorCode INT16, compact nullable ErrorMessage,
+/// tagged}`, tagged. **ErrorCode is top-level**, after throttle — not a
+/// first-group field and not the first-topic code. This API has no
+/// first-partition ErrorCode (official request topics are names only). Because
+/// `NOT_COORDINATOR` (16) is listed, this is a share-group coordinator hop
+/// (group coordinator), not a controller hop and not a partition-leader hop.
 pub fn encode_delete_share_group_offsets_request(
     buf: &mut BytesMut,
     group_id: &str,

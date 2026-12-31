@@ -1,14 +1,16 @@
 //! List, change and delete a group's committed offsets.
 
+use super::helpers::group_by_name;
 use super::leaders::LeaderFrame;
 use super::Admin;
 use crate::error::{self, Error, Result};
 use crate::protocol::api_keys::{pick_version, OFFSET_COMMIT, OFFSET_DELETE, OFFSET_FETCH};
 use crate::protocol::group::{
     decode_offset_commit_response, decode_offset_delete_response,
-    decode_offset_fetch_groups_response, decode_offset_fetch_response, encode_offset_commit_named,
-    encode_offset_delete_named_topics, encode_offset_fetch_groups_named, encode_offset_fetch_named,
-    BorrowedOffsetFetchRequestGroup, OffsetDeleteResult, COORDINATOR_GROUP, DEFAULT_RETENTION_TIME,
+    decode_offset_fetch_groups_response, decode_offset_fetch_response,
+    encode_offset_commit_request, encode_offset_delete_request, encode_offset_fetch_groups_request,
+    encode_offset_fetch_request, OffsetDeleteResult, OffsetDeleteTopic, OffsetFetchGroup,
+    COORDINATOR_GROUP, DEFAULT_RETENTION_TIME,
 };
 use bytes::{Bytes, BytesMut};
 use std::collections::HashMap;
@@ -72,28 +74,23 @@ impl fmt::Display for ListConsumerGroupOffsetsSpec {
     }
 }
 
-fn borrowed_offset_fetch_groups<'a>(
-    jobs: &'a [(String, ListConsumerGroupOffsetsSpec)],
-    idxs: &[usize],
-) -> Result<Vec<BorrowedOffsetFetchRequestGroup<'a>>> {
-    let mut groups = Vec::new();
-    for &i in idxs {
-        let job = jobs
-            .get(i)
-            .ok_or_else(|| Error::protocol("missing group spec"))?;
-        let topics = job
-            .1
-            .partitions
-            .as_deref()
-            .map(|parts| crate::group::group_borrowed_offset_fetch_topics(parts));
-        groups.push(BorrowedOffsetFetchRequestGroup {
-            group_id: job.0.as_str(),
+fn offset_fetch_groups(
+    jobs: &[(String, ListConsumerGroupOffsetsSpec)],
+    indexes: &[usize],
+) -> Vec<OffsetFetchGroup> {
+    indexes
+        .iter()
+        .filter_map(|&index| jobs.get(index))
+        .map(|(group_id, spec)| OffsetFetchGroup {
+            group_id: group_id.clone(),
             member_id: None,
             member_epoch: -1,
-            topics,
-        });
-    }
-    Ok(groups)
+            topics: spec
+                .partitions
+                .as_deref()
+                .map(crate::group::group_offset_fetch_topics),
+        })
+        .collect()
 }
 
 pub(super) async fn listed_group_offsets(
@@ -154,7 +151,7 @@ impl Admin {
                 (tp.topic, tp.partition)
             })
             .collect();
-        let topics = offset_delete_named_topics(&partitions);
+        let topics = offset_delete_topics(&partitions);
         let version = self
             .offset_delete_version
             .ok_or_else(|| Error::Unsupported("broker does not support OffsetDelete".into()))?;
@@ -164,7 +161,7 @@ impl Admin {
                 (COORDINATOR_GROUP, group_id),
                 (OFFSET_DELETE, version),
                 deadline,
-                |buf| encode_offset_delete_named_topics(buf, group_id, &topics),
+                |buf| encode_offset_delete_request(buf, group_id, &topics),
                 |body| {
                     let (err, results, ..) = decode_offset_delete_response(body)?;
                     Ok((err, results))
@@ -477,42 +474,14 @@ impl Admin {
                         let mut prepared = HashMap::new();
                         for node in &nodes {
                             let idxs = by_node.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                            let _ =
-                                prepared.insert(*node, borrowed_offset_fetch_groups(&jobs, idxs)?);
-                        }
-                        let mut encoded_groups = HashMap::new();
-                        for node in &nodes {
-                            let Ok(version) = self.offset_version_on(*node, OFFSET_FETCH, 8, 9)
-                            else {
-                                continue;
-                            };
-                            let groups = prepared.get(node).map(Vec::as_slice).unwrap_or(&[]);
-                            let mut payload = BytesMut::new();
-                            encode_offset_fetch_groups_named(
-                                &mut payload,
-                                version,
-                                groups,
-                                require_stable,
-                            )?;
-                            let _previous =
-                                encoded_groups.insert(*node, (version, payload.freeze()));
+                            let _ = prepared.insert(*node, offset_fetch_groups(&jobs, idxs));
                         }
                         let mut finished = self
                             .exchange_leaders(&nodes, deadline, |_admin, node, conn, _timeout| {
                                 let version = conn.offset_version(OFFSET_FETCH, 8, 9)?;
-                                if let Some((prepared_version, payload)) = encoded_groups.get(&node)
-                                {
-                                    if *prepared_version == version {
-                                        return Ok(LeaderFrame::ready(
-                                            OFFSET_FETCH,
-                                            version,
-                                            payload.clone(),
-                                        ));
-                                    }
-                                }
                                 let groups = prepared.get(&node).map(Vec::as_slice).unwrap_or(&[]);
                                 let mut payload = BytesMut::new();
-                                encode_offset_fetch_groups_named(
+                                encode_offset_fetch_groups_request(
                                     &mut payload,
                                     version,
                                     groups,
@@ -555,7 +524,7 @@ impl Admin {
                     } else {
                         for node in nodes {
                             let idxs = by_node.get(&node).cloned().unwrap_or_default();
-                            let groups = borrowed_offset_fetch_groups(&jobs, &idxs)?;
+                            let groups = offset_fetch_groups(&jobs, &idxs);
                             self.prepare_node_until(node, deadline).await?;
                             let version = self.offset_version_on(node, OFFSET_FETCH, 8, 9)?;
                             let timeout = deadline.saturating_duration_since(Instant::now());
@@ -563,7 +532,7 @@ impl Admin {
                                 return Err(Error::Timeout);
                             }
                             let mut encoded = BytesMut::new();
-                            encode_offset_fetch_groups_named(
+                            encode_offset_fetch_groups_request(
                                 &mut encoded,
                                 version,
                                 &groups,
@@ -737,6 +706,46 @@ impl Admin {
         Ok(false)
     }
 
+    /// Send OffsetFetch or OffsetCommit to the group's coordinator, at the
+    /// version that broker speaks, following the group when it moves.
+    async fn call_offset_coordinator<T>(
+        &mut self,
+        group_id: &str,
+        (api_key, min_version): (i16, i16),
+        deadline: Instant,
+        encode: impl Fn(&mut BytesMut, i16) -> Result<()>,
+        decode: impl Fn(&mut Bytes, i16) -> Result<T>,
+    ) -> Result<T> {
+        let mut attempt = 0u32;
+        loop {
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            let node = self
+                .coordinator_node(COORDINATOR_GROUP, group_id, deadline)
+                .await?;
+            self.prepare_node_until(node, deadline).await?;
+            let version = self.offset_version_on(node, api_key, min_version, 9)?;
+            let mut payload = BytesMut::new();
+            encode(&mut payload, version)?;
+            let result = self
+                .send_to_node(node, (api_key, version), &payload, deadline)
+                .await;
+            let lost_connection = result.is_err();
+            match result.and_then(|mut body| decode(&mut body, version)) {
+                Err(error)
+                    if (lost_connection && error.is_retriable())
+                        || error
+                            .broker_code()
+                            .is_some_and(error::coordinator_retriable) => {}
+                result => return result,
+            }
+            self.group_coords.last = None;
+            self.drop_node_conn(node).await;
+            self.wait_retry(&mut attempt, deadline).await?;
+        }
+    }
+
     async fn fetch_consumer_group_offsets(
         &mut self,
         group_id: &str,
@@ -760,8 +769,7 @@ impl Admin {
                 .fetch_named_offsets_v10(group_id, topics.as_deref(), require_stable, deadline)
                 .await;
         }
-        let topics =
-            partitions.map(|parts| crate::group::group_borrowed_offset_fetch_topics(parts));
+        let topics = partitions.map(crate::group::group_offset_fetch_topics);
         let client_min = if topics.is_none() { 2 } else { 1 };
         let _bootstrap_version = self
             .versions
@@ -775,64 +783,24 @@ impl Admin {
                 })
             })?;
         let deadline = started.checked_add(timeout).ok_or(Error::Timeout)?;
-        let mut attempt = 0u32;
-        loop {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            let node = self
-                .coordinator_node(COORDINATOR_GROUP, group_id, deadline)
-                .await?;
-            self.prepare_node_until(node, deadline).await?;
-            let version = self.offset_version_on(node, OFFSET_FETCH, client_min, 9)?;
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
-            let mut encoded = BytesMut::new();
-            encode_offset_fetch_named(
-                &mut encoded,
-                version,
-                group_id,
-                None,
-                -1,
-                require_stable,
-                topics.as_deref(),
-            )?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    OFFSET_FETCH,
+        self.call_offset_coordinator(
+            group_id,
+            (OFFSET_FETCH, client_min),
+            deadline,
+            |buf, version| {
+                encode_offset_fetch_request(
+                    buf,
                     version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    timeout,
+                    group_id,
+                    None,
+                    -1,
+                    require_stable,
+                    topics.as_deref(),
                 )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coords.last = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            match decode_offset_fetch_response(&mut body.clone(), version) {
-                Ok(t) => return Ok(t),
-                Err(e) if e.broker_code().is_some_and(error::coordinator_retriable) => {
-                    self.group_coords.last = None;
-                    self.drop_node_conn(node).await;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                }
-                Err(e) => return Err(e),
-            }
-        }
+            },
+            decode_offset_fetch_response,
+        )
+        .await
     }
 
     /// Write committed offsets for `group_id` (Java `alterConsumerGroupOffsets`).
@@ -877,7 +845,7 @@ impl Admin {
                 .commit_named_offsets_v10(group_id, &offsets, deadline)
                 .await;
         }
-        let topics = crate::group::group_borrowed_offset_topics(&offsets);
+        let topics = crate::group::group_offset_topics(&offsets);
         let _bootstrap_version = self
             .versions
             .get(&OFFSET_COMMIT)
@@ -886,86 +854,42 @@ impl Admin {
                 Error::Unsupported("broker does not support OffsetCommit v2-9".into())
             })?;
         let deadline = started.checked_add(timeout).ok_or(Error::Timeout)?;
-        let mut attempt = 0u32;
-        loop {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            let node = self
-                .coordinator_node(COORDINATOR_GROUP, group_id, deadline)
-                .await?;
-            self.prepare_node_until(node, deadline).await?;
-            let version = self.offset_version_on(node, OFFSET_COMMIT, 2, 9)?;
-            let timeout = deadline.saturating_duration_since(Instant::now());
-            if timeout.is_zero() {
-                return Err(Error::Timeout);
-            }
-            let mut encoded = BytesMut::new();
-            encode_offset_commit_named(
-                &mut encoded,
-                version,
-                group_id,
-                -1,
-                "",
-                None,
-                DEFAULT_RETENTION_TIME,
-                &topics,
-            )?;
-            let body = {
-                self.roundtrip_known_node(
-                    node,
-                    deadline,
-                    OFFSET_COMMIT,
+        self.call_offset_coordinator(
+            group_id,
+            (OFFSET_COMMIT, 2),
+            deadline,
+            |buf, version| {
+                encode_offset_commit_request(
+                    buf,
                     version,
-                    |buf| {
-                        buf.extend_from_slice(&encoded);
-                        Ok(())
-                    },
-                    timeout,
+                    group_id,
+                    -1,
+                    "",
+                    None,
+                    DEFAULT_RETENTION_TIME,
+                    &topics,
                 )
-                .await
-            };
-            let body = match body {
-                Ok(b) => b,
-                Err(e) if e.is_retriable() => {
-                    self.drop_node_conn(node).await;
-                    self.group_coords.last = None;
-                    self.wait_retry(&mut attempt, deadline).await?;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let err = decode_offset_commit_response(&mut body.clone(), version)?;
-            if error::coordinator_retriable(err) {
-                self.group_coords.last = None;
-                self.drop_node_conn(node).await;
-                self.wait_retry(&mut attempt, deadline).await?;
-                continue;
-            }
-            if err != 0 {
-                return Err(Error::broker(err, "OffsetCommit"));
-            }
-            return Ok(());
-        }
+            },
+            |body, version| match decode_offset_commit_response(body, version)? {
+                0 => Ok(()),
+                code => Err(Error::broker(code, "OffsetCommit")),
+            },
+        )
+        .await
     }
 }
 
-fn offset_delete_named_topics(partitions: &[(String, i32)]) -> Vec<(&str, Vec<i32>)> {
-    let mut groups: Vec<(&str, Vec<i32>)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
-    for (topic, part) in partitions {
-        let name = topic.as_str();
-        if let Some(&slot) = slots.get(name) {
-            if let Some((_, parts)) = groups.get_mut(slot) {
-                parts.push(*part);
-            }
-        } else {
-            let slot = groups.len();
-            let _ = slots.insert(name, slot);
-            groups.push((name, vec![*part]));
-        }
-    }
-    groups
+fn offset_delete_topics(partitions: &[(String, i32)]) -> Vec<OffsetDeleteTopic> {
+    let rows = partitions
+        .iter()
+        .map(|(topic, part)| (topic.as_str(), *part));
+    group_by_name(rows)
+        .into_iter()
+        .map(|(topic, partitions)| OffsetDeleteTopic {
+            topic: topic.to_owned(),
+            partitions,
+        })
+        .collect()
 }
 
 #[cfg(test)]

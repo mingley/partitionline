@@ -2,20 +2,7 @@ use super::*;
 use crate::protocol::admin::configs::CONFIG_SOURCE_DYNAMIC_TOPIC;
 use std::collections::HashMap;
 
-fn leftover_create_partitions_error_response(version: i16, empty: bool, cur: &[u8]) {
-    let msg = match (version, empty) {
-        (0, false) => "CreatePartitions v0 getErrorResponse leftover-empty",
-        (1, false) => "CreatePartitions v1 getErrorResponse leftover-empty",
-        (2, false) => "CreatePartitions v2 getErrorResponse leftover-empty",
-        (3, false) => "CreatePartitions v3 getErrorResponse leftover-empty",
-        (0, true) => "CreatePartitions v0 empty getErrorResponse leftover-empty",
-        (2, true) => "CreatePartitions v2 empty getErrorResponse leftover-empty",
-        _ => "CreatePartitions getErrorResponse leftover-empty",
-    };
-    assert!(cur.is_empty(), "{msg}; leftover {} bytes", cur.len());
-}
-
-fn leftover_delete_topics_number_of_topics(
+fn check_delete_topics_number_of_topics(
     version: i16,
     topic_names: &[String],
     topics: &[DeleteTopicState],
@@ -39,24 +26,19 @@ fn leftover_delete_topics_number_of_topics(
     let empty = if n == 0 { "empty " } else { "" };
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v{version} numberOfTopics {empty}leftover-empty; leftover {} bytes",
+        "DeleteTopics v{version} numberOfTopics {empty}{} bytes left over",
         cur.remaining()
     );
 }
 
-fn leftover_create_topics_build(version: i16, req: &CreateTopicsRequest) {
+fn check_create_topics_build(version: i16, req: &CreateTopicsRequest) {
     CreateTopicsRequest::build(version, &req.topics, req.validate_only).unwrap();
     let mut buf = BytesMut::new();
     encode_create_topics_request(&mut buf, version, req).unwrap();
     let mut cur = buf.as_ref();
     let decoded = decode_create_topics_request(&mut cur, version).unwrap();
     assert_eq!(decoded, *req);
-    let empty = if req.topics.is_empty() { "empty " } else { "" };
-    assert!(
-        cur.is_empty(),
-        "CreateTopics v{version} Builder.build {empty}leftover-empty; leftover {} bytes",
-        cur.len()
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
 }
 
 fn sample_create_topics_req() -> CreateTopicsRequest {
@@ -195,12 +177,12 @@ fn create_topics_not_controller_is_not_at_byte_four() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v4 NOT_CONTROLLER must be leftover-empty"
+        "CreateTopics v4 NOT_CONTROLLER must be read in full"
     );
 }
 
 #[test]
-fn create_topics_v5_roundtrip_is_leftover_empty() {
+fn create_topics_v5_roundtrip_reads_every_byte() {
     let req = sample_create_topics_req();
     let mut buf = BytesMut::new();
     encode_create_topics_request(&mut buf, 5, &req).unwrap();
@@ -238,7 +220,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v5 response must be leftover-empty"
+        "CreateTopics v5 response must be read in full"
     );
     assert!(
         encode_create_topics_request(&mut BytesMut::new(), 8, &req).is_err(),
@@ -313,7 +295,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v5 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreateTopics v5 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -325,7 +307,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v4 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreateTopics v4 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -337,7 +319,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v7 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreateTopics v7 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -349,7 +331,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics two-topic getErrorResponse leftover-empty; leftover {} bytes",
+        "CreateTopics two-topic getErrorResponse {} bytes left over",
         cur.remaining()
     );
     let empty_err = empty.error_results(crate::error::NOT_CONTROLLER);
@@ -362,7 +344,7 @@ fn create_topics_v5_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "CreateTopics empty getErrorResponse leftover-empty; leftover {} bytes",
+        "CreateTopics empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -427,7 +409,7 @@ fn create_topics_assignments_roundtrip() {
     assert_eq!(decode_create_topics_request(&mut cur, 5).unwrap(), req);
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v5 assignments request must be leftover-empty"
+        "CreateTopics v5 assignments request must be read in full"
     );
     buf.clear();
     encode_create_topics_request(&mut buf, 0, &req).unwrap();
@@ -437,7 +419,7 @@ fn create_topics_assignments_roundtrip() {
     assert_eq!(decoded0.timeout_ms, req.timeout_ms);
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v0 assignments request must be leftover-empty"
+        "CreateTopics v0 assignments request must be read in full"
     );
 }
 
@@ -467,7 +449,7 @@ fn create_topics_broker_defaults_roundtrip() {
     assert_eq!(decode_create_topics_request(&mut cur, 5).unwrap(), req);
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v5 broker-defaults request must be leftover-empty"
+        "CreateTopics v5 broker-defaults request must be read in full"
     );
     buf.clear();
     encode_create_topics_request(&mut buf, 4, &req).unwrap();
@@ -476,7 +458,7 @@ fn create_topics_broker_defaults_roundtrip() {
     assert_eq!(decoded4, req);
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v4 broker-defaults request must be leftover-empty"
+        "CreateTopics v4 broker-defaults request must be read in full"
     );
 }
 
@@ -523,15 +505,11 @@ fn create_topics_builder_matches_java() {
 
 #[test]
 fn create_topics_request_build_matches_java() {
-    // Java 4.0 CreateTopicsRequest.Builder.build: validateOnly on
-    // v0 is UnsupportedVersionException; default partitions /
-    // replication factor below v4 when Assignments is empty is
-    // UnsupportedVersionException (Java's message says
-    // CreateTopicRequest). Non-empty Assignments skip that check.
-    // Empty Topics is success. Official Java
-    // CreateTopicsRequest.Builder.build. Encode still writes
-    // independently after this helper. This crate speaks 0-7. This
-    // is not getErrorResponse / error_results.
+    // Java 4.0 CreateTopicsRequest.Builder.build: validateOnly on v0 is
+    // UnsupportedVersionException; default partitions / replication factor below
+    // v4 when Assignments is empty is UnsupportedVersionException (Java's message
+    // says CreateTopicRequest). Non-empty Assignments skip that check. Empty
+    // Topics is success.
     let defaults = [
         CreatableTopic {
             name: "t".into(),
@@ -592,8 +570,8 @@ fn create_topics_request_build_matches_java() {
         timeout_ms: 5_000,
         validate_only: false,
     };
-    leftover_create_topics_build(0, &explicit);
-    leftover_create_topics_build(
+    check_create_topics_build(0, &explicit);
+    check_create_topics_build(
         0,
         &CreateTopicsRequest {
             topics: Vec::new(),
@@ -601,8 +579,8 @@ fn create_topics_request_build_matches_java() {
             validate_only: false,
         },
     );
-    leftover_create_topics_build(1, &explicit);
-    leftover_create_topics_build(
+    check_create_topics_build(1, &explicit);
+    check_create_topics_build(
         4,
         &CreateTopicsRequest {
             topics: defaults.to_vec(),
@@ -610,7 +588,7 @@ fn create_topics_request_build_matches_java() {
             validate_only: false,
         },
     );
-    leftover_create_topics_build(7, &explicit);
+    check_create_topics_build(7, &explicit);
 }
 
 #[test]
@@ -686,7 +664,7 @@ fn create_topics_v7_response_includes_topic_id() {
     assert!(got[0].config().entries().is_empty());
     assert!(
         !cur.has_remaining(),
-        "CreateTopics v7 response must be leftover-empty"
+        "CreateTopics v7 response must be read in full"
     );
     let mut v6 = BytesMut::new();
     encode_create_topics_response(&mut v6, 6, &results).unwrap();
@@ -770,7 +748,7 @@ fn create_topics_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "CreateTopics v{version} ThrottleTimeMs leftover-empty"
+            "CreateTopics v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -782,7 +760,7 @@ fn create_topics_throttle_time_ms_matches_java() {
         assert_eq!(decoded, err);
         assert!(
             cur.is_empty(),
-            "CreateTopics v{version} ThrottleTimeMs leftover-empty"
+            "CreateTopics v{version} ThrottleTimeMs has unread bytes"
         );
         assert_eq!(
             throttle, 0,
@@ -841,7 +819,7 @@ fn create_topics_throttle_time_ms_matches_java() {
         }
         assert!(
             cur.is_empty(),
-            "CreateTopics v{version} getErrorResponse leftover-empty"
+            "CreateTopics v{version} getErrorResponse has unread bytes"
         );
     }
 }
@@ -914,7 +892,7 @@ fn delete_topics_v3_roundtrip() {
     assert_eq!(timeout, 5000);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v3 request must be leftover-empty"
+        "DeleteTopics v3 request must be read in full"
     );
 
     let results = vec![
@@ -930,12 +908,12 @@ fn delete_topics_v3_roundtrip() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v3 response must be leftover-empty"
+        "DeleteTopics v3 response must be read in full"
     );
 }
 
 #[test]
-fn delete_topics_v4_roundtrip_is_leftover_empty() {
+fn delete_topics_v4_roundtrip_reads_every_byte() {
     let names = vec!["orders".into()];
     let mut buf = BytesMut::new();
     encode_delete_topics_request(&mut buf, 4, &names, 5000).unwrap();
@@ -961,7 +939,7 @@ fn delete_topics_v4_roundtrip_is_leftover_empty() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v4 response must be leftover-empty"
+        "DeleteTopics v4 response must be read in full"
     );
     assert!(
         encode_delete_topics_request(&mut BytesMut::new(), 7, &names, 5000).is_err(),
@@ -986,7 +964,7 @@ fn delete_topics_v4_compact_layout_matches_independent_encode() {
     assert_eq!(timeout5, 5_000);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v5 request must be leftover-empty"
+        "DeleteTopics v5 request must be read in full"
     );
     let mut v6 = BytesMut::new();
     encode_delete_topics_request(&mut v6, 6, &names, 5_000).unwrap();
@@ -1007,7 +985,7 @@ fn delete_topics_v4_compact_layout_matches_independent_encode() {
     assert_eq!(timeout, 5_000);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 request must be leftover-empty"
+        "DeleteTopics v6 request must be read in full"
     );
 
     // Compact Topics[1] { Name null, TopicId "t" padded, tagged } + timeout + tagged.
@@ -1027,7 +1005,7 @@ fn delete_topics_v4_compact_layout_matches_independent_encode() {
     assert_eq!(timeout, 5_000);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 TopicId request must be leftover-empty"
+        "DeleteTopics v6 TopicId request must be read in full"
     );
     let mut cur = &id_buf[..];
     let (names_only, _) = decode_delete_topics_request(&mut cur, 6).unwrap();
@@ -1056,7 +1034,7 @@ fn delete_topics_v4_compact_layout_matches_independent_encode() {
     assert_eq!(decoded, results);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics getErrorResponse leftover-empty; leftover {} bytes",
+        "DeleteTopics getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -1158,7 +1136,7 @@ fn delete_topics_request_topics_matches_java() {
         assert_eq!(decoded, vec![by_name.clone()]);
         assert!(
             !cur.has_remaining(),
-            "DeleteTopics v{version} topics leftover-empty; leftover {} bytes",
+            "DeleteTopics v{version} topics {} bytes left over",
             cur.remaining()
         );
     }
@@ -1173,7 +1151,7 @@ fn delete_topics_request_topics_matches_java() {
         assert!(decoded.is_empty());
         assert!(
             !cur.has_remaining(),
-            "DeleteTopics v{version} topics empty leftover-empty; leftover {} bytes",
+            "DeleteTopics v{version} topics empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -1194,7 +1172,7 @@ fn delete_topics_request_topics_matches_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v5 topics id leftover-empty; leftover {} bytes",
+        "DeleteTopics v5 topics id {} bytes left over",
         cur.remaining()
     );
     let mut v6_id = BytesMut::new();
@@ -1205,19 +1183,16 @@ fn delete_topics_request_topics_matches_java() {
     assert_eq!(decoded, vec![by_id]);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 topics id leftover-empty; leftover {} bytes",
+        "DeleteTopics v6 topics id {} bytes left over",
         cur.remaining()
     );
 }
 
 #[test]
 fn delete_topics_request_number_of_topics_matches_java() {
-    // Java 4.0 DeleteTopicsRequest.numberOfTopics: v6+ is
-    // data.topics().size(); below v6 is data.topicNames().size().
-    // Official Java DeleteTopicsRequest.numberOfTopics. Distinct from
-    // topics(), which drops id-only below v6. Encode still has
-    // separate name and state paths. This crate speaks 0-6. This is
-    // not topicIds / topicNames / topics / Builder.build.
+    // Java 4.0 DeleteTopicsRequest.numberOfTopics: v6+ is data.topics().size();
+    // below v6 is data.topicNames().size(). Distinct from topics(), which drops
+    // id-only below v6. Encode still has separate name and state paths.
     let mut id = [0u8; 16];
     id[0] = b't';
     let by_id = DeleteTopicState::by_id(id);
@@ -1244,12 +1219,12 @@ fn delete_topics_request_number_of_topics_matches_java() {
         1,
         "empty-string TopicNames still count"
     );
-    leftover_delete_topics_number_of_topics(0, &names, &[]);
-    leftover_delete_topics_number_of_topics(5, &names, std::slice::from_ref(&by_id));
-    leftover_delete_topics_number_of_topics(5, &[], &[]);
-    leftover_delete_topics_number_of_topics(6, &names, std::slice::from_ref(&by_id));
-    leftover_delete_topics_number_of_topics(6, &[], &[by_id, by_name]);
-    leftover_delete_topics_number_of_topics(6, &[], &[]);
+    check_delete_topics_number_of_topics(0, &names, &[]);
+    check_delete_topics_number_of_topics(5, &names, std::slice::from_ref(&by_id));
+    check_delete_topics_number_of_topics(5, &[], &[]);
+    check_delete_topics_number_of_topics(6, &names, std::slice::from_ref(&by_id));
+    check_delete_topics_number_of_topics(6, &[], &[by_id, by_name]);
+    check_delete_topics_number_of_topics(6, &[], &[]);
 }
 
 #[test]
@@ -1304,7 +1279,7 @@ fn delete_topics_request_build_matches_java() {
     assert_eq!(decoded, built);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 Builder.build leftover-empty; leftover {} bytes",
+        "DeleteTopics v6 Builder.build {} bytes left over",
         cur.remaining()
     );
     let mut id_buf = BytesMut::new();
@@ -1315,7 +1290,7 @@ fn delete_topics_request_build_matches_java() {
     assert_eq!(decoded, vec![by_id.clone()]);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 Builder.build id leftover-empty; leftover {} bytes",
+        "DeleteTopics v6 Builder.build id {} bytes left over",
         cur.remaining()
     );
     for version in [5_i16, 6] {
@@ -1329,7 +1304,7 @@ fn delete_topics_request_build_matches_java() {
         assert!(decoded.is_empty());
         assert!(
             !cur.has_remaining(),
-            "DeleteTopics v{version} Builder.build empty leftover-empty; leftover {} bytes",
+            "DeleteTopics v{version} Builder.build empty {} bytes left over",
             cur.remaining()
         );
     }
@@ -1354,7 +1329,7 @@ fn delete_topics_v5_response_includes_error_message() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v5 response must be leftover-empty"
+        "DeleteTopics v5 response must be read in full"
     );
     let mut cur = &v4[..];
     let (got4, ..) = decode_delete_topics_response(&mut cur, 4).unwrap();
@@ -1362,7 +1337,7 @@ fn delete_topics_v5_response_includes_error_message() {
     assert_eq!(got4[0].error_message, None);
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v4 response must be leftover-empty"
+        "DeleteTopics v4 response must be read in full"
     );
 }
 
@@ -1395,7 +1370,7 @@ fn delete_topics_v6_response_includes_topic_id() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v6 response must be leftover-empty"
+        "DeleteTopics v6 response must be read in full"
     );
     let mut v5_again = BytesMut::new();
     encode_delete_topics_response(&mut v5_again, 5, &results).unwrap();
@@ -1403,7 +1378,7 @@ fn delete_topics_v6_response_includes_topic_id() {
 }
 
 #[test]
-fn delete_topics_flexible_not_controller_is_leftover_empty() {
+fn delete_topics_flexible_not_controller_reads_every_byte() {
     let results = vec![TopicResult::new(
         "t",
         crate::error::NOT_CONTROLLER,
@@ -1424,7 +1399,7 @@ fn delete_topics_flexible_not_controller_is_leftover_empty() {
         }
         assert!(
             !cur.has_remaining(),
-            "DeleteTopics v{version} NOT_CONTROLLER must be leftover-empty"
+            "DeleteTopics v{version} NOT_CONTROLLER must be read in full"
         );
     }
 }
@@ -1488,7 +1463,7 @@ fn delete_topics_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "DeleteTopics v{version} ThrottleTimeMs leftover-empty"
+            "DeleteTopics v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1497,10 +1472,7 @@ fn delete_topics_throttle_time_ms_matches_java() {
     let mut cur = buf.as_ref();
     let (decoded, throttle) = decode_delete_topics_response(&mut cur, 0).unwrap();
     assert_eq!(decoded, err);
-    assert!(
-        cur.is_empty(),
-        "DeleteTopics v0 ThrottleTimeMs leftover-empty"
-    );
+    assert!(cur.is_empty(), "{} bytes left over", cur.len());
     assert_eq!(
         throttle, 0,
         "DeleteTopics v0 omits ThrottleTimeMs even when the body has a non-zero value"
@@ -1557,22 +1529,17 @@ fn delete_topics_throttle_time_ms_matches_java() {
         }
         assert!(
             cur.is_empty(),
-            "DeleteTopics v{version} getErrorResponse leftover-empty"
+            "DeleteTopics v{version} getErrorResponse has unread bytes"
         );
     }
 }
 
 #[test]
 fn create_partitions_response_throttle_time_ms_matches_java() {
-    // Kafka 4.0.0 CreatePartitionsResponse.json ThrottleTimeMs is
-    // versions 0+ (INT32 on spoken v0–v3; first field). Official
-    // Java CreatePartitionsRequest.getErrorResponse /
-    // CreatePartitionsResponse.throttleTimeMs set / read it.
-    // encode_create_partitions_response still writes the JSON
-    // default 0. KIP-219 only changes shouldClientThrottle (v1+).
-    // Empty-Results v0 == v1 (classic); v2 == v3 (flexible, KIP-599
-    // same layout). This crate speaks 0–3. This is not
-    // DescribeDelegationToken ThrottleTimeMs.
+    // Kafka 4.0.0 CreatePartitionsResponse.json ThrottleTimeMs is versions 0+
+    // (INT32 on spoken v0–v3; first field). KIP-219 only changes
+    // shouldClientThrottle (v1+). Empty-Results v0 == v1 (classic); v2 == v3
+    // (flexible, KIP-599 same layout).
     let results: Vec<TopicResult> = vec![];
     for version in [0, 1, 2, 3] {
         let mut buf = BytesMut::new();
@@ -1584,7 +1551,7 @@ fn create_partitions_response_throttle_time_ms_matches_java() {
         assert_eq!(throttle, 3_600_000);
         assert!(
             cur.is_empty(),
-            "CreatePartitions v{version} ThrottleTimeMs leftover-empty"
+            "CreatePartitions v{version} ThrottleTimeMs has unread bytes"
         );
     }
 
@@ -1678,13 +1645,9 @@ fn create_partitions_error_response_matches_named_results() {
 
 #[test]
 fn create_partitions_request_error_response_matches_java() {
-    // Java 4.0 CreatePartitionsRequest.getErrorResponse copies Name
-    // from each request topic and sets ThrottleTimeMs from the
-    // argument. ErrorMessage stays JSON-null. Official Java
-    // CreatePartitionsRequest.getErrorResponse. Convenience encode
-    // still writes ThrottleTimeMs 0. This crate speaks 0–3. This is
-    // not error_result leftover / error_counts / ThrottleTimeMs
-    // leftover.
+    // Java 4.0 CreatePartitionsRequest.getErrorResponse copies Name from each
+    // request topic and sets ThrottleTimeMs from the argument. ErrorMessage stays
+    // JSON-null. Convenience encode still writes ThrottleTimeMs 0.
     let topics = [
         CreatePartitionsTopic::new("t", 3),
         CreatePartitionsTopic {
@@ -1710,7 +1673,7 @@ fn create_partitions_request_error_response_matches_java() {
         let (decoded, throttle) = decode_create_partitions_response(&mut cur, version).unwrap();
         assert_eq!(decoded, err);
         assert_eq!(throttle, 3_600_000);
-        leftover_create_partitions_error_response(version, false, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     for version in [0_i16, 1, 2, 3] {
@@ -1757,7 +1720,7 @@ fn create_partitions_request_error_response_matches_java() {
         let (decoded, throttle) = decode_create_partitions_response(&mut cur, version).unwrap();
         assert!(decoded.is_empty());
         assert_eq!(throttle, 3_600_000);
-        leftover_create_partitions_error_response(version, true, cur);
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 }
 
@@ -1818,7 +1781,7 @@ fn create_partitions_not_controller_is_not_at_byte_four() {
     assert_eq!(got, results);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v1 NOT_CONTROLLER must be leftover-empty"
+        "CreatePartitions v1 NOT_CONTROLLER must be read in full"
     );
 }
 
@@ -1837,7 +1800,7 @@ fn create_partitions_v1_request_matches_v0() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v1 request must be leftover-empty"
+        "CreatePartitions v1 request must be read in full"
     );
 }
 
@@ -1884,7 +1847,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, results);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v2 response must be leftover-empty"
+        "CreatePartitions v2 response must be read in full"
     );
     let mut v3r = BytesMut::new();
     encode_create_partitions_response(&mut v3r, 3, &results).unwrap();
@@ -1941,7 +1904,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, err_results);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v2 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreatePartitions v2 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1951,7 +1914,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, err_results);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v1 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreatePartitions v1 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1961,7 +1924,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, err_results);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v0 getErrorResponse leftover-empty; leftover {} bytes",
+        "CreatePartitions v0 getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1971,7 +1934,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, two_err);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions two-topic getErrorResponse leftover-empty; leftover {} bytes",
+        "CreatePartitions two-topic getErrorResponse {} bytes left over",
         cur.remaining()
     );
     buf.clear();
@@ -1981,7 +1944,7 @@ fn create_partitions_v2_compact_layout_matches_independent_encode() {
     assert_eq!(got, empty);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions empty getErrorResponse leftover-empty; leftover {} bytes",
+        "CreatePartitions empty getErrorResponse {} bytes left over",
         cur.remaining()
     );
 }
@@ -2007,7 +1970,7 @@ fn create_partitions_assignments_roundtrip() {
     assert!(!validate);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v2 assignments request must be leftover-empty"
+        "CreatePartitions v2 assignments request must be read in full"
     );
     buf.clear();
     encode_create_partitions_request(&mut buf, 0, &topics, 5_000, false).unwrap();
@@ -2016,12 +1979,12 @@ fn create_partitions_assignments_roundtrip() {
     assert_eq!(decoded0, topics);
     assert!(
         !cur.has_remaining(),
-        "CreatePartitions v0 assignments request must be leftover-empty"
+        "CreatePartitions v0 assignments request must be read in full"
     );
 }
 
 #[test]
-fn create_partitions_flexible_not_controller_is_leftover_empty() {
+fn create_partitions_flexible_not_controller_reads_every_byte() {
     let results = vec![TopicResult::new(
         "t",
         crate::error::NOT_CONTROLLER,
@@ -2037,7 +2000,7 @@ fn create_partitions_flexible_not_controller_is_leftover_empty() {
         assert_eq!(got, results);
         assert!(
             !cur.has_remaining(),
-            "CreatePartitions v{version} NOT_CONTROLLER must be leftover-empty"
+            "CreatePartitions v{version} NOT_CONTROLLER must be read in full"
         );
     }
 }
@@ -2061,6 +2024,6 @@ fn delete_topics_not_controller_is_not_at_byte_four() {
     );
     assert!(
         !cur.has_remaining(),
-        "DeleteTopics v3 NOT_CONTROLLER must be leftover-empty"
+        "DeleteTopics v3 NOT_CONTROLLER must be read in full"
     );
 }

@@ -187,9 +187,9 @@ impl ElectLeadersResponse {
 /// `true` when ElectLeaders `version` is flexible.
 ///
 /// v0–v1 are classic. v2 is the first flexible version (Apache JSON
-/// `validVersions: "0-2"`, `flexibleVersions: "2+"`; identical in Kafka
-/// 3.9.1 and 4.1.0). v1 adds `ElectionType` (KIP-460) and the top-level
-/// response `ErrorCode`. v3+ is not spoken.
+/// `validVersions: "0-2"`, `flexibleVersions: "2+"`; identical in Kafka 3.9.1
+/// and 4.1.0). v1 adds `ElectionType` (KIP-460) and the top-level response
+/// `ErrorCode`.
 fn elect_leaders_flexible(version: i16) -> Result<bool> {
     match version {
         0..=1 => Ok(false),

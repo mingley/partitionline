@@ -93,12 +93,9 @@ fn describe_quorum_response_round_trips() {
 
 #[test]
 fn describe_quorum_v0_matches_apache_fixtures() {
-    // Independent encode from pinned Apache kafka-clients 4.1.0
-    // message classes (byte-identical under 3.9.1). Official JSON
-    // api 55 validVersions 0-2, flexibleVersions 0+: v0 is already
-    // flexible (compact strings/arrays plus tagged fields). v0 has no
-    // timestamps, directory ids, error messages, or nodes. p1 pins the
-    // unknown-leader (-1) state.
+    // Independent encode from pinned Apache kafka-clients 4.1.0 message classes
+    // (byte-identical under 3.9.1). v0 has no timestamps, directory ids, error
+    // messages, or nodes. p1 pins the unknown-leader (-1) state.
     const DIR_ZERO: [u8; 16] = [0u8; 16];
     const REQ: &[u8] = include_bytes!(
         "../../../../tests/fixtures/protocol_oracles/describe_quorum_v0_initial_request.bin"
@@ -116,7 +113,7 @@ fn describe_quorum_v0_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v0 request must be leftover-empty"
+        "DescribeQuorum v0 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_describe_quorum_request(&mut buf, 0, &req).unwrap();
@@ -191,7 +188,7 @@ fn describe_quorum_v0_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v0 response must be leftover-empty"
+        "DescribeQuorum v0 response must be read in full"
     );
     buf.clear();
     encode_describe_quorum_response(&mut buf, 0, &resp).unwrap();
@@ -229,7 +226,7 @@ fn describe_quorum_v1_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v1 request must be leftover-empty"
+        "DescribeQuorum v1 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_describe_quorum_request(&mut buf, 1, &req).unwrap();
@@ -304,7 +301,7 @@ fn describe_quorum_v1_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v1 response must be leftover-empty"
+        "DescribeQuorum v1 response must be read in full"
     );
     buf.clear();
     encode_describe_quorum_response(&mut buf, 1, &resp).unwrap();
@@ -338,7 +335,7 @@ fn describe_quorum_v2_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v2 request must be leftover-empty"
+        "DescribeQuorum v2 request must be read in full"
     );
     let mut buf = BytesMut::new();
     encode_describe_quorum_request(&mut buf, 2, &req).unwrap();
@@ -427,7 +424,7 @@ fn describe_quorum_v2_matches_apache_fixtures() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v2 response must be leftover-empty"
+        "DescribeQuorum v2 response must be read in full"
     );
     buf.clear();
     encode_describe_quorum_response(&mut buf, 2, &resp).unwrap();
@@ -452,7 +449,7 @@ fn describe_quorum_v2_top_level_error_matches_apache_fixtures() {
     assert!(resp.nodes.is_empty());
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v2 top-level error must be leftover-empty"
+        "DescribeQuorum v2 top-level error must be read in full"
     );
 
     let mut buf = BytesMut::new();
@@ -592,7 +589,7 @@ fn describe_quorum_v2_partition_error_matches_apache_fixtures() {
     assert!(resp.nodes.is_empty());
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v2 partition error must be leftover-empty"
+        "DescribeQuorum v2 partition error must be read in full"
     );
 }
 
@@ -671,7 +668,7 @@ fn describe_quorum_error_responses_match_java() {
         assert!(resp.nodes.is_empty());
         assert!(
             !cur.has_remaining(),
-            "DescribeQuorum v{version} error response must be leftover-empty"
+            "DescribeQuorum v{version} error response must be read in full"
         );
 
         let topics = [DescribeQuorumTopic::new("__cluster_metadata", vec![0, 1])];
@@ -702,7 +699,7 @@ fn describe_quorum_error_responses_match_java() {
         }
         assert!(
             !cur.has_remaining(),
-            "DescribeQuorum v{version} partition error must be leftover-empty"
+            "DescribeQuorum v{version} partition error must be read in full"
         );
     }
 
@@ -723,7 +720,7 @@ fn describe_quorum_error_responses_match_java() {
     );
     assert!(
         !cur.has_remaining(),
-        "DescribeQuorum v2 empty partition error must be leftover-empty"
+        "DescribeQuorum v2 empty partition error must be read in full"
     );
 }
 

@@ -19,8 +19,8 @@ use crate::protocol::api_keys::{
 use crate::protocol::group::COORDINATOR_TRANSACTION;
 use crate::protocol::idem::{decode_init_producer_id_response, encode_init_producer_id_request};
 use crate::protocol::txn::{
-    decode_write_txn_markers_response, encode_write_txn_markers_named, BorrowedTxnMarker,
-    BorrowedTxnMarkerTopic, TransactionResult,
+    decode_write_txn_markers_response, encode_write_txn_markers_request, TransactionResult,
+    WritableTxnMarker, WritableTxnMarkerTopic,
 };
 use bytes::BytesMut;
 use std::collections::HashMap;
@@ -604,16 +604,14 @@ impl Admin {
             .checked_add(timeout)
             .ok_or_else(|| Error::protocol("WriteTxnMarkers deadline overflow"))?;
         let mut attempt = 0u32;
-        let partitions = [spec.partition];
-        let topics = [BorrowedTxnMarkerTopic {
-            name: spec.topic.as_str(),
-            partitions: &partitions,
-        }];
-        let marker = [BorrowedTxnMarker {
+        let marker = [WritableTxnMarker {
             producer_id: spec.producer_id,
             producer_epoch: spec.producer_epoch,
             transaction_result: TransactionResult::Abort.id(),
-            topics: &topics,
+            topics: vec![WritableTxnMarkerTopic {
+                name: spec.topic.clone(),
+                partitions: vec![spec.partition],
+            }],
             coordinator_epoch: spec.coordinator_epoch,
         }];
         loop {
@@ -631,7 +629,7 @@ impl Admin {
                     deadline,
                     WRITE_TXN_MARKERS,
                     version,
-                    |buf| encode_write_txn_markers_named(buf, version, &marker),
+                    |buf| encode_write_txn_markers_request(buf, version, &marker),
                     deadline.saturating_duration_since(Instant::now()),
                 )
                 .await

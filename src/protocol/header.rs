@@ -607,9 +607,8 @@ mod tests {
 
     #[test]
     fn api_versions_response_header_never_flexible() {
-        // Official Kafka 4.0 JSON: validVersions 0-4, flexibleVersions 3+.
-        // Request header is 1 at v0–2 and 2 at v3–v4. Response header is
-        // always 0 so the correlation id can be read first (KIP-482).
+        // Request header is 1 at v0–2 and 2 at v3–v4. Response header is always 0 so
+        // the correlation id can be read first (KIP-482).
         assert_eq!(request_header_version(API_VERSIONS, 2), 1);
         assert_eq!(response_header_version(API_VERSIONS, 0), 0);
         assert_eq!(request_header_version(API_VERSIONS, 3), 2);
@@ -678,9 +677,7 @@ mod tests {
 
     #[test]
     fn write_txn_markers_v1_is_flexible_v0_is_not() {
-        // Kafka 3.9 JSON: validVersions 0-1, flexibleVersions 1+.
-        // Kafka 4.0 removed v0 (trunk validVersions 1-2). HeaderVersion
-        // is 1 / 0 at v0 and 2 / 1 at v1–v2. This crate speaks 0–2.
+        // HeaderVersion is 1 / 0 at v0 and 2 / 1 at v1–v2.
         assert_eq!(request_header_version(WRITE_TXN_MARKERS, 0), 1);
         assert_eq!(response_header_version(WRITE_TXN_MARKERS, 0), 0);
         assert_eq!(request_header_version(WRITE_TXN_MARKERS, 1), 2);
@@ -691,9 +688,7 @@ mod tests {
 
     #[test]
     fn add_partitions_to_txn_v3_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 3+.
-        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+. This crate
-        // speaks 0–3. v4+ (batched transactions) is not spoken.
+        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+.
         assert_eq!(request_header_version(ADD_PARTITIONS_TO_TXN, 0), 1);
         assert_eq!(response_header_version(ADD_PARTITIONS_TO_TXN, 0), 0);
         assert_eq!(request_header_version(ADD_PARTITIONS_TO_TXN, 2), 1);
@@ -704,9 +699,7 @@ mod tests {
 
     #[test]
     fn add_offsets_to_txn_v3_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-4, flexibleVersions 3+.
-        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3–4. This crate
-        // speaks 0–4. v5+ is not spoken.
+        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3–4.
         assert_eq!(request_header_version(ADD_OFFSETS_TO_TXN, 0), 1);
         assert_eq!(response_header_version(ADD_OFFSETS_TO_TXN, 0), 0);
         assert_eq!(request_header_version(ADD_OFFSETS_TO_TXN, 2), 1);
@@ -719,9 +712,8 @@ mod tests {
 
     #[test]
     fn end_txn_v3_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 3+.
-        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+. This crate
-        // speaks 0–5. v5 adds ProducerId / ProducerEpoch on the response.
+        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+. v5 adds ProducerId /
+        // ProducerEpoch on the response.
         assert_eq!(request_header_version(END_TXN, 0), 1);
         assert_eq!(response_header_version(END_TXN, 0), 0);
         assert_eq!(request_header_version(END_TXN, 2), 1);
@@ -736,9 +728,8 @@ mod tests {
 
     #[test]
     fn txn_offset_commit_v3_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 3+.
-        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+. This crate
-        // speaks 0–5. v5 is transaction V2 (same layout as v3–v4).
+        // HeaderVersion is 1 / 0 at v0–2 and 2 / 1 at v3+. v5 is transaction V2 (same
+        // layout as v3–v4).
         assert_eq!(request_header_version(TXN_OFFSET_COMMIT, 0), 1);
         assert_eq!(response_header_version(TXN_OFFSET_COMMIT, 0), 0);
         assert_eq!(request_header_version(TXN_OFFSET_COMMIT, 2), 1);
@@ -753,10 +744,9 @@ mod tests {
 
     #[test]
     fn offset_commit_v8_is_flexible_v7_is_not() {
-        // Official JSON: validVersions 2-9, flexibleVersions 8+.
-        // HeaderVersion is 1 / 0 at v2–v7 and 2 / 1 at v8–v10. This crate
-        // speaks 2–10. v9 is KIP-848 errors (same layout as v8). v10
-        // replaces the topic name with a 16-byte UUID and keeps this header.
+        // HeaderVersion is 1 / 0 at v2–v7 and 2 / 1 at v8–v10. v9 is KIP-848 errors
+        // (same layout as v8). v10 replaces the topic name with a 16-byte UUID and
+        // keeps this header.
         assert_eq!(request_header_version(OFFSET_COMMIT, 2), 1);
         assert_eq!(response_header_version(OFFSET_COMMIT, 2), 0);
         assert_eq!(request_header_version(OFFSET_COMMIT, 5), 1);
@@ -773,10 +763,9 @@ mod tests {
 
     #[test]
     fn offset_fetch_v6_is_flexible_v5_is_not() {
-        // Official JSON: validVersions 1-9, flexibleVersions 6+.
-        // HeaderVersion is 1 / 0 at v1–v5 and 2 / 1 at v6–v10. This crate
-        // speaks 1–10. v7–v9 keep the v6 header (RequireStable / Groups).
-        // v10 replaces the topic name with a 16-byte UUID and keeps this header.
+        // HeaderVersion is 1 / 0 at v1–v5 and 2 / 1 at v6–v10. v7–v9 keep the v6
+        // header (RequireStable / Groups). v10 replaces the topic name with a 16-byte
+        // UUID and keeps this header.
         assert_eq!(request_header_version(OFFSET_FETCH, 1), 1);
         assert_eq!(response_header_version(OFFSET_FETCH, 1), 0);
         assert_eq!(request_header_version(OFFSET_FETCH, 5), 1);
@@ -791,9 +780,8 @@ mod tests {
 
     #[test]
     fn heartbeat_v4_is_flexible_v3_is_not() {
-        // Official JSON: validVersions 0-4, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–v3 and 2 / 1 at v4. This crate
-        // speaks 0–4. v1 and v2 match v0. v3 GroupInstanceId.
+        // HeaderVersion is 1 / 0 at v0–v3 and 2 / 1 at v4. v1 and v2 match v0. v3
+        // GroupInstanceId.
         assert_eq!(request_header_version(HEARTBEAT, 0), 1);
         assert_eq!(response_header_version(HEARTBEAT, 0), 0);
         assert_eq!(request_header_version(HEARTBEAT, 2), 1);
@@ -806,10 +794,8 @@ mod tests {
 
     #[test]
     fn sync_group_v4_is_flexible_v3_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–v3 and 2 / 1 at v4–v5. This crate
-        // speaks 0–5. v1 and v2 match v0. v3 GroupInstanceId. v5
-        // ProtocolType / ProtocolName keep the v4 header.
+        // HeaderVersion is 1 / 0 at v0–v3 and 2 / 1 at v4–v5. v1 and v2 match v0. v3
+        // GroupInstanceId. v5 ProtocolType / ProtocolName keep the v4 header.
         assert_eq!(request_header_version(SYNC_GROUP, 0), 1);
         assert_eq!(response_header_version(SYNC_GROUP, 0), 0);
         assert_eq!(request_header_version(SYNC_GROUP, 2), 1);
@@ -824,9 +810,8 @@ mod tests {
 
     #[test]
     fn join_group_v6_is_flexible_v5_is_not() {
-        // Official JSON: validVersions 2-9, flexibleVersions 6+.
-        // HeaderVersion is 1 / 0 at v2–v5 and 2 / 1 at v6–v9. This crate
-        // speaks 2–9. v8 Reason and v9 SkipAssignment keep the v6 header.
+        // HeaderVersion is 1 / 0 at v2–v5 and 2 / 1 at v6–v9. v8 Reason and v9
+        // SkipAssignment keep the v6 header.
         assert_eq!(request_header_version(JOIN_GROUP, 2), 1);
         assert_eq!(response_header_version(JOIN_GROUP, 2), 0);
         assert_eq!(request_header_version(JOIN_GROUP, 4), 1);
@@ -841,9 +826,8 @@ mod tests {
 
     #[test]
     fn create_topics_v5_is_flexible_v4_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 2-7, flexibleVersions 5+.
-        // HeaderVersion is 1 / 0 at v0–4 and 2 / 1 at v5–v7. This crate
-        // speaks 0–7. v5 KIP-525 configs; v7 TopicId.
+        // HeaderVersion is 1 / 0 at v0–4 and 2 / 1 at v5–v7. v5 KIP-525 configs; v7
+        // TopicId.
         assert_eq!(request_header_version(CREATE_TOPICS, 4), 1);
         assert_eq!(response_header_version(CREATE_TOPICS, 4), 0);
         assert_eq!(request_header_version(CREATE_TOPICS, 5), 2);
@@ -854,9 +838,8 @@ mod tests {
 
     #[test]
     fn delete_topics_v4_is_flexible_v3_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 1-6, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4–v6. This crate
-        // speaks 0–6. v5 ErrorMessage; v6 Topics + TopicId.
+        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4–v6. v5 ErrorMessage; v6
+        // Topics + TopicId.
         assert_eq!(request_header_version(DELETE_TOPICS, 3), 1);
         assert_eq!(response_header_version(DELETE_TOPICS, 3), 0);
         assert_eq!(request_header_version(DELETE_TOPICS, 4), 2);
@@ -867,9 +850,8 @@ mod tests {
 
     #[test]
     fn describe_configs_v4_is_flexible_v3_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 1-4, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4. This crate
-        // speaks 0–4. v3 IncludeDocumentation / ConfigType.
+        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4. v3 IncludeDocumentation /
+        // ConfigType.
         assert_eq!(request_header_version(DESCRIBE_CONFIGS, 3), 1);
         assert_eq!(response_header_version(DESCRIBE_CONFIGS, 3), 0);
         assert_eq!(request_header_version(DESCRIBE_CONFIGS, 4), 2);
@@ -878,9 +860,8 @@ mod tests {
 
     #[test]
     fn create_partitions_v2_is_flexible_v1_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 0-3, flexibleVersions 2+.
-        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2–v3. This crate
-        // speaks 0–3. v3 is the same layout as v2 (KIP-599).
+        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2–v3. v3 is the same layout as
+        // v2 (KIP-599).
         assert_eq!(request_header_version(CREATE_PARTITIONS, 1), 1);
         assert_eq!(response_header_version(CREATE_PARTITIONS, 1), 0);
         assert_eq!(request_header_version(CREATE_PARTITIONS, 2), 2);
@@ -935,9 +916,8 @@ mod tests {
 
     #[test]
     fn acl_apis_v2_are_flexible_v1_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 1-3, flexibleVersions 2+.
-        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2–v3. This crate
-        // speaks 0–3. v1 ResourcePatternType. v3 same layout as v2.
+        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2–v3. v1 ResourcePatternType.
+        // v3 same layout as v2.
         for key in [CREATE_ACLS, DESCRIBE_ACLS, DELETE_ACLS] {
             assert_eq!(request_header_version(key, 0), 1);
             assert_eq!(response_header_version(key, 0), 0);
@@ -952,10 +932,9 @@ mod tests {
 
     #[test]
     fn leave_group_v4_is_flexible_v3_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4–5.
-        // This crate speaks 0–5. Classic ConsumerGroup leave negotiates
-        // the same range (prefer v5). Admin remove-members stays v3–v5.
+        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4–5. Classic ConsumerGroup
+        // leave negotiates the same range (prefer v5). Admin remove-members stays
+        // v3–v5.
         assert_eq!(request_header_version(LEAVE_GROUP, 0), 1);
         assert_eq!(response_header_version(LEAVE_GROUP, 0), 0);
         assert_eq!(request_header_version(LEAVE_GROUP, 3), 1);
@@ -968,10 +947,8 @@ mod tests {
 
     #[test]
     fn produce_v9_is_flexible_v8_is_not() {
-        // Official JSON: validVersions 3-12, flexibleVersions 9+.
-        // Kafka 4.0 removed v0–v2. HeaderVersion is 1 / 0 at v3–8 and
-        // 2 / 1 at v9+. This crate speaks 3–13. v13 uses topic IDs and
-        // the same header as v12. v14+ is not spoken.
+        // Kafka 4.0 removed v0–v2. HeaderVersion is 1 / 0 at v3–8 and 2 / 1 at v9+.
+        // v13 uses topic IDs and the same header as v12.
         assert_eq!(request_header_version(PRODUCE, 3), 1);
         assert_eq!(response_header_version(PRODUCE, 3), 0);
         assert_eq!(request_header_version(PRODUCE, 8), 1);
@@ -986,10 +963,8 @@ mod tests {
 
     #[test]
     fn fetch_v12_is_flexible_v11_is_not() {
-        // Official JSON: validVersions 4-17, flexibleVersions 12+.
-        // Kafka 4.0 removed v0–v3. HeaderVersion is 1 / 0 at v4–11 and
-        // 2 / 1 at v12+. This crate speaks 4–18. v18 adds the KIP-1166
-        // HighWatermark tag and keeps this header. v19+ is not spoken.
+        // Kafka 4.0 removed v0–v3. HeaderVersion is 1 / 0 at v4–11 and 2 / 1 at v12+.
+        // v18 adds the KIP-1166 HighWatermark tag and keeps this header.
         assert_eq!(request_header_version(FETCH, 4), 1);
         assert_eq!(response_header_version(FETCH, 4), 0);
         assert_eq!(request_header_version(FETCH, 11), 1);
@@ -1010,10 +985,8 @@ mod tests {
 
     #[test]
     fn init_producer_id_v2_is_flexible_v1_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 2+.
-        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2+. This crate
-        // speaks 0–6. v6 adds the two-phase flags and keeps this header.
-        // v7+ is not spoken.
+        // HeaderVersion is 1 / 0 at v0–1 and 2 / 1 at v2+. v6 adds the two-phase flags
+        // and keeps this header.
         assert_eq!(request_header_version(INIT_PRODUCER_ID, 0), 1);
         assert_eq!(response_header_version(INIT_PRODUCER_ID, 0), 0);
         assert_eq!(request_header_version(INIT_PRODUCER_ID, 1), 1);
@@ -1028,10 +1001,8 @@ mod tests {
 
     #[test]
     fn find_coordinator_v3_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-6, flexibleVersions 3+.
-        // HeaderVersion is 1 / 0 at v0–v2 and 2 / 1 at v3+. This crate
-        // speaks 0–6. v0 has no KeyType and accepts only GROUP. v4–v6
-        // keep the v3 header (CoordinatorKeys body).
+        // HeaderVersion is 1 / 0 at v0–v2 and 2 / 1 at v3+. v0 has no KeyType and
+        // accepts only GROUP. v4–v6 keep the v3 header (CoordinatorKeys body).
         assert_eq!(request_header_version(FIND_COORDINATOR, 0), 1);
         assert_eq!(response_header_version(FIND_COORDINATOR, 0), 0);
         assert_eq!(request_header_version(FIND_COORDINATOR, 1), 1);
@@ -1056,9 +1027,7 @@ mod tests {
 
     #[test]
     fn list_offsets_v6_is_flexible_v5_is_not() {
-        // Apache 4.3.1 JSON: validVersions 1-11, flexibleVersions 6+.
-        // Kafka 4.0 removed v0. HeaderVersion is 1 / 0 at v1–5 and
-        // 2 / 1 at v6+. This crate speaks 1–11.
+        // Kafka 4.0 removed v0. HeaderVersion is 1 / 0 at v1–5 and 2 / 1 at v6+.
         assert_eq!(request_header_version(LIST_OFFSETS, 1), 1);
         assert_eq!(response_header_version(LIST_OFFSETS, 1), 0);
         assert_eq!(request_header_version(LIST_OFFSETS, 5), 1);
@@ -1073,9 +1042,8 @@ mod tests {
 
     #[test]
     fn offset_for_leader_epoch_v4_is_flexible_v3_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 2-4, flexibleVersions 4+.
-        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4. This crate
-        // speaks 0–4. v3 ReplicaId. v2 CurrentLeaderEpoch.
+        // HeaderVersion is 1 / 0 at v0–3 and 2 / 1 at v4. v3 ReplicaId. v2
+        // CurrentLeaderEpoch.
         assert_eq!(request_header_version(OFFSET_FOR_LEADER_EPOCH, 2), 1);
         assert_eq!(response_header_version(OFFSET_FOR_LEADER_EPOCH, 2), 0);
         assert_eq!(request_header_version(OFFSET_FOR_LEADER_EPOCH, 3), 1);
@@ -1086,9 +1054,6 @@ mod tests {
 
     #[test]
     fn delete_groups_v2_is_flexible_v1_is_not() {
-        // Official JSON: validVersions 0-2, flexibleVersions 2+.
-        // kafka-protocol 0.18.0 HeaderVersion is 2 / 1 at v2; 1 / 0
-        // at v0–1. This crate speaks 0–2.
         assert_eq!(request_header_version(DELETE_GROUPS, 0), 1);
         assert_eq!(response_header_version(DELETE_GROUPS, 0), 0);
         assert_eq!(request_header_version(DELETE_GROUPS, 1), 1);
@@ -1099,9 +1064,6 @@ mod tests {
 
     #[test]
     fn list_groups_v5_is_flexible_v2_is_not() {
-        // Official JSON: validVersions 0-5, flexibleVersions 3+.
-        // kafka-protocol 0.18.0 HeaderVersion is 2 / 1 at v3–5; 1 / 0
-        // at v0–2. This crate speaks 0–5.
         assert_eq!(request_header_version(LIST_GROUPS, 0), 1);
         assert_eq!(response_header_version(LIST_GROUPS, 0), 0);
         assert_eq!(request_header_version(LIST_GROUPS, 2), 1);
@@ -1114,9 +1076,6 @@ mod tests {
 
     #[test]
     fn describe_groups_v6_is_flexible_v4_is_not() {
-        // Official JSON: validVersions 0-6, flexibleVersions 5+.
-        // kafka-protocol 0.18.0 HeaderVersion is 2 / 1 at v5–6; 1 / 0
-        // at v0–4. This crate speaks 0–6.
         assert_eq!(request_header_version(DESCRIBE_GROUPS, 0), 1);
         assert_eq!(response_header_version(DESCRIBE_GROUPS, 0), 0);
         assert_eq!(request_header_version(DESCRIBE_GROUPS, 4), 1);
@@ -1129,9 +1088,6 @@ mod tests {
 
     #[test]
     fn consumer_group_describe_v1_is_flexible() {
-        // Official JSON: validVersions 0-1, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 HeaderVersion is 2 / 1 at every version.
-        // This crate speaks 0–1.
         assert_eq!(request_header_version(CONSUMER_GROUP_DESCRIBE, 0), 2);
         assert_eq!(response_header_version(CONSUMER_GROUP_DESCRIBE, 0), 1);
         assert_eq!(request_header_version(CONSUMER_GROUP_DESCRIBE, 1), 2);
@@ -1140,9 +1096,8 @@ mod tests {
 
     #[test]
     fn consumer_group_heartbeat_v0_to_v1_are_flexible() {
-        // Official Kafka 4.0 JSON: validVersions 0-1, flexibleVersions 0+.
-        // HeaderVersion is 2 / 1 at every spoken version. This crate
-        // speaks 0–1. v1 SubscribedTopicRegex (KIP-848) / KIP-1082.
+        // HeaderVersion is 2 / 1 at every spoken version. v1 SubscribedTopicRegex
+        // (KIP-848) / KIP-1082.
         for version in 0..=1 {
             assert_eq!(request_header_version(CONSUMER_GROUP_HEARTBEAT, version), 2);
             assert_eq!(
@@ -1154,10 +1109,7 @@ mod tests {
 
     #[test]
     fn share_group_heartbeat_v0_and_v1_are_flexible() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+".
-        // Official Kafka 4.1 JSON: validVersions "1" (v0 removed).
-        // HeaderVersion is 2 / 1 at every spoken version. This crate
-        // speaks 0–1.
+        // HeaderVersion is 2 / 1 at every spoken version.
         for version in 0..=1 {
             assert_eq!(request_header_version(SHARE_GROUP_HEARTBEAT, version), 2);
             assert_eq!(response_header_version(SHARE_GROUP_HEARTBEAT, version), 1);
@@ -1174,10 +1126,7 @@ mod tests {
 
     #[test]
     fn share_group_describe_v0_and_v1_are_flexible() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+".
-        // Official Kafka 4.1 JSON: validVersions "1" (v0 removed).
-        // HeaderVersion is 2 / 1 at every spoken version. This crate
-        // speaks 0–1.
+        // HeaderVersion is 2 / 1 at every spoken version.
         for version in 0..=1 {
             assert_eq!(request_header_version(SHARE_GROUP_DESCRIBE, version), 2);
             assert_eq!(response_header_version(SHARE_GROUP_DESCRIBE, version), 1);
@@ -1186,10 +1135,8 @@ mod tests {
 
     #[test]
     fn share_fetch_v0_through_v2_are_flexible() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+".
-        // Official Kafka 4.1 JSON: validVersions "1" (v0 removed).
-        // HeaderVersion is 2 / 1 at every spoken version. This crate
-        // speaks 0–2. Request/response fields differ by version.
+        // HeaderVersion is 2 / 1 at every spoken version. Request/response fields
+        // differ by version.
         for version in 0..=2 {
             assert_eq!(request_header_version(SHARE_FETCH, version), 2);
             assert_eq!(response_header_version(SHARE_FETCH, version), 1);
@@ -1198,10 +1145,8 @@ mod tests {
 
     #[test]
     fn share_acknowledge_v0_through_v2_are_flexible() {
-        // Official Kafka 4.0 JSON: validVersions "0", flexibleVersions "0+".
-        // Official Kafka 4.1 JSON: validVersions "1" (v0 removed).
-        // HeaderVersion is 2 / 1 at every spoken version. This crate
-        // speaks 0–2. v2 adds IsRenewAck and response AcquisitionLockTimeoutMs.
+        // HeaderVersion is 2 / 1 at every spoken version. v2 adds IsRenewAck and
+        // response AcquisitionLockTimeoutMs.
         for version in 0..=2 {
             assert_eq!(request_header_version(SHARE_ACKNOWLEDGE, version), 2);
             assert_eq!(response_header_version(SHARE_ACKNOWLEDGE, version), 1);
@@ -1210,46 +1155,30 @@ mod tests {
 
     #[test]
     fn describe_share_group_offsets_v0_is_flexible() {
-        // Official JSON: validVersions 0-1, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is 2 / 1
-        // at v0. This crate speaks v0 (VERSIONS.max). Official trunk v1
-        // (Lag, KIP-1226) is not in 0.18.0 and is not spoken here.
         assert_eq!(request_header_version(DESCRIBE_SHARE_GROUP_OFFSETS, 0), 2);
         assert_eq!(response_header_version(DESCRIBE_SHARE_GROUP_OFFSETS, 0), 1);
     }
 
     #[test]
     fn alter_share_group_offsets_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is 2 / 1
-        // at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(ALTER_SHARE_GROUP_OFFSETS, 0), 2);
         assert_eq!(response_header_version(ALTER_SHARE_GROUP_OFFSETS, 0), 1);
     }
 
     #[test]
     fn delete_share_group_offsets_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is 2 / 1
-        // at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(DELETE_SHARE_GROUP_OFFSETS, 0), 2);
         assert_eq!(response_header_version(DELETE_SHARE_GROUP_OFFSETS, 0), 1);
     }
 
     #[test]
     fn describe_topic_partitions_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is 2 / 1
-        // at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(DESCRIBE_TOPIC_PARTITIONS, 0), 2);
         assert_eq!(response_header_version(DESCRIBE_TOPIC_PARTITIONS, 0), 1);
     }
 
     #[test]
     fn list_config_resources_v1_is_flexible() {
-        // Official JSON: validVersions 0-1, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=0 max=1; HeaderVersion is
-        // 2 / 1 at v0 and v1. This crate speaks 0–1.
         assert_eq!(request_header_version(LIST_CONFIG_RESOURCES, 0), 2);
         assert_eq!(response_header_version(LIST_CONFIG_RESOURCES, 0), 1);
         assert_eq!(request_header_version(LIST_CONFIG_RESOURCES, 1), 2);
@@ -1258,36 +1187,24 @@ mod tests {
 
     #[test]
     fn get_telemetry_subscriptions_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is
-        // 2 / 1 at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(GET_TELEMETRY_SUBSCRIPTIONS, 0), 2);
         assert_eq!(response_header_version(GET_TELEMETRY_SUBSCRIPTIONS, 0), 1);
     }
 
     #[test]
     fn push_telemetry_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is
-        // 2 / 1 at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(PUSH_TELEMETRY, 0), 2);
         assert_eq!(response_header_version(PUSH_TELEMETRY, 0), 1);
     }
 
     #[test]
     fn assign_replicas_to_dirs_v0_is_flexible() {
-        // Official JSON: validVersions 0, flexibleVersions 0+.
-        // kafka-protocol 0.18.0 VERSIONS min=max=0; HeaderVersion is
-        // 2 / 1 at v0. This crate speaks v0 (VERSIONS.max).
         assert_eq!(request_header_version(ASSIGN_REPLICAS_TO_DIRS, 0), 2);
         assert_eq!(response_header_version(ASSIGN_REPLICAS_TO_DIRS, 0), 1);
     }
 
     #[test]
     fn alter_replica_log_dirs_v2_is_flexible_v1_is_not() {
-        // Official JSON: validVersions 1-2, flexibleVersions 2+.
-        // kafka-protocol 0.18.0 VERSIONS min=1 max=2; HeaderVersion is
-        // 2 / 1 at v2; 1 / 0 at v1. This crate speaks 1–2.
         assert_eq!(request_header_version(ALTER_REPLICA_LOG_DIRS, 1), 1);
         assert_eq!(response_header_version(ALTER_REPLICA_LOG_DIRS, 1), 0);
         assert_eq!(request_header_version(ALTER_REPLICA_LOG_DIRS, 2), 2);
@@ -1312,9 +1229,6 @@ mod tests {
 
     #[test]
     fn create_delegation_token_v3_is_flexible() {
-        // Official JSON: flexibleVersions 2+. kafka-protocol 0.18.0
-        // VERSIONS min=1 max=3; HeaderVersion is 2 / 1 at v2–3; 1 / 0
-        // at v1. This crate speaks 1–3.
         assert_eq!(request_header_version(CREATE_DELEGATION_TOKEN, 1), 1);
         assert_eq!(response_header_version(CREATE_DELEGATION_TOKEN, 1), 0);
         assert_eq!(request_header_version(CREATE_DELEGATION_TOKEN, 2), 2);
@@ -1325,9 +1239,6 @@ mod tests {
 
     #[test]
     fn renew_delegation_token_v2_is_flexible() {
-        // Official JSON: flexibleVersions 2+. kafka-protocol 0.18.0
-        // VERSIONS min=1 max=2; HeaderVersion is 2 / 1 at v2; 1 / 0
-        // at v1. This crate speaks 1–2.
         assert_eq!(request_header_version(RENEW_DELEGATION_TOKEN, 1), 1);
         assert_eq!(response_header_version(RENEW_DELEGATION_TOKEN, 1), 0);
         assert_eq!(request_header_version(RENEW_DELEGATION_TOKEN, 2), 2);
@@ -1336,9 +1247,6 @@ mod tests {
 
     #[test]
     fn expire_delegation_token_v2_is_flexible() {
-        // Official JSON: flexibleVersions 2+. kafka-protocol 0.18.0
-        // VERSIONS min=1 max=2; HeaderVersion is 2 / 1 at v2; 1 / 0
-        // at v1. This crate speaks 1–2.
         assert_eq!(request_header_version(EXPIRE_DELEGATION_TOKEN, 1), 1);
         assert_eq!(response_header_version(EXPIRE_DELEGATION_TOKEN, 1), 0);
         assert_eq!(request_header_version(EXPIRE_DELEGATION_TOKEN, 2), 2);
@@ -1347,9 +1255,6 @@ mod tests {
 
     #[test]
     fn describe_delegation_token_v3_is_flexible() {
-        // Official JSON: flexibleVersions 2+. kafka-protocol 0.18.0
-        // VERSIONS min=1 max=3; HeaderVersion is 2 / 1 at v2–3; 1 / 0
-        // at v1. This crate speaks 1–3.
         assert_eq!(request_header_version(DESCRIBE_DELEGATION_TOKEN, 1), 1);
         assert_eq!(response_header_version(DESCRIBE_DELEGATION_TOKEN, 1), 0);
         assert_eq!(request_header_version(DESCRIBE_DELEGATION_TOKEN, 2), 2);
@@ -1360,9 +1265,6 @@ mod tests {
 
     #[test]
     fn describe_client_quotas_v1_is_flexible_v0_is_not() {
-        // Official JSON: validVersions 0-1, flexibleVersions 1+.
-        // kafka-protocol 0.18.0 HeaderVersion is 2 / 1 at v1; 1 / 0 at v0.
-        // This crate speaks 0–1.
         assert_eq!(request_header_version(DESCRIBE_CLIENT_QUOTAS, 0), 1);
         assert_eq!(response_header_version(DESCRIBE_CLIENT_QUOTAS, 0), 0);
         assert_eq!(request_header_version(DESCRIBE_CLIENT_QUOTAS, 1), 2);
@@ -1397,9 +1299,8 @@ mod tests {
 
     #[test]
     fn list_transactions_is_flexible() {
-        // Official Kafka 4.0 JSON: validVersions 0-1, flexibleVersions 0+.
-        // v2 adds TransactionalIdPattern. HeaderVersion is 2 / 1 at every
-        // spoken version. This crate speaks 0–2.
+        // v2 adds TransactionalIdPattern. HeaderVersion is 2 / 1 at every spoken
+        // version.
         assert_eq!(request_header_version(LIST_TRANSACTIONS, 0), 2);
         assert_eq!(response_header_version(LIST_TRANSACTIONS, 0), 1);
         assert_eq!(request_header_version(LIST_TRANSACTIONS, 1), 2);
@@ -1410,9 +1311,7 @@ mod tests {
 
     #[test]
     fn sasl_handshake_v0_and_v1_are_classic() {
-        // Official Kafka 4.0 JSON: validVersions 0-1, flexibleVersions none.
-        // HeaderVersion is 1 / 0 at v0 and v1. This crate speaks 0–1.
-        // v1 enables SaslAuthenticate. v2+ is not spoken (KAFKA-9577).
+        // HeaderVersion is 1 / 0 at v0 and v1. v1 enables SaslAuthenticate.
         let key = crate::protocol::api_keys::SASL_HANDSHAKE;
         assert_eq!(request_header_version(key, 0), 1);
         assert_eq!(response_header_version(key, 0), 0);
@@ -1422,9 +1321,7 @@ mod tests {
 
     #[test]
     fn sasl_authenticate_v2_is_flexible_v1_is_not() {
-        // Official Kafka 4.0 JSON: validVersions 0-2, flexibleVersions 2+.
         // HeaderVersion is 1 / 0 at v0–v1 and 2 / 1 at v2.
-        // This crate speaks 0–2. v3+ is not spoken.
         assert_eq!(request_header_version(SASL_AUTHENTICATE, 0), 1);
         assert_eq!(response_header_version(SASL_AUTHENTICATE, 0), 0);
         assert_eq!(request_header_version(SASL_AUTHENTICATE, 1), 1);

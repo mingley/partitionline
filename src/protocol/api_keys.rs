@@ -28,11 +28,11 @@ pub const SYNC_GROUP: i16 = 14;
 pub const DESCRIBE_GROUPS: i16 = 15;
 /// ListGroups (16).
 pub const LIST_GROUPS: i16 = 16;
-/// SaslHandshake (17). Kafka 4.0 `validVersions` is `0-1`.
+/// SaslHandshake (17).
 pub const SASL_HANDSHAKE: i16 = 17;
-/// ApiVersions (18). Kafka 4.0 `validVersions` is `0-4`.
+/// ApiVersions (18).
 pub const API_VERSIONS: i16 = 18;
-/// CreateTopics (19). Kafka 4.0 `validVersions` is `2-7`.
+/// CreateTopics (19).
 pub const CREATE_TOPICS: i16 = 19;
 /// DeleteTopics (20).
 pub const DELETE_TOPICS: i16 = 20;
@@ -66,7 +66,7 @@ pub const ALTER_CONFIGS: i16 = 33;
 pub const ALTER_REPLICA_LOG_DIRS: i16 = 34;
 /// DescribeLogDirs (35).
 pub const DESCRIBE_LOG_DIRS: i16 = 35;
-/// SaslAuthenticate (36). Kafka 4.0 `validVersions` is `0-2`.
+/// SaslAuthenticate (36).
 pub const SASL_AUTHENTICATE: i16 = 36;
 /// CreatePartitions (37).
 pub const CREATE_PARTITIONS: i16 = 37;
@@ -80,7 +80,7 @@ pub const EXPIRE_DELEGATION_TOKEN: i16 = 40;
 pub const DESCRIBE_DELEGATION_TOKEN: i16 = 41;
 /// DeleteGroups (42).
 pub const DELETE_GROUPS: i16 = 42;
-/// ElectLeaders (43). Kafka 4.0 `validVersions` is `0-2`.
+/// ElectLeaders (43).
 pub const ELECT_LEADERS: i16 = 43;
 /// IncrementalAlterConfigs (44).
 pub const INCREMENTAL_ALTER_CONFIGS: i16 = 44;
@@ -98,7 +98,7 @@ pub const ALTER_CLIENT_QUOTAS: i16 = 49;
 pub const DESCRIBE_USER_SCRAM_CREDENTIALS: i16 = 50;
 /// AlterUserScramCredentials (51).
 pub const ALTER_USER_SCRAM_CREDENTIALS: i16 = 51;
-/// DescribeQuorum (55). Kafka 4.0 `validVersions` is `0-2`.
+/// DescribeQuorum (55).
 pub const DESCRIBE_QUORUM: i16 = 55;
 /// UpdateFeatures (57).
 pub const UPDATE_FEATURES: i16 = 57;
@@ -110,7 +110,7 @@ pub const DESCRIBE_PRODUCERS: i16 = 61;
 pub const UNREGISTER_BROKER: i16 = 64;
 /// DescribeTransactions (65).
 pub const DESCRIBE_TRANSACTIONS: i16 = 65;
-/// ListTransactions (66). Kafka 4.0 `validVersions` is `0-1`.
+/// ListTransactions (66).
 pub const LIST_TRANSACTIONS: i16 = 66;
 /// AllocateProducerIds (67).
 pub const ALLOCATE_PRODUCER_IDS: i16 = 67;
@@ -137,10 +137,10 @@ pub const SHARE_GROUP_DESCRIBE: i16 = 77;
 pub const SHARE_FETCH: i16 = 78;
 /// ShareAcknowledge (79).
 pub const SHARE_ACKNOWLEDGE: i16 = 79;
-/// AddRaftVoter (80). Kafka 4.1 `validVersions` is `0`. Kafka 4.2+ adds v1
-/// `AckWhenCommitted` (default true). This crate speaks 0–1.
+/// AddRaftVoter (80). Kafka 4.2+ adds v1 `AckWhenCommitted` (default true).
+/// This crate speaks 0–1.
 pub const ADD_RAFT_VOTER: i16 = 80;
-/// RemoveRaftVoter (81). Kafka 4.1 `validVersions` is `0`.
+/// RemoveRaftVoter (81).
 pub const REMOVE_RAFT_VOTER: i16 = 81;
 /// StreamsGroupHeartbeat (88), version 0; unstable in Kafka 4.1.2.
 pub const STREAMS_GROUP_HEARTBEAT: i16 = 88;

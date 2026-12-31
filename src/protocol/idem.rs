@@ -431,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn init_producer_id_v2_roundtrip_is_leftover_empty() {
+    fn init_producer_id_v2_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_init_producer_id_request(
             &mut req,
@@ -448,10 +448,7 @@ mod tests {
         assert_eq!(timeout, 45_000);
         assert_eq!(pid, RecordBatch::NO_PRODUCER_ID);
         assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
-        assert!(
-            cur.is_empty(),
-            "InitProducerId v2 request must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_init_producer_id_response(&mut resp, 2, 0, 1234, 7).unwrap();
@@ -460,14 +457,11 @@ mod tests {
         assert_eq!(err, 0);
         assert_eq!(pid, 1234);
         assert_eq!(epoch, 7);
-        assert!(
-            cur.is_empty(),
-            "InitProducerId v2 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
-    fn init_producer_id_v5_roundtrip_is_leftover_empty() {
+    fn init_producer_id_v5_roundtrip_reads_every_byte() {
         let mut req = BytesMut::new();
         encode_init_producer_id_request(&mut req, 5, Some("tid"), 45_000, 1234, 7).unwrap();
         let mut cur = &req[..];
@@ -476,10 +470,7 @@ mod tests {
         assert_eq!(timeout, 45_000);
         assert_eq!(pid, 1234);
         assert_eq!(epoch, 7);
-        assert!(
-            cur.is_empty(),
-            "InitProducerId v5 request must consume ProducerId, ProducerEpoch, and tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
 
         let mut resp = BytesMut::new();
         encode_init_producer_id_response(&mut resp, 5, 0, 1234, 7).unwrap();
@@ -488,10 +479,7 @@ mod tests {
         assert_eq!(err, 0);
         assert_eq!(pid, 1234);
         assert_eq!(epoch, 7);
-        assert!(
-            cur.is_empty(),
-            "InitProducerId v5 response must consume compact tagged fields"
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
         req.clear();
         assert!(
             encode_init_producer_id_request(
@@ -576,20 +564,13 @@ mod tests {
 
     #[test]
     fn init_producer_id_response_throttle_time_ms_matches_java() {
-        // Kafka 4.0.0 InitProducerIdResponse.json ThrottleTimeMs is
-        // versions 0+ (INT32 on spoken v0–v5; first field). Encode
-        // previously always wrote 0 on v1+ and omitted the field on v0;
-        // decode discarded it. Official Java
-        // InitProducerIdResponse.throttleTimeMs /
-        // InitProducerIdResponseData.throttleTimeMs. Java
-        // getErrorResponse sets throttleTimeMs to 0 even when the
-        // argument is non-zero. encode_init_producer_id_response still
-        // writes the JSON default 0. KIP-219 only changes
-        // shouldClientThrottle (v1+). Empty-error v0 == v1 (classic);
-        // v2, v3, v4, and v5 bodies match (flexible). Top-level
-        // ErrorCode is at bytes 4–5. Kafka 4.0 validVersions is 0-5.
-        // This crate speaks 0–5. This is not EndTxn ThrottleTimeMs /
-        // AddOffsetsToTxn ThrottleTimeMs / Produce ThrottleTimeMs.
+        // Kafka 4.0.0 InitProducerIdResponse.json ThrottleTimeMs is versions 0+ (INT32
+        // on spoken v0–v5; first field). Encode previously always wrote 0 on v1+ and
+        // omitted the field on v0; decode discarded it. Java getErrorResponse sets
+        // throttleTimeMs to 0 even when the argument is non-zero.
+        // encode_init_producer_id_response still writes the JSON default 0. KIP-219
+        // only changes shouldClientThrottle (v1+). Empty-error v0 == v1 (classic); v2,
+        // v3, v4, and v5 bodies match (flexible). Top-level ErrorCode is at bytes 4–5.
         for version in [0_i16, 1, 2, 3, 4, 5] {
             let mut buf = BytesMut::new();
             encode_init_producer_id_response_with_throttle(
@@ -605,7 +586,7 @@ mod tests {
             assert_eq!(throttle, 3_600_000);
             assert!(
                 cur.is_empty(),
-                "InitProducerId v{version} ThrottleTimeMs leftover-empty"
+                "InitProducerId v{version} ThrottleTimeMs has unread bytes"
             );
         }
 
@@ -726,13 +707,9 @@ mod tests {
 
     #[test]
     fn init_producer_id_request_build_matches_java() {
-        // Java 4.0 InitProducerIdRequest.Builder.build: rejects
-        // transactionTimeoutMs <= 0 and an empty (non-null) transactional
-        // id (IllegalArgumentException). Null transactional id is
-        // idempotent produce. Official Java
-        // InitProducerIdRequest.Builder.build. Encode still writes
-        // independently after this helper. This crate speaks 0-5. This
-        // is not getErrorResponse / errorCounts.
+        // Java 4.0 InitProducerIdRequest.Builder.build: rejects transactionTimeoutMs
+        // <= 0 and an empty (non-null) transactional id (IllegalArgumentException).
+        // Null transactional id is idempotent produce.
         InitProducerIdRequest::build(45_000, Some("tid")).unwrap();
         InitProducerIdRequest::build(45_000, None).unwrap();
         InitProducerIdRequest::build(1, Some("tid")).unwrap();
@@ -759,17 +736,17 @@ mod tests {
             empty.to_string().contains("non-empty transactional id"),
             "got {empty}"
         );
-        leftover_init_producer_id_build(0, Some("tid"), 45_000);
-        leftover_init_producer_id_build(0, None, 45_000);
-        leftover_init_producer_id_build(1, Some("tid"), 45_000);
-        leftover_init_producer_id_build(1, None, 45_000);
-        leftover_init_producer_id_build(2, Some("tid"), 45_000);
-        leftover_init_producer_id_build(2, None, 45_000);
-        leftover_init_producer_id_build(5, Some("tid"), 45_000);
-        leftover_init_producer_id_build(5, None, 45_000);
+        check_init_producer_id_build(0, Some("tid"), 45_000);
+        check_init_producer_id_build(0, None, 45_000);
+        check_init_producer_id_build(1, Some("tid"), 45_000);
+        check_init_producer_id_build(1, None, 45_000);
+        check_init_producer_id_build(2, Some("tid"), 45_000);
+        check_init_producer_id_build(2, None, 45_000);
+        check_init_producer_id_build(5, Some("tid"), 45_000);
+        check_init_producer_id_build(5, None, 45_000);
     }
 
-    fn leftover_init_producer_id_build(
+    fn check_init_producer_id_build(
         version: i16,
         transactional_id: Option<&str>,
         transaction_timeout_ms: i32,
@@ -792,16 +769,7 @@ mod tests {
         assert_eq!(timeout, transaction_timeout_ms);
         assert_eq!(pid, RecordBatch::NO_PRODUCER_ID);
         assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
-        let empty = if transactional_id.is_none() {
-            "null "
-        } else {
-            ""
-        };
-        assert!(
-            cur.is_empty(),
-            "InitProducerId v{version} Builder.build {empty}leftover-empty; leftover {} bytes",
-            cur.len()
-        );
+        assert!(cur.is_empty(), "{} bytes left over", cur.len());
     }
 
     #[test]
@@ -852,11 +820,7 @@ mod tests {
             assert_eq!(pid, RecordBatch::NO_PRODUCER_ID);
             assert_eq!(epoch, RecordBatch::NO_PRODUCER_EPOCH);
             assert_eq!(throttle, 0);
-            assert!(
-                cur.is_empty(),
-                "InitProducerId v{version} getErrorResponse leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
         let mut v0 = BytesMut::new();
         InitProducerIdRequest::error_response(&mut v0, 0, 16).unwrap();
@@ -875,10 +839,8 @@ mod tests {
     #[test]
     fn init_producer_id_response_error_counts_matches_java() {
         // Java InitProducerIdResponse.errorCounts:
-        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1),
-        // including NONE. Official Java InitProducerIdResponse.errorCounts.
-        // This is not InitProducerIdResponse.error / EndTxn errorCounts /
-        // AddOffsetsToTxn errorCounts / Heartbeat errorCounts.
+        // Collections.singletonMap(Errors.forCode(data.errorCode()), 1), including
+        // NONE.
         assert_eq!(
             InitProducerIdResponse::error_counts(0),
             HashMap::from([(0, 1)]),
@@ -905,11 +867,7 @@ mod tests {
                 HashMap::from([(crate::error::NOT_COORDINATOR, 1)]),
                 "InitProducerId v{version} errorCounts must count the decoded code"
             );
-            assert!(
-                cur.is_empty(),
-                "InitProducerId v{version} errorCounts leftover-empty; leftover {} bytes",
-                cur.len()
-            );
+            assert!(cur.is_empty(), "{} bytes left over", cur.len());
         }
     }
 }
