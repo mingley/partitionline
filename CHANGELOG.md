@@ -21,6 +21,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   acknowledgement that landed during a snapshot could replace a topic's
   running totals.
 
+- A producer sends new records while an earlier request is unacknowledged.
+  A worker with an empty queue used to wait for the previous ack before
+  reading more records, so `max_in_flight` had no effect below saturation.
+  Request timeouts now run from each send.
+- A connection lost during linger retries the requests already sent on it
+  instead of failing them.
+
 ### Changed
 
 - Consumer groups check the auto-commit interval once per poll so a

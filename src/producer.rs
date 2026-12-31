@@ -7422,6 +7422,9 @@ struct InFlight {
     // recreated topic when an older response arrives.
     topic_ids: ProduceTopicIds,
     groups: ProduceGroups,
+    /// When the broker's answer stops being useful: the request timeout from
+    /// the send, or the earliest delivery deadline in the batch.
+    deadline: Instant,
 }
 
 /// Topic ids carried with one Produce request.
@@ -7943,9 +7946,12 @@ impl Worker {
                 continue;
             }
 
+            // Otherwise keep accepting records while a response is outstanding.
+            let ack_deadline = self.in_flight.front().map(|sent| sent.deadline);
             if self.in_flight.len() >= self.shared.cfg.max_in_flight
-                || (!self.in_flight.is_empty()
-                    && (self.pending.is_empty() || self.throttle.remaining().is_some()))
+                || ack_deadline.is_some_and(|deadline| {
+                    self.throttle.remaining().is_some() || deadline <= Instant::now()
+                })
             {
                 if let Err(e) = self.wait_one().await {
                     self.fail_kept_inflight(clone_err(&e)).await;
@@ -7987,6 +7993,13 @@ impl Worker {
                     self.earliest_pending_deadline(),
                     now,
                 )
+            };
+
+            // A silent broker must still time out while no record is queued.
+            let ack_wait = ack_deadline.map(|deadline| deadline.saturating_duration_since(now));
+            let next_wake = match (next_wake, ack_wait) {
+                (Some(wake), Some(ack)) => Some(wake.min(ack)),
+                (wake, ack) => wake.or(ack),
             };
 
             let wake_shared = Arc::clone(&self.shared);
@@ -8059,7 +8072,7 @@ impl Worker {
                     } else {
                         let read = match ready {
                             Ok(()) => self.wait_one().await,
-                            Err(error) => Err(error),
+                            Err(error) => self.connection_failed(error).await,
                         };
                         if let Err(error) = read {
                             self.fail_kept_inflight(clone_err(&error)).await;
@@ -8442,7 +8455,26 @@ impl Worker {
             version,
             topic_ids,
             groups,
+            deadline: batch_deadline.min(Instant::now() + self.shared.cfg.request_timeout),
         });
+        Ok(())
+    }
+
+    /// Settle every queued record after the socket stopped being readable.
+    ///
+    /// A retriable failure moves the records to a new worker in send order.
+    /// Any other failure ends the requests already on the wire.
+    async fn connection_failed(&mut self, error: Error) -> Result<()> {
+        if !error.is_retriable() {
+            self.fail_kept_inflight(clone_err(&error)).await;
+            return Err(error);
+        }
+        let _retired = retire_worker_nudge(&self.shared, self.node_id, &self.id);
+        while let Some(sent) = self.in_flight.pop_front() {
+            self.requeue(sent.groups).await;
+        }
+        let pending = self.take_all_pending();
+        self.requeue_pendings(pending).await;
         Ok(())
     }
 
@@ -8454,32 +8486,11 @@ impl Worker {
             shared: Arc::clone(&self.shared),
             inf: Some(inf),
         };
-        let (correlation, version, batch_deadline) = match guard.inf.as_ref() {
-            Some(inf) => {
-                let dl = inf
-                    .groups
-                    .iter()
-                    .flat_map(|(_, _, ps)| ps.iter())
-                    .map(|p| p.deadline)
-                    .min()
-                    .unwrap_or_else(|| Instant::now() + self.shared.cfg.delivery_timeout);
-                (inf.correlation, inf.version, dl)
-            }
-            None => (
-                0,
-                self.conn.produce_version(),
-                Instant::now() + self.shared.cfg.delivery_timeout,
-            ),
+        let (correlation, version, deadline) = match guard.inf.as_ref() {
+            Some(inf) => (inf.correlation, inf.version, inf.deadline),
+            None => return Ok(()),
         };
-        let now = Instant::now();
-        let timeout = if now >= batch_deadline {
-            Duration::ZERO
-        } else {
-            self.shared
-                .cfg
-                .request_timeout
-                .min(batch_deadline.saturating_duration_since(now))
-        };
+        let timeout = deadline.saturating_duration_since(Instant::now());
         let body = match self
             .conn
             .read_response(PRODUCE, version, correlation, timeout)
@@ -8488,19 +8499,9 @@ impl Worker {
             Ok(b) => b,
             Err(e) => {
                 if let Some(inf) = guard.inf.take() {
-                    if e.is_retriable() {
-                        let _retired = retire_worker_nudge(&self.shared, self.node_id, &self.id);
-                        self.requeue(inf.groups).await;
-                        while let Some(remaining) = self.in_flight.pop_front() {
-                            self.requeue(remaining.groups).await;
-                        }
-                        let pending = self.take_all_pending();
-                        self.requeue_pendings(pending).await;
-                        return Ok(());
-                    }
-                    self.fail_kept_groups(inf.groups, clone_err(&e)).await;
+                    self.in_flight.push_front(inf);
                 }
-                return Err(e);
+                return self.connection_failed(e).await;
             }
         };
         let mut body = body;
