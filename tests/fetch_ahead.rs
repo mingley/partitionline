@@ -1,4 +1,4 @@
-//! Fetch-ahead from a single leader, and cancelling a fetch part way.
+//! Fetch-ahead from one and several leaders, and cancelling a fetch part way.
 
 #![expect(
     clippy::let_underscore_must_use,
@@ -27,8 +27,11 @@ use partitionline::{Consumer, ConsumerConfig, Error};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+const NOT_LEADER: i16 = 6;
+
 #[derive(Clone, Debug)]
 struct Seen {
+    node: i32,
     conn: usize,
     max_wait_ms: i32,
     offsets: Vec<(i32, i64)>,
@@ -43,11 +46,16 @@ impl Seen {
     }
 }
 
-/// One broker that leads every partition of topic `t`.
+/// The brokers that lead the partitions of topic `t`.
 struct Log {
-    partitions: i32,
+    /// Leader of each partition.
+    leaders: Mutex<Vec<i32>>,
+    ports: Vec<u16>,
+    /// A leader that lost partition 0 has not heard, and still serves it.
+    slow_handover: AtomicBool,
     batch: i64,
-    end: AtomicI64,
+    /// End offset of each partition.
+    ends: Mutex<Vec<i64>>,
     seen: Mutex<Vec<Seen>>,
     conns: AtomicUsize,
     /// Only the first connection is served.
@@ -70,10 +78,32 @@ impl Log {
         batch: i64,
         end: i64,
     ) -> (Arc<Self>, ConsumerConfig) {
+        Self::start_nodes(1, fetch_version, partitions, batch, end).await
+    }
+
+    /// Partition `p` starts at leader `p % nodes`.
+    async fn start_nodes(
+        nodes: i32,
+        fetch_version: i16,
+        partitions: i32,
+        batch: i64,
+        end: i64,
+    ) -> (Arc<Self>, ConsumerConfig) {
+        let mut listeners = Vec::new();
+        for _ in 0..nodes {
+            listeners.push(TcpListener::bind("127.0.0.1:0").await.unwrap());
+        }
+        let ports: Vec<u16> = listeners
+            .iter()
+            .map(|listener| listener.local_addr().unwrap().port())
+            .collect();
+        let bootstrap = format!("127.0.0.1:{}", ports[0]);
         let log = Arc::new(Self {
-            partitions,
+            leaders: Mutex::new((0..partitions).map(|id| id % nodes).collect()),
+            ports,
+            slow_handover: AtomicBool::new(false),
             batch,
-            end: AtomicI64::new(end),
+            ends: Mutex::new((0..partitions).map(|_| end).collect()),
             seen: Mutex::new(Vec::new()),
             conns: AtomicUsize::new(0),
             one_conn: AtomicBool::new(false),
@@ -81,31 +111,31 @@ impl Log {
             open: AtomicUsize::new(0),
             fetch_version,
         });
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let shared = Arc::clone(&log);
-        drop(tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                let id = shared.conns.fetch_add(1, Ordering::SeqCst);
-                if id > 0 && shared.one_conn.load(Ordering::SeqCst) {
-                    continue;
+        for (node, listener) in (0..).zip(listeners) {
+            let shared = Arc::clone(&log);
+            drop(tokio::spawn(async move {
+                while let Ok((socket, _)) = listener.accept().await {
+                    let id = shared.conns.fetch_add(1, Ordering::SeqCst);
+                    if id > 0 && shared.one_conn.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    let log = Arc::clone(&shared);
+                    drop(tokio::spawn(async move {
+                        let _ = log.open.fetch_add(1, Ordering::SeqCst);
+                        let _ = log.serve(node, id, socket).await;
+                        let _ = log.open.fetch_sub(1, Ordering::SeqCst);
+                    }));
                 }
-                let log = Arc::clone(&shared);
-                drop(tokio::spawn(async move {
-                    let _ = log.open.fetch_add(1, Ordering::SeqCst);
-                    let _ = log.serve(id, port, socket).await;
-                    let _ = log.open.fetch_sub(1, Ordering::SeqCst);
-                }));
-            }
-        }));
-        let cfg = ConsumerConfig::bootstrap([format!("127.0.0.1:{port}")])
+            }));
+        }
+        let cfg = ConsumerConfig::bootstrap([bootstrap])
             .request_timeout(Duration::from_secs(5))
             .retry_backoff(Duration::from_millis(1))
             .max_wait_ms(200);
         (log, cfg)
     }
 
-    async fn serve(&self, conn: usize, port: u16, mut socket: TcpStream) -> std::io::Result<()> {
+    async fn serve(&self, node: i32, conn: usize, mut socket: TcpStream) -> std::io::Result<()> {
         loop {
             let size = usize::try_from(socket.read_i32().await?).unwrap();
             let mut frame = vec![0u8; size];
@@ -137,22 +167,28 @@ impl Log {
                     encode_api_versions_response(&mut out, version, &response).unwrap();
                 }
                 METADATA => {
-                    let partitions = (0..self.partitions)
-                        .map(|id| {
+                    let leaders = self.leaders.lock().clone();
+                    let partitions = (0..)
+                        .zip(leaders)
+                        .map(|(id, leader)| {
                             PartitionMetadata::new(
                                 0,
                                 id,
+                                Some(leader),
                                 Some(0),
-                                Some(0),
-                                vec![0],
-                                vec![0],
+                                vec![leader],
+                                vec![leader],
                                 Vec::new(),
                             )
                         })
                         .collect();
+                    let brokers = (0..)
+                        .zip(&self.ports)
+                        .map(|(id, port)| Broker::new(id, "127.0.0.1", i32::from(*port), None))
+                        .collect();
                     let metadata = MetadataResponse {
                         throttle_time_ms: 0,
-                        brokers: vec![Broker::new(0, "127.0.0.1", i32::from(port), None)],
+                        brokers,
                         cluster_id: None,
                         controller_id: 0,
                         topics: vec![TopicMetadata::new(0, "t", false, partitions)],
@@ -170,6 +206,7 @@ impl Log {
                         .map(|part| (part.partition, part.fetch_offset))
                         .collect();
                     self.seen.lock().push(Seen {
+                        node,
                         conn,
                         max_wait_ms: decoded.6,
                         offsets: offsets.clone(),
@@ -179,18 +216,29 @@ impl Log {
                         self.drop_at.store(-1, Ordering::SeqCst);
                         return Ok(());
                     }
-                    let end = self.end.load(Ordering::SeqCst);
-                    if !offsets.is_empty() && offsets.iter().all(|(_, offset)| *offset >= end) {
+                    let ends = self.ends.lock().clone();
+                    let end = |id: i32| ends[usize::try_from(id).unwrap()];
+                    if !offsets.is_empty() && offsets.iter().all(|(id, offset)| *offset >= end(*id))
+                    {
                         let wait = u64::try_from(decoded.6).unwrap();
                         tokio::time::sleep(Duration::from_millis(wait)).await;
                     }
+                    let leaders = self.leaders.lock().clone();
                     let partitions = offsets
                         .into_iter()
                         .map(|(id, offset)| {
+                            let serves = id == 0 && self.slow_handover.load(Ordering::SeqCst);
+                            if !serves && leaders[usize::try_from(id).unwrap()] != node {
+                                return FetchedPartition::partition_response(id, NOT_LEADER);
+                            }
                             let mut part = FetchedPartition::partition_response(id, 0);
+                            let end = end(id);
                             part.high_watermark = end;
                             if offset < end {
-                                part.records = vec![batch(offset, self.batch.min(end - offset))];
+                                // The brokers do not split the log the same way.
+                                let uneven = self.slow_handover.load(Ordering::SeqCst) && node == 0;
+                                let count = self.batch * if uneven { 2 } else { 1 };
+                                part.records = vec![batch(offset, count.min(end - offset))];
                             }
                             part
                         })
@@ -302,7 +350,7 @@ async fn check_the_next_fetch_leaves_before_the_application_polls_again(version:
     let total = asked.len();
     asked.dedup();
     assert_eq!(asked.len(), total);
-    log.end.store(3005, Ordering::SeqCst);
+    log.ends.lock()[0] = 3005;
     while next[0] < 3005 {
         let _ = read(&mut consumer, &mut next).await;
     }
@@ -427,8 +475,8 @@ async fn wakeup_leaves_the_early_reply_for_the_next_poll() {
 /// partitions were applied. Those records were never returned.
 #[tokio::test]
 async fn dropping_a_fetch_at_any_point_loses_no_records() {
-    for buffer in [0, 60_000] {
-        let (_log, cfg) = Log::start(4, 3000, 1_000_000).await;
+    for (nodes, buffer) in [(1, 0), (1, 60_000), (3, 0), (3, 60_000)] {
+        let (_log, cfg) = Log::start_nodes(nodes, 12, 4, 3000, 1_000_000).await;
         let cfg = cfg.buffer_memory(buffer).max_poll_records(5000);
         let mut consumer = Consumer::new(cfg).await.unwrap();
         for partition in 0..4 {
@@ -469,6 +517,183 @@ async fn dropping_a_fetch_at_any_point_loses_no_records() {
             }
         }
         assert!(dropped > 10, "{dropped}");
+        consumer.close().await.unwrap();
+    }
+}
+
+/// Start a consumer at offset 0 of every partition.
+async fn assigned(cfg: ConsumerConfig, partitions: i32) -> Consumer {
+    let mut consumer = Consumer::new(cfg).await.unwrap();
+    for partition in 0..partitions {
+        consumer.assign("t", partition, 0).await.unwrap();
+    }
+    consumer
+}
+
+/// Read until every broker has an early request in flight or answered.
+async fn read_until_all_ahead(log: &Log, consumer: &mut Consumer, next: &mut [i64]) {
+    for _ in 0..500 {
+        let sent = log.seen().len();
+        let _ = read(consumer, next).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let seen = log.seen();
+        let ahead = |node| {
+            seen[sent..]
+                .iter()
+                .any(|seen| seen.node == node && seen.max_wait_ms == 0)
+        };
+        if (0..3).all(ahead) {
+            return;
+        }
+    }
+    panic!("no fetch-ahead from every broker: {:?}", log.seen());
+}
+
+#[tokio::test]
+async fn every_leader_is_asked_ahead() {
+    for version in [6, 12] {
+        let (log, cfg) = Log::start_nodes(3, version, 6, 10, 2000).await;
+        let mut consumer = assigned(cfg, 6).await;
+        let mut next = [0; 6];
+        read_until_all_ahead(&log, &mut consumer, &mut next).await;
+        while next.iter().any(|next| *next < 2000) {
+            let _ = read(&mut consumer, &mut next).await;
+        }
+        // No early reply was thrown away: each offset was asked for once.
+        let seen = log.seen();
+        for partition in 0..6 {
+            let mut asked: Vec<i64> = seen
+                .iter()
+                .filter_map(|seen| seen.asked(partition))
+                .filter(|offset| *offset < 2000)
+                .collect();
+            let total = asked.len();
+            asked.dedup();
+            assert_eq!(asked.len(), total, "partition {partition}");
+        }
+        consumer.close().await.unwrap();
+        for _ in 0..200 {
+            if log.open.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            log.open.load(Ordering::SeqCst),
+            0,
+            "close left a connection"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_caught_up_leader_does_not_slow_the_others() {
+    let (log, cfg) = Log::start_nodes(3, 12, 3, 10, 1_000_000).await;
+    log.ends.lock()[1] = 0;
+    let mut consumer = assigned(cfg.max_wait_ms(500), 3).await;
+    let mut next = [0; 3];
+    for _ in 0..5 {
+        let _ = read(&mut consumer, &mut next).await;
+    }
+    // Waiting for the third leader would hold every poll for 10 ms.
+    let mut quick = 0;
+    for _ in 0..100 {
+        let started = std::time::Instant::now();
+        assert!(read(&mut consumer, &mut next).await > 0);
+        quick += usize::from(started.elapsed() < Duration::from_millis(8));
+    }
+    assert!(quick > 25, "{quick} quick polls of 100");
+    // Its records are still delivered when they arrive.
+    log.ends.lock()[1] = 5;
+    while next[1] < 5 {
+        let _ = read(&mut consumer, &mut next).await;
+    }
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn seek_and_pause_with_several_early_replies() {
+    for version in [6, 12] {
+        let (log, cfg) = Log::start_nodes(3, version, 6, 10, 1_000_000).await;
+        let mut consumer = assigned(cfg, 6).await;
+        let mut next = [0; 6];
+        for target in [0, 7, 50_000] {
+            read_until_all_ahead(&log, &mut consumer, &mut next).await;
+            for partition in [0, 4] {
+                consumer.seek("t", partition, target).unwrap();
+                next[usize::try_from(partition).unwrap()] = target;
+            }
+            consumer.pause([("t", 2)]);
+            let held = next[2];
+            for _ in 0..5 {
+                let _ = read(&mut consumer, &mut next).await;
+            }
+            assert_eq!(next[2], held, "a paused partition was delivered");
+            consumer.resume([("t", 2)]);
+            while next[0] == target || next[2] == held || next[4] == target {
+                let _ = read(&mut consumer, &mut next).await;
+            }
+        }
+        consumer.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn losing_one_early_request_keeps_the_others() {
+    let (log, cfg) = Log::start_nodes(3, 12, 3, 10, 5000).await;
+    let mut consumer = assigned(cfg, 3).await;
+    let mut next = [0; 3];
+    read_until_all_ahead(&log, &mut consumer, &mut next).await;
+    log.drop_at.store(3000, Ordering::SeqCst);
+    while next.iter().any(|next| *next < 5000) {
+        let _ = read(&mut consumer, &mut next).await;
+    }
+    assert_eq!(log.drop_at.load(Ordering::SeqCst), -1);
+    consumer.close().await.unwrap();
+}
+
+/// The old leader's early reply and the new leader's can hold the same records.
+#[tokio::test]
+async fn a_partition_held_by_two_leaders_is_read_once() {
+    let (log, cfg) = Log::start_nodes(2, 12, 4, 10, 1_000_000).await;
+    log.slow_handover.store(true, Ordering::SeqCst);
+    let mut consumer = assigned(cfg, 4).await;
+    let mut next = [0; 4];
+    for round in 0..40 {
+        for _ in 0..3 {
+            let _ = read(&mut consumer, &mut next).await;
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        // The refused partition makes the consumer learn about the other one.
+        let (zero, one) = if round % 2 == 0 { (1, 0) } else { (0, 1) };
+        let mut leaders = log.leaders.lock();
+        leaders[0] = zero;
+        leaders[1] = one;
+    }
+    assert!(next.iter().all(|next| *next > 0));
+    consumer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn partitions_that_change_leader_are_read_once() {
+    for version in [6, 12] {
+        let (log, cfg) = Log::start_nodes(3, version, 6, 10, 1_000_000).await;
+        let mut consumer = assigned(cfg.max_wait_ms(20), 6).await;
+        let mut next = [0; 6];
+        for round in 0..60usize {
+            log.leaders.lock()[round % 6] = i32::try_from((round / 2) % 3).unwrap();
+            for _ in 0..round % 5 {
+                let _ = read(&mut consumer, &mut next).await;
+            }
+        }
+        let before = next;
+        for _ in 0..500 {
+            let _ = read(&mut consumer, &mut next).await;
+            if next.iter().zip(&before).all(|(next, before)| next > before) {
+                break;
+            }
+        }
+        assert!(next.iter().zip(&before).all(|(next, before)| next > before));
         consumer.close().await.unwrap();
     }
 }

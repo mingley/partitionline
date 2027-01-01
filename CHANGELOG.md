@@ -7,6 +7,19 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Changed
+
+- **Consumer throughput with several brokers.** The consumer now requests the
+  next records from every leader while it decodes the current ones, not only
+  when a single broker leads every partition. It opens a second connection to
+  each broker that has more records waiting. Against a three-broker load
+  generator, 100-byte records went from about 5,500,000 to 9,030,000 per second,
+  LZ4 records from 4,310,000 to 6,320,000, and 1 KB records from 1,030,000 to
+  1,130,000.
+- A slow or caught-up broker no longer adds up to 10 ms to every `fetch`. With
+  one of three brokers answering 20 ms late, the same read went from about
+  1,170,000 to 5,190,000 records per second.
+
 ## [0.3.0] - 2026-12-31
 
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so

@@ -247,6 +247,7 @@ impl Consumer {
             node: reply.node,
             body,
             recovery,
+            early: reply.early,
         }
     }
 

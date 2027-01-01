@@ -334,10 +334,10 @@ they fill the buffer, other partitions stop fetching until you resume and drain
 them. One batch larger than the limit is still accepted so the consumer cannot
 get stuck.
 
-When one broker leads every assigned partition and more records are waiting,
-the consumer requests them while it decodes the current reply. It uses a second
-connection to that broker, and asks only for what fits in the room left in
-`buffer_memory`. A consumer that has caught up sends no early request.
+When a broker has more records waiting, the consumer requests them while it
+decodes the current reply. It opens a second connection to each such broker, and
+asks only for what fits in the room left in `buffer_memory`. A broker with
+nothing more to read gets no early request.
 
 You can drop a `fetch` future at any point. Records it had not returned are
 fetched again.

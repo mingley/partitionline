@@ -913,6 +913,7 @@ async fn abandoning_a_finished_fetch_lets_the_broker_leave() {
                 version: 4,
                 received_at: Instant::now(),
                 body: Ok(bytes::Bytes::new()),
+                early: false,
             },
             leader,
             SessionFetchRequest {
@@ -1073,6 +1074,7 @@ async fn a_wakeup_drops_a_finished_fetch_and_lets_the_broker_leave() {
                 version: 4,
                 received_at: Instant::now(),
                 body: Ok(bytes::Bytes::new()),
+                early: false,
             },
             leader,
             SessionFetchRequest {

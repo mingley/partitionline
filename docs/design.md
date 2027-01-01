@@ -22,14 +22,15 @@ An uncompressed batch is written straight into the request buffer.
 1. **Ask.** `fetch` sends one request to each broker that leads an assigned
    partition.
 2. **Wait.** It returns after the first answer, plus about 10 ms for the others.
-   Slower answers are used by a later call.
+   Slower answers are used by a later call, which does not wait the 10 ms for
+   them again.
 3. **Check.** Each batch's checksum is verified before its records are used.
 4. **Return.** Records beyond `max_poll_records` stay buffered for the next
    call.
 
-When one broker leads every assigned partition and has more records waiting, the
-next request goes out before the current answer is decoded. It uses a second
-connection and asks only for what fits in `buffer_memory`.
+When a broker has more records waiting, the next request to it goes out before
+its current answer is decoded. It uses a second connection and asks only for
+what fits in `buffer_memory`.
 
 A seek, a change of assignment or a close discards answers that no longer apply.
 

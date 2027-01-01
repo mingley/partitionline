@@ -29,7 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// After one leader in a multi-leader round has responded, wait this long for
-/// the others. A slower leader stays in flight and is applied on a later fetch.
+/// the others. A slower leader stays in flight and is applied on a later fetch,
+/// which does not wait for it again.
 pub(crate) const MULTI_LEADER_COLLECTION_WINDOW: Duration = Duration::from_millis(10);
 
 /// How long to wait for the other leaders after the first fetch reply.
@@ -47,6 +48,8 @@ pub(super) struct FetchReply {
     pub(super) version: i16,
     pub(super) received_at: Instant,
     pub(super) body: Result<Bytes>,
+    /// Requested before the poll that takes this reply.
+    pub(super) early: bool,
 }
 
 /// Puts the fetch cursors back when a round fails or its future is dropped.
@@ -130,6 +133,7 @@ pub(super) struct DecodedFetchReply {
     pub(super) node: i32,
     pub(super) body: Result<FetchBody>,
     pub(super) recovery: Option<FetchRetry>,
+    pub(super) early: bool,
 }
 
 impl Consumer {
@@ -695,7 +699,7 @@ impl Consumer {
                 .filter(|node| {
                     !by_leader.contains_key(node)
                         && !self.inflight_nodes.contains(node)
-                        && self.ahead.busy_node() != Some(**node)
+                        && !self.ahead.is_busy(**node)
                 })
                 .copied()
                 .collect();
@@ -764,23 +768,17 @@ impl Consumer {
                     }
                 }
             }
-            let ahead = self.take_ahead(&by_leader, deadline).await;
-            let from_ahead = matches!(ahead, Ok(Some(_)));
-            let fetched = match ahead {
-                Ok(Some(reply)) => {
-                    let mut replies = self.take_replies(1);
-                    replies.push(reply);
-                    Ok(replies)
-                }
-                Ok(None) => {
-                    let wait = max_wait_ms.min(duration_millis_i32(
-                        poll_deadline.saturating_duration_since(Instant::now()),
-                    ));
-                    self.fetch_from_leaders(&mut by_leader, deadline, wait)
-                        .await
-                }
-                Err(error) => Err(error),
-            };
+            // A retry plans only what is missing from this poll.
+            if completed.is_empty() {
+                self.drop_unplanned_ahead(&by_leader).await;
+            }
+            let wait = max_wait_ms.min(duration_millis_i32(
+                poll_deadline.saturating_duration_since(Instant::now()),
+            ));
+            let fetched = self
+                .fetch_from_leaders(&mut by_leader, deadline, wait)
+                .await;
+            let mut unanswered = std::mem::take(&mut self.ahead.lost);
             self.fetch_plan = by_leader;
             let mut bodies = match fetched {
                 Ok(bodies) => bodies,
@@ -809,26 +807,29 @@ impl Consumer {
                 decoded.push(self.decode_fetch_reply(reply).await);
             }
             self.park_replies(bodies);
+            unanswered |= decoded.iter().any(|reply| reply.early);
+            decoded.retain_mut(|reply| {
+                let Ok(body) = &mut reply.body else {
+                    return true;
+                };
+                if !reply.early {
+                    return true;
+                }
+                let Some(stale) = self.stale_ahead(reply.node, body) else {
+                    return false;
+                };
+                body.stale = stale;
+                true
+            });
+            self.launch_ahead(&decoded).await;
             let mut retry = FetchRetry::None;
             let mut fenced = Vec::new();
             let mut need_offsets = Vec::new();
             let mut budget_reached = false;
-            let sole_reply = decoded.len() == 1;
             for reply in decoded.drain(..) {
                 let node = reply.node;
                 let body = match reply.body {
-                    Ok(mut body) => {
-                        if from_ahead {
-                            let Some(stale) = self.stale_ahead(node, &body) else {
-                                continue;
-                            };
-                            body.stale = stale;
-                        }
-                        if sole_reply && body.stale.is_empty() {
-                            self.launch_ahead(node, &body).await;
-                        }
-                        body
-                    }
+                    Ok(body) => body,
                     Err(_) if reply.recovery.is_some() => {
                         if let Some(recovery) = reply.recovery {
                             retry = retry.merge(recovery);
@@ -882,7 +883,7 @@ impl Consumer {
                 }
             }
             self.park_decoded(decoded);
-            if from_ahead && out.is_empty() && !budget_reached {
+            if unanswered && out.is_empty() && !budget_reached {
                 // The early request did not wait for data, or the cursor moved
                 // since. Send an ordinary one before reporting an empty poll.
                 completed.clear();
@@ -1088,7 +1089,12 @@ impl Consumer {
         max_wait: i32,
     ) -> Result<Vec<FetchReply>> {
         let mut nodes = self.take_leaders(by_leader.len());
-        nodes.extend(by_leader.keys().copied());
+        nodes.extend(
+            by_leader
+                .keys()
+                .filter(|node| !self.ahead.is_busy(**node))
+                .copied(),
+        );
         nodes.sort_unstable();
         let min_bytes = self.cfg.min_bytes;
         let max_bytes = if self.cfg.buffer_memory > 0 {
@@ -1139,10 +1145,13 @@ impl Consumer {
                 }
             }
         }
-        let collect_parallel = nodes.len() > 1 || self.inflight_fetches.is_some();
+        let early = nodes.len() < by_leader.len();
+        let collect_parallel = nodes.len() > 1 || early || self.inflight_fetches.is_some();
         let mut queue = nodes;
         let mut connected = self.take_connected(queue.len());
-        if collect_parallel {
+        if collect_parallel && queue.is_empty() {
+            self.park_leaders(queue);
+        } else if collect_parallel {
             match self
                 .connect_parallel_fetch_nodes(queue, &mut connected, by_leader, deadline)
                 .await
@@ -1329,6 +1338,7 @@ impl Consumer {
                     version: fetch_version,
                     received_at: Instant::now(),
                     body,
+                    early: false,
                 });
             }
             self.park_connected(nodes);
@@ -1338,12 +1348,20 @@ impl Consumer {
             set: Some(self.inflight_fetches.take().unwrap_or_default()),
             pending: std::mem::take(&mut self.inflight_nodes),
         };
+        // Only requests that no poll has waited for hold up a reply in hand. A
+        // caught-up leader answers late, and would cost every poll the window.
+        let mut fresh: HashSet<i32> = self
+            .ahead
+            .fresh_nodes()
+            .filter(|node| by_leader.contains_key(node))
+            .collect();
+        self.ahead.mark_waited();
         let node_count = nodes.len();
         for index in 0..node_count {
             let Some(node) = nodes.get(index).copied() else {
                 continue;
             };
-            if inflight.pending.contains(&node) {
+            if inflight.pending.contains(&node) || self.ahead.is_busy(node) {
                 continue;
             }
             let Some(by_topic) = by_leader.get(&node) else {
@@ -1398,6 +1416,7 @@ impl Consumer {
                 return Err(error);
             }
             let _ = inflight.pending.insert(node);
+            let _ = fresh.insert(node);
             let Some(set) = inflight.set.as_mut() else {
                 if let Some(session) = self.fetch_sessions.get_mut(&node) {
                     session.reclaim_request_partitions(request);
@@ -1424,6 +1443,7 @@ impl Consumer {
                         version: fetch_version,
                         received_at: Instant::now(),
                         body: result,
+                        early: false,
                     },
                     conn,
                     request,
@@ -1434,33 +1454,34 @@ impl Consumer {
         self.park_connected(nodes);
         let mut out = self.take_replies(inflight.pending.len());
         let mut first_reply: Option<Instant> = None;
-        while let Some(set) = inflight.set.as_mut().filter(|set| !set.is_empty()) {
-            let joined = if let Some(started) = first_reply {
-                let grace = multi_leader_grace(
-                    started.elapsed(),
-                    deadline.saturating_duration_since(Instant::now()),
-                );
-                if grace.is_zero() {
-                    break;
-                }
-                tokio::select! {
-                    biased;
-                    joined = set.join_next() => joined,
-                    () = tokio::time::sleep(grace) => break,
-                }
-            } else {
-                let rest = deadline.saturating_duration_since(Instant::now());
-                if rest.is_zero() {
-                    break;
-                }
-                tokio::select! {
-                    biased;
-                    joined = set.join_next() => joined,
-                    () = tokio::time::sleep(rest) => break,
-                }
-            };
-            let Some(joined) = joined else {
+        loop {
+            let running = inflight.set.as_ref().is_some_and(|set| !set.is_empty());
+            let early = by_leader.keys().any(|node| self.ahead.is_busy(*node));
+            if !running && !early {
                 break;
+            }
+            let rest = deadline.saturating_duration_since(Instant::now());
+            let wait = match first_reply {
+                Some(_) if fresh.is_empty() => break,
+                Some(started) => multi_leader_grace(started.elapsed(), rest),
+                None => rest,
+            };
+            if wait.is_zero() {
+                break;
+            }
+            let joined = tokio::select! {
+                biased;
+                (node, reply) = self.next_ahead(by_leader), if early => {
+                    let _ = fresh.remove(&node);
+                    // A lost request ends the wait too: its broker needs an
+                    // ordinary one.
+                    let at = reply.as_ref().map_or_else(Instant::now, |reply| reply.received_at);
+                    let _ = first_reply.get_or_insert(at);
+                    out.extend(reply);
+                    continue;
+                }
+                Some(joined) = async { inflight.set.as_mut()?.join_next().await }, if running => joined,
+                () = tokio::time::sleep(wait) => break,
             };
             let (reply, conn, request) = match joined {
                 Ok(joined) => joined,
@@ -1474,6 +1495,7 @@ impl Consumer {
                 session.reclaim_request_partitions(request);
             }
             let _ = inflight.pending.remove(&reply.node);
+            let _ = fresh.remove(&reply.node);
             let _ = self.conns.insert(reply.node, conn);
             if first_reply.is_none() {
                 first_reply = Some(reply.received_at);
@@ -1496,6 +1518,7 @@ impl Consumer {
             let _ = inflight.pending.remove(&reply.node);
         }
         self.park_inflight(inflight);
+        self.ready_ahead(by_leader, &mut out).await;
         if out.is_empty() && Instant::now() >= deadline {
             self.park_replies(out);
             return Err(Error::Timeout);

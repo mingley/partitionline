@@ -197,7 +197,7 @@ pub struct Consumer {
     /// Abort handles for [`Self::inflight_fetches`]. A test clones these before
     /// close and checks that the tasks have left the runtime.
     inflight_fetch_tasks: Vec<tokio::task::AbortHandle>,
-    /// The next Fetch from a single leader, sent before this reply is decoded.
+    /// The next Fetch to each leader, sent before its reply is decoded.
     ahead: ahead::FetchAhead,
 }
 

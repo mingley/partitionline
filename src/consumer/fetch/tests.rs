@@ -124,6 +124,7 @@ fn a_fetch_reply_list_keeps_its_capacity() {
         version: 4,
         received_at: Instant::now(),
         body: Ok(Bytes::new()),
+        early: false,
     });
     let capacity = taken.capacity();
     assert!(capacity > 0);
