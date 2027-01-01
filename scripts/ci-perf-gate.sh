@@ -239,13 +239,13 @@ selftest() {
   compare "$out" || { echo "ci-perf-gate self-test: ABORT — clean tree fails (stale baseline?)"; rm -rf "$tmp"; exit 1; }
 
   echo "ci-perf-gate self-test: 2/3 injecting per-record slowdown"
-  if ! grep -qF "$INJECT_ANCHOR" "$ROOT/src/protocol/records.rs"; then
+  if ! grep -qF "$INJECT_ANCHOR" "$ROOT/src/protocol/records/encode.rs"; then
     echo "ci-perf-gate self-test: ABORT — injection anchor moved" >&2; rm -rf "$tmp"; exit 1
   fi
-  cp "$ROOT/src/protocol/records.rs" "$tmp/records.rs.bak"
+  cp "$ROOT/src/protocol/records/encode.rs" "$tmp/encode.rs.bak"
   # shellcheck disable=SC2064
-  trap "cp '$tmp/records.rs.bak' '$ROOT/src/protocol/records.rs.ciperfgate' && mv '$ROOT/src/protocol/records.rs.ciperfgate' '$ROOT/src/protocol/records.rs'; rm -rf '$tmp' '$GATE_TMP'" EXIT INT TERM
-  python3 - "$ROOT/src/protocol/records.rs" <<PY
+  trap "cp '$tmp/encode.rs.bak' '$ROOT/src/protocol/records/encode.rs.ciperfgate' && mv '$ROOT/src/protocol/records/encode.rs.ciperfgate' '$ROOT/src/protocol/records/encode.rs'; rm -rf '$tmp' '$GATE_TMP'" EXIT INT TERM
+  python3 - "$ROOT/src/protocol/records/encode.rs" <<PY
 import os, sys
 anchor = """$INJECT_ANCHOR"""
 body = """$INJECT_BODY"""
@@ -257,7 +257,7 @@ with open(tmp, "w") as f:
     f.write(text.replace(anchor, anchor + "\n" + body))
 os.replace(tmp, path)  # atomic: no reader ever sees a truncated file
 PY
-  grep -q "self-test injection" "$ROOT/src/protocol/records.rs" \
+  grep -q "self-test injection" "$ROOT/src/protocol/records/encode.rs" \
     || { echo "ci-perf-gate self-test: ABORT — injection did not apply" >&2; exit 1; }
   force_rebuild
   if ! measure "$out" "$log"; then
@@ -278,10 +278,10 @@ PY
   echo "ci-perf-gate self-test: injected slowdown detected"
 
   echo "ci-perf-gate self-test: 3/3 revert must PASS again"
-  cp "$tmp/records.rs.bak" "$ROOT/src/protocol/records.rs.ciperfgate" \
-    && mv "$ROOT/src/protocol/records.rs.ciperfgate" "$ROOT/src/protocol/records.rs"
+  cp "$tmp/encode.rs.bak" "$ROOT/src/protocol/records/encode.rs.ciperfgate" \
+    && mv "$ROOT/src/protocol/records/encode.rs.ciperfgate" "$ROOT/src/protocol/records/encode.rs"
   trap 'rm -rf "$GATE_TMP"' EXIT INT TERM
-  if ! cmp -s "$tmp/records.rs.bak" "$ROOT/src/protocol/records.rs"; then
+  if ! cmp -s "$tmp/encode.rs.bak" "$ROOT/src/protocol/records/encode.rs"; then
     echo "ci-perf-gate self-test: ABORT — revert mismatch" >&2; rm -rf "$tmp"; exit 1
   fi
   force_rebuild
