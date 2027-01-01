@@ -4,7 +4,11 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
-use super::{Pending, PendingQueue, ProduceGroups, RecordBatch, RecordMetadata};
+use crate::producer::pending::Pending;
+use crate::producer::record::RecordMetadata;
+use crate::producer::worker::backlog::PendingQueue;
+use crate::producer::worker::groups::ProduceGroups;
+use crate::protocol::records::RecordBatch;
 
 type Group = (Arc<str>, i32, Vec<Pending>);
 
@@ -45,7 +49,7 @@ struct TopicSlots {
 
 /// Groups records by partition and reuses its buffers between batches.
 #[derive(Default)]
-pub(super) struct Grouper {
+pub(crate) struct Grouper {
     groups: Vec<Group>,
     topics: Vec<TopicSlots>,
     /// Position in `topics` by name. Used only when a record's topic handle
@@ -53,8 +57,8 @@ pub(super) struct Grouper {
     names: HashMap<Arc<str>, usize>,
     last_topic: usize,
     spare_slots: Vec<PartitionSlots>,
-    pub(super) spare_lists: Vec<Vec<Pending>>,
-    pub(super) spare_groups: Vec<Group>,
+    pub(crate) spare_lists: Vec<Vec<Pending>>,
+    pub(crate) spare_groups: Vec<Group>,
 }
 
 impl Grouper {
@@ -62,7 +66,7 @@ impl Grouper {
     ///
     /// A batch holds at least one record. It stops at `max_records` and before
     /// the record that would pass `max_bytes`.
-    pub(super) fn take_batch(
+    pub(crate) fn take_batch(
         &mut self,
         queue: &mut PendingQueue,
         max_records: usize,
@@ -97,7 +101,7 @@ impl Grouper {
     }
 
     /// Group records that already form one batch.
-    pub(super) fn group(&mut self, records: Vec<Pending>) -> ProduceGroups {
+    pub(crate) fn group(&mut self, records: Vec<Pending>) -> ProduceGroups {
         for record in records {
             let slot = self.find(&record.rec.topic, partition_of(&record));
             self.push(slot, record);
@@ -162,7 +166,7 @@ impl Grouper {
     }
 
     /// Keep an emptied record list for a later batch.
-    pub(super) fn stash_list(&mut self, mut records: Vec<Pending>) {
+    pub(crate) fn stash_list(&mut self, mut records: Vec<Pending>) {
         records.clear();
         if records.capacity() > 0 && self.spare_lists.len() < SPARE_LISTS {
             self.spare_lists.push(records);
@@ -170,7 +174,7 @@ impl Grouper {
     }
 
     /// Keep an emptied group list for a later batch.
-    pub(super) fn stash_groups(&mut self, mut groups: Vec<Group>) {
+    pub(crate) fn stash_groups(&mut self, mut groups: Vec<Group>) {
         groups.clear();
         if groups.capacity() > self.spare_groups.capacity() {
             self.spare_groups = groups;

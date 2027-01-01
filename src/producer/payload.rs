@@ -2,7 +2,7 @@
 
 use bytes::{Bytes, BytesMut};
 
-use super::ProduceRecord;
+use crate::producer::record::ProduceRecord;
 
 /// Records with at most this many key and value bytes share an arena block.
 const SMALL_PAYLOAD: usize = 1024;
@@ -16,13 +16,13 @@ const BLOCK: usize = 64 * 1024;
 /// block is freed with the last record in it, so a record that waits for a retry
 /// must leave its block first. See [`detach`].
 #[derive(Default)]
-pub(super) struct PayloadArena {
+pub(crate) struct PayloadArena {
     block: BytesMut,
 }
 
 impl PayloadArena {
     /// Copy a small key and value into the current block.
-    pub(super) fn adopt(&mut self, rec: &mut ProduceRecord) {
+    pub(crate) fn adopt(&mut self, rec: &mut ProduceRecord) {
         let size = payload_len(rec);
         if size == 0 || size > SMALL_PAYLOAD {
             return;
@@ -44,7 +44,7 @@ fn payload_len(rec: &ProduceRecord) -> usize {
 
 /// Give the record exact allocations of its own, except for a small key and
 /// value, which [`PayloadArena::adopt`] copies when a worker accepts them.
-pub(super) fn own_large(rec: &mut ProduceRecord) {
+pub(crate) fn own_large(rec: &mut ProduceRecord) {
     if !(1..=SMALL_PAYLOAD).contains(&payload_len(rec)) {
         own_payload(rec);
     }
@@ -52,7 +52,7 @@ pub(super) fn own_large(rec: &mut ProduceRecord) {
 }
 
 /// Move a retried record out of its arena block.
-pub(super) fn detach(rec: &mut ProduceRecord) {
+pub(crate) fn detach(rec: &mut ProduceRecord) {
     if payload_len(rec) <= SMALL_PAYLOAD {
         own_payload(rec);
     }

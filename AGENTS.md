@@ -25,7 +25,7 @@ Three Cargo packages, each with its own manifest and lockfile:
 
 | Behavior | Code | Tests |
 |---|---|---|
-| Producing and transactions | `src/producer.rs` | `tests/produce_cancel.rs`, `tests/producer_close_errors.rs` |
+| Producing and transactions | `src/producer/` | `tests/produce_cancel.rs`, `tests/producer_close_errors.rs` |
 | Fetching and buffering | `src/consumer/` | `tests/fetch_buffer_budget.rs` |
 | Groups | `src/group/` | `tests/consumer_close_commit.rs` |
 | Share groups | `src/share/` | `tests/full_surface.rs` |

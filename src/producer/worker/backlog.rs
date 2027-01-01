@@ -4,7 +4,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::{Pending, ProduceGroups, RecordMetadata};
+use crate::producer::pending::Pending;
+use crate::producer::record::RecordMetadata;
+use crate::producer::worker::groups::ProduceGroups;
 
 /// A receive smaller than this is copied behind the records already queued.
 const SMALL_RECEIVE: usize = 64;
@@ -15,14 +17,14 @@ const SMALL_RECEIVE: usize = 64;
 /// costs the same however much it brings. Records normally arrive in deadline
 /// order, so an expiry check looks only at the first one.
 #[derive(Default)]
-pub(super) struct PendingQueue {
+pub(crate) struct PendingQueue {
     /// None of these is empty.
     chunks: VecDeque<VecDeque<Pending>>,
     len: usize,
     /// Some record is due before the one ahead of it, as after a retry.
     unordered: bool,
     /// Landing space for a receive. Empty at other times.
-    pub(super) received: Vec<Pending>,
+    pub(crate) received: Vec<Pending>,
     /// An emptied chunk, to become the next landing space.
     spare: VecDeque<Pending>,
     /// Batches that already have sequences. New records never join these.
@@ -71,17 +73,17 @@ impl SequencedBatch {
 
 impl PendingQueue {
     /// True when nothing is held, including sequenced batches.
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0 && self.sequenced.is_empty()
     }
 
     /// Records without a sequence.
-    pub(super) fn fresh_len(&self) -> usize {
+    pub(crate) fn fresh_len(&self) -> usize {
         self.len
     }
 
     /// The next record without a sequence.
-    pub(super) fn first(&self) -> Option<&Pending> {
+    pub(crate) fn first(&self) -> Option<&Pending> {
         self.chunks.front()?.front()
     }
 
@@ -89,18 +91,18 @@ impl PendingQueue {
         self.chunks.back()?.back()
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = &Pending> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Pending> {
         let sequenced = self.sequenced.iter().flat_map(|batch| &batch.records);
         sequenced.chain(self.fresh())
     }
 
     /// Records without a sequence.
-    pub(super) fn fresh(&self) -> impl Iterator<Item = &Pending> {
+    pub(crate) fn fresh(&self) -> impl Iterator<Item = &Pending> {
         self.chunks.iter().flatten()
     }
 
     /// True when a whole sequenced batch passes `sendable`.
-    pub(super) fn has_sequenced(&self, mut sendable: impl FnMut(&Pending) -> bool) -> bool {
+    pub(crate) fn has_sequenced(&self, mut sendable: impl FnMut(&Pending) -> bool) -> bool {
         self.sequenced
             .iter()
             .any(|batch| self.is_next(batch, &mut sendable))
@@ -118,14 +120,14 @@ impl PendingQueue {
     }
 
     /// Hold a whole batch that must wait for the ones before it.
-    pub(super) fn park(&mut self, records: Vec<Pending>) {
+    pub(crate) fn park(&mut self, records: Vec<Pending>) {
         if !records.is_empty() {
             self.sequenced.push(SequencedBatch { records });
         }
     }
 
     /// The whole sequenced batches of one partition, oldest first.
-    pub(super) fn whole_batches(
+    pub(crate) fn whole_batches(
         &mut self,
         topic: &Arc<str>,
         partition: i32,
@@ -150,7 +152,7 @@ impl PendingQueue {
     /// Take the oldest whole batch of each partition that passes `sendable`.
     ///
     /// Stops adding batches at `max_bytes`, but takes at least one.
-    pub(super) fn take_sequenced(
+    pub(crate) fn take_sequenced(
         &mut self,
         max_bytes: usize,
         mut sendable: impl FnMut(&Pending) -> bool,
@@ -215,13 +217,13 @@ impl PendingQueue {
     }
 
     #[cfg(test)]
-    pub(super) fn push(&mut self, pending: Pending) {
+    pub(crate) fn push(&mut self, pending: Pending) {
         self.received.push(pending);
         self.accept_received();
     }
 
     /// Queue everything in `received`.
-    pub(super) fn accept_received(&mut self) {
+    pub(crate) fn accept_received(&mut self) {
         self.collect_retries();
         let mut last = self.last().map(|last| last.deadline);
         if last.is_none() {
@@ -245,7 +247,7 @@ impl PendingQueue {
         }
     }
 
-    pub(super) fn pop_first(&mut self) -> Option<Pending> {
+    pub(crate) fn pop_first(&mut self) -> Option<Pending> {
         let chunk = self.chunks.front_mut()?;
         let first = chunk.pop_front();
         self.len = self.len.saturating_sub(1);
@@ -259,7 +261,7 @@ impl PendingQueue {
         first
     }
 
-    pub(super) fn take(&mut self) -> Vec<Pending> {
+    pub(crate) fn take(&mut self) -> Vec<Pending> {
         self.len = 0;
         let mut chunks = std::mem::take(&mut self.chunks).into_iter();
         let sequenced = std::mem::take(&mut self.sequenced);
@@ -277,13 +279,13 @@ impl PendingQueue {
     }
 
     /// Free buffers larger than `keep` records. Only for an empty queue.
-    pub(super) fn trim(&mut self, keep: usize) {
+    pub(crate) fn trim(&mut self, keep: usize) {
         self.spare.shrink_to(keep);
         self.received.shrink_to(keep);
     }
 
     /// Soonest delivery deadline.
-    pub(super) fn earliest_deadline(&self) -> Option<Instant> {
+    pub(crate) fn earliest_deadline(&self) -> Option<Instant> {
         if self.unordered || !self.sequenced.is_empty() {
             self.iter().map(|pending| pending.deadline).min()
         } else {
@@ -293,7 +295,7 @@ impl PendingQueue {
 
     /// The record at `index`. The caller may change its deadline.
     #[cfg(test)]
-    pub(super) fn record_mut(&mut self, index: usize) -> &mut Pending {
+    pub(crate) fn record_mut(&mut self, index: usize) -> &mut Pending {
         self.unordered = true;
         self.chunks.iter_mut().flatten().nth(index).unwrap()
     }

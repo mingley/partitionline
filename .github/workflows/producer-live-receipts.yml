@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - src/producer.rs
+      - src/producer/**
       - src/net/**
       - Cargo.toml
       - Cargo.lock

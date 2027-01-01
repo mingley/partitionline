@@ -148,8 +148,8 @@ if [[ -f tests/produce_cancel.rs && -f docs/guide.md ]] \
   && grep -qF 'Produce cancellation and shutdown' docs/guide.md \
   && grep -qF 'dropping_send_future_while_buffered_is_ambiguous_but_still_delivers' tests/produce_cancel.rs \
   && grep -qF 'send_after_close_returns_closed' tests/produce_cancel.rs \
-  && grep -qF 'closed: Arc<AtomicBool>' src/producer.rs \
-  && grep -qF 'dropping this future does **not** dequeue' src/producer.rs; then
+  && grep -qF 'closed: Arc<AtomicBool>' src/producer/shared.rs \
+  && grep -qF 'dropping this future does **not** dequeue' src/producer/send.rs; then
   ok "KL-02 produce cancel contract (guide table; produce_cancel tests; durable close flag)"
 else
   bad "KL-02 produce cancel contract missing"
@@ -174,7 +174,7 @@ if [[ -f tests/buffer_ownership.rs && -f docs/guide.md ]] \
   && grep -qF 'queue_full_under_overload_releases_no_orphan_bytes' tests/buffer_ownership.rs \
   && grep -qF 'send_timeout_when_buffer_full_and_max_block_expires' tests/buffer_ownership.rs \
   && grep -qF 'bytes_buffered' src/metrics.rs \
-  && grep -qF 'fn try_reserve_buffer' src/producer.rs; then
+  && grep -qF 'fn try_reserve_buffer' src/producer/shared.rs; then
   ok "KL-02 buffer ownership + mock overload soak (bytes_buffered ≤ buffer_memory; drain on flush)"
 else
   bad "KL-02 buffer ownership + mock overload soak missing"

@@ -70,7 +70,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::Producer::close_timeout",
-    "evidence": "src/producer.rs:Producer::close_timeout",
+    "evidence": "src/producer/close.rs:Producer::close_timeout",
     "notes": "Orderly shutdown with bounded caller timeout.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -193,7 +193,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::delivery_timeout",
-    "evidence": "src/producer.rs",
+    "evidence": "src/producer/mod.rs",
     "notes": "Enforces delivery.timeout.ms from initial send queueing to final acknowledgment.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -206,7 +206,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::max_block",
-    "evidence": "src/producer.rs",
+    "evidence": "src/producer/mod.rs",
     "notes": "Caps send wait time for metadata fetch and buffer.memory permit acquisition.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -219,7 +219,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::retry_backoff",
-    "evidence": "src/producer.rs",
+    "evidence": "src/producer/mod.rs",
     "notes": "Exponential retry backoff for retriable broker produce errors.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -232,7 +232,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::reconnect_backoff",
-    "evidence": "src/producer.rs",
+    "evidence": "src/producer/mod.rs",
     "notes": "Exponential reconnect backoff on failed TCP connect/handshake.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -258,7 +258,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::metadata_max_age",
-    "evidence": "src/producer.rs",
+    "evidence": "src/producer/mod.rs",
     "notes": "Proactively refreshes cached topic metadata after configured interval.",
     "qualification_backlog_tasks": [
       "KL01-14"
@@ -297,7 +297,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::Producer::client_instance_id",
-    "evidence": "src/producer.rs:Producer::client_instance_id",
+    "evidence": "src/producer/mod.rs:Producer::client_instance_id",
     "notes": "KIP-714 client telemetry instance identifier.",
     "qualification_backlog_tasks": [
       "KL01-14"

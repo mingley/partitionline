@@ -233,7 +233,7 @@ def native(args, java):
         raise ValueError('ambiguous native Rust executable')
     rust = Path(executables[0])
     bindings = {str(p.relative_to(REPO)): sha(p) for p in
-                [Path(__file__), *sorted((REPO / 'src/protocol/records').rglob('*.rs')), REPO / 'src/producer.rs',
+                [Path(__file__), *sorted((REPO / 'src/protocol/records').rglob('*.rs')), *sorted((REPO / 'src/producer').rglob('*.rs')),
                  REPO / 'tests/codec_matrix.rs', REPO / 'tests/conformance/java/CodecMatrix.java',
                  REPO / 'tests/conformance/librdkafka/codec_matrix.c', REPO / 'Cargo.lock']}
     save(args.output / 'source-bindings.json', dict(sources=bindings, rust_executable_sha256=sha(rust),

@@ -14,7 +14,7 @@ use tokio::sync::mpsc::error::{SendError, TrySendError};
 use tokio::sync::{Semaphore, SemaphorePermit, TryAcquireError};
 
 /// What the queue needs to know about an item.
-pub(super) trait Queued {
+pub(crate) trait Queued {
     /// Bytes this item adds to a batch.
     fn weight(&self) -> usize;
     /// True when the receiver must look at this item without waiting for more.
@@ -23,14 +23,14 @@ pub(super) trait Queued {
 
 /// How much must be queued before a waiting receiver wakes.
 #[derive(Clone, Copy)]
-pub(super) struct Demand {
-    pub(super) items: usize,
-    pub(super) weight: usize,
+pub(crate) struct Demand {
+    pub(crate) items: usize,
+    pub(crate) weight: usize,
 }
 
 impl Demand {
     /// Wake for the next item.
-    pub(super) const ANY: Self = Self {
+    pub(crate) const ANY: Self = Self {
         items: 1,
         weight: 0,
     };
@@ -81,7 +81,7 @@ impl<T> Channel<T> {
 }
 
 /// A queue that holds up to `capacity` items.
-pub(super) fn channel<T: Queued>(capacity: usize) -> (Sender<T>, Receiver<T>) {
+pub(crate) fn channel<T: Queued>(capacity: usize) -> (Sender<T>, Receiver<T>) {
     let channel = Arc::new(Channel {
         state: parking_lot::Mutex::new(State {
             items: Vec::new(),
@@ -97,7 +97,7 @@ pub(super) fn channel<T: Queued>(capacity: usize) -> (Sender<T>, Receiver<T>) {
     (Sender(Arc::clone(&channel)), Receiver(channel))
 }
 
-pub(super) struct Sender<T>(Arc<Channel<T>>);
+pub(crate) struct Sender<T>(Arc<Channel<T>>);
 
 impl<T> Clone for Sender<T> {
     fn clone(&self) -> Self {
@@ -113,7 +113,7 @@ impl<T> Drop for Sender<T> {
 }
 
 impl<T: Queued> Sender<T> {
-    pub(super) fn try_reserve(&self) -> Result<Permit<'_, T>, TrySendError<()>> {
+    pub(crate) fn try_reserve(&self) -> Result<Permit<'_, T>, TrySendError<()>> {
         match self.0.slots.try_acquire() {
             Ok(slot) => Ok(Permit {
                 channel: &self.0,
@@ -125,7 +125,7 @@ impl<T: Queued> Sender<T> {
     }
 
     /// Wait for a free slot, in arrival order.
-    pub(super) async fn reserve(&self) -> Result<Permit<'_, T>, SendError<()>> {
+    pub(crate) async fn reserve(&self) -> Result<Permit<'_, T>, SendError<()>> {
         match self.0.slots.acquire().await {
             Ok(slot) => Ok(Permit {
                 channel: &self.0,
@@ -136,24 +136,24 @@ impl<T: Queued> Sender<T> {
     }
 
     #[cfg(test)]
-    pub(super) fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         self.0.slots.is_closed()
     }
 
     #[cfg(test)]
-    pub(super) fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.0.slots.available_permits()
     }
 }
 
 /// One reserved slot. Dropping it without sending frees the slot.
-pub(super) struct Permit<'a, T> {
+pub(crate) struct Permit<'a, T> {
     channel: &'a Channel<T>,
     slot: SemaphorePermit<'a>,
 }
 
 impl<T: Queued> Permit<'_, T> {
-    pub(super) fn send(self, item: T) {
+    pub(crate) fn send(self, item: T) {
         self.slot.forget();
         let (weight, urgent) = (item.weight(), item.urgent());
         self.channel.update(|state| {
@@ -164,7 +164,7 @@ impl<T: Queued> Permit<'_, T> {
     }
 }
 
-pub(super) struct Receiver<T>(Arc<Channel<T>>);
+pub(crate) struct Receiver<T>(Arc<Channel<T>>);
 
 impl<T> Receiver<T> {
     fn poll_take(
@@ -197,20 +197,20 @@ impl<T> Receiver<T> {
     }
 
     /// Move everything queued into `into` without waiting.
-    pub(super) fn take_ready(&mut self, into: &mut Vec<T>) -> usize {
+    pub(crate) fn take_ready(&mut self, into: &mut Vec<T>) -> usize {
         self.take(self.0.state.lock(), into)
     }
 
     /// Wait until `demand` is met, then move everything queued into `into`.
     ///
     /// Returns 0 once the queue is closed and empty. Cancel safe.
-    pub(super) async fn take_many(&mut self, into: &mut Vec<T>, demand: Demand) -> usize {
+    pub(crate) async fn take_many(&mut self, into: &mut Vec<T>, demand: Demand) -> usize {
         poll_fn(|cx| self.poll_take(cx, into, demand)).await
     }
 
     /// Take the oldest item. The worker always takes whole buffers instead.
     #[cfg(test)]
-    pub(super) fn try_recv(&mut self) -> Result<T, TryRecvError> {
+    pub(crate) fn try_recv(&mut self) -> Result<T, TryRecvError> {
         let mut state = self.0.state.lock();
         if state.items.is_empty() {
             return Err(if state.closed || state.senders == 0 {
@@ -226,7 +226,7 @@ impl<T> Receiver<T> {
     }
 
     #[cfg(test)]
-    pub(super) async fn recv(&mut self) -> Option<T> {
+    pub(crate) async fn recv(&mut self) -> Option<T> {
         poll_fn(|cx| {
             let mut state = self.0.state.lock();
             if state.ready(Demand::ANY, self.0.capacity) {
@@ -240,18 +240,18 @@ impl<T> Receiver<T> {
     }
 
     #[cfg(test)]
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.0.state.lock().items.is_empty()
     }
 
     /// Stop new reservations. Slots already reserved can still send.
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.0.slots.close();
         self.0.update(|state| state.closed = true);
     }
 
     /// Free a buffer that grew during a burst.
-    pub(super) fn trim(&mut self, keep: usize) {
+    pub(crate) fn trim(&mut self, keep: usize) {
         let mut state = self.0.state.lock();
         if state.items.is_empty() && state.items.capacity() > keep {
             state.items = Vec::new();

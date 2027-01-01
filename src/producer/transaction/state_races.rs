@@ -1,9 +1,19 @@
-use super::*;
+use crate::error;
+use crate::error::Error;
+use crate::net::BrokerConn;
+use crate::producer::config::ProducerConfig;
+use crate::producer::shared::Shared;
+use crate::producer::test_support::test_shared;
+use crate::protocol::txn::{classify_add_partitions_error, TxnErrorDisposition};
+use bytes::BytesMut;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Point {
+pub(crate) enum Point {
     AbortBeforeCause,
     AbortClaimed,
     AbortEntry,
@@ -37,13 +47,13 @@ fn active(shared: &Shared) -> Option<Arc<Hook>> {
         .cloned()
 }
 
-pub(super) fn mark(shared: &Shared, point: Point) {
+pub(crate) fn mark(shared: &Shared, point: Point) {
     if let Some(hook) = active(shared).filter(|hook| hook.watch == point) {
         hook.attempted.send(()).unwrap();
     }
 }
 
-pub(super) fn pause(shared: &Shared, point: Point) {
+pub(crate) fn pause(shared: &Shared, point: Point) {
     if let Some(hook) = active(shared)
         .filter(|hook| hook.pause == point && !hook.pause_used.swap(true, Ordering::SeqCst))
     {
