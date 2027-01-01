@@ -2,7 +2,7 @@
   "schema_version": 1,
   "apache_jar_sha256": "52501b7b47510c66f898871adaf6d2968ab7246561d44ced43643a8a587f0b36",
   "java_source_sha256": "6d8d8c2670b7f26dc9854a8cd60344d240aeaa5d339e8d1181cfbce63d71d974",
-  "generator_sha256": "877878ea41817a904ed18769bf427864cfb214340f5073b56775f5110a89f2a7",
+  "generator_sha256": "4b59b7893b65be826b2adb5e8feab7740da5a74877d811abef7d9edd85311cee",
   "files": [
     {
       "path": "java-gzip.batch",
