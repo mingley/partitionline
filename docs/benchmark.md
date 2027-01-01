@@ -100,18 +100,19 @@ synced** means neither does, Kafka's default and our
 
 | Workload | Ours, synced | Kafka, synced | Ours, not synced | Kafka, not synced |
 |---|---:|---:|---:|---:|
-| Write, 10 records per batch | **63,400** | 9,700 | **282,000** | 92,900 |
-| Write, 4 clients, 16 KB batches | **744,000** | 129,000 | **2,090,000** | 1,280,000 |
-| Write, 1 KB records | **578,000** | 194,000 | 508,000 | **628,000** |
-| Send and wait, 16 clients | **21,800** | 14,200 | **56,900** | 38,100 |
-| Send and wait, 1 client | **3,800** | 2,700 | **8,400** | 7,800 |
-| Read, 1 client | 5,330,000 | 5,370,000 | 5,620,000 | 5,620,000 |
-| Read, 4 clients | 11,700,000 | 12,030,000 | 12,150,000 | 12,300,000 |
+| Write, 10 records per batch | **60,900** | 10,300 | **288,000** | 106,000 |
+| Write, 4 clients, 16 KB batches | **723,000** | 128,000 | **2,120,000** | 1,200,000 |
+| Write, 1 KB records | **596,000** | 198,000 | 496,000 | **697,000** |
+| Send and wait, 16 clients | **21,700** | 13,800 | **60,900** | 42,000 |
+| Send and wait, 1 client | **3,900** | 2,600 | **8,400** | 7,700 |
+| Read, 1 client | 5,310,000 | 5,550,000 | 5,680,000 | 5,600,000 |
+| Read, 4 clients | 11,920,000 | 12,330,000 | 12,420,000 | 12,050,000 |
 
-**Where it loses:** reads are level at best and use more CPU than Kafka's. Kafka
-was faster at 1 KB writes without a sync, though two later runs had them level.
-While four clients read, our slowest 1% of writes take longer. It also does
-less: one node, no replication, no consumer groups.
+**Where it loses:** reads are only level, and four readers cost about 20% more
+CPU than with Kafka. Kafka is faster at 1 KB writes without a sync, because our
+client sends them in small pieces. While four clients read, our slowest 1% of
+writes take 7 to 11% longer. It also does less: one node, no replication, no
+consumer groups.
 
 <sub>1 January 2027, medians of five rounds on one 4-core Intel Xeon virtual
 machine shared with the clients. Kafka is rarely run synced: it relies on

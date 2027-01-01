@@ -14,6 +14,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   Writes of small batches are 1.3 to 2.3 times as fast. `operator serve --sync
   os` acknowledges before the disk sync, like Apache Kafka's default. The
   default still syncs first.
+- **Experimental broker reads.** Fetches of 32 KB or more no longer hold up other
+  requests. Four readers get 1.2 times the records with 40% less CPU, and the
+  slowest 1% of writes beside them take half as long.
 
 ## [0.3.0] - 2026-12-31
 

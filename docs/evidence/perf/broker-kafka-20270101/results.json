@@ -1,241 +1,155 @@
 [
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "produce bulk 100B",
-  "rate": 1768317.651,
-  "cpu": 0.8,
-  "wall": 1.71
+  "rate": 1121968.76,
+  "cpu": 1.38,
+  "wall": 2.69
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "fetch bulk 100B",
-  "rate": 5570397.963,
-  "cpu": 0.22,
-  "wall": 0.55
+  "rate": 4121285.028,
+  "cpu": 0.26,
+  "wall": 0.74
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "fetch bulk x4 clients",
-  "rate": 12298776.975,
-  "cpu": 0.63,
-  "wall": 1.05
+  "rate": 12325261.678,
+  "cpu": 0.68,
+  "wall": 1.06
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 7331101.149,
-  "p50": 246.0,
-  "p99": 5360.5,
-  "cpu": 2.73,
-  "wall": 2.5
+  "rate": 7538165.543,
+  "p50": 670.0,
+  "p99": 5999.0,
+  "cpu": 5.25,
+  "wall": 3.8
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "produce bulk 1KB",
-  "rate": 628026.649,
-  "cpu": 0.8,
-  "wall": 0.81
+  "rate": 143212.371,
+  "cpu": 1.7,
+  "wall": 3.51
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 1281850.001,
-  "cpu": 2.04,
-  "wall": 1.61
+  "rate": 122037.998,
+  "cpu": 16.61,
+  "wall": 16.43
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "produce 10-record batches",
-  "rate": 92938.789,
-  "cpu": 2.59,
-  "wall": 2.6
+  "rate": 10451.658,
+  "cpu": 11.91,
+  "wall": 22.98
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "fetch 10-record batches",
-  "rate": 2540902.549,
-  "cpu": 0.01,
+  "rate": 2496381.495,
+  "cpu": 0.03,
   "wall": 0.11
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "send-and-wait 1 client",
-  "rate": 8000.0,
-  "p50": 114,
-  "p99": 285,
-  "cpu": 0.45,
-  "wall": 0.8
+  "rate": 2551.0204081632655,
+  "p50": 345,
+  "p99": 1030,
+  "cpu": 1.12,
+  "wall": 2.46
  },
  {
   "round": 0,
-  "broker": "kafka",
+  "broker": "kafka-sync",
   "cell": "send-and-wait 16 clients",
-  "rate": 37683.85944918309,
-  "p50": 374.5,
-  "p99": 1303.0,
-  "cpu": 1.35,
-  "wall": 0.81
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "produce bulk 100B",
-  "rate": 1650384.226,
-  "cpu": 0.89,
-  "wall": 1.83
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "fetch bulk 100B",
-  "rate": 4743276.29,
-  "cpu": 0.36,
-  "wall": 0.65
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "fetch bulk x4 clients",
-  "rate": 10436124.201,
-  "cpu": 1.31,
-  "wall": 1.2
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 9253936.767,
-  "p50": 640.5,
-  "p99": 12045.0,
-  "cpu": 3.82,
-  "wall": 3.91
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "produce bulk 1KB",
-  "rate": 344320.37,
-  "cpu": 1.19,
-  "wall": 1.46
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 323819.41599999997,
-  "cpu": 5.52,
-  "wall": 6.21
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "produce 10-record batches",
-  "rate": 34633.742,
-  "cpu": 5.72,
-  "wall": 6.94
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "fetch 10-record batches",
-  "rate": 2320038.751,
-  "cpu": 0.05,
-  "wall": 0.12
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "send-and-wait 1 client",
-  "rate": 2932.551319648094,
-  "p50": 289,
-  "p99": 1133,
-  "cpu": 0.94,
-  "wall": 2.19
- },
- {
-  "round": 0,
-  "broker": "before",
-  "cell": "send-and-wait 16 clients",
-  "rate": 14885.568974661624,
-  "p50": 1036.5,
-  "p99": 2116.0,
-  "cpu": 2.05,
-  "wall": 1.8
+  "rate": 14146.708925920411,
+  "p50": 999.5,
+  "p99": 2988.5,
+  "cpu": 3.61,
+  "wall": 1.99
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "produce bulk 100B",
-  "rate": 1758226.047,
-  "cpu": 0.49,
-  "wall": 1.72
+  "rate": 1776307.702,
+  "cpu": 0.46,
+  "wall": 1.7
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "fetch bulk 100B",
-  "rate": 5623039.095,
-  "cpu": 0.23,
-  "wall": 0.55
+  "rate": 5506727.292,
+  "cpu": 0.2,
+  "wall": 0.56
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "fetch bulk x4 clients",
-  "rate": 12147499.433,
-  "cpu": 0.88,
-  "wall": 1.1
+  "rate": 12265220.502,
+  "cpu": 0.82,
+  "wall": 1.12
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8573317.127,
-  "p50": 189.5,
-  "p99": 7221.0,
-  "cpu": 1.95,
-  "wall": 2.29
+  "rate": 8247492.54,
+  "p50": 159.5,
+  "p99": 6215.5,
+  "cpu": 1.85,
+  "wall": 2.14
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "produce bulk 1KB",
-  "rate": 512742.671,
-  "cpu": 0.56,
-  "wall": 0.99
+  "rate": 520946.417,
+  "cpu": 0.53,
+  "wall": 0.97
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 2094928.378,
-  "cpu": 1.19,
-  "wall": 1.03
- },
- {
-  "round": 0,
-  "broker": "after-os",
-  "cell": "produce 10-record batches",
-  "rate": 282397.479,
+  "rate": 1974232.223,
   "cpu": 1.17,
-  "wall": 0.86
+  "wall": 1.08
+ },
+ {
+  "round": 0,
+  "broker": "after-os",
+  "cell": "produce 10-record batches",
+  "rate": 271970.246,
+  "cpu": 1.17,
+  "wall": 0.9
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "fetch 10-record batches",
-  "rate": 2337464.594,
-  "cpu": 0.03,
-  "wall": 0.12
+  "rate": 2502141.546,
+  "cpu": 0.04,
+  "wall": 0.11
  },
  {
   "round": 0,
@@ -243,255 +157,427 @@
   "cell": "send-and-wait 1 client",
   "rate": 8474.57627118644,
   "p50": 110,
-  "p99": 171,
-  "cpu": 0.4,
-  "wall": 0.75
+  "p99": 168,
+  "cpu": 0.41,
+  "wall": 0.76
  },
  {
   "round": 0,
   "broker": "after-os",
   "cell": "send-and-wait 16 clients",
-  "rate": 54367.30298554757,
-  "p50": 273.0,
-  "p99": 679.5,
+  "rate": 62329.09401480763,
+  "p50": 253.0,
+  "p99": 561.5,
+  "cpu": 0.64,
+  "wall": 0.5
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "produce bulk 100B",
+  "rate": 1751616.14,
   "cpu": 0.75,
-  "wall": 0.55
+  "wall": 1.73
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "fetch bulk 100B",
+  "rate": 5701633.54,
+  "cpu": 0.2,
+  "wall": 0.54
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 clients",
+  "rate": 12041412.515,
+  "cpu": 0.65,
+  "wall": 1.06
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 8188630.482,
+  "p50": 232.0,
+  "p99": 5261.5,
+  "cpu": 2.46,
+  "wall": 2.34
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "produce bulk 1KB",
+  "rate": 700853.793,
+  "cpu": 0.7,
+  "wall": 0.73
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 1204906.327,
+  "cpu": 2.31,
+  "wall": 1.71
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "produce 10-record batches",
+  "rate": 106818.245,
+  "cpu": 2.29,
+  "wall": 2.26
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "fetch 10-record batches",
+  "rate": 2652311.004,
+  "cpu": 0.02,
+  "wall": 0.1
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "send-and-wait 1 client",
+  "rate": 7692.307692307692,
+  "p50": 119,
+  "p99": 280,
+  "cpu": 0.51,
+  "wall": 0.83
+ },
+ {
+  "round": 0,
+  "broker": "kafka",
+  "cell": "send-and-wait 16 clients",
+  "rate": 42044.88801494244,
+  "p50": 357.0,
+  "p99": 996.0,
+  "cpu": 1.26,
+  "wall": 0.76
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "produce bulk 100B",
+  "rate": 1776743.525,
+  "cpu": 0.85,
+  "wall": 1.7
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "fetch bulk 100B",
+  "rate": 5109036.034,
+  "cpu": 0.34,
+  "wall": 0.6
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "fetch bulk x4 clients",
+  "rate": 9421084.939,
+  "cpu": 1.46,
+  "wall": 1.37
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9258413.076000001,
+  "p50": 605.0,
+  "p99": 12532.5,
+  "cpu": 3.59,
+  "wall": 3.71
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "produce bulk 1KB",
+  "rate": 349436.718,
+  "cpu": 1.18,
+  "wall": 1.44
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 308047.73600000003,
+  "cpu": 5.54,
+  "wall": 6.53
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "produce 10-record batches",
+  "rate": 35559.475,
+  "cpu": 5.7,
+  "wall": 6.76
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "fetch 10-record batches",
+  "rate": 2616198.597,
+  "cpu": 0.03,
+  "wall": 0.11
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "send-and-wait 1 client",
+  "rate": 3154.5741324921137,
+  "p50": 271,
+  "p99": 778,
+  "cpu": 0.85,
+  "wall": 2.0
+ },
+ {
+  "round": 0,
+  "broker": "before",
+  "cell": "send-and-wait 16 clients",
+  "rate": 15290.93383347991,
+  "p50": 1021.5,
+  "p99": 1790.0,
+  "cpu": 2.03,
+  "wall": 1.79
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "produce bulk 100B",
-  "rate": 1755001.445,
-  "cpu": 0.69,
+  "rate": 1752805.13,
+  "cpu": 0.65,
   "wall": 1.72
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "fetch bulk 100B",
-  "rate": 5293287.361,
-  "cpu": 0.24,
+  "rate": 5308859.801,
+  "cpu": 0.22,
   "wall": 0.58
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "fetch bulk x4 clients",
-  "rate": 10507351.492,
-  "cpu": 0.91,
-  "wall": 1.18
+  "rate": 11918947.838,
+  "cpu": 0.8,
+  "wall": 1.04
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10570852.859000001,
-  "p50": 530.0,
-  "p99": 8065.5,
-  "cpu": 2.84,
-  "wall": 3.23
+  "rate": 9011293.444,
+  "p50": 543.0,
+  "p99": 6584.0,
+  "cpu": 2.8,
+  "wall": 3.2
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "produce bulk 1KB",
-  "rate": 578414.97,
-  "cpu": 0.75,
-  "wall": 0.88
+  "rate": 623787.859,
+  "cpu": 0.74,
+  "wall": 0.81
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 769029.757,
-  "cpu": 2.3,
-  "wall": 2.67
+  "rate": 722970.702,
+  "cpu": 2.58,
+  "wall": 2.8
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "produce 10-record batches",
-  "rate": 63397.973,
-  "cpu": 3.66,
-  "wall": 3.8
+  "rate": 60924.526,
+  "cpu": 3.79,
+  "wall": 3.95
  },
  {
   "round": 0,
   "broker": "after",
   "cell": "fetch 10-record batches",
-  "rate": 2470119.276,
+  "rate": 2079048.166,
+  "cpu": 0.03,
+  "wall": 0.13
+ },
+ {
+  "round": 0,
+  "broker": "after",
+  "cell": "send-and-wait 1 client",
+  "rate": 3921.5686274509803,
+  "p50": 236,
+  "p99": 572,
+  "cpu": 0.71,
+  "wall": 1.61
+ },
+ {
+  "round": 0,
+  "broker": "after",
+  "cell": "send-and-wait 16 clients",
+  "rate": 21709.988502166987,
+  "p50": 710.0,
+  "p99": 1383.0,
+  "cpu": 1.64,
+  "wall": 1.35
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "produce bulk 100B",
+  "rate": 1708680.389,
+  "cpu": 0.9,
+  "wall": 1.77
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "fetch bulk 100B",
+  "rate": 5398468.383,
+  "cpu": 0.32,
+  "wall": 0.57
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "fetch bulk x4 clients",
+  "rate": 10025209.07,
+  "cpu": 1.32,
+  "wall": 1.24
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9556540.575,
+  "p50": 583.0,
+  "p99": 12542.0,
+  "cpu": 3.48,
+  "wall": 3.61
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "produce bulk 1KB",
+  "rate": 369431.313,
+  "cpu": 1.14,
+  "wall": 1.37
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 316823.32,
+  "cpu": 5.48,
+  "wall": 6.35
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "produce 10-record batches",
+  "rate": 31666.977,
+  "cpu": 6.24,
+  "wall": 7.59
+ },
+ {
+  "round": 1,
+  "broker": "before",
+  "cell": "fetch 10-record batches",
+  "rate": 2544232.462,
   "cpu": 0.04,
   "wall": 0.11
  },
  {
-  "round": 0,
-  "broker": "after",
+  "round": 1,
+  "broker": "before",
   "cell": "send-and-wait 1 client",
-  "rate": 3831.417624521073,
-  "p50": 237,
-  "p99": 668,
-  "cpu": 0.72,
-  "wall": 1.63
+  "rate": 3676.470588235294,
+  "p50": 254,
+  "p99": 559,
+  "cpu": 0.77,
+  "wall": 1.71
  },
  {
-  "round": 0,
-  "broker": "after",
+  "round": 1,
+  "broker": "before",
   "cell": "send-and-wait 16 clients",
-  "rate": 21282.708661281296,
-  "p50": 715.5,
-  "p99": 1654.5,
-  "cpu": 1.64,
-  "wall": 1.31
+  "rate": 15357.958044556379,
+  "p50": 1022.5,
+  "p99": 1717.0,
+  "cpu": 2.03,
+  "wall": 1.78
  },
  {
-  "round": 0,
+  "round": 1,
   "broker": "kafka-sync",
   "cell": "produce bulk 100B",
-  "rate": 1209343.95,
-  "cpu": 1.23,
-  "wall": 2.5
+  "rate": 1310821.106,
+  "cpu": 1.19,
+  "wall": 2.3
  },
  {
-  "round": 0,
+  "round": 1,
   "broker": "kafka-sync",
   "cell": "fetch bulk 100B",
-  "rate": 5616092.877,
-  "cpu": 0.22,
+  "rate": 5545258.637,
+  "cpu": 0.23,
   "wall": 0.55
  },
  {
-  "round": 0,
+  "round": 1,
   "broker": "kafka-sync",
   "cell": "fetch bulk x4 clients",
-  "rate": 12185698.382,
-  "cpu": 0.64,
-  "wall": 1.01
+  "rate": 12428621.596,
+  "cpu": 0.62,
+  "wall": 1.05
  },
  {
-  "round": 0,
+  "round": 1,
   "broker": "kafka-sync",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8058292.43,
+  "rate": 7832184.835,
   "p50": 589.0,
-  "p99": 6414.0,
-  "cpu": 5.21,
-  "wall": 3.48
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 1KB",
-  "rate": 194031.693,
-  "cpu": 1.28,
-  "wall": 2.59
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 129349.857,
-  "cpu": 16.43,
-  "wall": 15.53
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "produce 10-record batches",
-  "rate": 10606.461,
-  "cpu": 11.73,
-  "wall": 22.64
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "fetch 10-record batches",
-  "rate": 2590410.675,
-  "cpu": 0.01,
-  "wall": 0.11
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 1 client",
-  "rate": 2493.7655860349128,
-  "p50": 350,
-  "p99": 1096,
-  "cpu": 1.17,
-  "wall": 2.51
- },
- {
-  "round": 0,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 16 clients",
-  "rate": 13059.319924734256,
-  "p50": 1073.5,
-  "p99": 3326.0,
-  "cpu": 4.02,
-  "wall": 2.16
- },
- {
-  "round": 1,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 100B",
-  "rate": 1280863.387,
-  "cpu": 1.25,
-  "wall": 2.36
- },
- {
-  "round": 1,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk 100B",
-  "rate": 5336027.207,
-  "cpu": 0.24,
-  "wall": 0.58
- },
- {
-  "round": 1,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 clients",
-  "rate": 11240347.731,
-  "cpu": 0.98,
-  "wall": 1.14
- },
- {
-  "round": 1,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8052741.223,
-  "p50": 590.5,
-  "p99": 5891.0,
-  "cpu": 4.71,
-  "wall": 3.46
+  "p99": 5150.0,
+  "cpu": 4.74,
+  "wall": 3.45
  },
  {
   "round": 1,
   "broker": "kafka-sync",
   "cell": "produce bulk 1KB",
-  "rate": 209496.14,
-  "cpu": 1.19,
-  "wall": 2.41
+  "rate": 189408.846,
+  "cpu": 1.31,
+  "wall": 2.66
  },
  {
   "round": 1,
   "broker": "kafka-sync",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 131587.38199999998,
-  "cpu": 16.26,
-  "wall": 15.23
+  "rate": 129726.47899999999,
+  "cpu": 16.32,
+  "wall": 15.46
  },
  {
   "round": 1,
   "broker": "kafka-sync",
   "cell": "produce 10-record batches",
-  "rate": 10089.074,
-  "cpu": 12.26,
-  "wall": 23.8
+  "rate": 10283.279,
+  "cpu": 12.08,
+  "wall": 23.35
  },
  {
   "round": 1,
   "broker": "kafka-sync",
   "cell": "fetch 10-record batches",
-  "rate": 2409212.951,
+  "rate": 2497158.858,
   "cpu": 0.02,
   "wall": 0.12
  },
@@ -499,86 +585,258 @@
   "round": 1,
   "broker": "kafka-sync",
   "cell": "send-and-wait 1 client",
-  "rate": 3125.0,
-  "p50": 288,
-  "p99": 773,
-  "cpu": 0.94,
-  "wall": 2.03
+  "rate": 2583.9793281653747,
+  "p50": 342,
+  "p99": 1049,
+  "cpu": 1.15,
+  "wall": 2.43
  },
  {
   "round": 1,
   "broker": "kafka-sync",
   "cell": "send-and-wait 16 clients",
-  "rate": 14831.096463217484,
-  "p50": 952.0,
-  "p99": 2758.5,
-  "cpu": 3.44,
-  "wall": 1.88
+  "rate": 13605.017205964838,
+  "p50": 1030.0,
+  "p99": 3044.0,
+  "cpu": 3.63,
+  "wall": 2.04
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "produce bulk 100B",
+  "rate": 1784661.856,
+  "cpu": 0.66,
+  "wall": 1.69
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "fetch bulk 100B",
+  "rate": 5298638.461,
+  "cpu": 0.22,
+  "wall": 0.58
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "fetch bulk x4 clients",
+  "rate": 10942920.798999999,
+  "cpu": 0.86,
+  "wall": 1.17
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9019220.434,
+  "p50": 496.0,
+  "p99": 6584.5,
+  "cpu": 2.66,
+  "wall": 3.02
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "produce bulk 1KB",
+  "rate": 551750.159,
+  "cpu": 0.81,
+  "wall": 0.92
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 679135.427,
+  "cpu": 2.64,
+  "wall": 3.0
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "produce 10-record batches",
+  "rate": 57408.932,
+  "cpu": 3.88,
+  "wall": 4.19
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "fetch 10-record batches",
+  "rate": 2465040.918,
+  "cpu": 0.04,
+  "wall": 0.11
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "send-and-wait 1 client",
+  "rate": 3875.968992248062,
+  "p50": 237,
+  "p99": 591,
+  "cpu": 0.72,
+  "wall": 1.64
+ },
+ {
+  "round": 1,
+  "broker": "after",
+  "cell": "send-and-wait 16 clients",
+  "rate": 19900.863135493884,
+  "p50": 767.0,
+  "p99": 1708.0,
+  "cpu": 1.7,
+  "wall": 1.37
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "produce bulk 100B",
+  "rate": 1778303.133,
+  "cpu": 0.77,
+  "wall": 1.7
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "fetch bulk 100B",
+  "rate": 5265985.618,
+  "cpu": 0.23,
+  "wall": 0.58
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 clients",
+  "rate": 12052770.603,
+  "cpu": 0.62,
+  "wall": 1.05
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 7753338.996,
+  "p50": 248.5,
+  "p99": 5485.5,
+  "cpu": 2.55,
+  "wall": 2.41
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "produce bulk 1KB",
+  "rate": 639098.503,
+  "cpu": 0.75,
+  "wall": 0.8
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 1117691.2820000001,
+  "cpu": 2.51,
+  "wall": 1.83
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "produce 10-record batches",
+  "rate": 72428.467,
+  "cpu": 3.13,
+  "wall": 3.33
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "fetch 10-record batches",
+  "rate": 2255721.186,
+  "cpu": 0.02,
+  "wall": 0.12
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "send-and-wait 1 client",
+  "rate": 5235.602094240838,
+  "p50": 149,
+  "p99": 744,
+  "cpu": 0.65,
+  "wall": 1.22
+ },
+ {
+  "round": 1,
+  "broker": "kafka",
+  "cell": "send-and-wait 16 clients",
+  "rate": 38703.75458661903,
+  "p50": 358.5,
+  "p99": 1187.5,
+  "cpu": 1.4,
+  "wall": 0.82
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "produce bulk 100B",
-  "rate": 1718980.325,
-  "cpu": 0.49,
-  "wall": 1.76
+  "rate": 1761883.28,
+  "cpu": 0.48,
+  "wall": 1.71
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "fetch bulk 100B",
-  "rate": 5123786.375,
-  "cpu": 0.23,
-  "wall": 0.6
+  "rate": 5740723.485,
+  "cpu": 0.19,
+  "wall": 0.53
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "fetch bulk x4 clients",
-  "rate": 11235357.942,
-  "cpu": 0.98,
-  "wall": 1.23
+  "rate": 12422644.287999999,
+  "cpu": 0.76,
+  "wall": 1.02
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8231928.012,
-  "p50": 192.0,
-  "p99": 7941.5,
-  "cpu": 2.04,
-  "wall": 2.4
+  "rate": 8942975.368,
+  "p50": 173.0,
+  "p99": 5634.5,
+  "cpu": 1.76,
+  "wall": 2.12
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "produce bulk 1KB",
-  "rate": 481679.017,
-  "cpu": 0.55,
-  "wall": 1.05
+  "rate": 518835.649,
+  "cpu": 0.51,
+  "wall": 0.97
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 2060222.646,
-  "cpu": 1.14,
+  "rate": 2111770.981,
+  "cpu": 1.06,
   "wall": 1.02
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "produce 10-record batches",
-  "rate": 278928.445,
-  "cpu": 1.18,
-  "wall": 0.87
+  "rate": 290202.613,
+  "cpu": 1.13,
+  "wall": 0.84
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "fetch 10-record batches",
-  "rate": 2601491.134,
-  "cpu": 0.03,
+  "rate": 2682243.078,
+  "cpu": 0.04,
   "wall": 0.1
  },
  {
@@ -587,1107 +845,849 @@
   "cell": "send-and-wait 1 client",
   "rate": 8403.361344537816,
   "p50": 111,
-  "p99": 173,
-  "cpu": 0.42,
-  "wall": 0.77
+  "p99": 170,
+  "cpu": 0.4,
+  "wall": 0.76
  },
  {
   "round": 1,
   "broker": "after-os",
   "cell": "send-and-wait 16 clients",
-  "rate": 54309.99059696108,
-  "p50": 275.0,
-  "p99": 737.5,
-  "cpu": 0.78,
-  "wall": 0.54
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "produce bulk 100B",
-  "rate": 1768615.527,
-  "cpu": 0.61,
-  "wall": 1.71
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "fetch bulk 100B",
-  "rate": 5465767.171,
-  "cpu": 0.23,
-  "wall": 0.57
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "fetch bulk x4 clients",
-  "rate": 12377298.074000001,
-  "cpu": 0.83,
-  "wall": 1.04
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10836605.191,
-  "p50": 494.0,
-  "p99": 6967.5,
-  "cpu": 2.63,
-  "wall": 2.99
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "produce bulk 1KB",
-  "rate": 598753.977,
-  "cpu": 0.78,
-  "wall": 0.85
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 727828.2849999999,
-  "cpu": 2.56,
-  "wall": 2.8
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "produce 10-record batches",
-  "rate": 68041.246,
-  "cpu": 3.67,
-  "wall": 3.54
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "fetch 10-record batches",
-  "rate": 2394474.535,
-  "cpu": 0.03,
-  "wall": 0.12
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "send-and-wait 1 client",
-  "rate": 3816.793893129771,
-  "p50": 239,
-  "p99": 619,
-  "cpu": 0.73,
-  "wall": 1.66
- },
- {
-  "round": 1,
-  "broker": "after",
-  "cell": "send-and-wait 16 clients",
-  "rate": 22082.941702968652,
-  "p50": 700.5,
-  "p99": 1456.0,
-  "cpu": 1.57,
-  "wall": 1.25
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "produce bulk 100B",
-  "rate": 1748984.144,
-  "cpu": 0.74,
-  "wall": 1.73
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "fetch bulk 100B",
-  "rate": 5730415.645,
-  "cpu": 0.2,
-  "wall": 0.54
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "fetch bulk x4 clients",
-  "rate": 11845200.09,
-  "cpu": 0.66,
-  "wall": 1.07
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8221088.267,
-  "p50": 257.5,
-  "p99": 5379.5,
-  "cpu": 2.52,
-  "wall": 2.41
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "produce bulk 1KB",
-  "rate": 627409.833,
-  "cpu": 0.78,
-  "wall": 0.81
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 1223386.7540000002,
-  "cpu": 2.16,
-  "wall": 1.71
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "produce 10-record batches",
-  "rate": 85809.839,
-  "cpu": 2.78,
-  "wall": 2.81
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "fetch 10-record batches",
-  "rate": 2492903.483,
-  "cpu": 0.01,
-  "wall": 0.11
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "send-and-wait 1 client",
-  "rate": 7407.407407407408,
-  "p50": 121,
-  "p99": 320,
-  "cpu": 0.51,
-  "wall": 0.87
- },
- {
-  "round": 1,
-  "broker": "kafka",
-  "cell": "send-and-wait 16 clients",
-  "rate": 36977.59350959578,
-  "p50": 396.0,
-  "p99": 1258.5,
-  "cpu": 1.4,
-  "wall": 0.82
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "produce bulk 100B",
-  "rate": 1637744.7,
-  "cpu": 1.02,
-  "wall": 1.84
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "fetch bulk 100B",
-  "rate": 5603142.547,
-  "cpu": 0.32,
-  "wall": 0.55
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "fetch bulk x4 clients",
-  "rate": 8927994.365,
-  "cpu": 1.43,
-  "wall": 1.39
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8817580.223,
-  "p50": 677.5,
-  "p99": 12444.5,
-  "cpu": 3.92,
-  "wall": 4.12
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "produce bulk 1KB",
-  "rate": 286093.072,
-  "cpu": 1.43,
-  "wall": 1.77
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 288574.707,
-  "cpu": 6.07,
-  "wall": 6.96
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "produce 10-record batches",
-  "rate": 29154.559,
-  "cpu": 7.02,
-  "wall": 8.25
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "fetch 10-record batches",
-  "rate": 2510942.767,
-  "cpu": 0.04,
-  "wall": 0.11
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "send-and-wait 1 client",
-  "rate": 2398.0815347721823,
-  "p50": 369,
-  "p99": 1074,
-  "cpu": 1.17,
-  "wall": 2.63
- },
- {
-  "round": 1,
-  "broker": "before",
-  "cell": "send-and-wait 16 clients",
-  "rate": 12163.924729772269,
-  "p50": 1244.0,
-  "p99": 2700.0,
-  "cpu": 2.47,
-  "wall": 2.22
+  "rate": 58176.86375088252,
+  "p50": 261.5,
+  "p99": 586.0,
+  "cpu": 0.79,
+  "wall": 0.53
  },
  {
   "round": 2,
-  "broker": "after-os",
+  "broker": "kafka-sync",
   "cell": "produce bulk 100B",
-  "rate": 1530148.626,
-  "cpu": 0.56,
+  "rate": 1230309.107,
+  "cpu": 1.24,
+  "wall": 2.45
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk 100B",
+  "rate": 5505303.684,
+  "cpu": 0.23,
+  "wall": 0.56
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 clients",
+  "rate": 12098786.15,
+  "cpu": 0.65,
+  "wall": 1.04
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 7321214.9969999995,
+  "p50": 589.5,
+  "p99": 5931.0,
+  "cpu": 5.21,
+  "wall": 3.54
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "produce bulk 1KB",
+  "rate": 202014.002,
+  "cpu": 1.29,
+  "wall": 2.49
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 127759.619,
+  "cpu": 16.09,
+  "wall": 15.7
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "produce 10-record batches",
+  "rate": 10393.218,
+  "cpu": 11.81,
+  "wall": 23.11
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "fetch 10-record batches",
+  "rate": 2589270.578,
+  "cpu": 0.02,
+  "wall": 0.11
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 1 client",
+  "rate": 2985.0746268656717,
+  "p50": 300,
+  "p99": 857,
+  "cpu": 0.99,
+  "wall": 2.11
+ },
+ {
+  "round": 2,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 16 clients",
+  "rate": 14325.169328209868,
+  "p50": 985.0,
+  "p99": 2898.5,
+  "cpu": 3.57,
   "wall": 1.97
  },
  {
   "round": 2,
   "broker": "after-os",
+  "cell": "produce bulk 100B",
+  "rate": 1738352.136,
+  "cpu": 0.47,
+  "wall": 1.74
+ },
+ {
+  "round": 2,
+  "broker": "after-os",
   "cell": "fetch bulk 100B",
-  "rate": 5256975.728,
-  "cpu": 0.24,
-  "wall": 0.58
+  "rate": 5352157.16,
+  "cpu": 0.2,
+  "wall": 0.57
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "fetch bulk x4 clients",
-  "rate": 11461696.304,
-  "cpu": 0.93,
-  "wall": 1.13
+  "rate": 12139229.851,
+  "cpu": 0.8,
+  "wall": 1.01
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 9296991.754999999,
-  "p50": 190.0,
-  "p99": 7256.5,
-  "cpu": 1.88,
-  "wall": 2.25
+  "rate": 9003104.068,
+  "p50": 144.5,
+  "p99": 5398.5,
+  "cpu": 1.73,
+  "wall": 2.04
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "produce bulk 1KB",
-  "rate": 464915.231,
-  "cpu": 0.57,
-  "wall": 1.09
+  "rate": 495571.878,
+  "cpu": 0.51,
+  "wall": 1.02
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 2073491.564,
-  "cpu": 1.09,
-  "wall": 1.0
+  "rate": 2117772.8940000003,
+  "cpu": 1.05,
+  "wall": 0.96
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "produce 10-record batches",
-  "rate": 273690.752,
-  "cpu": 1.18,
-  "wall": 0.89
+  "rate": 285889.233,
+  "cpu": 1.13,
+  "wall": 0.85
  },
  {
   "round": 2,
   "broker": "after-os",
   "cell": "fetch 10-record batches",
-  "rate": 2595570.585,
+  "rate": 2546390.108,
+  "cpu": 0.04,
+  "wall": 0.11
+ },
+ {
+  "round": 2,
+  "broker": "after-os",
+  "cell": "send-and-wait 1 client",
+  "rate": 8474.57627118644,
+  "p50": 110,
+  "p99": 168,
+  "cpu": 0.4,
+  "wall": 0.76
+ },
+ {
+  "round": 2,
+  "broker": "after-os",
+  "cell": "send-and-wait 16 clients",
+  "rate": 58921.74733504097,
+  "p50": 260.5,
+  "p99": 594.5,
+  "cpu": 0.72,
+  "wall": 0.51
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "produce bulk 100B",
+  "rate": 1733870.705,
+  "cpu": 0.8,
+  "wall": 1.74
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "fetch bulk 100B",
+  "rate": 5599695.811,
+  "cpu": 0.22,
+  "wall": 0.55
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 clients",
+  "rate": 12591782.495000001,
+  "cpu": 0.59,
+  "wall": 1.0
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 8185346.268,
+  "p50": 233.0,
+  "p99": 5271.0,
+  "cpu": 2.55,
+  "wall": 2.36
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "produce bulk 1KB",
+  "rate": 696569.373,
+  "cpu": 0.66,
+  "wall": 0.73
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 1174784.678,
+  "cpu": 2.26,
+  "wall": 1.78
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "produce 10-record batches",
+  "rate": 102216.791,
+  "cpu": 2.33,
+  "wall": 2.36
+ },
+ {
+  "round": 2,
+  "broker": "kafka",
+  "cell": "fetch 10-record batches",
+  "rate": 2652283.334,
   "cpu": 0.03,
   "wall": 0.1
  },
  {
   "round": 2,
-  "broker": "after-os",
+  "broker": "kafka",
   "cell": "send-and-wait 1 client",
-  "rate": 8064.5161290322585,
-  "p50": 117,
-  "p99": 193,
-  "cpu": 0.44,
-  "wall": 0.8
+  "rate": 7575.757575757576,
+  "p50": 120,
+  "p99": 302,
+  "cpu": 0.47,
+  "wall": 0.85
  },
  {
   "round": 2,
-  "broker": "after-os",
+  "broker": "kafka",
   "cell": "send-and-wait 16 clients",
-  "rate": 56945.48107712968,
-  "p50": 259.5,
-  "p99": 703.5,
-  "cpu": 0.72,
-  "wall": 0.55
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 100B",
-  "rate": 1050750.241,
-  "cpu": 1.34,
-  "wall": 2.87
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk 100B",
-  "rate": 5374326.133,
-  "cpu": 0.22,
-  "wall": 0.58
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 clients",
-  "rate": 11852642.729,
-  "cpu": 0.65,
-  "wall": 1.09
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 7568684.202,
-  "p50": 607.0,
-  "p99": 6979.0,
-  "cpu": 5.59,
-  "wall": 3.81
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 1KB",
-  "rate": 172337.842,
-  "cpu": 1.43,
-  "wall": 2.92
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 108310.383,
-  "cpu": 19.33,
-  "wall": 18.51
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "produce 10-record batches",
-  "rate": 9043.175,
-  "cpu": 13.38,
-  "wall": 26.55
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "fetch 10-record batches",
-  "rate": 2581087.388,
-  "cpu": 0.04,
-  "wall": 0.11
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 1 client",
-  "rate": 2732.24043715847,
-  "p50": 322,
-  "p99": 975,
-  "cpu": 1.04,
-  "wall": 2.29
- },
- {
-  "round": 2,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 16 clients",
-  "rate": 14182.861928330061,
-  "p50": 990.0,
-  "p99": 2849.0,
-  "cpu": 3.59,
-  "wall": 1.97
+  "rate": 41139.736430040066,
+  "p50": 357.0,
+  "p99": 1029.0,
+  "cpu": 1.29,
+  "wall": 0.76
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "produce bulk 100B",
-  "rate": 1763165.983,
-  "cpu": 0.88,
-  "wall": 1.71
+  "rate": 1705569.607,
+  "cpu": 0.93,
+  "wall": 1.77
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "fetch bulk 100B",
-  "rate": 4814243.9,
-  "cpu": 0.37,
-  "wall": 0.64
+  "rate": 5005512.947,
+  "cpu": 0.35,
+  "wall": 0.62
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "fetch bulk x4 clients",
-  "rate": 9904266.09,
-  "cpu": 1.43,
+  "rate": 9855950.154,
+  "cpu": 1.39,
   "wall": 1.27
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 9406448.428,
-  "p50": 686.5,
-  "p99": 12906.5,
-  "cpu": 3.95,
+  "rate": 9307388.509,
+  "p50": 680.5,
+  "p99": 13401.5,
+  "cpu": 3.83,
   "wall": 4.01
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "produce bulk 1KB",
-  "rate": 281829.31,
-  "cpu": 1.39,
-  "wall": 1.79
+  "rate": 333488.725,
+  "cpu": 1.25,
+  "wall": 1.51
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 281478.591,
-  "cpu": 6.15,
-  "wall": 7.14
+  "rate": 312112.532,
+  "cpu": 5.52,
+  "wall": 6.44
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "produce 10-record batches",
-  "rate": 28067.968,
-  "cpu": 7.21,
-  "wall": 8.57
+  "rate": 37473.167,
+  "cpu": 5.5,
+  "wall": 6.42
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "fetch 10-record batches",
-  "rate": 2304458.266,
-  "cpu": 0.06,
-  "wall": 0.12
+  "rate": 2516930.711,
+  "cpu": 0.05,
+  "wall": 0.11
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "send-and-wait 1 client",
-  "rate": 2985.0746268656717,
-  "p50": 294,
-  "p99": 906,
-  "cpu": 0.95,
-  "wall": 2.12
+  "rate": 2702.7027027027025,
+  "p50": 306,
+  "p99": 1145,
+  "cpu": 0.94,
+  "wall": 2.32
  },
  {
   "round": 2,
   "broker": "before",
   "cell": "send-and-wait 16 clients",
-  "rate": 14007.608419310178,
-  "p50": 1077.5,
-  "p99": 2352.0,
-  "cpu": 2.23,
-  "wall": 1.94
+  "rate": 14479.67212689678,
+  "p50": 1066.0,
+  "p99": 2219.0,
+  "cpu": 2.07,
+  "wall": 1.85
  },
  {
   "round": 2,
   "broker": "after",
   "cell": "produce bulk 100B",
-  "rate": 1752886.505,
-  "cpu": 0.67,
+  "rate": 1759363.349,
+  "cpu": 0.61,
   "wall": 1.72
  },
  {
   "round": 2,
   "broker": "after",
   "cell": "fetch bulk 100B",
-  "rate": 4923559.07,
+  "rate": 5490493.02,
   "cpu": 0.22,
-  "wall": 0.62
+  "wall": 0.56
  },
  {
   "round": 2,
   "broker": "after",
   "cell": "fetch bulk x4 clients",
-  "rate": 12229255.35,
-  "cpu": 0.84,
-  "wall": 1.05
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10422419.936999999,
-  "p50": 505.0,
-  "p99": 7452.5,
-  "cpu": 2.74,
-  "wall": 3.11
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "produce bulk 1KB",
-  "rate": 540730.266,
-  "cpu": 0.85,
-  "wall": 0.94
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 674567.554,
-  "cpu": 2.62,
-  "wall": 3.06
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "produce 10-record batches",
-  "rate": 56799.329,
-  "cpu": 3.97,
-  "wall": 4.24
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "fetch 10-record batches",
-  "rate": 2195529.443,
-  "cpu": 0.04,
-  "wall": 0.12
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "send-and-wait 1 client",
-  "rate": 3311.2582781456954,
-  "p50": 266,
-  "p99": 888,
-  "cpu": 0.82,
-  "wall": 1.9
- },
- {
-  "round": 2,
-  "broker": "after",
-  "cell": "send-and-wait 16 clients",
-  "rate": 16417.82481519054,
-  "p50": 811.0,
-  "p99": 4375.0,
-  "cpu": 1.93,
-  "wall": 1.66
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "produce bulk 100B",
-  "rate": 1659063.838,
-  "cpu": 0.87,
-  "wall": 1.82
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "fetch bulk 100B",
-  "rate": 4705583.905,
-  "cpu": 0.23,
-  "wall": 0.65
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "fetch bulk x4 clients",
-  "rate": 12441046.25,
-  "cpu": 0.66,
-  "wall": 1.03
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8070578.431,
-  "p50": 220.5,
-  "p99": 5541.5,
-  "cpu": 2.6,
-  "wall": 2.46
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "produce bulk 1KB",
-  "rate": 576035.345,
-  "cpu": 0.8,
-  "wall": 0.88
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 1127814.125,
-  "cpu": 2.38,
-  "wall": 1.86
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "produce 10-record batches",
-  "rate": 83918.024,
-  "cpu": 2.85,
-  "wall": 2.88
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "fetch 10-record batches",
-  "rate": 2410666.185,
-  "cpu": 0.02,
-  "wall": 0.12
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "send-and-wait 1 client",
-  "rate": 4672.897196261682,
-  "p50": 179,
-  "p99": 650,
-  "cpu": 0.8,
-  "wall": 1.37
- },
- {
-  "round": 2,
-  "broker": "kafka",
-  "cell": "send-and-wait 16 clients",
-  "rate": 38093.50632474207,
-  "p50": 365.0,
-  "p99": 1261.5,
-  "cpu": 1.4,
-  "wall": 0.82
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "produce bulk 100B",
-  "rate": 1667275.172,
-  "cpu": 0.75,
-  "wall": 1.81
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "fetch bulk 100B",
-  "rate": 5334626.817,
-  "cpu": 0.24,
-  "wall": 0.58
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "fetch bulk x4 clients",
-  "rate": 11704678.576000001,
-  "cpu": 0.89,
-  "wall": 1.1
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10101781.543,
-  "p50": 527.5,
-  "p99": 8364.0,
-  "cpu": 2.91,
-  "wall": 3.25
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "produce bulk 1KB",
-  "rate": 540802.951,
-  "cpu": 0.85,
-  "wall": 0.94
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 743819.237,
-  "cpu": 2.5,
-  "wall": 2.73
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "produce 10-record batches",
-  "rate": 65464.427,
-  "cpu": 3.83,
-  "wall": 3.68
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "fetch 10-record batches",
-  "rate": 2574796.746,
-  "cpu": 0.03,
-  "wall": 0.11
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "send-and-wait 1 client",
-  "rate": 3906.25,
-  "p50": 235,
-  "p99": 612,
-  "cpu": 0.72,
-  "wall": 1.61
- },
- {
-  "round": 3,
-  "broker": "after",
-  "cell": "send-and-wait 16 clients",
-  "rate": 21783.939198616696,
-  "p50": 702.0,
-  "p99": 1548.0,
-  "cpu": 1.6,
-  "wall": 1.26
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 100B",
-  "rate": 1300976.755,
-  "cpu": 1.21,
-  "wall": 2.32
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk 100B",
-  "rate": 5296373.441,
-  "cpu": 0.24,
-  "wall": 0.58
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 clients",
-  "rate": 12028449.127,
-  "cpu": 0.81,
-  "wall": 1.08
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8336318.2129999995,
-  "p50": 583.0,
-  "p99": 5690.0,
-  "cpu": 4.6,
-  "wall": 3.32
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 1KB",
-  "rate": 206076.884,
-  "cpu": 1.24,
-  "wall": 2.44
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 129391.084,
-  "cpu": 15.94,
-  "wall": 15.54
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "produce 10-record batches",
-  "rate": 9744.548,
-  "cpu": 12.43,
-  "wall": 24.64
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "fetch 10-record batches",
-  "rate": 2672425.387,
-  "cpu": 0.02,
-  "wall": 0.11
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 1 client",
-  "rate": 2857.1428571428573,
-  "p50": 307,
-  "p99": 920,
-  "cpu": 0.99,
-  "wall": 2.21
- },
- {
-  "round": 3,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 16 clients",
-  "rate": 14189.023366444457,
-  "p50": 985.0,
-  "p99": 3076.5,
-  "cpu": 3.68,
-  "wall": 2.01
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "produce bulk 100B",
-  "rate": 1733613.699,
-  "cpu": 0.88,
-  "wall": 1.74
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "fetch bulk 100B",
-  "rate": 5862364.886,
-  "cpu": 0.29,
-  "wall": 0.52
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "fetch bulk x4 clients",
-  "rate": 9519473.739,
-  "cpu": 1.36,
-  "wall": 1.3
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 9595823.169,
-  "p50": 608.0,
-  "p99": 12092.5,
-  "cpu": 3.54,
-  "wall": 3.68
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "produce bulk 1KB",
-  "rate": 348453.981,
-  "cpu": 1.17,
-  "wall": 1.45
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 336759.368,
-  "cpu": 5.12,
-  "wall": 5.97
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "produce 10-record batches",
-  "rate": 36689.179,
-  "cpu": 5.66,
-  "wall": 6.55
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "fetch 10-record batches",
-  "rate": 2315769.02,
-  "cpu": 0.04,
-  "wall": 0.12
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "send-and-wait 1 client",
-  "rate": 3831.417624521073,
-  "p50": 239,
-  "p99": 609,
-  "cpu": 0.76,
-  "wall": 1.65
- },
- {
-  "round": 3,
-  "broker": "before",
-  "cell": "send-and-wait 16 clients",
-  "rate": 15140.827072359481,
-  "p50": 1032.0,
-  "p99": 1789.0,
-  "cpu": 2.04,
-  "wall": 1.82
- },
- {
-  "round": 3,
-  "broker": "kafka",
-  "cell": "produce bulk 100B",
-  "rate": 1696781.854,
+  "rate": 12243170.45,
   "cpu": 0.79,
-  "wall": 1.78
+  "wall": 1.02
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9823843.507,
+  "p50": 524.0,
+  "p99": 6867.0,
+  "cpu": 2.72,
+  "wall": 3.12
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "produce bulk 1KB",
+  "rate": 563096.404,
+  "cpu": 0.8,
+  "wall": 0.9
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 777114.747,
+  "cpu": 2.4,
+  "wall": 2.64
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "produce 10-record batches",
+  "rate": 53049.678,
+  "cpu": 4.15,
+  "wall": 4.54
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "fetch 10-record batches",
+  "rate": 2511024.995,
+  "cpu": 0.04,
+  "wall": 0.11
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "send-and-wait 1 client",
+  "rate": 3067.4846625766872,
+  "p50": 283,
+  "p99": 945,
+  "cpu": 0.87,
+  "wall": 2.05
+ },
+ {
+  "round": 2,
+  "broker": "after",
+  "cell": "send-and-wait 16 clients",
+  "rate": 18555.157977090545,
+  "p50": 766.0,
+  "p99": 2336.5,
+  "cpu": 1.73,
+  "wall": 1.5
  },
  {
   "round": 3,
-  "broker": "kafka",
+  "broker": "after",
+  "cell": "produce bulk 100B",
+  "rate": 1704952.592,
+  "cpu": 0.68,
+  "wall": 1.77
+ },
+ {
+  "round": 3,
+  "broker": "after",
   "cell": "fetch bulk 100B",
-  "rate": 5619986.705,
-  "cpu": 0.21,
+  "rate": 5601261.978,
+  "cpu": 0.19,
   "wall": 0.55
  },
  {
   "round": 3,
+  "broker": "after",
+  "cell": "fetch bulk x4 clients",
+  "rate": 11347988.532,
+  "cpu": 0.85,
+  "wall": 1.12
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9663878.188000001,
+  "p50": 493.0,
+  "p99": 6172.0,
+  "cpu": 2.66,
+  "wall": 2.98
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "produce bulk 1KB",
+  "rate": 604753.767,
+  "cpu": 0.74,
+  "wall": 0.84
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 770643.7320000001,
+  "cpu": 2.49,
+  "wall": 2.63
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "produce 10-record batches",
+  "rate": 68023.179,
+  "cpu": 3.67,
+  "wall": 3.54
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "fetch 10-record batches",
+  "rate": 2688346.298,
+  "cpu": 0.03,
+  "wall": 0.1
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "send-and-wait 1 client",
+  "rate": 3952.5691699604745,
+  "p50": 232,
+  "p99": 632,
+  "cpu": 0.72,
+  "wall": 1.6
+ },
+ {
+  "round": 3,
+  "broker": "after",
+  "cell": "send-and-wait 16 clients",
+  "rate": 22180.651154646563,
+  "p50": 696.5,
+  "p99": 1370.0,
+  "cpu": 1.56,
+  "wall": 1.22
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "produce bulk 100B",
+  "rate": 1659870.903,
+  "cpu": 0.87,
+  "wall": 1.82
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "fetch bulk 100B",
+  "rate": 5459790.874,
+  "cpu": 0.32,
+  "wall": 0.56
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "fetch bulk x4 clients",
+  "rate": 10550765.52,
+  "cpu": 1.34,
+  "wall": 1.26
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9357228.342999998,
+  "p50": 634.0,
+  "p99": 13135.5,
+  "cpu": 3.61,
+  "wall": 3.8
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "produce bulk 1KB",
+  "rate": 365852.962,
+  "cpu": 1.14,
+  "wall": 1.38
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 334302.48600000003,
+  "cpu": 5.36,
+  "wall": 6.02
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "produce 10-record batches",
+  "rate": 37289.928,
+  "cpu": 5.35,
+  "wall": 6.45
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "fetch 10-record batches",
+  "rate": 2368549.874,
+  "cpu": 0.05,
+  "wall": 0.12
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "send-and-wait 1 client",
+  "rate": 4065.040650406504,
+  "p50": 229,
+  "p99": 506,
+  "cpu": 0.75,
+  "wall": 1.56
+ },
+ {
+  "round": 3,
+  "broker": "before",
+  "cell": "send-and-wait 16 clients",
+  "rate": 14978.717844577885,
+  "p50": 1041.5,
+  "p99": 1882.0,
+  "cpu": 2.04,
+  "wall": 1.81
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "produce bulk 100B",
+  "rate": 1291497.877,
+  "cpu": 1.2,
+  "wall": 2.34
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk 100B",
+  "rate": 5736341.126,
+  "cpu": 0.21,
+  "wall": 0.54
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 clients",
+  "rate": 13206822.187,
+  "cpu": 0.55,
+  "wall": 0.98
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9055202.58,
+  "p50": 624.5,
+  "p99": 5273.5,
+  "cpu": 4.55,
+  "wall": 3.46
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "produce bulk 1KB",
+  "rate": 198018.443,
+  "cpu": 1.28,
+  "wall": 2.54
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 120444.84,
+  "cpu": 16.91,
+  "wall": 16.68
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "produce 10-record batches",
+  "rate": 10056.27,
+  "cpu": 12.37,
+  "wall": 23.88
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "fetch 10-record batches",
+  "rate": 2395605.501,
+  "cpu": 0.02,
+  "wall": 0.12
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 1 client",
+  "rate": 2762.4309392265195,
+  "p50": 316,
+  "p99": 1001,
+  "cpu": 1.03,
+  "wall": 2.28
+ },
+ {
+  "round": 3,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 16 clients",
+  "rate": 13823.081731411618,
+  "p50": 1019.0,
+  "p99": 2982.0,
+  "cpu": 3.63,
+  "wall": 2.01
+ },
+ {
+  "round": 3,
+  "broker": "kafka",
+  "cell": "produce bulk 100B",
+  "rate": 1807856.54,
+  "cpu": 0.76,
+  "wall": 1.67
+ },
+ {
+  "round": 3,
+  "broker": "kafka",
+  "cell": "fetch bulk 100B",
+  "rate": 5495284.547,
+  "cpu": 0.19,
+  "wall": 0.56
+ },
+ {
+  "round": 3,
   "broker": "kafka",
   "cell": "fetch bulk x4 clients",
-  "rate": 11912511.445,
-  "cpu": 0.61,
-  "wall": 1.03
+  "rate": 11428005.061,
+  "cpu": 0.63,
+  "wall": 1.09
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8122789.334000001,
-  "p50": 213.0,
-  "p99": 5081.0,
-  "cpu": 2.4,
-  "wall": 2.34
+  "rate": 7557191.242,
+  "p50": 218.5,
+  "p99": 5219.5,
+  "cpu": 2.51,
+  "wall": 2.39
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "produce bulk 1KB",
-  "rate": 701944.079,
-  "cpu": 0.66,
-  "wall": 0.73
+  "rate": 709042.037,
+  "cpu": 0.68,
+  "wall": 0.72
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 1275556.2349999999,
+  "rate": 1311469.178,
   "cpu": 2.08,
-  "wall": 1.62
+  "wall": 1.55
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "produce 10-record batches",
-  "rate": 102612.938,
-  "cpu": 2.39,
-  "wall": 2.36
+  "rate": 105642.383,
+  "cpu": 2.35,
+  "wall": 2.29
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "fetch 10-record batches",
-  "rate": 2763391.638,
-  "cpu": 0.03,
+  "rate": 2615929.864,
+  "cpu": 0.01,
   "wall": 0.1
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "send-and-wait 1 client",
-  "rate": 8130.081300813008,
-  "p50": 114,
-  "p99": 235,
-  "cpu": 0.45,
-  "wall": 0.79
+  "rate": 8064.5161290322585,
+  "p50": 115,
+  "p99": 231,
+  "cpu": 0.46,
+  "wall": 0.8
  },
  {
   "round": 3,
   "broker": "kafka",
   "cell": "send-and-wait 16 clients",
-  "rate": 48073.858458788396,
-  "p50": 317.0,
-  "p99": 719.5,
-  "cpu": 1.11,
-  "wall": 0.62
+  "rate": 47075.17499511852,
+  "p50": 313.0,
+  "p99": 786.5,
+  "cpu": 1.23,
+  "wall": 0.73
  },
  {
   "round": 3,
   "broker": "after-os",
   "cell": "produce bulk 100B",
-  "rate": 1785110.821,
-  "cpu": 0.46,
-  "wall": 1.69
+  "rate": 1801436.695,
+  "cpu": 0.45,
+  "wall": 1.68
  },
  {
   "round": 3,
   "broker": "after-os",
   "cell": "fetch bulk 100B",
-  "rate": 5842521.118,
-  "cpu": 0.2,
-  "wall": 0.53
+  "rate": 5680197.271,
+  "cpu": 0.19,
+  "wall": 0.54
  },
  {
   "round": 3,
   "broker": "after-os",
   "cell": "fetch bulk x4 clients",
-  "rate": 12780492.765,
-  "cpu": 0.79,
-  "wall": 1.06
- },
- {
-  "round": 3,
-  "broker": "after-os",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 9807762.204,
-  "p50": 168.5,
-  "p99": 7117.5,
-  "cpu": 1.74,
-  "wall": 2.1
- },
- {
-  "round": 3,
-  "broker": "after-os",
-  "cell": "produce bulk 1KB",
-  "rate": 519558.102,
-  "cpu": 0.52,
-  "wall": 0.98
- },
- {
-  "round": 3,
-  "broker": "after-os",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 2097317.317,
-  "cpu": 1.08,
+  "rate": 13013971.391,
+  "cpu": 0.74,
   "wall": 1.01
  },
  {
   "round": 3,
   "broker": "after-os",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 8930413.117,
+  "p50": 154.5,
+  "p99": 5393.0,
+  "cpu": 1.77,
+  "wall": 2.07
+ },
+ {
+  "round": 3,
+  "broker": "after-os",
+  "cell": "produce bulk 1KB",
+  "rate": 492178.329,
+  "cpu": 0.51,
+  "wall": 1.03
+ },
+ {
+  "round": 3,
+  "broker": "after-os",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 2176776.124,
+  "cpu": 1.04,
+  "wall": 1.0
+ },
+ {
+  "round": 3,
+  "broker": "after-os",
   "cell": "produce 10-record batches",
-  "rate": 296651.835,
+  "rate": 295769.974,
   "cpu": 1.12,
   "wall": 0.82
  },
@@ -1695,387 +1695,129 @@
   "round": 3,
   "broker": "after-os",
   "cell": "fetch 10-record batches",
-  "rate": 2731717.324,
-  "cpu": 0.03,
-  "wall": 0.1
- },
- {
-  "round": 3,
-  "broker": "after-os",
-  "cell": "send-and-wait 1 client",
-  "rate": 8620.689655172413,
-  "p50": 108,
-  "p99": 162,
-  "cpu": 0.41,
-  "wall": 0.74
- },
- {
-  "round": 3,
-  "broker": "after-os",
-  "cell": "send-and-wait 16 clients",
-  "rate": 62110.15114112328,
-  "p50": 243.0,
-  "p99": 591.5,
-  "cpu": 0.62,
-  "wall": 0.48
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "produce bulk 100B",
-  "rate": 1734891.738,
-  "cpu": 0.65,
-  "wall": 1.74
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "fetch bulk 100B",
-  "rate": 5677981.254,
-  "cpu": 0.2,
-  "wall": 0.54
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "fetch bulk x4 clients",
-  "rate": 11666623.439,
-  "cpu": 0.84,
-  "wall": 1.09
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 11388098.924,
-  "p50": 509.0,
-  "p99": 8556.5,
-  "cpu": 2.65,
-  "wall": 3.07
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "produce bulk 1KB",
-  "rate": 607577.556,
-  "cpu": 0.76,
-  "wall": 0.84
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 794190.976,
-  "cpu": 2.38,
-  "wall": 2.59
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "produce 10-record batches",
-  "rate": 63217.008,
-  "cpu": 3.65,
-  "wall": 3.81
- },
- {
-  "round": 4,
-  "broker": "after",
-  "cell": "fetch 10-record batches",
-  "rate": 2728793.875,
+  "rate": 2836500.964,
   "cpu": 0.04,
   "wall": 0.1
  },
  {
-  "round": 4,
-  "broker": "after",
+  "round": 3,
+  "broker": "after-os",
   "cell": "send-and-wait 1 client",
-  "rate": 4608.294930875576,
-  "p50": 200,
-  "p99": 428,
+  "rate": 8403.361344537816,
+  "p50": 110,
+  "p99": 171,
+  "cpu": 0.4,
+  "wall": 0.76
+ },
+ {
+  "round": 3,
+  "broker": "after-os",
+  "cell": "send-and-wait 16 clients",
+  "rate": 64340.294946877635,
+  "p50": 245.5,
+  "p99": 535.0,
   "cpu": 0.64,
-  "wall": 1.37
+  "wall": 0.51
  },
  {
   "round": 4,
   "broker": "after",
-  "cell": "send-and-wait 16 clients",
-  "rate": 27440.828719283723,
-  "p50": 570.0,
-  "p99": 1154.5,
-  "cpu": 1.33,
-  "wall": 1.03
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
   "cell": "produce bulk 100B",
-  "rate": 1254025.995,
-  "cpu": 1.22,
-  "wall": 2.41
+  "rate": 1619929.375,
+  "cpu": 0.66,
+  "wall": 1.86
  },
  {
   "round": 4,
-  "broker": "kafka-sync",
+  "broker": "after",
   "cell": "fetch bulk 100B",
-  "rate": 5736243.3,
-  "cpu": 0.23,
-  "wall": 0.54
+  "rate": 5271920.965,
+  "cpu": 0.21,
+  "wall": 0.59
  },
  {
   "round": 4,
-  "broker": "kafka-sync",
+  "broker": "after",
   "cell": "fetch bulk x4 clients",
-  "rate": 12607830.153,
-  "cpu": 0.57,
-  "wall": 1.0
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8644650.949000001,
-  "p50": 594.5,
-  "p99": 5710.5,
-  "cpu": 4.57,
-  "wall": 3.41
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "produce bulk 1KB",
-  "rate": 181310.849,
-  "cpu": 1.33,
-  "wall": 2.77
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 112924.709,
-  "cpu": 17.86,
-  "wall": 17.74
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "produce 10-record batches",
-  "rate": 9018.62,
-  "cpu": 13.08,
-  "wall": 26.63
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "fetch 10-record batches",
-  "rate": 2650948.223,
-  "cpu": 0.02,
-  "wall": 0.11
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 1 client",
-  "rate": 2577.319587628866,
-  "p50": 338,
-  "p99": 1065,
-  "cpu": 1.11,
-  "wall": 2.43
- },
- {
-  "round": 4,
-  "broker": "kafka-sync",
-  "cell": "send-and-wait 16 clients",
-  "rate": 13704.75483529027,
-  "p50": 1013.0,
-  "p99": 3077.0,
-  "cpu": 3.63,
-  "wall": 2.06
- },
- {
-  "round": 4,
-  "broker": "kafka",
-  "cell": "produce bulk 100B",
-  "rate": 1779733.149,
+  "rate": 13170414.805,
   "cpu": 0.74,
-  "wall": 1.7
+  "wall": 0.95
  },
  {
   "round": 4,
-  "broker": "kafka",
-  "cell": "fetch bulk 100B",
-  "rate": 5640684.749,
-  "cpu": 0.2,
-  "wall": 0.55
- },
- {
-  "round": 4,
-  "broker": "kafka",
-  "cell": "fetch bulk x4 clients",
-  "rate": 13104365.92,
-  "cpu": 0.53,
-  "wall": 1.0
- },
- {
-  "round": 4,
-  "broker": "kafka",
+  "broker": "after",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 8449740.828,
-  "p50": 226.5,
-  "p99": 5623.0,
-  "cpu": 2.65,
-  "wall": 2.37
+  "rate": 10681997.206,
+  "p50": 507.0,
+  "p99": 5801.0,
+  "cpu": 2.55,
+  "wall": 2.9
  },
  {
   "round": 4,
-  "broker": "kafka",
+  "broker": "after",
   "cell": "produce bulk 1KB",
-  "rate": 661052.209,
-  "cpu": 0.71,
-  "wall": 0.77
+  "rate": 595783.177,
+  "cpu": 0.78,
+  "wall": 0.85
  },
  {
   "round": 4,
-  "broker": "kafka",
+  "broker": "after",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 1287155.389,
-  "cpu": 2.05,
-  "wall": 1.61
+  "rate": 682965.294,
+  "cpu": 2.55,
+  "wall": 2.97
  },
  {
   "round": 4,
-  "broker": "kafka",
+  "broker": "after",
   "cell": "produce 10-record batches",
-  "rate": 101898.46,
-  "cpu": 2.39,
-  "wall": 2.37
+  "rate": 65552.993,
+  "cpu": 3.58,
+  "wall": 3.67
  },
  {
   "round": 4,
-  "broker": "kafka",
+  "broker": "after",
   "cell": "fetch 10-record batches",
-  "rate": 2647166.258,
-  "cpu": 0.02,
-  "wall": 0.11
- },
- {
-  "round": 4,
-  "broker": "kafka",
-  "cell": "send-and-wait 1 client",
-  "rate": 7812.5,
-  "p50": 118,
-  "p99": 249,
-  "cpu": 0.49,
-  "wall": 0.81
- },
- {
-  "round": 4,
-  "broker": "kafka",
-  "cell": "send-and-wait 16 clients",
-  "rate": 42745.2424751667,
-  "p50": 341.0,
-  "p99": 1018.0,
-  "cpu": 1.32,
-  "wall": 0.73
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "produce bulk 100B",
-  "rate": 1781294.872,
-  "cpu": 0.45,
-  "wall": 1.7
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "fetch bulk 100B",
-  "rate": 5849022.356,
-  "cpu": 0.2,
-  "wall": 0.52
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "fetch bulk x4 clients",
-  "rate": 13037129.254999999,
-  "cpu": 0.79,
-  "wall": 0.98
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10404371.651999999,
-  "p50": 184.0,
-  "p99": 6649.0,
-  "cpu": 1.73,
-  "wall": 2.09
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "produce bulk 1KB",
-  "rate": 508006.417,
-  "cpu": 0.52,
-  "wall": 1.0
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "produce 4 clients 16KB batches",
-  "rate": 2126263.639,
-  "cpu": 1.08,
-  "wall": 0.98
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "produce 10-record batches",
-  "rate": 292894.4,
-  "cpu": 1.13,
-  "wall": 0.83
- },
- {
-  "round": 4,
-  "broker": "after-os",
-  "cell": "fetch 10-record batches",
-  "rate": 2612332.161,
+  "rate": 2631482.085,
   "cpu": 0.03,
   "wall": 0.1
  },
  {
   "round": 4,
-  "broker": "after-os",
+  "broker": "after",
   "cell": "send-and-wait 1 client",
-  "rate": 8333.333333333334,
-  "p50": 111,
-  "p99": 195,
-  "cpu": 0.41,
-  "wall": 0.77
+  "rate": 4366.812227074236,
+  "p50": 212,
+  "p99": 433,
+  "cpu": 0.66,
+  "wall": 1.44
  },
  {
   "round": 4,
-  "broker": "after-os",
+  "broker": "after",
   "cell": "send-and-wait 16 clients",
-  "rate": 61360.33831289261,
-  "p50": 252.0,
-  "p99": 548.0,
-  "cpu": 0.64,
-  "wall": 0.49
+  "rate": 22065.854045792927,
+  "p50": 707.0,
+  "p99": 1287.5,
+  "cpu": 1.57,
+  "wall": 1.23
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "produce bulk 100B",
-  "rate": 1715092.917,
-  "cpu": 0.88,
-  "wall": 1.76
+  "rate": 1671933.089,
+  "cpu": 0.89,
+  "wall": 1.81
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "fetch bulk 100B",
-  "rate": 5310757.187,
+  "rate": 5323898.949,
   "cpu": 0.34,
   "wall": 0.58
  },
@@ -2083,70 +1825,328 @@
   "round": 4,
   "broker": "before",
   "cell": "fetch bulk x4 clients",
-  "rate": 10470324.702,
-  "cpu": 1.32,
+  "rate": 10981234.467,
+  "cpu": 1.25,
   "wall": 1.2
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "fetch bulk x4 + 8 writers",
-  "rate": 10060243.203000002,
-  "p50": 605.5,
-  "p99": 12001.0,
-  "cpu": 3.51,
-  "wall": 3.61
+  "rate": 9828524.592,
+  "p50": 596.5,
+  "p99": 12460.5,
+  "cpu": 3.4,
+  "wall": 3.56
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "produce bulk 1KB",
-  "rate": 342259.45,
-  "cpu": 1.22,
-  "wall": 1.47
+  "rate": 368114.07,
+  "cpu": 1.13,
+  "wall": 1.37
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "produce 4 clients 16KB batches",
-  "rate": 320909.487,
-  "cpu": 5.42,
-  "wall": 6.27
+  "rate": 342993.21499999997,
+  "cpu": 5.05,
+  "wall": 5.86
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "produce 10-record batches",
-  "rate": 33319.248,
-  "cpu": 6.1,
-  "wall": 7.22
+  "rate": 36943.507,
+  "cpu": 5.52,
+  "wall": 6.51
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "fetch 10-record batches",
-  "rate": 2281962.869,
-  "cpu": 0.06,
-  "wall": 0.12
+  "rate": 2548615.559,
+  "cpu": 0.05,
+  "wall": 0.11
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "send-and-wait 1 client",
-  "rate": 3389.830508474576,
-  "p50": 270,
-  "p99": 667,
-  "cpu": 0.82,
-  "wall": 1.86
+  "rate": 3745.318352059925,
+  "p50": 241,
+  "p99": 759,
+  "cpu": 0.78,
+  "wall": 1.68
  },
  {
   "round": 4,
   "broker": "before",
   "cell": "send-and-wait 16 clients",
-  "rate": 13310.594619877123,
-  "p50": 1137.5,
-  "p99": 2464.0,
-  "cpu": 2.27,
+  "rate": 15242.679692870814,
+  "p50": 1021.5,
+  "p99": 1888.0,
+  "cpu": 2.0,
+  "wall": 1.78
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "produce bulk 100B",
+  "rate": 1806287.56,
+  "cpu": 0.76,
+  "wall": 1.67
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "fetch bulk 100B",
+  "rate": 5801026.71,
+  "cpu": 0.2,
+  "wall": 0.53
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 clients",
+  "rate": 12117518.659,
+  "cpu": 0.67,
+  "wall": 1.03
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 8227063.073000001,
+  "p50": 190.0,
+  "p99": 6008.5,
+  "cpu": 2.5,
+  "wall": 2.31
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "produce bulk 1KB",
+  "rate": 685301.619,
+  "cpu": 0.72,
+  "wall": 0.74
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 1289606.068,
+  "cpu": 2.09,
+  "wall": 1.58
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "produce 10-record batches",
+  "rate": 107661.949,
+  "cpu": 2.28,
+  "wall": 2.24
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "fetch 10-record batches",
+  "rate": 2596461.296,
+  "cpu": 0.02,
+  "wall": 0.11
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "send-and-wait 1 client",
+  "rate": 8064.5161290322585,
+  "p50": 114,
+  "p99": 229,
+  "cpu": 0.44,
+  "wall": 0.79
+ },
+ {
+  "round": 4,
+  "broker": "kafka",
+  "cell": "send-and-wait 16 clients",
+  "rate": 45407.78271688183,
+  "p50": 330.0,
+  "p99": 814.0,
+  "cpu": 1.21,
+  "wall": 0.7
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "produce bulk 100B",
+  "rate": 1272685.528,
+  "cpu": 1.17,
+  "wall": 2.37
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk 100B",
+  "rate": 5569100.278,
+  "cpu": 0.26,
+  "wall": 0.56
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 clients",
+  "rate": 11713058.879,
+  "cpu": 0.65,
+  "wall": 1.1
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 8218673.6899999995,
+  "p50": 608.0,
+  "p99": 6922.0,
+  "cpu": 5.61,
+  "wall": 3.68
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "produce bulk 1KB",
+  "rate": 225824.96,
+  "cpu": 1.16,
+  "wall": 2.23
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 128993.555,
+  "cpu": 15.85,
+  "wall": 15.54
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "produce 10-record batches",
+  "rate": 10019.926,
+  "cpu": 12.22,
+  "wall": 23.97
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "fetch 10-record batches",
+  "rate": 2438530.365,
+  "cpu": 0.02,
+  "wall": 0.12
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 1 client",
+  "rate": 2617.801047120419,
+  "p50": 335,
+  "p99": 1028,
+  "cpu": 1.1,
+  "wall": 2.38
+ },
+ {
+  "round": 4,
+  "broker": "kafka-sync",
+  "cell": "send-and-wait 16 clients",
+  "rate": 13122.01528953444,
+  "p50": 1054.5,
+  "p99": 3359.5,
+  "cpu": 3.82,
+  "wall": 2.15
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "produce bulk 100B",
+  "rate": 1798114.041,
+  "cpu": 0.45,
+  "wall": 1.68
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "fetch bulk 100B",
+  "rate": 5772156.675,
+  "cpu": 0.19,
+  "wall": 0.53
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "fetch bulk x4 clients",
+  "rate": 13124373.042,
+  "cpu": 0.72,
+  "wall": 0.97
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "fetch bulk x4 + 8 writers",
+  "rate": 9102875.52,
+  "p50": 161.0,
+  "p99": 5885.5,
+  "cpu": 1.73,
   "wall": 2.05
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "produce bulk 1KB",
+  "rate": 488573.431,
+  "cpu": 0.5,
+  "wall": 1.03
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "produce 4 clients 16KB batches",
+  "rate": 2212781.693,
+  "cpu": 1.11,
+  "wall": 0.95
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "produce 10-record batches",
+  "rate": 288456.619,
+  "cpu": 1.12,
+  "wall": 0.84
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "fetch 10-record batches",
+  "rate": 2602061.922,
+  "cpu": 0.03,
+  "wall": 0.1
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "send-and-wait 1 client",
+  "rate": 8403.361344537816,
+  "p50": 110,
+  "p99": 185,
+  "cpu": 0.41,
+  "wall": 0.76
+ },
+ {
+  "round": 4,
+  "broker": "after-os",
+  "cell": "send-and-wait 16 clients",
+  "rate": 60947.85811958469,
+  "p50": 237.5,
+  "p99": 587.5,
+  "cpu": 0.65,
+  "wall": 0.5
  }
 ]
