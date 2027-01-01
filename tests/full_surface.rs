@@ -729,24 +729,27 @@ async fn unknown_producer_id_leaves_a_lost_ack_elsewhere_recognizable() {
 /// They must all be stored again, once, in order.
 #[tokio::test]
 async fn unknown_producer_id_keeps_batches_in_flight_in_order() {
-    let mock = common::Mock::start().await;
-    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
-    pcfg.linger = Duration::ZERO;
-    pcfg.enable_idempotence = true;
-    pcfg.connections = 1;
-    pcfg.max_in_flight = 5;
-    pcfg.batch_records = 1;
-    pcfg.retry_backoff = Duration::from_millis(5);
-    pcfg.retry_backoff_max = Duration::from_millis(5);
-    let producer = Producer::new(pcfg).await.unwrap();
-    let record = |n: u8| ProduceRecord::to("t").partition(0).value(vec![n]);
-    producer.send(record(0)).await.unwrap();
-    mock.set_produce_error_times(error::UNKNOWN_PRODUCER_ID, 4);
-    let sent = producer.send_all((1..=12).map(record)).await.unwrap();
-    let offsets: Vec<i64> = sent.iter().map(|md| md.offset).collect();
-    assert_eq!(offsets, (1..=12).collect::<Vec<i64>>());
-    assert_eq!(mock.log_len("t", 0), 13);
-    producer.close().await.unwrap();
+    for batch_records in [1, 10] {
+        let mock = common::Mock::start().await;
+        let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+        pcfg.linger = Duration::ZERO;
+        pcfg.enable_idempotence = true;
+        pcfg.connections = 1;
+        pcfg.max_in_flight = 5;
+        pcfg.batch_records = batch_records;
+        let producer = Producer::new(pcfg).await.unwrap();
+        let record = |n: u8| ProduceRecord::to("t").partition(0).value(vec![n]);
+        let mut expected = 0;
+        for _ in 0..4 {
+            let sent = producer.send_all((0..100).map(record)).await.unwrap();
+            let offsets: Vec<i64> = sent.iter().map(|md| md.offset).collect();
+            let in_order: Vec<i64> = (expected..expected + 100).collect();
+            assert_eq!(offsets, in_order, "{:?}", mock.produce_sequences());
+            expected += 100;
+            mock.forget_producers();
+        }
+        producer.close().await.unwrap();
+    }
 }
 
 #[tokio::test]

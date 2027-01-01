@@ -427,6 +427,8 @@ struct State {
     metadata_calls: u32,
     metadata_unknown_topics_left: u32,
     first_sequence: i32,
+    /// Producer state was dropped; see [`Mock::forget_producers`].
+    producers_forgotten: bool,
     last_metadata_allow_auto: Option<bool>,
     last_metadata_version: Option<i16>,
     last_api_versions_version: Option<i16>,
@@ -979,6 +981,7 @@ fn new_state(
         metadata_calls: 0,
         metadata_unknown_topics_left: 0,
         first_sequence: 0,
+        producers_forgotten: false,
         last_metadata_allow_auto: None,
         last_metadata_version: None,
         last_api_versions_version: None,
@@ -2594,6 +2597,15 @@ impl Mock {
         let mut st = self.state.lock();
         st.produce_delay = Some(delay);
         st.produce_delay_left = Some(n);
+    }
+
+    /// Drop all producer state, as Kafka 2.3 does for a partition whose records
+    /// were deleted. A batch past sequence zero then gets `UNKNOWN_PRODUCER_ID`.
+    pub fn forget_producers(&self) {
+        let mut st = self.state.lock();
+        st.expected_seq.clear();
+        st.appended_batches.clear();
+        st.producers_forgotten = true;
     }
 
     /// Expect a producer that this broker has not seen to start at `sequence`.
@@ -7662,7 +7674,14 @@ async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(
                                             error_code = 45;
                                         }
                                     } else if seq != expected {
-                                        error_code = 45;
+                                        let known = st.expected_seq.keys().any(|known| {
+                                            known.0 == pid && known.2 == skey.2 && known.3 == skey.3
+                                        });
+                                        error_code = if st.producers_forgotten && !known {
+                                            error::UNKNOWN_PRODUCER_ID
+                                        } else {
+                                            45
+                                        };
                                     } else {
                                         // 0 follows i32::MAX.
                                         let next = expected.wrapping_add(nrec) & i32::MAX;
