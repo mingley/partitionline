@@ -194,6 +194,9 @@ impl Worker {
             }
 
             let next_wake = self.next_wake(linger_start, ack_deadline);
+            if next_wake == Some(Duration::ZERO) {
+                continue;
+            }
             let demand = self.batch_demand();
             if self.pending.is_empty() && self.in_flight.is_empty() {
                 self.release_burst_buffers();
@@ -259,9 +262,9 @@ impl Worker {
 
     /// How long to sleep when no record, command or response arrives.
     ///
-    /// `None` means there is nothing to wake for. That also covers a time that
-    /// has already passed: a timer that is always ready would win every poll,
-    /// so no new record could arrive.
+    /// Zero means a batch or a response became due after the worker's own
+    /// checks, so it has to look again. `None` means there is nothing to wake
+    /// for, which also covers a delivery deadline that has passed.
     fn next_wake(
         &self,
         linger_start: Option<Instant>,
@@ -276,6 +279,8 @@ impl Worker {
             let quota = now + rest;
             let until = due.map_or(quota, |due| due.min(quota));
             Self::worker_wake_delay(Duration::ZERO, None, Some(until), now)
+        } else if self.linger_expired(linger_start, now) {
+            Some(Duration::ZERO)
         } else {
             let lingering = linger_start.filter(|_| !linger.is_zero() && !self.pending.is_empty());
             Self::worker_wake_delay(linger, lingering, due, now)

@@ -7,16 +7,6 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
-### Fixed
-
-- When a broker no longer knows an idempotent producer (Kafka 2.4 and older
-  report this), the producer restarts only the affected partition. Before, a
-  record on another partition whose answer had been lost could be stored twice,
-  and records in flight could be stored out of order.
-- `Producer::send_all` no longer slows down with the square of its input. On a
-  test broker that answers at once, 30,000 records took 55 seconds. They now
-  take 0.04 seconds.
-
 ### Changed
 
 - Each socket read or write now moves up to 256 KiB instead of 8 KiB. On a test
@@ -36,7 +26,7 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   the function without the suffix, or `write_record_batch_scratch` for
   `write_uncompressed_batch_cooperative`.
 
-## [0.3.0] - 2026-12-31
+## [0.3.0] - 2027-01-01
 
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
 read their sections below too.
@@ -90,6 +80,12 @@ read their sections below too.
 
 Producer:
 
+- `Producer::send_all` no longer slows down with the square of its input. On a
+  test broker that answers at once, 30,000 records took 55 seconds. They now
+  take 0.04 seconds.
+- A record can no longer wait up to the 30-second request or delivery timeout
+  before it is sent. This happened rarely, when the linger time ran out in the
+  moment between two of the worker's checks and no later record arrived.
 - An idempotent producer no longer loses records when a connection drops or a
   broker restarts under load. A retried batch could wait for its delivery
   timeout, be overtaken by newer ones, or fail because the starting broker did
@@ -102,6 +98,10 @@ Producer:
   send.
 - Idempotent sequence numbers wrap after 2,147,483,647 records to one partition
   instead of stopping there.
+- When a broker no longer knows an idempotent producer (Kafka 2.4 and older
+  report this), the producer restarts only the affected partition. Before, a
+  record on another partition whose answer had been lost could be stored twice,
+  and records in flight could be stored out of order.
 - A broker rejection for one partition no longer fails the other requests in
   flight on that connection. Those records could be reported as failed although
   the broker had stored them.

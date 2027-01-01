@@ -378,7 +378,8 @@ impl Worker {
         })
     }
 
-    fn linger_expired(&self, start: Option<Instant>) -> bool {
+    /// True when the newest batch has waited out the linger at `now`.
+    pub(crate) fn linger_expired(&self, start: Option<Instant>, now: Instant) -> bool {
         let linger = self.shared.cfg.linger;
         if self.pending.fresh_len() == 0 {
             return false;
@@ -386,7 +387,7 @@ impl Worker {
         if linger.is_zero() {
             return true;
         }
-        start.map(|s| s.elapsed() >= linger).unwrap_or(false)
+        start.is_some_and(|start| now.saturating_duration_since(start) >= linger)
     }
 
     pub(crate) fn can_fire(&self, linger_start: Option<Instant>) -> bool {
@@ -406,7 +407,7 @@ impl Worker {
         }
         // Zero linger is ready as soon as a record is queued. Checking it
         // first skips a size scan of the whole pending queue.
-        self.linger_expired(linger_start) || self.queued_batch_ready()
+        self.linger_expired(linger_start, Instant::now()) || self.queued_batch_ready()
     }
 }
 
