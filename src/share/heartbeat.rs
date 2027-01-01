@@ -32,15 +32,12 @@ impl ShareGroup {
         let hb_deadline = self.hb_deadline.clone();
         let hb_wake = self.hb_wake.clone();
         let cfg = self.cfg.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         Arc::new(tokio::spawn(async move {
             if *stop.borrow() {
                 return;
             }
             let mut conn: Option<BrokerConn> = None;
-            let mut remembered: Option<crate::group::KnownCoord> = None;
-            let mut prior_coords = std::collections::HashMap::new();
+            let mut remembered: Option<String> = None;
             let init_ms = hb_interval_ms.load(Ordering::SeqCst);
             let mut current_interval = if let Ok(ms_u64) = u64::try_from(init_ms) {
                 if ms_u64 > 0 {
@@ -124,12 +121,9 @@ impl ShareGroup {
                     &mut stop,
                     &mut conn,
                     &mut remembered,
-                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
-                    &bootstrap_keys,
-                    &address_keys,
                 )
                 .await
                 {
@@ -217,11 +211,7 @@ impl ShareGroup {
                             } else if crate::error::coordinator_retriable(resp.error_code) {
                                 load_retried = false;
                                 if let Some(current) = conn.as_ref() {
-                                    remembered = Some(
-                                        crate::group::KnownCoord::capture(current)
-                                            .with_bootstrap_keys(&bootstrap_keys)
-                                            .with_address_keys(&address_keys),
-                                    );
+                                    remembered = Some(current.addr().to_string());
                                 }
                                 retire_share_conn(&mut conn).await;
                                 let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));
@@ -308,11 +298,7 @@ impl ShareGroup {
                             }
                         } else {
                             if let Some(current) = conn.as_ref() {
-                                remembered = Some(
-                                    crate::group::KnownCoord::capture(current)
-                                        .with_bootstrap_keys(&bootstrap_keys)
-                                        .with_address_keys(&address_keys),
-                                );
+                                remembered = Some(current.addr().to_string());
                             }
                             retire_share_conn(&mut conn).await;
                             let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));
@@ -328,11 +314,7 @@ impl ShareGroup {
                     }
                     Err(_) => {
                         if let Some(current) = conn.as_ref() {
-                            remembered = Some(
-                                crate::group::KnownCoord::capture(current)
-                                    .with_bootstrap_keys(&bootstrap_keys)
-                                    .with_address_keys(&address_keys),
-                            );
+                            remembered = Some(current.addr().to_string());
                         }
                         retire_share_conn(&mut conn).await;
                         let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));

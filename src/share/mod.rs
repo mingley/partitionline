@@ -137,13 +137,6 @@ pub struct ShareGroup {
     share_epochs: HashMap<i32, i32>,
     share_conns: HashMap<i32, ShareNodeConnection>,
     share_addresses: HashMap<i32, String>,
-    /// ApiVersions learned on each share leader. An idle replacement reuses them.
-    share_api_keys: HashMap<i32, Vec<crate::protocol::api::ApiVersion>>,
-    /// Coordinators this member already contacted.
-    prior_coords: HashMap<String, crate::group::KnownCoord>,
-    /// Address and ApiVersions of the group coordinator socket.
-    coord_addr: String,
-    coord_keys: Vec<crate::protocol::api::ApiVersion>,
     /// CurrentLeader values from the latest share response. A metadata refresh
     /// drops cached leaders, and these patches are put back afterward.
     leader_patches: Vec<ShareLeaderPatch>,
@@ -403,14 +396,10 @@ impl ShareGroup {
             share_epochs: HashMap::new(),
             share_conns,
             share_addresses: HashMap::new(),
-            share_api_keys: HashMap::new(),
             leader_patches: Vec::new(),
             leader_patch_slots: HashMap::new(),
             share_redial_nodes: Vec::new(),
             share_redial_seen: HashSet::new(),
-            prior_coords: HashMap::new(),
-            coord_addr: String::new(),
-            coord_keys: Vec::new(),
             acquisitions: HashMap::new(),
             pending_delivery: Vec::new(),
             acquire_mode: ShareAcquireMode::BatchOptimized,

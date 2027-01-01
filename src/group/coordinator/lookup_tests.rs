@@ -1,35 +1,15 @@
-use super::{rediscover_known_coord, KnownCoord};
+use super::rediscover_coord;
 use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::{API_VERSIONS, FIND_COORDINATOR};
-use crate::protocol::group::{encode_find_coordinator_response, COORDINATOR_GROUP};
+use crate::protocol::group::encode_find_coordinator_response;
 use crate::{ConsumerConfig, Error};
 use bytes::BytesMut;
-use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-
-fn known(addr: String) -> KnownCoord {
-    KnownCoord {
-        addr,
-        offset_commit_version: 2,
-        offset_fetch_version: 1,
-        heartbeat_version: 0,
-        sync_group_version: 0,
-        join_group_version: 2,
-        leave_group_version: 0,
-        consumer_group_heartbeat_version: -1,
-        share_group_heartbeat_version: -1,
-        sasl_handshake_version: -1,
-        sasl_authenticate_version: -1,
-        find_coordinator_version: 1,
-        bootstrap_keys: Vec::new(),
-        address_keys: HashMap::new(),
-    }
-}
 
 async fn frame(socket: &mut TcpStream, api: i16, version: i16) -> Vec<u8> {
     let size = socket.read_i32().await.unwrap();
@@ -84,25 +64,6 @@ async fn wait_for_close(mut socket: TcpStream, closed: Arc<AtomicBool>) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn expired_lookup_socket_is_retired_before_timeout_returns() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
-    let conn = crate::net::BrokerConn::connect(&addr, "expired-lookup", Duration::from_secs(1))
-        .await
-        .unwrap();
-    let (mut peer, _) = listener.accept().await.unwrap();
-    let deadline = crate::net::Deadline::from_std(Instant::now() - Duration::from_millis(1));
-    let result = super::finish_reused_lookup(conn, deadline).await;
-    assert!(matches!(result, Err(Error::Timeout)));
-    let mut byte = [0u8; 1];
-    let read = tokio::time::timeout(Duration::from_secs(1), peer.read(&mut byte))
-        .await
-        .unwrap()
-        .unwrap_or(0);
-    assert_eq!(read, 0, "expired lookup connection was not closed");
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn fatal_lookup_retires_an_already_negotiated_speculative_connection() {
     let bootstrap = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let bootstrap_addr = bootstrap.local_addr().unwrap();
@@ -130,15 +91,7 @@ async fn fatal_lookup_retires_an_already_negotiated_speculative_connection() {
     });
     let mut cfg = ConsumerConfig::bootstrap([bootstrap_addr.to_string()]);
     cfg.request_timeout = Duration::from_secs(1);
-    let mut prior = HashMap::new();
-    let result = rediscover_known_coord(
-        &cfg,
-        "g",
-        COORDINATOR_GROUP,
-        &known(speculative_addr.to_string()),
-        &mut prior,
-    )
-    .await;
+    let result = rediscover_coord(&cfg, "g", &speculative_addr.to_string()).await;
     assert!(matches!(result, Err(Error::Broker { code: 30, .. })));
     assert!(
         closed.load(Ordering::SeqCst),
@@ -178,16 +131,9 @@ async fn successful_lookup_cancels_a_stalled_speculative_handshake() {
     });
     let mut cfg = ConsumerConfig::bootstrap([bootstrap_addr.to_string()]);
     cfg.request_timeout = Duration::from_secs(1);
-    let mut prior = HashMap::new();
-    let conn = rediscover_known_coord(
-        &cfg,
-        "g",
-        COORDINATOR_GROUP,
-        &known(speculative_addr.to_string()),
-        &mut prior,
-    )
-    .await
-    .unwrap();
+    let conn = rediscover_coord(&cfg, "g", &speculative_addr.to_string())
+        .await
+        .unwrap();
     assert_eq!(conn.addr(), bootstrap_addr.to_string());
     assert!(
         closed.load(Ordering::SeqCst),
@@ -233,16 +179,8 @@ async fn lookup_return_after_deadline_cannot_be_reused() {
     });
     let mut cfg = ConsumerConfig::bootstrap([bootstrap_addr.to_string()]);
     cfg.request_timeout = Duration::from_millis(100);
-    let mut prior = HashMap::new();
     let started = Instant::now();
-    let result = rediscover_known_coord(
-        &cfg,
-        "g",
-        COORDINATOR_GROUP,
-        &known(speculative_addr.to_string()),
-        &mut prior,
-    )
-    .await;
+    let result = rediscover_coord(&cfg, "g", &speculative_addr.to_string()).await;
     assert!(matches!(result, Err(Error::Timeout)));
     assert!(started.elapsed() < Duration::from_millis(250));
     tokio::time::timeout(Duration::from_secs(1), speculative_peer)

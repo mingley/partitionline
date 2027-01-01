@@ -1,4 +1,5 @@
 use super::*;
+use crate::protocol::api::ApiVersion;
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -113,37 +114,10 @@ async fn a_raced_group_lookup_lets_the_other_broker_leave() {
         let _left = second_flag.fetch_sub(1, Ordering::SeqCst);
     });
     let cfg = crate::consumer::ConsumerConfig::bootstrap([first_addr.clone(), second_addr.clone()]);
-    let keys = vec![ApiVersion {
-        api_key: FIND_COORDINATOR,
-        min_version: 1,
-        max_version: 1,
-    }];
-    let mut address_keys = HashMap::new();
-    let _stored = address_keys.insert(first_addr.clone(), keys.clone());
-    let _stored = address_keys.insert(second_addr, keys.clone());
-    let known = KnownCoord {
-        addr: first_addr,
-        offset_commit_version: 0,
-        offset_fetch_version: 0,
-        heartbeat_version: -1,
-        sync_group_version: -1,
-        join_group_version: 0,
-        leave_group_version: -1,
-        consumer_group_heartbeat_version: -1,
-        share_group_heartbeat_version: -1,
-        sasl_handshake_version: -1,
-        sasl_authenticate_version: -1,
-        find_coordinator_version: 1,
-        bootstrap_keys: keys,
-        address_keys,
-    };
     let _found = discover_coord_raced(
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         crate::net::Deadline::from_timeout(Duration::from_secs(2)),
-        Some(&known),
-        &HashMap::new(),
     )
     .await;
     assert_eq!(
@@ -197,33 +171,20 @@ async fn a_bad_coordinator_reply_lets_the_broker_leave() {
         }
         let _left = flag.fetch_sub(1, Ordering::SeqCst);
     });
-    let conn = BrokerConn::connect(&addr, "bad-coord", Duration::from_secs(2))
+    let mut conn = BrokerConn::connect(&addr, "bad-coord", Duration::from_secs(2))
         .await
         .unwrap();
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
     let cfg = crate::consumer::ConsumerConfig::bootstrap([addr]);
-    let versions = crate::protocol::api::ApiVersionsResponse {
-        error_code: 0,
-        api_keys: Vec::new(),
-        throttle_time_ms: 0,
-        supported_features: Vec::new(),
-        finalized_features_epoch: None,
-        finalized_features: Vec::new(),
-        zk_migration_ready: false,
-    };
-    let _found = find_coordinator_on(
+    conn.find_coordinator_version = 1;
+    let _found = coordinator_through(
         &cfg,
         conn,
-        1,
-        versions,
         "group",
-        COORDINATOR_GROUP,
         crate::net::Deadline::from_timeout(Duration::from_secs(2)),
-        None,
-        None,
-        &HashMap::new(),
+        &mut [],
     )
     .await;
     assert_eq!(

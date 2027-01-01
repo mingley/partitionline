@@ -6,7 +6,7 @@ use super::{ConsumerGroup, DeliveredTopicIds};
 use crate::consumer::{OffsetAndMetadata, TopicPartition};
 use crate::error::{Error, Result};
 use crate::group::offsets;
-use crate::protocol::group::{decode_offset_commit_response, OffsetTopic, COORDINATOR_GROUP};
+use crate::protocol::group::{decode_offset_commit_response, OffsetTopic};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -215,8 +215,6 @@ impl ConsumerGroup {
         topics: &[OffsetTopic],
         timeout: Duration,
     ) -> Result<()> {
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let request = offsets::LegacyOffsetRequest::Commit {
             group_id: &self.group_id,
             generation: self.generation_id,
@@ -228,11 +226,7 @@ impl ConsumerGroup {
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             &request,
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         )
         .await?;

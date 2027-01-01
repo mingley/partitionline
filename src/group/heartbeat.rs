@@ -1,10 +1,9 @@
 //! Background heartbeats.
 
 use super::coordinator::{
-    coordinator_lost, rediscover_known_coord, reopen_idle_coordinator, retire_group_conn,
-    KnownCoord,
+    coordinator_lost, discover_coord_within, rediscover_coord, reopen_idle_coordinator,
+    retire_group_conn,
 };
-use super::leave::leave_coordinator;
 use super::reuse::{
     clear_sent_ack, copy_member_id, reuse_topic_names_locked, reuse_topic_partitions_locked,
 };
@@ -15,7 +14,6 @@ use crate::consumer::{duration_millis_i32, ConsumerConfig};
 use crate::error;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
-use crate::protocol::api::ApiVersion;
 use crate::protocol::api_keys::{CONSUMER_GROUP_HEARTBEAT, HEARTBEAT, LEAVE_GROUP};
 use crate::protocol::cgheartbeat::{
     decode_consumer_group_heartbeat_response, encode_consumer_group_heartbeat_request,
@@ -23,9 +21,8 @@ use crate::protocol::cgheartbeat::{
 };
 use crate::protocol::group::{
     decode_heartbeat_response, encode_heartbeat_request, encode_leave_group_request_members,
-    LeaveGroupMember, COORDINATOR_GROUP,
+    LeaveGroupMember,
 };
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -71,12 +68,9 @@ impl ConsumerGroup {
         let last_poll = self.last_poll.clone();
         let left_max_poll = self.left_max_poll.clone();
         let cfg = self.cfg.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         Arc::new(tokio::spawn(async move {
             let mut conn: Option<BrokerConn> = None;
-            let mut remembered: Option<KnownCoord> = None;
-            let mut prior_coords = HashMap::new();
+            let mut remembered: Option<String> = None;
             let init_ms = hb_interval_ms.load(Ordering::SeqCst);
             let mut current_interval = if let Ok(ms_u64) = u64::try_from(init_ms) {
                 if ms_u64 > 0 {
@@ -177,9 +171,7 @@ impl ConsumerGroup {
                     &last_poll,
                     &left_max_poll,
                     &mut conn,
-                    &bootstrap_keys,
                     &mut remembered,
-                    &mut prior_coords,
                 )
                 .await
                 {
@@ -194,12 +186,9 @@ impl ConsumerGroup {
                     &mut stop,
                     &mut conn,
                     &mut remembered,
-                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
-                    &bootstrap_keys,
-                    &address_keys,
                 )
                 .await
                 {
@@ -291,11 +280,7 @@ impl ConsumerGroup {
                                 // the successful response leaves the socket reusable.
                                 if resp.error_code != error::COORDINATOR_LOAD_IN_PROGRESS {
                                     if let Some(current) = conn.as_ref() {
-                                        remembered = Some(
-                                            KnownCoord::capture(current)
-                                                .with_bootstrap_keys(&bootstrap_keys)
-                                                .with_address_keys(&address_keys),
-                                        );
+                                        remembered = Some(current.addr().to_string());
                                     }
                                     retire_group_conn(&mut conn).await;
                                 }
@@ -359,11 +344,7 @@ impl ConsumerGroup {
                             // silently. Transport failures below stay
                             // silent-retry by design (KL03-15).
                             if let Some(current) = conn.as_ref() {
-                                remembered = Some(
-                                    KnownCoord::capture(current)
-                                        .with_bootstrap_keys(&bootstrap_keys)
-                                        .with_address_keys(&address_keys),
-                                );
+                                remembered = Some(current.addr().to_string());
                             }
                             hb_err.store(error::INVALID_REQUEST, Ordering::SeqCst);
                             retire_group_conn(&mut conn).await;
@@ -374,11 +355,7 @@ impl ConsumerGroup {
                     }
                     Err(_) => {
                         if let Some(current) = conn.as_ref() {
-                            remembered = Some(
-                                KnownCoord::capture(current)
-                                    .with_bootstrap_keys(&bootstrap_keys)
-                                    .with_address_keys(&address_keys),
-                            );
+                            remembered = Some(current.addr().to_string());
                         }
                         retire_group_conn(&mut conn).await;
                         let retry_delay = cfg.retry_backoff.max(Duration::from_millis(50));
@@ -401,12 +378,9 @@ impl ConsumerGroup {
         let last_poll = self.last_poll.clone();
         let left_max_poll = self.left_max_poll.clone();
         let cfg = self.cfg.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         Arc::new(tokio::spawn(async move {
             let mut conn: Option<BrokerConn> = None;
-            let mut remembered: Option<KnownCoord> = None;
-            let mut prior_coords = HashMap::new();
+            let mut remembered: Option<String> = None;
             let mut tick =
                 tokio::time::interval(cfg.heartbeat_interval.max(Duration::from_millis(1)));
             loop {
@@ -445,9 +419,7 @@ impl ConsumerGroup {
                     &last_poll,
                     &left_max_poll,
                     &mut conn,
-                    &bootstrap_keys,
                     &mut remembered,
-                    &mut prior_coords,
                 )
                 .await
                 {
@@ -458,12 +430,9 @@ impl ConsumerGroup {
                     &mut stop,
                     &mut conn,
                     &mut remembered,
-                    &mut prior_coords,
                     &cfg,
                     &group_id,
                     deadline,
-                    &bootstrap_keys,
-                    &address_keys,
                 )
                 .await
                 {
@@ -515,11 +484,7 @@ impl ConsumerGroup {
                                 // Other coordinator errors still trigger rediscovery.
                                 if err != error::COORDINATOR_LOAD_IN_PROGRESS {
                                     if let Some(current) = conn.as_ref() {
-                                        remembered = Some(
-                                            KnownCoord::capture(current)
-                                                .with_bootstrap_keys(&bootstrap_keys)
-                                                .with_address_keys(&address_keys),
-                                        );
+                                        remembered = Some(current.addr().to_string());
                                     }
                                     retire_group_conn(&mut conn).await;
                                 }
@@ -530,11 +495,7 @@ impl ConsumerGroup {
                     }
                     Err(_) => {
                         if let Some(current) = conn.as_ref() {
-                            remembered = Some(
-                                KnownCoord::capture(current)
-                                    .with_bootstrap_keys(&bootstrap_keys)
-                                    .with_address_keys(&address_keys),
-                            );
+                            remembered = Some(current.addr().to_string());
                         }
                         retire_group_conn(&mut conn).await;
                     }
@@ -547,45 +508,21 @@ impl ConsumerGroup {
 /// Return false if shutdown interrupts the worker's private coordinator lookup.
 /// No heartbeat has been sent yet. Once sent, its response must still be handled
 /// before leave so a KIP-848 member ID rotation is observed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "group and share heartbeat loops share the same coordinator and per-address version caches"
-)]
 pub(crate) async fn prepare_heartbeat_coordinator(
     stop: &mut watch::Receiver<bool>,
     conn: &mut Option<BrokerConn>,
-    remembered: &mut Option<KnownCoord>,
-    prior: &mut HashMap<String, KnownCoord>,
+    remembered: &mut Option<String>,
     cfg: &ConsumerConfig,
     group_id: &str,
     deadline: Instant,
-    bootstrap_keys: &[ApiVersion],
-    address_keys: &HashMap<String, Vec<ApiVersion>>,
 ) -> bool {
     let lookup = async {
         if conn.is_none() {
             if let Some(known) = remembered.take() {
-                *conn = Box::pin(rediscover_known_coord(
-                    cfg,
-                    group_id,
-                    COORDINATOR_GROUP,
-                    &known,
-                    prior,
-                ))
-                .await
-                .ok();
+                *conn = Box::pin(rediscover_coord(cfg, group_id, &known)).await.ok();
             }
         }
-        reopen_idle_coordinator(
-            conn,
-            cfg,
-            group_id,
-            deadline,
-            bootstrap_keys,
-            address_keys,
-            prior,
-        )
-        .await;
+        reopen_idle_coordinator(conn, cfg, group_id, deadline).await;
     };
     tokio::select! {
         biased;
@@ -634,9 +571,7 @@ async fn leave_if_max_poll(
     last_poll: &parking_lot::Mutex<Option<Instant>>,
     left: &AtomicBool,
     conn: &mut Option<BrokerConn>,
-    bootstrap_keys: &[ApiVersion],
-    remembered: &mut Option<KnownCoord>,
-    prior: &mut HashMap<String, KnownCoord>,
+    remembered: &mut Option<String>,
 ) -> bool {
     if left.load(Ordering::SeqCst) {
         return true;
@@ -654,19 +589,11 @@ async fn leave_if_max_poll(
     let deadline = Instant::now() + cfg.request_timeout;
     if conn.is_none() {
         if let Some(known) = remembered.take() {
-            *conn = Box::pin(rediscover_known_coord(
-                cfg,
-                group_id,
-                COORDINATOR_GROUP,
-                &known,
-                prior,
-            ))
-            .await
-            .ok();
+            *conn = Box::pin(rediscover_coord(cfg, group_id, &known)).await.ok();
         }
     }
     if conn.is_none() {
-        *conn = leave_coordinator(cfg, group_id, deadline, bootstrap_keys, prior).await;
+        *conn = discover_coord_within(cfg, group_id, deadline).await.ok();
     }
     if let Some(c) = conn.as_mut() {
         let timeout = deadline.saturating_duration_since(Instant::now());

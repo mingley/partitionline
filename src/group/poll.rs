@@ -8,7 +8,7 @@ use crate::consumer::{ConsumerRecords, OffsetAndMetadata, TopicPartition};
 use crate::error;
 use crate::error::{Error, Result};
 use crate::group::offsets;
-use crate::protocol::group::{decode_offset_commit_response, COORDINATOR_GROUP};
+use crate::protocol::group::decode_offset_commit_response;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -142,12 +142,9 @@ impl ConsumerGroup {
         let group_id = self.group_id.clone();
         let member_id = self.member_id.clone();
         let instance = self.cfg.group_instance_id.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let coord = &mut self.coord;
         let cfg = &self.cfg;
         let consumer = &mut self.consumer;
-        let prior = &mut self.prior_coords;
         let request = offsets::LegacyOffsetRequest::Commit {
             group_id: &group_id,
             generation: generation_id,
@@ -159,15 +156,7 @@ impl ConsumerGroup {
         // caller's stack when a poll overlaps an interval commit with a fetch.
         let (committed, fetched) = tokio::join!(
             Box::pin(offsets::coord_offsets_typed(
-                coord,
-                cfg,
-                &group_id,
-                COORDINATOR_GROUP,
-                &request,
-                &bootstrap_keys,
-                &address_keys,
-                prior,
-                timeout,
+                coord, cfg, &group_id, &request, timeout,
             )),
             Box::pin(consumer.fetch_for_group(wait)),
         );

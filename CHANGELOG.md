@@ -25,6 +25,10 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   machine, the broker is the limit and the difference is within noise.
 - A producer worker that loses its connection always puts its records back in
   the order they were sent.
+- A group member that lost its coordinator asks every bootstrap server for the
+  new one before it leaves. Before, it sometimes asked only the first.
+- A request that cannot be encoded, for example because the broker is too old
+  for one of its fields, no longer closes the connection.
 
 ### Deprecated
 

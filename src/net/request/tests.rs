@@ -6,7 +6,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 #[tokio::test(flavor = "current_thread")]
-async fn expired_preencoded_frame_sends_no_request() {
+async fn expired_request_sends_no_request() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let mut conn = BrokerConn::connect(&addr.to_string(), "expired-frame", Duration::from_secs(1))
@@ -14,7 +14,15 @@ async fn expired_preencoded_frame_sends_no_request() {
         .unwrap();
     let (mut peer, _) = listener.accept().await.unwrap();
     let result = conn
-        .roundtrip_preencoded(1, 0, &[0; 1024], Deadline::from_timeout(Duration::ZERO))
+        .roundtrip_deadline(
+            1,
+            0,
+            |buf| {
+                buf.extend_from_slice(&[0; 1024]);
+                Ok(())
+            },
+            Deadline::from_timeout(Duration::ZERO),
+        )
         .await;
     assert!(matches!(result, Err(Error::Timeout)));
     let mut byte = [0u8; 1];
@@ -26,6 +34,25 @@ async fn expired_preencoded_frame_sends_no_request() {
     );
     conn.close();
     conn.release_if_closed().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_that_cannot_be_encoded_keeps_the_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut conn = BrokerConn::connect(&addr.to_string(), "bad-encode", Duration::from_secs(1))
+        .await
+        .unwrap();
+    let result = conn
+        .roundtrip(
+            1,
+            0,
+            |_| Err(Error::Unsupported("field".into())),
+            Duration::from_secs(1),
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Unsupported(_))));
+    assert!(!conn.is_closed());
 }
 
 #[tokio::test]

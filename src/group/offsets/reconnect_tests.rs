@@ -1,6 +1,6 @@
 //! Offset retries must inspect each response and retain their wire identity.
 use super::*;
-use crate::group::coordinator::open_coord_with_find_version;
+use crate::group::coordinator::open_coord;
 use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::{
     API_VERSIONS, FIND_COORDINATOR, OFFSET_COMMIT, OFFSET_FETCH, SASL_AUTHENTICATE, SASL_HANDSHAKE,
@@ -230,40 +230,31 @@ async fn moved_after_load(api: i16, version: i16, destination_version: i16) {
     let mut cfg = crate::ConsumerConfig::bootstrap([old_addr.clone()]);
     cfg.sasl_plain = Some(("user".into(), "pass".into()));
     cfg.request_timeout = Duration::from_secs(2);
-    let (mut coord, _, _) = open_coord_with_find_version(&cfg, &old_addr).await.unwrap();
-    let mut prior = HashMap::new();
+    let mut coord = open_coord(&cfg, &old_addr).await.unwrap();
     let result = if version == 10 {
         coord_offsets_v10(
             &mut coord,
             &cfg,
             "retry",
-            COORDINATOR_GROUP,
             api,
             |buf| {
                 buf.extend_from_slice(&request(api, 10));
                 Ok(())
             },
-            &[],
-            &HashMap::new(),
-            &mut prior,
             Duration::from_secs(2),
         )
         .await
     } else {
-        coord_offsets_legacy(
+        offset_roundtrip(
             &mut coord,
             &cfg,
             "retry",
-            COORDINATOR_GROUP,
             api,
-            version,
+            2..=9,
             |version, buf| {
                 buf.extend_from_slice(&request(api, version));
                 Ok(())
             },
-            &[],
-            &HashMap::new(),
-            &mut prior,
             Duration::from_secs(2),
         )
         .await
@@ -371,23 +362,18 @@ async fn offset_replacement(api: i16, uuid_request: bool, fail_first_request: bo
         coord.idle_expired(cfg.connections_max_idle),
         !fail_first_request
     );
-    let mut prior = HashMap::new();
     let mut encoded = Vec::new();
     if uuid_request {
         let result = coord_offsets_v10(
             &mut coord,
             &cfg,
             "retry",
-            COORDINATOR_GROUP,
             api,
             |buf| {
                 encoded.push(10);
                 buf.extend_from_slice(b"UUID");
                 Ok(())
             },
-            &[],
-            &HashMap::new(),
-            &mut prior,
             Duration::from_secs(3),
         )
         .await;
@@ -397,21 +383,17 @@ async fn offset_replacement(api: i16, uuid_request: bool, fail_first_request: bo
             "a UUID request cannot be re-encoded as v9"
         );
     } else {
-        let (version, body) = coord_offsets_legacy(
+        let (version, body) = offset_roundtrip(
             &mut coord,
             &cfg,
             "retry",
-            COORDINATOR_GROUP,
             api,
-            9,
+            2..=9,
             |version, buf| {
                 encoded.push(version);
                 buf.extend_from_slice(&version.to_be_bytes());
                 Ok(())
             },
-            &[],
-            &HashMap::new(),
-            &mut prior,
             Duration::from_secs(3),
         )
         .await
@@ -517,20 +499,10 @@ async fn typed_idle_replacement(api: i16) {
             topics: &[],
         }
     };
-    let mut prior = HashMap::new();
-    let (version, body) = coord_offsets_typed(
-        &mut coord,
-        &cfg,
-        "retry",
-        COORDINATOR_GROUP,
-        &request,
-        &[],
-        &HashMap::new(),
-        &mut prior,
-        Duration::from_secs(3),
-    )
-    .await
-    .unwrap();
+    let (version, body) =
+        coord_offsets_typed(&mut coord, &cfg, "retry", &request, Duration::from_secs(3))
+            .await
+            .unwrap();
     assert_eq!(version, 8);
     assert_eq!(body.as_ref(), response(api, 8, 0));
     coord

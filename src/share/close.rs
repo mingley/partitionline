@@ -8,10 +8,9 @@ use super::versions::spoken_share_acknowledge;
 use super::ShareGroup;
 use crate::error;
 use crate::error::{Error, Result};
-use crate::group::coord_roundtrip_with_bootstrap;
+use crate::group::coord_roundtrip;
 use crate::net::time_left;
 use crate::protocol::api_keys::{SHARE_ACKNOWLEDGE, SHARE_GROUP_HEARTBEAT};
-use crate::protocol::group::COORDINATOR_GROUP;
 use crate::protocol::share::{
     decode_share_acknowledge_topics_response_with_lock_timeout,
     decode_share_group_heartbeat_response, encode_share_acknowledge_request,
@@ -426,19 +425,16 @@ impl ShareGroup {
             rack_id: self.cfg.rack.clone(),
             subscribed_topic_names: None,
         };
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let prepared =
             crate::group::negotiated_coord_version(&self.coord, SHARE_GROUP_HEARTBEAT).ok();
         let mut encoded = bytes::BytesMut::new();
         if let Some(version) = prepared {
             encode_share_group_heartbeat_request(&mut encoded, version, &req)?;
         }
-        let (version, body) = coord_roundtrip_with_bootstrap(
+        let (version, body) = coord_roundtrip(
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             SHARE_GROUP_HEARTBEAT,
             |version, buf| {
                 if prepared == Some(version) {
@@ -448,9 +444,6 @@ impl ShareGroup {
                     encode_share_group_heartbeat_request(buf, version, &req)
                 }
             },
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         )
         .await?;

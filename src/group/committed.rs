@@ -9,7 +9,6 @@ use crate::error::{Error, Result};
 use crate::group::offsets;
 use crate::protocol::group::{
     decode_offset_fetch_response, FetchedOffset, FetchedOffsetTopic, OffsetFetchTopic,
-    COORDINATOR_GROUP,
 };
 #[cfg(test)]
 use crate::AutoOffsetReset;
@@ -98,8 +97,6 @@ impl ConsumerGroup {
         } else {
             (None, -1)
         };
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let request = offsets::LegacyOffsetRequest::Fetch {
             group_id: &self.group_id,
             member_id,
@@ -111,11 +108,7 @@ impl ConsumerGroup {
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             &request,
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         )
         .await?;

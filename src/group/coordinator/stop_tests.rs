@@ -53,13 +53,8 @@ async fn stall_after_api_versions(
     while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
 }
 
-use super::{
-    connect_known_coord, open_coord_with_find_version, open_coord_with_keys,
-    rediscover_known_coord, KnownCoord,
-};
-use crate::protocol::group::COORDINATOR_GROUP;
+use super::{open_coord, rediscover_coord};
 use crate::ConsumerConfig;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,8 +77,7 @@ fn live_discovery_preserves_multi_bootstrap_failure_policy() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn remembered_coordinator_dial_uses_versions_from_new_socket() {
-    use super::{open_remembered_dial, RememberedDial};
+async fn coordinator_dial_uses_versions_from_new_socket() {
     use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
     use crate::protocol::api_keys::{FIND_COORDINATOR, HEARTBEAT};
     use bytes::BytesMut;
@@ -130,36 +124,9 @@ async fn remembered_coordinator_dial_uses_versions_from_new_socket() {
     });
     let mut cfg = ConsumerConfig::bootstrap([addr.clone()]);
     cfg.max_wait_ms = 10;
-    let known = KnownCoord {
-        addr: addr.clone(),
-        offset_commit_version: 9,
-        offset_fetch_version: 9,
-        heartbeat_version: 4,
-        sync_group_version: 5,
-        join_group_version: 9,
-        leave_group_version: 5,
-        consumer_group_heartbeat_version: 1,
-        share_group_heartbeat_version: 1,
-        sasl_handshake_version: -1,
-        sasl_authenticate_version: -1,
-        find_coordinator_version: 6,
-        bootstrap_keys: vec![ApiVersion {
-            api_key: FIND_COORDINATOR,
-            min_version: 0,
-            max_version: 6,
-        }],
-        address_keys: HashMap::new(),
-    };
-    let (conn, version, response) = open_remembered_dial(&cfg, &addr, RememberedDial::Known(known))
-        .await
-        .unwrap();
-    assert_eq!(version, 2);
+    let conn = open_coord(&cfg, &addr).await.unwrap();
     assert_eq!(conn.find_coordinator_version, 2);
     assert_eq!(conn.heartbeat_version, 1);
-    assert_eq!(
-        response.api_version(FIND_COORDINATOR).unwrap().max_version,
-        2
-    );
     peer.await.unwrap();
 }
 
@@ -255,27 +222,11 @@ async fn moved_coordinator_dial_uses_remaining_lookup_deadline() {
     let mut cfg = ConsumerConfig::bootstrap([bootstrap_addr.clone()]);
     cfg.request_timeout = Duration::from_millis(700);
     cfg.connect_timeout = Duration::from_secs(1);
-    let known = KnownCoord {
-        addr: bootstrap_addr,
-        offset_commit_version: 0,
-        offset_fetch_version: 0,
-        heartbeat_version: -1,
-        sync_group_version: -1,
-        join_group_version: 0,
-        leave_group_version: -1,
-        consumer_group_heartbeat_version: -1,
-        share_group_heartbeat_version: -1,
-        sasl_handshake_version: -1,
-        sasl_authenticate_version: -1,
-        find_coordinator_version: 1,
-        bootstrap_keys: Vec::new(),
-        address_keys: HashMap::new(),
-    };
-    let mut prior = HashMap::new();
+    let previous = bootstrap_addr;
     let started = Instant::now();
     let result = tokio::time::timeout(
         Duration::from_secs(2),
-        rediscover_known_coord(&cfg, "g", COORDINATOR_GROUP, &known, &mut prior),
+        rediscover_coord(&cfg, "g", &previous),
     )
     .await
     .expect("rediscovery exceeded the test deadline");
@@ -297,9 +248,7 @@ async fn moved_coordinator_dial_uses_remaining_lookup_deadline() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn remembered_keys_sasl_timeout_closes_the_socket() {
-    use crate::protocol::api::ApiVersion;
-    use crate::protocol::api_keys::{FIND_COORDINATOR, SASL_AUTHENTICATE, SASL_HANDSHAKE};
+async fn coordinator_sasl_timeout_closes_the_socket() {
     use std::sync::atomic::AtomicUsize;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -319,75 +268,7 @@ async fn remembered_keys_sasl_timeout_closes_the_socket() {
     cfg.connect_timeout = Duration::from_millis(200);
     cfg.max_wait_ms = 10;
     cfg.sasl_plain = Some(("user".into(), "pass".into()));
-    let keys = [
-        ApiVersion {
-            api_key: FIND_COORDINATOR,
-            min_version: 0,
-            max_version: 6,
-        },
-        ApiVersion {
-            api_key: SASL_HANDSHAKE,
-            min_version: 0,
-            max_version: 1,
-        },
-        ApiVersion {
-            api_key: SASL_AUTHENTICATE,
-            min_version: 0,
-            max_version: 2,
-        },
-    ];
-    let result = open_coord_with_keys(&cfg, &addr, &keys).await;
-    assert!(matches!(result, Err(crate::Error::Timeout)));
-    assert_eq!(
-        open.load(Ordering::SeqCst),
-        0,
-        "remembered coordinator sasl left the socket open"
-    );
-    peer.await.unwrap();
-    assert!(
-        saw_sasl.load(Ordering::SeqCst),
-        "the peer did not receive SASL_HANDSHAKE"
-    );
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn remembered_sasl_timeout_closes_the_socket() {
-    use std::sync::atomic::AtomicUsize;
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
-    let open = Arc::new(AtomicUsize::new(0));
-    let open_flag = Arc::clone(&open);
-    let saw_sasl = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let peer_saw_sasl = Arc::clone(&saw_sasl);
-    let peer = tokio::spawn(async move {
-        let (sock, _) = listener.accept().await.unwrap();
-        let _started = open_flag.fetch_add(1, Ordering::SeqCst);
-        stall_after_api_versions(sock, peer_saw_sasl).await;
-        let _left = open_flag.fetch_sub(1, Ordering::SeqCst);
-    });
-    let mut cfg = ConsumerConfig::bootstrap([addr.clone()]);
-    cfg.request_timeout = Duration::from_millis(200);
-    cfg.connect_timeout = Duration::from_millis(200);
-    cfg.max_wait_ms = 10;
-    cfg.sasl_plain = Some(("user".into(), "pass".into()));
-    let known = KnownCoord {
-        addr: addr.clone(),
-        offset_commit_version: 2,
-        offset_fetch_version: 1,
-        heartbeat_version: 0,
-        sync_group_version: 0,
-        join_group_version: 2,
-        leave_group_version: 0,
-        consumer_group_heartbeat_version: -1,
-        share_group_heartbeat_version: -1,
-        sasl_handshake_version: 1,
-        sasl_authenticate_version: 2,
-        find_coordinator_version: 1,
-        bootstrap_keys: Vec::new(),
-        address_keys: HashMap::new(),
-    };
-    let result = connect_known_coord(&cfg, &known).await;
+    let result = open_coord(&cfg, &addr).await;
     assert!(matches!(result, Err(crate::Error::Timeout)));
     assert_eq!(
         open.load(Ordering::SeqCst),
@@ -425,7 +306,7 @@ async fn coordinator_handshake_timeout_closes_the_socket() {
     let mut cfg = ConsumerConfig::bootstrap([addr.clone()]);
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
-    let result = open_coord_with_find_version(&cfg, &addr).await;
+    let result = open_coord(&cfg, &addr).await;
     assert!(
         matches!(result, Err(crate::Error::Timeout)),
         "a silent coordinator should time out the handshake"
@@ -472,24 +353,8 @@ async fn failed_lookup_finishes_the_speculative_coordinator_dial() {
     let mut cfg = ConsumerConfig::bootstrap([lookup_addr]);
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
-    let known = KnownCoord {
-        addr: slow,
-        offset_commit_version: 9,
-        offset_fetch_version: 9,
-        heartbeat_version: 4,
-        sync_group_version: 5,
-        join_group_version: 9,
-        leave_group_version: 5,
-        consumer_group_heartbeat_version: 1,
-        share_group_heartbeat_version: 1,
-        sasl_handshake_version: -1,
-        sasl_authenticate_version: -1,
-        find_coordinator_version: 1,
-        bootstrap_keys: Vec::new(),
-        address_keys: HashMap::new(),
-    };
-    let mut prior = HashMap::new();
-    let result = rediscover_known_coord(&cfg, "g", COORDINATOR_GROUP, &known, &mut prior).await;
+    let previous = slow;
+    let result = rediscover_coord(&cfg, "g", &previous).await;
     assert!(result.is_err(), "the refused lookup should fail");
     assert!(
         dropped.load(Ordering::SeqCst),
@@ -583,7 +448,6 @@ async fn coordinator_discovery_timeout_closes_the_bootstrap_socket() {
     let result = discover_coord_within(
         &cfg,
         "g",
-        COORDINATOR_GROUP,
         std::time::Instant::now() + Duration::from_millis(200),
     )
     .await;
@@ -598,7 +462,7 @@ async fn coordinator_discovery_timeout_closes_the_bootstrap_socket() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn replacing_an_idle_coordinator_lets_the_broker_leave() {
-    use super::coord_roundtrip_with_bootstrap;
+    use super::coord_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::HEARTBEAT;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -653,17 +517,12 @@ async fn replacing_an_idle_coordinator_lets_the_broker_leave() {
         conn.idle_expired(cfg.connections_max_idle),
         "coordinator socket was not idle"
     );
-    let mut prior = HashMap::new();
-    let _sent = coord_roundtrip_with_bootstrap(
+    let _sent = coord_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         HEARTBEAT,
         |_version, _buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -678,7 +537,7 @@ async fn replacing_an_idle_coordinator_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn replacing_an_idle_offset_coordinator_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_v10;
+    use crate::group::offsets::coord_offsets_v10;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::OFFSET_FETCH;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -729,17 +588,12 @@ async fn replacing_an_idle_offset_coordinator_lets_the_broker_leave() {
     }
     tokio::time::sleep(Duration::from_millis(2)).await;
     let cfg = ConsumerConfig::default().connections_max_idle(Duration::from_nanos(1));
-    let mut prior = HashMap::new();
     let _fetched = coord_offsets_v10(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
         |_buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -754,7 +608,7 @@ async fn replacing_an_idle_offset_coordinator_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn replacing_an_idle_legacy_offset_coordinator_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_legacy;
+    use crate::group::offsets::offset_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::OFFSET_FETCH;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -805,18 +659,13 @@ async fn replacing_an_idle_legacy_offset_coordinator_lets_the_broker_leave() {
     }
     tokio::time::sleep(Duration::from_millis(2)).await;
     let cfg = ConsumerConfig::default().connections_max_idle(Duration::from_nanos(1));
-    let mut prior = HashMap::new();
-    let _fetched = coord_offsets_legacy(
+    let _fetched = offset_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
-        8,
+        1..=9,
         |_version, _buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -831,7 +680,7 @@ async fn replacing_an_idle_legacy_offset_coordinator_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_retriable_coordinator_error_lets_the_broker_leave() {
-    use super::coord_roundtrip_with_bootstrap;
+    use super::coord_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
     use crate::protocol::api_keys::{API_VERSIONS, FIND_COORDINATOR, HEARTBEAT};
@@ -982,17 +831,12 @@ async fn a_retriable_coordinator_error_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
-    let _sent = coord_roundtrip_with_bootstrap(
+    let _sent = coord_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         HEARTBEAT,
         |_version, _buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1007,7 +851,7 @@ async fn a_retriable_coordinator_error_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_coordinator_encode_lets_the_broker_leave() {
-    use super::coord_roundtrip_with_bootstrap;
+    use super::coord_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::HEARTBEAT;
     use std::io::ErrorKind;
@@ -1063,12 +907,10 @@ async fn a_failed_coordinator_encode_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
-    let _sent = coord_roundtrip_with_bootstrap(
+    let _sent = coord_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         HEARTBEAT,
         |_version, _buf| {
             Err(crate::Error::Io(std::io::Error::new(
@@ -1076,9 +918,6 @@ async fn a_failed_coordinator_encode_lets_the_broker_leave() {
                 "coordinator encode failed",
             )))
         },
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1093,7 +932,7 @@ async fn a_failed_coordinator_encode_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_offset_encode_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_legacy;
+    use crate::group::offsets::offset_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::OFFSET_FETCH;
     use std::io::ErrorKind;
@@ -1147,7 +986,7 @@ async fn a_failed_offset_encode_lets_the_broker_leave() {
     let mut conn = BrokerConn::connect(&addr, "encode-offset", Duration::from_secs(2))
         .await
         .unwrap();
-    conn.offset_fetch_version = 2;
+    conn.offset_fetch_range = Some((1, 2));
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
@@ -1156,18 +995,13 @@ async fn a_failed_offset_encode_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
-    let _fetched = coord_offsets_legacy(
+    let _fetched = offset_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
-        2,
+        1..=9,
         |_version, _buf| fail(),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1182,7 +1016,7 @@ async fn a_failed_offset_encode_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_v10_offset_encode_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_v10;
+    use crate::group::offsets::coord_offsets_v10;
     use crate::net::BrokerConn;
     use crate::protocol::api_keys::OFFSET_FETCH;
     use std::io::ErrorKind;
@@ -1229,7 +1063,7 @@ async fn a_failed_v10_offset_encode_lets_the_broker_leave() {
     let mut conn = BrokerConn::connect(&addr, "encode-offset-v10", Duration::from_secs(2))
         .await
         .unwrap();
-    conn.offset_fetch_version = 10;
+    conn.offset_fetch_range = Some((1, 10));
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
@@ -1238,12 +1072,10 @@ async fn a_failed_v10_offset_encode_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
     let _fetched = coord_offsets_v10(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
         |_buf| {
             Err(crate::Error::Io(std::io::Error::new(
@@ -1251,9 +1083,6 @@ async fn a_failed_v10_offset_encode_lets_the_broker_leave() {
                 "v10 offset encode failed",
             )))
         },
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1268,7 +1097,7 @@ async fn a_failed_v10_offset_encode_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_retriable_offset_error_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_legacy;
+    use crate::group::offsets::offset_roundtrip;
     use crate::net::BrokerConn;
     use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
     use crate::protocol::api_keys::{API_VERSIONS, FIND_COORDINATOR, OFFSET_FETCH};
@@ -1420,7 +1249,7 @@ async fn a_retriable_offset_error_lets_the_broker_leave() {
     )
     .await
     .unwrap();
-    conn.offset_fetch_version = 2;
+    conn.offset_fetch_range = Some((1, 2));
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
@@ -1429,18 +1258,13 @@ async fn a_retriable_offset_error_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
-    let _fetched = coord_offsets_legacy(
+    let _fetched = offset_roundtrip(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
-        2,
+        1..=9,
         |_version, _buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1455,7 +1279,7 @@ async fn a_retriable_offset_error_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_retriable_v10_offset_error_lets_the_broker_leave() {
-    use super::offsets::coord_offsets_v10;
+    use crate::group::offsets::coord_offsets_v10;
     use crate::net::BrokerConn;
     use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
     use crate::protocol::api_keys::{API_VERSIONS, FIND_COORDINATOR, OFFSET_FETCH};
@@ -1619,7 +1443,7 @@ async fn a_retriable_v10_offset_error_lets_the_broker_leave() {
     )
     .await
     .unwrap();
-    conn.offset_fetch_version = 10;
+    conn.offset_fetch_range = Some((1, 10));
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
@@ -1628,17 +1452,12 @@ async fn a_retriable_v10_offset_error_lets_the_broker_leave() {
     cfg.request_timeout = Duration::from_secs(2);
     cfg.connect_timeout = Duration::from_secs(2);
     cfg.max_wait_ms = 10;
-    let mut prior = HashMap::new();
     let _fetched = coord_offsets_v10(
         &mut conn,
         &cfg,
         "group",
-        COORDINATOR_GROUP,
         OFFSET_FETCH,
         |_buf| Ok(()),
-        &[],
-        &HashMap::new(),
-        &mut prior,
         Duration::from_secs(2),
     )
     .await;
@@ -1655,7 +1474,6 @@ async fn a_retriable_v10_offset_error_lets_the_broker_leave() {
 async fn stopping_a_finished_group_handshake_lets_the_broker_leave() {
     use super::finish_aborted_group_handshakes;
     use crate::net::BrokerConn;
-    use crate::protocol::api::ApiVersionsResponse;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
 
@@ -1683,20 +1501,8 @@ async fn stopping_a_finished_group_handshake_lets_the_broker_leave() {
     while open.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
-    let versions = ApiVersionsResponse {
-        error_code: 0,
-        api_keys: Vec::new(),
-        throttle_time_ms: 0,
-        supported_features: Vec::new(),
-        finalized_features_epoch: None,
-        finalized_features: Vec::new(),
-        zk_migration_ready: false,
-    };
-    let mut set = tokio::task::JoinSet::<(
-        usize,
-        Result<(BrokerConn, i16, ApiVersionsResponse), crate::Error>,
-    )>::new();
-    let _ = set.spawn(async move { (0usize, Ok((conn, 1i16, versions))) });
+    let mut set = tokio::task::JoinSet::new();
+    let _ = set.spawn(async move { (0usize, Ok(conn)) });
     for _ in 0..8 {
         tokio::task::yield_now().await;
     }
@@ -1758,7 +1564,7 @@ async fn stopping_a_group_heartbeat_lets_the_broker_leave() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn an_aborted_group_handshake_lets_the_broker_leave() {
-    use super::{finish_aborted_group_handshakes, CoordHandshake};
+    use super::finish_aborted_group_handshakes;
     use crate::net::BrokerConn;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
@@ -1790,7 +1596,7 @@ async fn an_aborted_group_handshake_lets_the_broker_leave() {
     let mut inflight = tokio::task::JoinSet::new();
     let _spawned = inflight.spawn(async move {
         let _hold = conn;
-        std::future::pending::<(usize, crate::Result<CoordHandshake>)>().await
+        std::future::pending::<(usize, crate::Result<BrokerConn>)>().await
     });
     for _ in 0..8 {
         tokio::task::yield_now().await;

@@ -484,10 +484,13 @@ async fn cancelling_first_poll_of_large_frame_retires_connection() {
         .unwrap();
     let (mut peer, _) = listener.accept().await.unwrap();
     let body = vec![7u8; 2 * 1024 * 1024];
-    let mut pending = Box::pin(conn.roundtrip_preencoded(
+    let mut pending = Box::pin(conn.roundtrip_deadline(
         1,
         0,
-        &body,
+        |buf| {
+            buf.extend_from_slice(&body);
+            Ok(())
+        },
         Deadline::from_timeout(Duration::from_secs(1)),
     ));
     let first = std::future::poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;

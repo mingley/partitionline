@@ -153,7 +153,7 @@ impl ShareGroup {
                 Vec::new()
             };
             if !targets.is_empty() {
-                let known = coord_idle.then(|| crate::group::KnownCoord::capture(&self.coord));
+                let idle_coord = coord_idle.then(|| self.coord.addr().to_string());
                 let cfg = self.cfg.clone();
                 let wakeup = self.consumer.wakeup_flag();
                 let wakeup_rx = self.consumer.subscribe_wakeup();
@@ -167,8 +167,8 @@ impl ShareGroup {
                 let refreshed =
                     Self::refresh_topic_names_within(&mut self.consumer, &topics, deadline);
                 let coord_opened = async move {
-                    match known {
-                        Some(known) => crate::group::connect_known_coord(&cfg, &known).await.ok(),
+                    match idle_coord {
+                        Some(addr) => crate::group::open_coord(&cfg, &addr).await.ok(),
                         None => None,
                     }
                 };

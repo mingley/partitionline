@@ -6,10 +6,9 @@ use super::topics::{rewrite_share_topic_ids, share_topic_ids_current};
 use super::ShareGroup;
 use crate::consumer::Consumer;
 use crate::error::{Error, Result};
-use crate::group::coord_roundtrip_with_bootstrap;
+use crate::group::coord_roundtrip;
 use crate::net::{deadline_after, time_left};
 use crate::protocol::api_keys::SHARE_GROUP_HEARTBEAT;
-use crate::protocol::group::COORDINATOR_GROUP;
 use crate::protocol::share::{
     decode_share_group_heartbeat_response, encode_share_group_heartbeat_request,
     ShareGroupHeartbeatRequest, ShareTopicPartitions,
@@ -326,14 +325,11 @@ impl ShareGroup {
                     |topic| consumer.topic_metadata_fresh(topic),
                 );
             let (version, body, metadata_refresh) = if stale {
-                let bootstrap_keys = self.consumer.copy_api_keys();
-                let address_keys = self.consumer.copy_learned_broker_keys();
                 let coord = &mut self.coord;
                 let consumer = &mut self.consumer;
                 let topics = &self.topics;
                 let cfg = &self.cfg;
                 let group_id = self.group_id.as_str();
-                let prior = &mut self.prior_coords;
                 let prepared =
                     crate::group::negotiated_coord_version(coord, SHARE_GROUP_HEARTBEAT).ok();
                 let mut encoded = bytes::BytesMut::new();
@@ -341,11 +337,10 @@ impl ShareGroup {
                     encode_share_group_heartbeat_request(&mut encoded, version, &req)?;
                 }
                 let refresh = Self::refresh_topic_names_within(consumer, topics, deadline);
-                let rpc = coord_roundtrip_with_bootstrap(
+                let rpc = coord_roundtrip(
                     coord,
                     cfg,
                     group_id,
-                    COORDINATOR_GROUP,
                     SHARE_GROUP_HEARTBEAT,
                     |version, buf| {
                         if prepared == Some(version) {
@@ -355,28 +350,22 @@ impl ShareGroup {
                             encode_share_group_heartbeat_request(buf, version, &req)
                         }
                     },
-                    &bootstrap_keys,
-                    &address_keys,
-                    prior,
                     timeout,
                 );
                 let (refresh, rpc) = tokio::join!(refresh, rpc);
                 let (version, body) = rpc?;
                 (version, body, Some(refresh))
             } else {
-                let bootstrap_keys = self.consumer.copy_api_keys();
-                let address_keys = self.consumer.copy_learned_broker_keys();
                 let prepared =
                     crate::group::negotiated_coord_version(&self.coord, SHARE_GROUP_HEARTBEAT).ok();
                 let mut encoded = bytes::BytesMut::new();
                 if let Some(version) = prepared {
                     encode_share_group_heartbeat_request(&mut encoded, version, &req)?;
                 }
-                let (version, body) = coord_roundtrip_with_bootstrap(
+                let (version, body) = coord_roundtrip(
                     &mut self.coord,
                     &self.cfg,
                     &self.group_id,
-                    COORDINATOR_GROUP,
                     SHARE_GROUP_HEARTBEAT,
                     |version, buf| {
                         if prepared == Some(version) {
@@ -386,9 +375,6 @@ impl ShareGroup {
                             encode_share_group_heartbeat_request(buf, version, &req)
                         }
                     },
-                    &bootstrap_keys,
-                    &address_keys,
-                    &mut self.prior_coords,
                     timeout,
                 )
                 .await?;

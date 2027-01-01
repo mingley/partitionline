@@ -12,9 +12,7 @@ use super::commit::{
     apply_reset_offsets, flatten_reset_starts, position_is_committable, revoked_commits,
 };
 use super::committed::{check_fetched_offsets, expand_topic_partitions, index_fetched_offsets};
-use super::coordinator::{
-    coord_roundtrip_with_bootstrap, group_decode_context, negotiated_coord_version,
-};
+use super::coordinator::{coord_roundtrip, group_decode_context, negotiated_coord_version};
 use super::kip848::{assignment_topic_ids_changed, clone_topic_ids};
 use super::offset_topics::refill_offset_fetch_topics;
 use super::topics::{clone_names, extend_unique_topics, remember_existing_topics};
@@ -31,7 +29,7 @@ use crate::protocol::group::{
     decode_sync_group_response, encode_join_group_protocols_request, encode_sync_group_request,
     encode_tp_assignment, ConsumerProtocol, ConsumerProtocolSubscription, FetchedOffset,
     FetchedOffsetTopic, JoinGroupProtocol, JoinGroupProtocolsRequest, JoinGroupRequest,
-    JoinGroupResponse, OffsetFetchTopic, SyncGroupRequest, COORDINATOR_GROUP,
+    JoinGroupResponse, OffsetFetchTopic, SyncGroupRequest,
 };
 use bytes::BytesMut;
 use std::collections::{HashMap, HashSet};
@@ -106,8 +104,6 @@ impl ConsumerGroup {
                         |topic| consumer.topic_metadata_fresh(topic),
                     );
                 let (version, body) = if prefetch {
-                    let bootstrap_keys = self.consumer.copy_api_keys();
-                    let address_keys = self.consumer.copy_learned_broker_keys();
                     let group_id = self.group_id.as_str();
                     let member_id = self.member_id.as_str();
                     let instance = self.cfg.group_instance_id.as_deref();
@@ -116,13 +112,11 @@ impl ConsumerGroup {
                     let cfg = &self.cfg;
                     let consumer = &mut self.consumer;
                     let topics = &self.topics;
-                    let prior = &mut self.prior_coords;
                     let refresh = consumer.refresh_metadata_timeout(Some(topics), timeout);
-                    let rpc = coord_roundtrip_with_bootstrap(
+                    let rpc = coord_roundtrip(
                         coord,
                         cfg,
                         group_id,
-                        COORDINATOR_GROUP,
                         JOIN_GROUP,
                         |version, buf| {
                             encode_join_group_protocols_request(
@@ -140,22 +134,16 @@ impl ConsumerGroup {
                                 },
                             )
                         },
-                        &bootstrap_keys,
-                        &address_keys,
-                        prior,
                         timeout,
                     );
                     let (refresh, rpc) = tokio::join!(refresh, rpc);
                     metadata_prefetch = Some(refresh);
                     rpc?
                 } else {
-                    let bootstrap_keys = self.consumer.copy_api_keys();
-                    let address_keys = self.consumer.copy_learned_broker_keys();
-                    coord_roundtrip_with_bootstrap(
+                    coord_roundtrip(
                         &mut self.coord,
                         &self.cfg,
                         &self.group_id,
-                        COORDINATOR_GROUP,
                         JOIN_GROUP,
                         |version, buf| {
                             encode_join_group_protocols_request(
@@ -173,9 +161,6 @@ impl ConsumerGroup {
                                 },
                             )
                         },
-                        &bootstrap_keys,
-                        &address_keys,
-                        &mut self.prior_coords,
                         timeout,
                     )
                     .await?
@@ -308,8 +293,6 @@ impl ConsumerGroup {
                 }
             }
             let timeout = time_left(deadline)?;
-            let bootstrap_keys = self.consumer.copy_api_keys();
-            let address_keys = self.consumer.copy_learned_broker_keys();
             let mut flight = if leaders.is_empty() {
                 None
             } else {
@@ -329,11 +312,10 @@ impl ConsumerGroup {
             if let Some(version) = prepared_version {
                 encode_sync_group_request(&mut payload, version, &sync_request)?;
             }
-            let sync_fut = coord_roundtrip_with_bootstrap(
+            let sync_fut = coord_roundtrip(
                 &mut self.coord,
                 &self.cfg,
                 &self.group_id,
-                COORDINATOR_GROUP,
                 SYNC_GROUP,
                 |version, buf| {
                     if prepared_version == Some(version) {
@@ -343,9 +325,6 @@ impl ConsumerGroup {
                         encode_sync_group_request(buf, version, &sync_request)
                     }
                 },
-                &bootstrap_keys,
-                &address_keys,
-                &mut self.prior_coords,
                 timeout,
             );
             let synced = if let Some(flight_ref) = flight.as_mut() {
@@ -678,8 +657,6 @@ impl ConsumerGroup {
     ) -> Result<Vec<FetchedOffsetTopic>> {
         let member_id = self.kip848.then(|| self.member_id.clone());
         let member_epoch = if self.kip848 { self.generation_id } else { -1 };
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let timeout = time_left(deadline)?;
         let request = offsets::LegacyOffsetRequest::Fetch {
             group_id: &self.group_id,
@@ -692,11 +669,7 @@ impl ConsumerGroup {
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             &request,
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         );
         let refresh = async {

@@ -1,6 +1,6 @@
 //! The consumer group protocol from KIP-848.
 
-use super::coordinator::{coord_roundtrip_with_bootstrap, negotiated_coord_version};
+use super::coordinator::{coord_roundtrip, negotiated_coord_version};
 use super::reuse::copy_member_id;
 use super::topics::clone_names;
 use super::versions::spoken_consumer_group_heartbeat;
@@ -14,7 +14,6 @@ use crate::protocol::cgheartbeat::{
     decode_consumer_group_heartbeat_response, encode_consumer_group_heartbeat_request,
     ConsumerGroupHeartbeatRequest, TopicPartitions,
 };
-use crate::protocol::group::COORDINATOR_GROUP;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -62,25 +61,21 @@ impl ConsumerGroup {
         );
         let mut metadata_refresh = None;
         let (version, body) = if stale {
-            let bootstrap_keys = self.consumer.copy_api_keys();
-            let address_keys = self.consumer.copy_learned_broker_keys();
             let group_id = self.group_id.as_str();
             let coord = &mut self.coord;
             let cfg = &self.cfg;
             let consumer = &mut self.consumer;
             let topics = &self.topics;
-            let prior = &mut self.prior_coords;
             let refresh = consumer.refresh_metadata_timeout(Some(topics), timeout);
             let prepared = negotiated_coord_version(coord, CONSUMER_GROUP_HEARTBEAT).ok();
             let mut encoded = bytes::BytesMut::new();
             if let Some(version) = prepared {
                 encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
-            let rpc = coord_roundtrip_with_bootstrap(
+            let rpc = coord_roundtrip(
                 coord,
                 cfg,
                 group_id,
-                COORDINATOR_GROUP,
                 CONSUMER_GROUP_HEARTBEAT,
                 |version, buf| {
                     if prepared == Some(version) {
@@ -90,9 +85,6 @@ impl ConsumerGroup {
                         encode_consumer_group_heartbeat_request(buf, version, &req)
                     }
                 },
-                &bootstrap_keys,
-                &address_keys,
-                prior,
                 timeout,
             );
             let (refresh, rpc) = tokio::join!(refresh, rpc);
@@ -100,18 +92,15 @@ impl ConsumerGroup {
             rpc?
         } else {
             let timeout = time_left(deadline)?;
-            let bootstrap_keys = self.consumer.copy_api_keys();
-            let address_keys = self.consumer.copy_learned_broker_keys();
             let prepared = negotiated_coord_version(&self.coord, CONSUMER_GROUP_HEARTBEAT).ok();
             let mut encoded = bytes::BytesMut::new();
             if let Some(version) = prepared {
                 encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
-            coord_roundtrip_with_bootstrap(
+            coord_roundtrip(
                 &mut self.coord,
                 &self.cfg,
                 &self.group_id,
-                COORDINATOR_GROUP,
                 CONSUMER_GROUP_HEARTBEAT,
                 |version, buf| {
                     if prepared == Some(version) {
@@ -121,9 +110,6 @@ impl ConsumerGroup {
                         encode_consumer_group_heartbeat_request(buf, version, &req)
                     }
                 },
-                &bootstrap_keys,
-                &address_keys,
-                &mut self.prior_coords,
                 timeout,
             )
             .await?

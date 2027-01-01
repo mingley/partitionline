@@ -1,17 +1,12 @@
 //! Leaving the group and closing.
 
-use super::coordinator::{
-    connect_known_coord, coord_roundtrip_with_bootstrap, coordinator_address_of,
-    discover_coord_within, negotiated_coord_version, open_coord_with_find_version,
-    open_coord_with_keys, retire_lookup_conn, KnownCoord,
-};
+use super::coordinator::{coord_roundtrip, negotiated_coord_version};
 use super::heartbeat::finish_heartbeat_task;
 use super::{truncate_group_reason, ConsumerGroup, LEAVE_GROUP_REASON_CLOSED};
 use crate::consumer::ConsumerConfig;
 use crate::error::{Error, Result};
 use crate::net::time_left;
 use crate::net::BrokerConn;
-use crate::protocol::api::ApiVersion;
 use crate::protocol::api_keys::{CONSUMER_GROUP_HEARTBEAT, LEAVE_GROUP};
 use crate::protocol::cgheartbeat::{
     decode_consumer_group_heartbeat_response, encode_consumer_group_heartbeat_request,
@@ -19,9 +14,7 @@ use crate::protocol::cgheartbeat::{
 };
 use crate::protocol::group::{
     decode_leave_group_response_version, encode_leave_group_request_members, LeaveGroupMember,
-    COORDINATOR_GROUP,
 };
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 impl ConsumerGroup {
@@ -79,12 +72,9 @@ impl ConsumerGroup {
         let kip848 = self.kip848;
         let group_id = self.group_id.clone();
         let member_id = self.member_id.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let coord = &mut self.coord;
         let cfg = &self.cfg;
         let consumer = &mut self.consumer;
-        let prior = &mut self.prior_coords;
         let (out, _) = tokio::join!(
             Self::leave_joined_member(
                 coord,
@@ -93,9 +83,6 @@ impl ConsumerGroup {
                 &member_id,
                 kip848,
                 LEAVE_GROUP_REASON_CLOSED,
-                &bootstrap_keys,
-                &address_keys,
-                prior,
                 deadline,
             ),
             consumer.close_fetch_sessions(timeout),
@@ -128,10 +115,6 @@ impl ConsumerGroup {
         Box::pin(self.leave_within(deadline)).await
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "leave carries the coordinator versions learned earlier"
-    )]
     pub(super) async fn leave_joined_member(
         coord: &mut BrokerConn,
         cfg: &ConsumerConfig,
@@ -139,9 +122,6 @@ impl ConsumerGroup {
         member_id: &str,
         kip848: bool,
         reason: &str,
-        bootstrap_keys: &[ApiVersion],
-        address_keys: &HashMap<String, Vec<ApiVersion>>,
-        prior: &mut HashMap<String, KnownCoord>,
         deadline: Instant,
     ) -> Result<()> {
         let timeout = time_left(deadline)?;
@@ -165,11 +145,10 @@ impl ConsumerGroup {
             if let Some(version) = prepared {
                 encode_consumer_group_heartbeat_request(&mut encoded, version, &req)?;
             }
-            let (version, body) = coord_roundtrip_with_bootstrap(
+            let (version, body) = coord_roundtrip(
                 coord,
                 cfg,
                 group_id,
-                COORDINATOR_GROUP,
                 CONSUMER_GROUP_HEARTBEAT,
                 |version, buf| {
                     if prepared == Some(version) {
@@ -179,9 +158,6 @@ impl ConsumerGroup {
                         encode_consumer_group_heartbeat_request(buf, version, &req)
                     }
                 },
-                bootstrap_keys,
-                address_keys,
-                prior,
                 timeout,
             )
             .await?;
@@ -199,16 +175,12 @@ impl ConsumerGroup {
             group_instance_id: cfg.group_instance_id.clone(),
             reason: Some(truncate_group_reason(reason)),
         }];
-        let (version, body) = coord_roundtrip_with_bootstrap(
+        let (version, body) = coord_roundtrip(
             coord,
             cfg,
             group_id,
-            COORDINATOR_GROUP,
             LEAVE_GROUP,
             |version, buf| encode_leave_group_request_members(buf, version, group_id, &members),
-            bootstrap_keys,
-            address_keys,
-            prior,
             timeout,
         )
         .await?;
@@ -223,42 +195,4 @@ impl ConsumerGroup {
         }
         Ok(())
     }
-}
-
-pub(super) async fn leave_coordinator(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    deadline: Instant,
-    bootstrap_keys: &[ApiVersion],
-    prior: &HashMap<String, KnownCoord>,
-) -> Option<BrokerConn> {
-    let addr = cfg.bootstrap.first()?;
-    if bootstrap_keys.is_empty() {
-        return discover_coord_within(cfg, group_id, COORDINATOR_GROUP, deadline)
-            .await
-            .ok();
-    }
-    let bound = crate::net::Deadline::from_std(deadline);
-    let (mut hop, version, _) = open_coord_with_keys(cfg, addr, bootstrap_keys).await.ok()?;
-    let Some(coord_addr) =
-        coordinator_address_of(&mut hop, version, group_id, COORDINATOR_GROUP, bound)
-            .await
-            .ok()
-    else {
-        retire_lookup_conn(hop).await;
-        return None;
-    };
-    if coord_addr == hop.addr() {
-        return Some(hop);
-    }
-    let opened = if let Some(known) = prior.get(&coord_addr) {
-        connect_known_coord(cfg, known).await.ok()
-    } else {
-        open_coord_with_find_version(cfg, &coord_addr)
-            .await
-            .ok()
-            .map(|(conn, _, _)| conn)
-    };
-    retire_lookup_conn(hop).await;
-    opened
 }

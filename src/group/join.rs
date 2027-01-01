@@ -140,7 +140,7 @@ impl ConsumerGroup {
                 .cloned()
                 .ok_or_else(reject_java_no_assignors)?;
             let started = deadline_after(cfg.request_timeout)?;
-            let (mut consumer, coord) = connect_member_and_coordinator(
+            let (consumer, coord) = connect_member_and_coordinator(
                 &cfg,
                 &group_id,
                 &topics,
@@ -149,10 +149,7 @@ impl ConsumerGroup {
             )
             .await?;
             let coord = match coord {
-                Ok((conn, keys)) => {
-                    consumer.remember_broker_versions(conn.addr(), keys);
-                    conn
-                }
+                Ok(conn) => conn,
                 Err(error) => return Err(error),
             };
 
@@ -207,7 +204,6 @@ impl ConsumerGroup {
                 rebalance_needed: false,
                 rebalance_reason: None,
                 pending_async_commits: parking_lot::Mutex::new(Vec::new()),
-                prior_coords: HashMap::new(),
             };
             if g.topic_match.is_some() {
                 g.topics = g.matching_topic_names_within(started).await?;
@@ -365,7 +361,7 @@ impl ConsumerGroup {
         let mut cfg = cfg;
         cfg.bootstrap = crate::net::parse_and_validate_addresses(&cfg.bootstrap)?;
         let started = deadline_after(cfg.request_timeout)?;
-        let (mut consumer, coord) = connect_member_and_coordinator(
+        let (consumer, coord) = connect_member_and_coordinator(
             &cfg,
             &group_id,
             &topics,
@@ -374,10 +370,7 @@ impl ConsumerGroup {
         )
         .await?;
         let coord = match coord {
-            Ok((conn, keys)) => {
-                consumer.remember_broker_versions(conn.addr(), keys);
-                conn
-            }
+            Ok(conn) => conn,
             Err(error) => return Err(error),
         };
         let hb_err = Arc::new(AtomicI16::new(0));
@@ -432,7 +425,6 @@ impl ConsumerGroup {
             rebalance_needed: false,
             rebalance_reason: None,
             pending_async_commits: parking_lot::Mutex::new(Vec::new()),
-            prior_coords: HashMap::new(),
         };
         if g.topic_match.is_some() {
             g.topics = g.matching_topic_names_within(started).await?;

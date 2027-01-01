@@ -373,14 +373,6 @@ async fn wakeup_keeps_a_share_dial_that_already_finished() {
         std::future::pending::<()>().await;
         drop(answered);
     });
-    let mut node_keys = HashMap::new();
-    let learned = vec![ApiVersion {
-        api_key: FETCH,
-        min_version: 0,
-        max_version: 4,
-    }];
-    let _ = node_keys.insert(1, learned.clone());
-    let _ = node_keys.insert(2, learned);
     let opened = ShareGroup::open_share_dials(
         ShareDialConfig {
             client_id: "share-dial".to_string(),
@@ -391,12 +383,6 @@ async fn wakeup_keeps_a_share_dial_that_already_finished() {
             sasl_scram_sha512: None,
             sasl_oauthbearer: None,
             sasl_oauthbearer_oidc: None,
-            bootstrap_addr: String::new(),
-            known_keys: Vec::new(),
-            node_keys,
-            addr_keys: HashMap::new(),
-            coord_addr: String::new(),
-            coord_keys: Vec::new(),
         },
         vec![(1, addr_a), (2, addr_b)],
         Instant::now() + Duration::from_secs(2),
@@ -438,12 +424,6 @@ async fn wakeup_stops_a_blocked_share_dial() {
             sasl_scram_sha512: None,
             sasl_oauthbearer: None,
             sasl_oauthbearer_oidc: None,
-            bootstrap_addr: String::new(),
-            known_keys: Vec::new(),
-            node_keys: HashMap::new(),
-            addr_keys: HashMap::new(),
-            coord_addr: String::new(),
-            coord_keys: Vec::new(),
         },
         vec![(2, addr)],
         Instant::now() + Duration::from_secs(2),

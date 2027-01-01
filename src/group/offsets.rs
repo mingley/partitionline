@@ -3,20 +3,18 @@ use crate::admin::AdminConfig;
 use crate::consumer::{OffsetAndMetadata, TopicPartition};
 use crate::error::{Error, Result};
 use crate::group::assignment_index::remember_topic_id;
-use crate::group::coordinator::rediscover_with_live_bootstrap;
+use crate::group::coordinator::refresh_coord;
 use crate::group::coordinator::replace_known_coord;
-use crate::group::coordinator::retire_lookup_conn;
 use crate::group::delivered_topic_ids::nested_topic_id;
 use crate::group::delivered_topic_ids::refresh_delivered_topic_ids;
 use crate::group::offset_topics::refill_offset_topics;
 use crate::group::versions::coordinator_error;
-use crate::group::versions::offset_commit_error;
-use crate::group::versions::offset_fetch_error;
 use crate::net::deadline_after;
 use crate::net::{BrokerConn, Deadline};
 use crate::offsets::{OffsetClient, OffsetOptions};
-use crate::protocol::api_keys::pick_version;
+use crate::protocol::api_keys::{pick_version, OFFSET_COMMIT, OFFSET_FETCH};
 use crate::protocol::group::*;
+use bytes::{Bytes, BytesMut};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -48,12 +46,9 @@ impl ConsumerGroup {
         let member_id = self.member_id.as_str();
         let generation_id = self.generation_id;
         let instance = self.cfg.group_instance_id.as_deref();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let coord = &mut self.coord;
         let cfg = &self.cfg;
         let consumer = &mut self.consumer;
-        let prior = &mut self.prior_coords;
         let request = LegacyOffsetRequest::Commit {
             group_id,
             generation: generation_id,
@@ -61,17 +56,7 @@ impl ConsumerGroup {
             instance,
             topics: &commit_topics,
         };
-        let rpc = coord_offsets_typed(
-            coord,
-            cfg,
-            group_id,
-            COORDINATOR_GROUP,
-            &request,
-            &bootstrap_keys,
-            &address_keys,
-            prior,
-            timeout,
-        );
+        let rpc = coord_offsets_typed(coord, cfg, group_id, &request, timeout);
         let refreshed = consumer.refresh_metadata_timeout(Some(names), timeout);
         let (rpc, refreshed) = tokio::join!(rpc, refreshed);
         self.classic_commit_topics = commit_topics;
@@ -111,22 +96,15 @@ impl ConsumerGroup {
         }
         let limits = OffsetLimits::default();
         let group_id = self.group_id.as_str();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let coord = &mut self.coord;
         let cfg = &self.cfg;
         let consumer = &mut self.consumer;
-        let prior = &mut self.prior_coords;
         let sent = coord_offsets_v10(
             coord,
             cfg,
             group_id,
-            COORDINATOR_GROUP,
             crate::protocol::api_keys::OFFSET_COMMIT,
             |buf| encode_offset_commit_request_into(buf, &request, 10, limits),
-            &bootstrap_keys,
-            &address_keys,
-            prior,
             timeout,
         );
         let refreshed = consumer.refresh_metadata_timeout(Some(names), timeout);
@@ -396,18 +374,12 @@ impl ConsumerGroup {
         timeout: Duration,
     ) -> Result<()> {
         let limits = OffsetLimits::default();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let sent = coord_offsets_v10(
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             crate::protocol::api_keys::OFFSET_COMMIT,
             |buf| encode_offset_commit_request_into(buf, &request, 10, limits),
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         )
         .await;
@@ -439,18 +411,12 @@ impl ConsumerGroup {
             return Err(error);
         }
         let limits = OffsetLimits::default();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let sent = coord_offsets_v10(
             &mut self.coord,
             &self.cfg,
             &self.group_id,
-            COORDINATOR_GROUP,
             crate::protocol::api_keys::OFFSET_FETCH,
             |buf| encode_offset_fetch_request_into(buf, &request, 10, limits),
-            &bootstrap_keys,
-            &address_keys,
-            &mut self.prior_coords,
             timeout,
         )
         .await;
@@ -666,178 +632,84 @@ fn offset_fetch_v10_code(body: &[u8]) -> Option<i16> {
         .find(|code| *code != 0)
 }
 
-fn v10_coordinator_code(api: i16, body: &[u8]) -> Option<i16> {
-    if api == crate::protocol::api_keys::OFFSET_FETCH {
-        offset_fetch_v10_code(body)
-    } else {
-        offset_commit_v10_code(body)
+/// The coordinator error in an OffsetCommit or OffsetFetch response.
+fn offset_error_code(api: i16, version: i16, body: &[u8]) -> Option<i16> {
+    match (api, version) {
+        (OFFSET_FETCH, 10..) => offset_fetch_v10_code(body),
+        (_, 10..) => offset_commit_v10_code(body),
+        _ => coordinator_error(api, version, body),
     }
 }
 
-fn require_copied_coord_version(coord: &BrokerConn, api: i16, version: i16) -> Result<()> {
-    let range = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        coord.offset_fetch_range
-    } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-        coord.offset_commit_range
-    } else {
-        return Err(Error::protocol("unexpected offset coordinator API"));
+/// The newest version in `wanted` that the connection's broker supports.
+fn offset_version(
+    coord: &BrokerConn,
+    api: i16,
+    wanted: &std::ops::RangeInclusive<i16>,
+) -> Result<i16> {
+    let range = match api {
+        OFFSET_FETCH => coord.offset_fetch_range,
+        _ => coord.offset_commit_range,
     };
-    copied_offset_version(range, version)
+    pick_offset_version(range, wanted)
 }
 
-fn copied_offset_version(range: Option<(i16, i16)>, needed: i16) -> Result<()> {
-    if range.is_some_and(|(min, max)| (min..=max).contains(&needed)) {
-        Ok(())
-    } else {
-        Err(Error::Unsupported(
-            "moved coordinator cannot represent the offset request".into(),
-        ))
-    }
+fn pick_offset_version(
+    range: Option<(i16, i16)>,
+    wanted: &std::ops::RangeInclusive<i16>,
+) -> Result<i16> {
+    range
+        .and_then(|(min, max)| pick_version(min, max, *wanted.start(), *wanted.end()))
+        .ok_or_else(|| {
+            Error::Unsupported("the coordinator cannot represent this offset request".into())
+        })
 }
 
-/// OffsetCommit or OffsetFetch v10 on the group's coordinator.
+/// Send OffsetCommit or OffsetFetch to the group's coordinator.
 ///
-/// The body is the typed UUID request. A coordinator error rediscovers that
-/// broker on the caller's deadline. Name-only v2–v9 stays on
-/// [`coord_offsets_typed`].
-#[expect(
-    clippy::too_many_arguments,
-    reason = "v10 offset RPC carries the learned bootstrap versions"
-)]
-pub(super) async fn coord_offsets_v10(
+/// The request is encoded again for the version each connection supports.
+/// A lost connection is reopened once, a coordinator that is still loading
+/// is asked once more, and a coordinator that moved is looked up again. One
+/// deadline covers all of it.
+pub(super) async fn offset_roundtrip(
     coord: &mut BrokerConn,
     cfg: &crate::ConsumerConfig,
     group_id: &str,
-    key_type: i8,
     api: i16,
-    mut encode: impl FnMut(&mut bytes::BytesMut) -> Result<()> + Send,
-    bootstrap_keys: &[crate::protocol::api::ApiVersion],
-    address_keys: &std::collections::HashMap<String, Vec<crate::protocol::api::ApiVersion>>,
-    prior: &mut std::collections::HashMap<String, super::KnownCoord>,
+    versions: std::ops::RangeInclusive<i16>,
+    mut encode: impl FnMut(i16, &mut BytesMut) -> Result<()> + Send,
     timeout: Duration,
-) -> Result<bytes::Bytes> {
-    let target = deadline_after(timeout)?;
-    let deadline = Deadline::from_std(target);
+) -> Result<(i16, Bytes)> {
+    let deadline = Deadline::from_std(deadline_after(timeout)?);
     if coord.idle_expired(cfg.connections_max_idle) {
         replace_known_coord(coord, cfg, deadline).await?;
-        require_copied_coord_version(coord, api, 10)?;
     }
-    let mut body = match coord
-        .roundtrip_deadline(api, 10, |buf| encode(buf), deadline)
-        .await
-    {
-        Ok(body) => body,
-        Err(Error::Io(_) | Error::Timeout | Error::Closed) => {
-            replace_known_coord(coord, cfg, deadline).await?;
-            require_copied_coord_version(coord, api, 10)?;
-            coord
-                .roundtrip_deadline(api, 10, |buf| encode(buf), deadline)
-                .await?
-        }
-        Err(err) => return Err(err),
-    };
-    let mut coordinator = v10_coordinator_code(api, &body);
-    if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
-        match coord
-            .roundtrip_deadline(api, 10, |buf| encode(buf), deadline)
-            .await
-        {
-            Ok(retried) => {
-                body = retried;
-                coordinator = v10_coordinator_code(api, &body);
-                if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
-                    return Ok(body);
-                }
-            }
-            Err(Error::Io(_) | Error::Timeout | Error::Closed) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    if coordinator.is_some_and(crate::error::coordinator_retriable) {
-        let known = super::KnownCoord::capture(coord)
-            .with_bootstrap_keys(bootstrap_keys)
-            .with_address_keys(address_keys);
-        if let Some(replacement) = Box::pin(rediscover_with_live_bootstrap(
-            coord, cfg, group_id, key_type, &known, prior, deadline,
-        ))
-        .await?
-        {
-            let previous = std::mem::replace(coord, replacement);
-            retire_lookup_conn(previous).await;
-            require_copied_coord_version(coord, api, 10)?;
-        }
-        coord
-            .roundtrip_deadline(api, 10, |buf| encode(buf), deadline)
-            .await
-    } else {
-        Ok(body)
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "legacy offset RPC and coordinator discovery identity"
-)]
-pub(super) async fn coord_offsets_legacy(
-    coord: &mut BrokerConn,
-    cfg: &crate::ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    api: i16,
-    mut version: i16,
-    mut encode: impl FnMut(i16, &mut bytes::BytesMut) -> Result<()> + Send,
-    bootstrap_keys: &[crate::protocol::api::ApiVersion],
-    address_keys: &std::collections::HashMap<String, Vec<crate::protocol::api::ApiVersion>>,
-    prior: &mut std::collections::HashMap<String, super::KnownCoord>,
-    timeout: Duration,
-) -> Result<(i16, bytes::Bytes)> {
-    if version >= 10 {
-        return Err(Error::Unsupported(
-            "name-only offset RPC cannot use v10".into(),
-        ));
-    }
-    let target = deadline_after(timeout)?;
-    let deadline = Deadline::from_std(target);
-    if coord.idle_expired(cfg.connections_max_idle) {
-        replace_known_coord(coord, cfg, deadline).await?;
-        version = legacy_coord_version(coord, api)?;
-    }
+    let mut version = offset_version(coord, api, &versions)?;
     let mut body = match coord
         .roundtrip_deadline(api, version, |buf| encode(version, buf), deadline)
         .await
     {
-        Ok(body) => body,
         Err(Error::Io(_) | Error::Timeout | Error::Closed) => {
             replace_known_coord(coord, cfg, deadline).await?;
-            version = legacy_coord_version(coord, api)?;
+            version = offset_version(coord, api, &versions)?;
             coord
                 .roundtrip_deadline(api, version, |buf| encode(version, buf), deadline)
                 .await?
         }
-        Err(err) => return Err(err),
+        sent => sent?,
     };
-    let mut coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        offset_fetch_error(version, &body)
-    } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-        offset_commit_error(version, &body)
-    } else {
-        coordinator_error(api, version, &body)
-    };
-    if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
+    let mut code = offset_error_code(api, version, &body);
+    if code == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
         match coord
             .roundtrip_deadline(api, version, |buf| encode(version, buf), deadline)
             .await
         {
             Ok(retried) => {
                 body = retried;
-                coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-                    offset_fetch_error(version, &body)
-                } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-                    offset_commit_error(version, &body)
-                } else {
-                    coordinator_error(api, version, &body)
-                };
-                if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
+                code = offset_error_code(api, version, &body);
+                // One retry on the same connection is enough. Any other
+                // retriable error still needs the lookup below.
+                if code == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
                     return Ok((version, body));
                 }
             }
@@ -845,46 +717,37 @@ pub(super) async fn coord_offsets_legacy(
             Err(error) => return Err(error),
         }
     }
-    if coordinator.is_some_and(crate::error::coordinator_retriable) {
-        let known = super::KnownCoord::capture(coord)
-            .with_bootstrap_keys(bootstrap_keys)
-            .with_address_keys(address_keys);
-        if let Some(replacement) = Box::pin(rediscover_with_live_bootstrap(
-            coord, cfg, group_id, key_type, &known, prior, deadline,
-        ))
-        .await?
-        {
-            let previous = std::mem::replace(coord, replacement);
-            retire_lookup_conn(previous).await;
-        }
-        version = legacy_coord_version(coord, api)?;
-        let body = coord
+    if code.is_some_and(crate::error::coordinator_retriable) {
+        refresh_coord(coord, cfg, group_id, deadline).await?;
+        version = offset_version(coord, api, &versions)?;
+        body = coord
             .roundtrip_deadline(api, version, |buf| encode(version, buf), deadline)
             .await?;
-        Ok((version, body))
-    } else {
-        Ok((version, body))
     }
+    Ok((version, body))
 }
 
-/// Select a name-based version from the replacement socket's own range.
-fn legacy_coord_version(coord: &BrokerConn, api: i16) -> Result<i16> {
-    let (range, minimum) = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        (coord.offset_fetch_range, 1)
-    } else if api == crate::protocol::api_keys::OFFSET_COMMIT {
-        (coord.offset_commit_range, 2)
-    } else {
-        return Err(Error::protocol("unexpected offset coordinator API"));
-    };
-    name_based_offset_version(range, minimum)
-}
-
-fn name_based_offset_version(range: Option<(i16, i16)>, minimum: i16) -> Result<i16> {
-    range
-        .and_then(|(min, max)| pick_version(min, max, minimum, 9))
-        .ok_or_else(|| {
-            Error::Unsupported("moved coordinator does not support name-based offsets".into())
-        })
+/// [`offset_roundtrip`] for a request that names topics by UUID, which only
+/// v10 can carry.
+pub(super) async fn coord_offsets_v10(
+    coord: &mut BrokerConn,
+    cfg: &crate::ConsumerConfig,
+    group_id: &str,
+    api: i16,
+    mut encode: impl FnMut(&mut BytesMut) -> Result<()> + Send,
+    timeout: Duration,
+) -> Result<Bytes> {
+    offset_roundtrip(
+        coord,
+        cfg,
+        group_id,
+        api,
+        10..=10,
+        |_, buf| encode(buf),
+        timeout,
+    )
+    .await
+    .map(|(_, body)| body)
 }
 
 /// Check old-version field compatibility without a long uninterrupted scan.
@@ -951,15 +814,15 @@ pub(super) enum LegacyOffsetRequest<'a> {
 }
 
 impl LegacyOffsetRequest<'_> {
-    fn api(&self) -> i16 {
+    /// The API to call, and the versions that name topics by string.
+    fn api(&self) -> (i16, std::ops::RangeInclusive<i16>) {
         match self {
-            Self::Commit { .. } => crate::protocol::api_keys::OFFSET_COMMIT,
-            Self::Fetch { .. } => crate::protocol::api_keys::OFFSET_FETCH,
+            Self::Commit { .. } => (OFFSET_COMMIT, 2..=9),
+            Self::Fetch { .. } => (OFFSET_FETCH, 1..=9),
         }
     }
 
-    async fn encode(&self, version: i16) -> Result<bytes::BytesMut> {
-        let mut body = bytes::BytesMut::new();
+    fn encode(&self, version: i16, body: &mut BytesMut) -> Result<()> {
         match self {
             Self::Commit {
                 group_id,
@@ -970,7 +833,7 @@ impl LegacyOffsetRequest<'_> {
             } => {
                 require_commit_fields(version, *instance, topics)?;
                 encode_offset_commit_request(
-                    &mut body,
+                    body,
                     version,
                     group_id,
                     *generation,
@@ -978,7 +841,7 @@ impl LegacyOffsetRequest<'_> {
                     *instance,
                     DEFAULT_RETENTION_TIME,
                     topics,
-                )?;
+                )
             }
             Self::Fetch {
                 group_id,
@@ -989,119 +852,38 @@ impl LegacyOffsetRequest<'_> {
             } => {
                 require_fetch_fields(version, *member_id, *member_epoch, *require_stable)?;
                 encode_offset_fetch_request(
-                    &mut body,
+                    body,
                     version,
                     group_id,
                     *member_id,
                     *member_epoch,
                     *require_stable,
                     *topics,
-                )?;
+                )
             }
         }
-        Ok(body)
     }
 }
 
-async fn send_typed_offset(
-    coord: &mut BrokerConn,
-    request: &LegacyOffsetRequest<'_>,
-    version: i16,
-    cached: &mut Option<(i16, bytes::BytesMut)>,
-    deadline: Deadline,
-) -> Result<bytes::Bytes> {
-    if cached
-        .as_ref()
-        .is_none_or(|(cached_version, _)| *cached_version != version)
-    {
-        let body = tokio::time::timeout_at(deadline.target(), request.encode(version))
-            .await
-            .map_err(|_| Error::Timeout)??;
-        *cached = Some((version, body));
-    }
-    let Some((_, body)) = cached.as_ref() else {
-        return Err(Error::protocol("missing encoded offset request"));
-    };
-    coord
-        .roundtrip_preencoded(request.api(), version, body, deadline)
-        .await
-}
-
-/// Execute a typed name-based offset request, re-encoding for each replacement
-/// coordinator. Encoding and frame assembly both observe the original deadline.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "offset RPC includes coordinator discovery state"
-)]
+/// [`offset_roundtrip`] for a request that names topics by string.
 pub(super) async fn coord_offsets_typed(
     coord: &mut BrokerConn,
     cfg: &crate::ConsumerConfig,
     group_id: &str,
-    key_type: i8,
     request: &LegacyOffsetRequest<'_>,
-    bootstrap_keys: &[crate::protocol::api::ApiVersion],
-    address_keys: &std::collections::HashMap<String, Vec<crate::protocol::api::ApiVersion>>,
-    prior: &mut std::collections::HashMap<String, super::KnownCoord>,
     timeout: Duration,
-) -> Result<(i16, bytes::Bytes)> {
-    let deadline = Deadline::from_std(deadline_after(timeout)?);
-    let api = request.api();
-    if coord.idle_expired(cfg.connections_max_idle) {
-        replace_known_coord(coord, cfg, deadline).await?;
-    }
-    let mut version = legacy_coord_version(coord, api)?;
-    let mut cached = None;
-    let mut body = match send_typed_offset(coord, request, version, &mut cached, deadline).await {
-        Ok(body) => body,
-        Err(Error::Io(_) | Error::Timeout | Error::Closed) => {
-            replace_known_coord(coord, cfg, deadline).await?;
-            version = legacy_coord_version(coord, api)?;
-            send_typed_offset(coord, request, version, &mut cached, deadline).await?
-        }
-        Err(error) => return Err(error),
-    };
-    let mut coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-        offset_fetch_error(version, &body)
-    } else {
-        offset_commit_error(version, &body)
-    };
-    if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
-        match send_typed_offset(coord, request, version, &mut cached, deadline).await {
-            Ok(retried) => {
-                body = retried;
-                coordinator = if api == crate::protocol::api_keys::OFFSET_FETCH {
-                    offset_fetch_error(version, &body)
-                } else {
-                    offset_commit_error(version, &body)
-                };
-                // One live-socket load retry is enough. A different retriable
-                // coordinator error still needs rediscovery below.
-                if coordinator == Some(crate::error::COORDINATOR_LOAD_IN_PROGRESS) {
-                    return Ok((version, body));
-                }
-            }
-            Err(Error::Io(_) | Error::Timeout | Error::Closed) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    if coordinator.is_some_and(crate::error::coordinator_retriable) {
-        let known = super::KnownCoord::capture(coord)
-            .with_bootstrap_keys(bootstrap_keys)
-            .with_address_keys(address_keys);
-        if let Some(replacement) = Box::pin(rediscover_with_live_bootstrap(
-            coord, cfg, group_id, key_type, &known, prior, deadline,
-        ))
-        .await?
-        {
-            let previous = std::mem::replace(coord, replacement);
-            retire_lookup_conn(previous).await;
-        }
-        version = legacy_coord_version(coord, api)?;
-        let body = send_typed_offset(coord, request, version, &mut cached, deadline).await?;
-        Ok((version, body))
-    } else {
-        Ok((version, body))
-    }
+) -> Result<(i16, Bytes)> {
+    let (api, versions) = request.api();
+    offset_roundtrip(
+        coord,
+        cfg,
+        group_id,
+        api,
+        versions,
+        |version, buf| request.encode(version, buf),
+        timeout,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1114,22 +896,14 @@ mod tests {
 
     #[test]
     fn name_based_offsets_follow_both_bounds_of_the_new_socket() {
-        assert_eq!(
-            super::name_based_offset_version(Some((2, 8)), 2).unwrap(),
-            8
-        );
-        assert_eq!(
-            super::name_based_offset_version(Some((9, 10)), 2).unwrap(),
-            9
-        );
+        let pick = |range, wanted| super::pick_offset_version(range, &wanted);
+        assert_eq!(pick(Some((2, 8)), 2..=9).unwrap(), 8);
+        assert_eq!(pick(Some((9, 10)), 2..=9).unwrap(), 9);
         assert!(matches!(
-            super::name_based_offset_version(Some((10, 10)), 2),
+            pick(Some((10, 10)), 2..=9),
             Err(Error::Unsupported(_))
         ));
-        assert!(matches!(
-            super::name_based_offset_version(None, 1),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(matches!(pick(None, 1..=9), Err(Error::Unsupported(_))));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1280,11 +1054,7 @@ mod tests {
                     &mut coord,
                     &cfg,
                     "group",
-                    COORDINATOR_GROUP,
                     &request,
-                    &[],
-                    &HashMap::new(),
-                    &mut HashMap::new(),
                     Duration::from_secs(1),
                 )
                 .await
@@ -1404,11 +1174,7 @@ mod tests {
                 &mut coord,
                 &cfg,
                 "group",
-                COORDINATOR_GROUP,
                 &request,
-                &[],
-                &HashMap::new(),
-                &mut HashMap::new(),
                 Duration::from_secs(1),
             )
             .await;
@@ -1448,14 +1214,10 @@ mod tests {
             instance: None,
             topics: &topics,
         };
-        let result = super::send_typed_offset(
-            &mut conn,
-            &request,
-            5,
-            &mut None,
-            Deadline::from_timeout(Duration::ZERO),
-        )
-        .await;
+        conn.offset_commit_range = Some((2, 5));
+        let cfg = crate::ConsumerConfig::bootstrap([addr.to_string()]);
+        let result =
+            super::coord_offsets_typed(&mut conn, &cfg, "group", &request, Duration::ZERO).await;
         assert!(matches!(result, Err(Error::Timeout)));
         drop(conn);
         let mut byte = [0u8; 1];
@@ -1628,7 +1390,7 @@ mod tests {
             Some(crate::error::NOT_COORDINATOR)
         );
         assert_eq!(
-            v10_coordinator_code(crate::protocol::api_keys::OFFSET_COMMIT, &bytes),
+            offset_error_code(OFFSET_COMMIT, 10, &bytes),
             Some(crate::error::NOT_COORDINATOR)
         );
         let empty =
@@ -1649,7 +1411,7 @@ mod tests {
             Some(crate::error::NOT_COORDINATOR)
         );
         assert_eq!(
-            v10_coordinator_code(crate::protocol::api_keys::OFFSET_FETCH, &fetched),
+            offset_error_code(OFFSET_FETCH, 10, &fetched),
             Some(crate::error::NOT_COORDINATOR)
         );
     }
@@ -1658,7 +1420,6 @@ mod tests {
     async fn idle_offset_reconnect_rejects_a_raised_minimum_before_sending() {
         use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
         use crate::protocol::api_keys::{FIND_COORDINATOR, OFFSET_COMMIT, OFFSET_FETCH};
-        use crate::protocol::group::COORDINATOR_GROUP;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         for api in [OFFSET_FETCH, OFFSET_COMMIT] {
@@ -1714,18 +1475,13 @@ mod tests {
             cfg.connect_timeout = Duration::from_secs(1);
             cfg.connections_max_idle = Duration::from_nanos(1);
             tokio::time::sleep(Duration::from_millis(2)).await;
-            let mut prior = HashMap::new();
-            let result = coord_offsets_legacy(
+            let result = offset_roundtrip(
                 &mut coord,
                 &cfg,
                 "group",
-                COORDINATOR_GROUP,
                 api,
-                8,
+                2..=9,
                 |_version, _buf| Ok(()),
-                &[],
-                &HashMap::new(),
-                &mut prior,
                 Duration::from_secs(1),
             )
             .await;
@@ -1747,10 +1503,8 @@ mod tests {
 
     #[test]
     fn a_reopened_v10_offset_connection_still_covers_v10() {
-        assert!(super::copied_offset_version(Some((1, 10)), 10).is_ok());
-        assert!(super::copied_offset_version(Some((1, 10)), 8).is_ok());
-        assert!(super::copied_offset_version(Some((1, 9)), 10).is_err());
-        assert!(super::copied_offset_version(Some((9, 10)), 8).is_err());
-        assert!(super::copied_offset_version(None, 8).is_err());
+        assert!(super::pick_offset_version(Some((1, 10)), &(10..=10)).is_ok());
+        assert!(super::pick_offset_version(Some((1, 9)), &(10..=10)).is_err());
+        assert!(super::pick_offset_version(None, &(10..=10)).is_err());
     }
 }

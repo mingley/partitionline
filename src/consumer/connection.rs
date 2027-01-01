@@ -138,52 +138,8 @@ impl Drop for PendingConsumerHandshake<'_> {
 }
 
 impl Consumer {
-    pub(crate) fn bootstrap_addr(&self) -> &str {
-        self.conn.addr()
-    }
-
-    pub(crate) fn has_api_keys(&self) -> bool {
-        !self.versions.is_empty()
-    }
-
-    pub(crate) fn copy_api_keys(&self) -> Vec<ApiVersion> {
-        self.versions.values().cloned().collect()
-    }
-
-    /// Remember ApiVersions for the broker at `addr`.
-    ///
-    /// The node id is also recorded once metadata names that address. A new
-    /// connection negotiates its own versions before using it.
-    pub(crate) fn remember_broker_versions(&mut self, addr: &str, keys: Vec<ApiVersion>) {
-        if keys.is_empty() || addr.is_empty() {
-            return;
-        }
-        if !self.learned_broker_keys.contains_key(addr) {
-            let _stored = self
-                .learned_broker_keys
-                .insert(addr.to_string(), keys.clone());
-        }
-        let Some(node) = self
-            .cluster
-            .brokers
-            .iter()
-            .find_map(|(id, broker)| (broker == addr).then_some(*id))
-        else {
-            return;
-        };
-        if self.node_api_keys.contains_key(&node) {
-            return;
-        }
-        let _stored = self.node_api_keys.insert(node, keys);
-    }
-
-    pub(crate) fn learned_keys_for(&self, addr: &str) -> Option<Vec<ApiVersion>> {
+    fn learned_keys_for(&self, addr: &str) -> Option<Vec<ApiVersion>> {
         self.learned_broker_keys.get(addr).cloned()
-    }
-
-    /// ApiVersions learned by broker address, including sibling bootstraps.
-    pub(crate) fn copy_learned_broker_keys(&self) -> HashMap<String, Vec<ApiVersion>> {
-        self.learned_broker_keys.clone()
     }
 
     /// Connect with default config to one bootstrap server.

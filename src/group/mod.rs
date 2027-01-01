@@ -51,8 +51,8 @@ pub(crate) use committed::{
 };
 pub use coordinator::test_race_coordinator;
 pub(crate) use coordinator::{
-    connect_known_coord, connect_member_and_coordinator, coord_roundtrip_with_bootstrap,
-    coordinator_lost, discover_coord_with_versions, negotiated_coord_version, KnownCoord,
+    connect_member_and_coordinator, coord_roundtrip, coordinator_lost, discover_coord_within,
+    negotiated_coord_version, open_coord,
 };
 pub(crate) use heartbeat::prepare_heartbeat_coordinator;
 pub use metadata::{ConsumerGroupMetadata, GroupProtocol};
@@ -155,8 +155,6 @@ pub struct ConsumerGroup {
     // Callbacks need only Send. The mutex makes shared group borrows Sync;
     // every queue mutation uses get_mut under &mut self and takes no lock.
     pending_async_commits: parking_lot::Mutex<Vec<PendingAsyncCommit>>,
-    /// Coordinators this member already contacted. A later commit reuses them.
-    prior_coords: HashMap<String, KnownCoord>,
 }
 
 impl Drop for ConsumerGroup {

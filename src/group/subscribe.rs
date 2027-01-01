@@ -57,12 +57,9 @@ impl ConsumerGroup {
         let kip848 = self.kip848;
         let group_id = self.group_id.clone();
         let member_id = self.member_id.clone();
-        let bootstrap_keys = self.consumer.copy_api_keys();
-        let address_keys = self.consumer.copy_learned_broker_keys();
         let coord = &mut self.coord;
         let cfg = &self.cfg;
         let consumer = &mut self.consumer;
-        let prior = &mut self.prior_coords;
         let (left, _) = tokio::join!(
             Self::leave_joined_member(
                 coord,
@@ -71,9 +68,6 @@ impl ConsumerGroup {
                 &member_id,
                 kip848,
                 LEAVE_GROUP_REASON_UNSUBSCRIBED,
-                &bootstrap_keys,
-                &address_keys,
-                prior,
                 deadline,
             ),
             consumer.close_fetch_sessions(timeout),

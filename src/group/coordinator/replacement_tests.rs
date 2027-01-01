@@ -293,15 +293,11 @@ async fn aborted_replacement_discards_provisional_sasl_session() {
         .unwrap();
     let (mut peer, _) = listener.accept().await.unwrap();
     remember_old_versions(&mut conn);
-    let known = super::KnownCoord::capture(&conn);
-    let offset_commit_range = conn.offset_commit_range;
-    let offset_fetch_range = conn.offset_fetch_range;
+    let previous = super::CoordVersions::of(&conn);
     conn.clear_sasl_session();
     let pending = super::PendingCoordinatorReplacement {
         conn: &mut conn,
-        known,
-        offset_commit_range,
-        offset_fetch_range,
+        previous,
         ready: false,
     };
     pending.conn.heartbeat_version = 4;

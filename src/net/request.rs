@@ -12,9 +12,6 @@ use bytes::{BufMut, Bytes, BytesMut};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// A pre-encoded body up to this size is copied into the request buffer.
-const COPIED_BODY: usize = 64 * 1024;
-
 impl BrokerConn {
     /// Write `bytes` bounded by `deadline` or fail with [`Error::Timeout`].
     ///
@@ -58,17 +55,18 @@ impl BrokerConn {
             .await
     }
 
-    /// Encode one request and write it, followed by `tail`.
-    async fn write_request(
+    /// Encode one request into the write buffer.
+    ///
+    /// Nothing is sent, so a request that cannot be encoded in time leaves
+    /// the connection usable.
+    fn encode_request(
         &mut self,
         api_key: i16,
         api_version: i16,
         correlation: i32,
         encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
-        tail: &[u8],
         deadline: Deadline,
     ) -> Result<()> {
-        self.check_open()?;
         let buf = &mut self.write_buf;
         buf.clear();
         buf.put_i32(0);
@@ -80,15 +78,36 @@ impl BrokerConn {
             Some(self.client_id.as_str()),
         )?;
         encode_body(buf)?;
-        let size = i32_from_usize(buf.len().saturating_sub(4).saturating_add(tail.len()))?;
+        let size = i32_from_usize(buf.len().saturating_sub(4))?;
         buf.get_mut(..4)
             .ok_or_else(|| Error::protocol("short length prefix"))?
             .copy_from_slice(&size.to_be_bytes());
+        deadline.check_expired()
+    }
+
+    /// Encode an application request. Returns its correlation id.
+    fn encode_application_request(
+        &mut self,
+        api_key: i16,
+        api_version: i16,
+        encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
+        deadline: Deadline,
+    ) -> Result<i32> {
+        self.check_open()?;
+        if self.is_session_expired() {
+            return Err(session_expired());
+        }
+        let correlation = self.next_correlation();
+        self.encode_request(api_key, api_version, correlation, encode_body, deadline)?;
+        Ok(correlation)
+    }
+
+    async fn write_encoded_request(&mut self, deadline: Deadline) -> Result<()> {
         // Take the buffer for the write, then put the same allocation back.
-        let mut head = std::mem::take(buf);
-        let result = self.write_parts(&head, tail, deadline).await;
-        head.clear();
-        self.write_buf = head;
+        let mut frame = std::mem::take(&mut self.write_buf);
+        let result = self.write_parts(&frame, &[], deadline).await;
+        frame.clear();
+        self.write_buf = frame;
         result
     }
 
@@ -100,31 +119,9 @@ impl BrokerConn {
         encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
         deadline: Deadline,
     ) -> Result<i32> {
-        self.send_with_tail(api_key, api_version, encode_body, &[], deadline)
-            .await
-    }
-
-    async fn send_with_tail(
-        &mut self,
-        api_key: i16,
-        api_version: i16,
-        encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
-        tail: &[u8],
-        deadline: Deadline,
-    ) -> Result<i32> {
-        if self.is_session_expired() {
-            return Err(session_expired());
-        }
-        let correlation = self.next_correlation();
-        self.write_request(
-            api_key,
-            api_version,
-            correlation,
-            encode_body,
-            tail,
-            deadline,
-        )
-        .await?;
+        let correlation =
+            self.encode_application_request(api_key, api_version, encode_body, deadline)?;
+        self.write_encoded_request(deadline).await?;
         self.in_flight += 1;
         Ok(correlation)
     }
@@ -150,12 +147,12 @@ impl BrokerConn {
         encode_body: impl FnOnce(&mut BytesMut) -> Result<()>,
         deadline: Deadline,
     ) -> Result<Bytes> {
-        self.check_open()?;
         let started = Instant::now();
+        let correlation =
+            self.encode_application_request(api_key, api_version, encode_body, deadline)?;
         let guard = CloseOnDrop::new(&self.link);
-        let correlation = self
-            .send_deadline(api_key, api_version, encode_body, deadline)
-            .await?;
+        self.write_encoded_request(deadline).await?;
+        self.in_flight += 1;
         self.finish_roundtrip(started, guard, api_key, api_version, correlation, deadline)
             .await
     }
@@ -179,38 +176,6 @@ impl BrokerConn {
             guard.complete();
         }
         result
-    }
-
-    /// Like [`Self::roundtrip_deadline`] for a body that is already encoded.
-    /// A large body is written in place instead of being copied first.
-    pub(crate) async fn roundtrip_preencoded(
-        &mut self,
-        api_key: i16,
-        api_version: i16,
-        body: &[u8],
-        deadline: Deadline,
-    ) -> Result<Bytes> {
-        self.check_open()?;
-        if self.is_session_expired() {
-            return Err(session_expired());
-        }
-        deadline.check_expired()?;
-        let (copied, tail) = if body.len() <= COPIED_BODY {
-            (body, &[][..])
-        } else {
-            (&[][..], body)
-        };
-        let started = Instant::now();
-        let guard = CloseOnDrop::new(&self.link);
-        let encode = |buf: &mut BytesMut| {
-            buf.extend_from_slice(copied);
-            Ok(())
-        };
-        let correlation = self
-            .send_with_tail(api_key, api_version, encode, tail, deadline)
-            .await?;
-        self.finish_roundtrip(started, guard, api_key, api_version, correlation, deadline)
-            .await
     }
 
     /// Write a request and read its response.
@@ -244,17 +209,10 @@ impl BrokerConn {
             ));
         }
         let started = Instant::now();
-        let guard = CloseOnDrop::new(&self.link);
         let correlation = self.next_sasl_correlation();
-        self.write_request(
-            api_key,
-            api_version,
-            correlation,
-            encode_body,
-            &[],
-            deadline,
-        )
-        .await?;
+        self.encode_request(api_key, api_version, correlation, encode_body, deadline)?;
+        let guard = CloseOnDrop::new(&self.link);
+        self.write_encoded_request(deadline).await?;
         self.finish_roundtrip(started, guard, api_key, api_version, correlation, deadline)
             .await
     }

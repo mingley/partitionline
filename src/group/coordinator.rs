@@ -1,19 +1,16 @@
 //! Finding, dialing and replacing the group coordinator.
 
-use super::leave::leave_coordinator;
 use super::versions::{
-    coordinator_error, offset_commit_error, offset_fetch_error, spoken_consumer_group_heartbeat,
-    spoken_heartbeat, spoken_join_group, spoken_leave_group, spoken_offset_commit,
-    spoken_offset_fetch, spoken_sync_group,
+    coordinator_error, spoken_consumer_group_heartbeat, spoken_heartbeat, spoken_join_group,
+    spoken_leave_group, spoken_sync_group,
 };
 use super::MAX_COORDINATOR_STARTUP_ATTEMPTS;
 use crate::consumer::{Consumer, ConsumerConfig};
 use crate::error;
 use crate::error::{Error, Result};
-use crate::group::offsets;
 use crate::net::BrokerConn;
 use crate::net::{deadline_after, time_left};
-use crate::protocol::api::{ApiVersion, ApiVersionsResponse};
+use crate::protocol::api::ApiVersionsResponse;
 use crate::protocol::api_keys::{
     pick_version, CONSUMER_GROUP_HEARTBEAT, FIND_COORDINATOR, HEARTBEAT, JOIN_GROUP, LEAVE_GROUP,
     OFFSET_COMMIT, OFFSET_FETCH, SHARE_GROUP_HEARTBEAT, SYNC_GROUP,
@@ -23,7 +20,6 @@ use crate::protocol::group::{
 };
 use crate::protocol::sasl;
 use bytes::{Bytes, BytesMut};
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 // Preserve error categories while identifying a malformed response without
@@ -57,20 +53,16 @@ pub(super) fn peek_error_code(body: &[u8]) -> Option<i16> {
 /// only aborted.
 #[doc(hidden)]
 pub async fn test_race_coordinator(cfg: &ConsumerConfig, group_id: &str) -> Result<()> {
-    let _conn = discover_coord(cfg, group_id, COORDINATOR_GROUP).await?;
+    let _conn = discover_coord(cfg, group_id).await?;
     Ok(())
 }
 
-pub(crate) async fn discover_coord(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-) -> Result<BrokerConn> {
+pub(crate) async fn discover_coord(cfg: &ConsumerConfig, group_id: &str) -> Result<BrokerConn> {
     let deadline = deadline_after(cfg.request_timeout)?;
-    discover_coord_within(cfg, group_id, key_type, deadline).await
+    discover_coord_within(cfg, group_id, deadline).await
 }
 
-type MemberCoordinatorConnection = (Consumer, Result<(BrokerConn, Vec<ApiVersion>)>);
+type MemberCoordinatorConnection = (Consumer, Result<BrokerConn>);
 
 /// Find a coordinator using only the time still left on `deadline`.
 /// Open the member socket and find the group coordinator together.
@@ -88,9 +80,8 @@ pub(crate) fn connect_member_and_coordinator<'a>(
         let started = async {
     let member = Consumer::connect_within(cfg.clone(), deadline);
     let coordinator = async move {
-        discover_coord_with_versions(cfg, group_id, COORDINATOR_GROUP, deadline)
+        discover_coord_within(cfg, group_id, deadline)
             .await
-            .map(|(conn, versions)| (conn, versions.api_keys))
     };
     tokio::pin!(member);
     tokio::pin!(coordinator);
@@ -213,70 +204,34 @@ pub(super) async fn retire_lookup_conn(mut conn: BrokerConn) {
 
 /// Reconnect an idle coordinator while its address is checked again.
 ///
-/// The first connection still uses a normal lookup. An idle socket keeps its
-/// address and is dialed during that lookup.
+/// The first connection uses a normal lookup. An idle socket keeps its
+/// address, which is dialed during that lookup.
 pub(super) async fn reopen_idle_coordinator(
     conn: &mut Option<BrokerConn>,
     cfg: &ConsumerConfig,
     group_id: &str,
     deadline: Instant,
-    bootstrap_keys: &[ApiVersion],
-    address_keys: &HashMap<String, Vec<ApiVersion>>,
-    prior: &mut HashMap<String, KnownCoord>,
 ) {
-    let known = if conn
+    let idle = conn
         .as_ref()
-        .is_some_and(|c| c.idle_expired(cfg.connections_max_idle))
-    {
-        let snap = conn.as_ref().map(|conn| {
-            KnownCoord::capture(conn)
-                .with_bootstrap_keys(bootstrap_keys)
-                .with_address_keys(address_keys)
-        });
+        .filter(|conn| conn.idle_expired(cfg.connections_max_idle))
+        .map(|conn| conn.addr().to_string());
+    if let Some(previous) = idle {
         retire_group_conn(conn).await;
-        snap
-    } else {
-        None
-    };
-    if conn.is_some() {
-        return;
-    }
-    *conn = if let Some(known) = known {
-        Box::pin(rediscover_known_coord(
-            cfg,
-            group_id,
-            COORDINATOR_GROUP,
-            &known,
-            prior,
-        ))
-        .await
-        .ok()
-    } else if !prior.is_empty() && !bootstrap_keys.is_empty() {
-        leave_coordinator(cfg, group_id, deadline, bootstrap_keys, prior).await
-    } else {
-        discover_coord_within(cfg, group_id, COORDINATOR_GROUP, deadline)
+        *conn = Box::pin(rediscover_coord(cfg, group_id, &previous))
             .await
-            .ok()
-    };
+            .ok();
+    } else if conn.is_none() {
+        *conn = discover_coord_within(cfg, group_id, deadline).await.ok();
+    }
 }
 
+/// Find and open the group coordinator, retrying until `deadline`.
 pub(crate) async fn discover_coord_within(
     cfg: &ConsumerConfig,
     group_id: &str,
-    key_type: i8,
     deadline: Instant,
 ) -> Result<BrokerConn> {
-    discover_coord_with_versions(cfg, group_id, key_type, deadline)
-        .await
-        .map(|(conn, _)| conn)
-}
-
-pub(crate) async fn discover_coord_with_versions(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    deadline: Instant,
-) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
     let discovered = async {
         if cfg.bootstrap.len() > 16 || group_id.len() > i16::MAX as usize {
             return Err(Error::protocol(
@@ -291,7 +246,7 @@ pub(crate) async fn discover_coord_with_versions(
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            let result = discover_coord_once(cfg, group_id, key_type, deadline).await;
+            let result = discover_coord_once(cfg, group_id, deadline).await;
             match result {
                 Err(error)
                     if matches!(error, Error::Io(_) | Error::Timeout)
@@ -320,87 +275,21 @@ pub(crate) async fn discover_coord_with_versions(
 async fn discover_coord_once(
     cfg: &ConsumerConfig,
     group_id: &str,
-    key_type: i8,
     deadline: Instant,
-) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
+) -> Result<BrokerConn> {
     let deadline = crate::net::Deadline::from_std(deadline);
-    if cfg.bootstrap.len() > 1 {
-        return discover_coord_raced(cfg, group_id, key_type, deadline, None, &HashMap::new())
-            .await;
-    }
-    let mut last = Error::protocol("find coordinator failed");
-    for addr in &cfg.bootstrap {
-        match probe_bootstrap(cfg, addr, group_id, key_type, deadline).await {
-            Ok(found) => return Ok(found),
-            Err(error) => {
-                let fatal = error
-                    .broker_code()
-                    .is_some_and(|code| !error::coordinator_retriable(code));
-                last = error;
-                if fatal {
-                    return Err(last);
-                }
-            }
+    match cfg.bootstrap.as_slice() {
+        [] => Err(Error::protocol("find coordinator failed")),
+        [addr] => {
+            let hop = open_coord(&bounded_coord_config(cfg, deadline)?, addr).await?;
+            coordinator_through(cfg, hop, group_id, deadline, &mut []).await
         }
-    }
-    Err(last)
-}
-
-/// How to open one broker while a coordinator is rediscovered.
-enum RememberedDial {
-    /// The coordinator address was previously contacted.
-    Known(KnownCoord),
-    /// Versions were previously learned for the address.
-    Keys(Vec<ApiVersion>),
-    /// First contact.
-    Negotiate,
-}
-
-fn remembered_dial(
-    addr: &str,
-    cfg: &ConsumerConfig,
-    known: Option<&KnownCoord>,
-    prior: &HashMap<String, KnownCoord>,
-) -> RememberedDial {
-    let Some(known) = known else {
-        return RememberedDial::Negotiate;
-    };
-    if addr == known.addr && known.find_coordinator_version >= 0 {
-        return RememberedDial::Known(known.clone());
-    }
-    if let Some(previous) = prior.get(addr) {
-        if previous.find_coordinator_version >= 0 {
-            return RememberedDial::Known(previous.clone());
-        }
-    }
-    if let Some(keys) = known.address_keys.get(addr).filter(|keys| !keys.is_empty()) {
-        return RememberedDial::Keys(keys.clone());
-    }
-    if cfg
-        .bootstrap
-        .first()
-        .is_some_and(|bootstrap| bootstrap == addr)
-        && !known.bootstrap_keys.is_empty()
-    {
-        return RememberedDial::Keys(known.bootstrap_keys.clone());
-    }
-    RememberedDial::Negotiate
-}
-
-async fn open_remembered_dial(
-    cfg: &ConsumerConfig,
-    addr: &str,
-    dial: RememberedDial,
-) -> Result<CoordHandshake> {
-    match dial {
-        RememberedDial::Known(known) => open_coord_with_find_version(cfg, &known.addr).await,
-        RememberedDial::Keys(keys) => open_coord_with_keys(cfg, addr, &keys).await,
-        RememberedDial::Negotiate => open_coord_with_find_version(cfg, addr).await,
+        _ => discover_coord_raced(cfg, group_id, deadline).await,
     }
 }
 
 async fn finish_aborted_group_handshakes(
-    mut set: tokio::task::JoinSet<(usize, Result<CoordHandshake>)>,
+    mut set: tokio::task::JoinSet<(usize, Result<BrokerConn>)>,
 ) {
     set.abort_all();
     let mut extra = 0u32;
@@ -411,7 +300,7 @@ async fn finish_aborted_group_handshakes(
                 let Some(joined) = joined else {
                     break;
                 };
-                if let Ok((_, Ok((conn, _, _)))) = joined {
+                if let Ok((_, Ok(conn))) = joined {
                     retire_lookup_conn(conn).await;
                 }
             }
@@ -428,384 +317,162 @@ async fn finish_aborted_group_handshakes(
     crate::net::settle_closed_socket().await;
 }
 
+/// Dial every bootstrap server at once and ask them in order as they open.
 async fn discover_coord_raced(
     cfg: &ConsumerConfig,
     group_id: &str,
-    key_type: i8,
     deadline: crate::net::Deadline,
-    known: Option<&KnownCoord>,
-    prior: &HashMap<String, KnownCoord>,
-) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
-    let mut inflight = tokio::task::JoinSet::<(usize, Result<CoordHandshake>)>::new();
+) -> Result<BrokerConn> {
+    let mut inflight = tokio::task::JoinSet::new();
     for (index, addr) in cfg.bootstrap.iter().enumerate() {
-        let cfg_task = cfg.clone();
-        let addr_task = addr.clone();
-        let dial = remembered_dial(addr, cfg, known, prior);
-        let _ = inflight.spawn(async move {
-            let result = match bounded_coord_config(&cfg_task, deadline) {
-                Ok(bounded) => open_remembered_dial(&bounded, &addr_task, dial).await,
-                Err(error) => Err(error),
-            };
-            (index, result)
-        });
+        let bounded = bounded_coord_config(cfg, deadline)?;
+        let addr = addr.clone();
+        let _ = inflight.spawn(async move { (index, open_coord(&bounded, &addr).await) });
     }
-    let mut ready: Vec<Option<Result<CoordHandshake>>> = Vec::new();
+    let mut ready = Vec::new();
     ready.resize_with(inflight.len(), || None);
+    let found = ask_opened_servers(cfg, group_id, deadline, &mut inflight, &mut ready).await;
+    for conn in ready.into_iter().flatten().flatten() {
+        retire_lookup_conn(conn).await;
+    }
+    finish_aborted_group_handshakes(inflight).await;
+    found
+}
+
+async fn ask_opened_servers(
+    cfg: &ConsumerConfig,
+    group_id: &str,
+    deadline: crate::net::Deadline,
+    inflight: &mut tokio::task::JoinSet<(usize, Result<BrokerConn>)>,
+    ready: &mut [Option<Result<BrokerConn>>],
+) -> Result<BrokerConn> {
     let mut last = Error::protocol("find coordinator failed");
     while !inflight.is_empty() {
-        if deadline.remaining().is_err() {
-            retire_ready_lookups(&mut ready).await;
-            finish_aborted_group_handshakes(inflight).await;
-            return Err(Error::Timeout);
-        }
-        let rest = deadline.remaining().unwrap_or(Duration::ZERO);
-        let joined = tokio::select! {
-            joined = inflight.join_next() => joined,
-            _ = tokio::time::sleep(rest) => {
-                retire_ready_lookups(&mut ready).await;
-                finish_aborted_group_handshakes(inflight).await;
-                return Err(Error::Timeout);
-            }
-        };
-        let Some(Ok((index, result))) = joined else {
-            break;
-        };
-        if let Some(slot) = ready.get_mut(index) {
-            *slot = Some(result);
-        }
+        let mut joined = tokio::time::timeout_at(deadline.target(), inflight.join_next())
+            .await
+            .map_err(|_| Error::Timeout)?;
         // A fast terminal error on an earlier bootstrap must be observed
         // before a later broker is asked. Handshakes that finish together
         // are gathered before that choice.
-        let gather = deadline
-            .remaining()
-            .unwrap_or(Duration::ZERO)
-            .min(Duration::from_millis(5));
-        let gather_done = tokio::time::sleep(gather);
-        tokio::pin!(gather_done);
-        loop {
-            tokio::select! {
-                biased;
-                joined = inflight.join_next(), if !inflight.is_empty() => {
-                    if let Some(Ok((index, result))) = joined {
-                        if let Some(slot) = ready.get_mut(index) {
-                            *slot = Some(result);
-                        }
-                    }
+        let gather_end = tokio::time::Instant::now() + Duration::from_millis(5);
+        while let Some(done) = joined {
+            if let Ok((index, opened)) = done {
+                if let Some(slot) = ready.get_mut(index) {
+                    *slot = Some(opened);
                 }
-                _ = &mut gather_done => break,
             }
+            joined = tokio::time::timeout_at(gather_end, inflight.join_next())
+                .await
+                .unwrap_or(None);
         }
-        let mut cursor = 0usize;
-        while cursor < ready.len() {
-            match ready.get(cursor).and_then(|slot| slot.as_ref()) {
-                None => {
-                    let later =
-                        ready
-                            .iter()
-                            .enumerate()
-                            .skip(cursor + 1)
-                            .find_map(|(index, slot)| match slot {
-                                Some(Ok(_)) => Some(index),
-                                _ => None,
-                            });
-                    let Some(index) = later else {
-                        break;
-                    };
-                    match ask_ready_coordinator(
-                        cfg, group_id, key_type, deadline, &mut ready, index, known, prior,
-                    )
-                    .await
-                    {
-                        CoordAsk::Found(found) => {
-                            retire_ready_lookups(&mut ready).await;
-                            finish_aborted_group_handshakes(inflight).await;
-                            return Ok(*found);
-                        }
-                        CoordAsk::Fatal(error) => {
-                            retire_ready_lookups(&mut ready).await;
-                            finish_aborted_group_handshakes(inflight).await;
-                            return Err(error);
-                        }
-                        CoordAsk::Retry(error) => last = error,
-                    }
-                    break;
-                }
-                Some(_) => {
-                    match ask_ready_coordinator(
-                        cfg, group_id, key_type, deadline, &mut ready, cursor, known, prior,
-                    )
-                    .await
-                    {
-                        CoordAsk::Found(found) => {
-                            retire_ready_lookups(&mut ready).await;
-                            finish_aborted_group_handshakes(inflight).await;
-                            return Ok(*found);
-                        }
-                        CoordAsk::Fatal(error) => {
-                            retire_ready_lookups(&mut ready).await;
-                            finish_aborted_group_handshakes(inflight).await;
-                            return Err(error);
-                        }
-                        CoordAsk::Retry(error) => {
+        for index in 0..ready.len() {
+            match ready.get_mut(index).and_then(Option::take) {
+                None => {}
+                Some(Err(error)) => last = error,
+                Some(Ok(hop)) => {
+                    match coordinator_through(cfg, hop, group_id, deadline, ready).await {
+                        Err(error)
+                            if error.broker_code().is_none_or(error::coordinator_retriable) =>
+                        {
                             last = error;
-                            cursor = cursor.saturating_add(1);
                         }
+                        answered => return answered,
                     }
                 }
             }
         }
     }
-    retire_ready_lookups(&mut ready).await;
-    finish_aborted_group_handshakes(inflight).await;
-    if deadline.remaining().is_err() {
-        return Err(Error::Timeout);
-    }
+    deadline.check_expired()?;
     Err(last)
 }
 
-type CoordHandshake = (BrokerConn, i16, crate::protocol::api::ApiVersionsResponse);
-
-async fn retire_ready_lookups(ready: &mut [Option<Result<CoordHandshake>>]) {
-    for slot in ready {
-        if let Some(Ok((conn, _, _))) = slot.take() {
-            retire_lookup_conn(conn).await;
-        }
-    }
-}
-
-enum CoordAsk {
-    Found(Box<(BrokerConn, crate::protocol::api::ApiVersionsResponse)>),
-    Fatal(Error),
-    Retry(Error),
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "rediscovery carries the coordinator versions learned on earlier visits"
-)]
-async fn ask_ready_coordinator(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    deadline: crate::net::Deadline,
-    ready: &mut [Option<Result<CoordHandshake>>],
-    index: usize,
-    known: Option<&KnownCoord>,
-    prior: &HashMap<String, KnownCoord>,
-) -> CoordAsk {
-    let Some(slot) = ready.get_mut(index).and_then(Option::take) else {
-        return CoordAsk::Retry(Error::protocol("missing coordinator handshake"));
-    };
-    let (hop, version, versions) = match slot {
-        Ok(handshake) => handshake,
-        Err(error) => return CoordAsk::Retry(error),
-    };
-    let asked = find_coordinator_on(
-        cfg,
-        hop,
-        version,
-        versions,
-        group_id,
-        key_type,
-        deadline,
-        Some(ready),
-        known,
-        prior,
-    )
-    .await;
-    match asked {
-        Ok(found) => CoordAsk::Found(Box::new(found)),
-        Err(error)
-            if error
-                .broker_code()
-                .is_some_and(|code| !error::coordinator_retriable(code)) =>
-        {
-            CoordAsk::Fatal(error)
-        }
-        Err(error) => CoordAsk::Retry(error),
-    }
-}
-
-async fn probe_bootstrap(
-    cfg: &ConsumerConfig,
-    addr: &str,
-    group_id: &str,
-    key_type: i8,
-    deadline: crate::net::Deadline,
-) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
-    let bounded = bounded_coord_config(cfg, deadline)?;
-    let (hop, version, versions) = open_coord_with_find_version(&bounded, addr).await?;
-    find_coordinator_on(
-        cfg,
-        hop,
-        version,
-        versions,
-        group_id,
-        key_type,
-        deadline,
-        None,
-        None,
-        &HashMap::new(),
-    )
-    .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "coordinator lookup can reuse a bootstrap handshake that is already open"
-)]
-async fn find_coordinator_on(
+/// Ask `hop` for the coordinator and return a connection to it: `hop`
+/// itself, one of the `ready` connections, or a new one.
+async fn coordinator_through(
     cfg: &ConsumerConfig,
     mut hop: BrokerConn,
-    version: i16,
-    versions: crate::protocol::api::ApiVersionsResponse,
     group_id: &str,
-    key_type: i8,
     deadline: crate::net::Deadline,
-    ready: Option<&mut [Option<Result<CoordHandshake>>]>,
-    known: Option<&KnownCoord>,
-    prior: &HashMap<String, KnownCoord>,
-) -> Result<(BrokerConn, crate::protocol::api::ApiVersionsResponse)> {
-    let rest = match deadline.remaining() {
-        Ok(rest) => rest,
-        Err(error) => {
-            retire_lookup_conn(hop).await;
-            return Err(error);
-        }
+    ready: &mut [Option<Result<BrokerConn>>],
+) -> Result<BrokerConn> {
+    let found = match coordinator_address_of(&mut hop, group_id, deadline).await {
+        Ok(addr) if addr == hop.addr() => return Ok(hop),
+        Ok(addr) => match take_ready_handshake(ready, &addr) {
+            Some(conn) => Ok(conn),
+            None => match bounded_coord_config(cfg, deadline) {
+                Ok(bounded) => open_coord(&bounded, &addr).await,
+                Err(error) => Err(error),
+            },
+        },
+        Err(error) => Err(error),
     };
-    let body = match hop
-        .roundtrip(
-            FIND_COORDINATOR,
-            version,
-            |buf| encode_find_coordinator_request_typed(buf, version, group_id, key_type),
-            rest,
-        )
-        .await
-    {
-        Ok(body) => body,
-        Err(error) => {
-            retire_lookup_conn(hop).await;
-            return Err(error);
-        }
-    };
-    let (err, _node, host, port) =
-        match decode_find_coordinator_response(&mut body.clone(), version) {
-            Ok(decoded) => decoded,
-            Err(error) => {
-                let error = group_decode_context(error, "FindCoordinator", version, body.len());
-                retire_lookup_conn(hop).await;
-                return Err(error);
-            }
-        };
-    if err != 0 {
-        let error = Err(Error::broker(err, "FindCoordinator"));
-        retire_lookup_conn(hop).await;
-        return error;
-    }
-    let Some(coord_addr) = crate::cluster::dial_address(&host, port) else {
-        let error = Err(Error::protocol("invalid coordinator address"));
-        retire_lookup_conn(hop).await;
-        return error;
-    };
-    if coord_addr == hop.addr() {
-        return Ok((hop, versions));
-    }
-    if let Some(ready) = ready {
-        if let Some((conn, _, versions)) = take_ready_handshake(ready, &coord_addr) {
-            retire_lookup_conn(hop).await;
-            return Ok((conn, versions));
-        }
-    }
-    let bounded = bounded_coord_config(cfg, deadline)?;
-    let opened = open_remembered_dial(
-        &bounded,
-        &coord_addr,
-        remembered_dial(&coord_addr, cfg, known, prior),
-    )
-    .await;
     retire_lookup_conn(hop).await;
-    let (conn, _, versions) = opened?;
-    Ok((conn, versions))
+    found
 }
 
 /// Take a bootstrap handshake whose address is already the coordinator.
 fn take_ready_handshake(
-    ready: &mut [Option<Result<CoordHandshake>>],
+    ready: &mut [Option<Result<BrokerConn>>],
     addr: &str,
-) -> Option<CoordHandshake> {
+) -> Option<BrokerConn> {
     let index = ready.iter().position(|slot| {
         slot.as_ref()
             .and_then(|result| result.as_ref().ok())
-            .is_some_and(|(conn, _, _)| conn.addr() == addr)
+            .is_some_and(|conn| conn.addr() == addr)
     })?;
     ready.get_mut(index)?.take()?.ok()
 }
 
-/// Versions already learned for one coordinator address.
-#[derive(Clone)]
-pub(crate) struct KnownCoord {
-    pub(super) addr: String,
-    pub(super) offset_commit_version: i16,
-    pub(super) offset_fetch_version: i16,
-    pub(super) heartbeat_version: i16,
-    sync_group_version: i16,
-    join_group_version: i16,
-    pub(super) leave_group_version: i16,
-    pub(super) consumer_group_heartbeat_version: i16,
-    share_group_heartbeat_version: i16,
-    sasl_handshake_version: i16,
-    sasl_authenticate_version: i16,
-    find_coordinator_version: i16,
-    /// ApiVersions for the bootstrap broker, used when this coordinator is elsewhere.
-    pub(super) bootstrap_keys: Vec<ApiVersion>,
-    /// ApiVersions already learned for other broker addresses, usually the
-    /// other bootstrap servers from startup.
-    pub(super) address_keys: HashMap<String, Vec<ApiVersion>>,
+/// The versions a coordinator connection negotiated.
+struct CoordVersions {
+    offset_commit_range: Option<(i16, i16)>,
+    offset_fetch_range: Option<(i16, i16)>,
+    offset_commit: i16,
+    offset_fetch: i16,
+    heartbeat: i16,
+    sync_group: i16,
+    join_group: i16,
+    leave_group: i16,
+    consumer_group_heartbeat: i16,
+    share_group_heartbeat: i16,
+    sasl_handshake: i16,
+    sasl_authenticate: i16,
+    find_coordinator: i16,
 }
 
-impl KnownCoord {
-    /// Copy the negotiated versions off `conn`.
-    pub(crate) fn capture(conn: &BrokerConn) -> Self {
+impl CoordVersions {
+    fn of(conn: &BrokerConn) -> Self {
         Self {
-            addr: conn.addr().to_string(),
-            offset_commit_version: conn.offset_commit_version,
-            offset_fetch_version: conn.offset_fetch_version,
-            heartbeat_version: conn.heartbeat_version,
-            sync_group_version: conn.sync_group_version,
-            join_group_version: conn.join_group_version,
-            leave_group_version: conn.leave_group_version,
-            consumer_group_heartbeat_version: conn.consumer_group_heartbeat_version,
-            share_group_heartbeat_version: conn.share_group_heartbeat_version,
-            sasl_handshake_version: conn.sasl_handshake_version,
-            sasl_authenticate_version: conn.sasl_authenticate_version,
-            find_coordinator_version: conn.find_coordinator_version,
-            bootstrap_keys: Vec::new(),
-            address_keys: HashMap::new(),
+            offset_commit_range: conn.offset_commit_range,
+            offset_fetch_range: conn.offset_fetch_range,
+            offset_commit: conn.offset_commit_version,
+            offset_fetch: conn.offset_fetch_version,
+            heartbeat: conn.heartbeat_version,
+            sync_group: conn.sync_group_version,
+            join_group: conn.join_group_version,
+            leave_group: conn.leave_group_version,
+            consumer_group_heartbeat: conn.consumer_group_heartbeat_version,
+            share_group_heartbeat: conn.share_group_heartbeat_version,
+            sasl_handshake: conn.sasl_handshake_version,
+            sasl_authenticate: conn.sasl_authenticate_version,
+            find_coordinator: conn.find_coordinator_version,
         }
     }
 
-    pub(crate) fn with_bootstrap_keys(mut self, keys: &[ApiVersion]) -> Self {
-        self.bootstrap_keys = keys.to_vec();
-        self
-    }
-
-    pub(crate) fn with_address_keys(mut self, keys: &HashMap<String, Vec<ApiVersion>>) -> Self {
-        self.address_keys = keys.clone();
-        self
-    }
-
     fn apply(&self, conn: &mut BrokerConn) {
-        conn.offset_commit_version = self.offset_commit_version;
-        conn.offset_fetch_version = self.offset_fetch_version;
-        conn.heartbeat_version = self.heartbeat_version;
-        conn.sync_group_version = self.sync_group_version;
-        conn.join_group_version = self.join_group_version;
-        conn.leave_group_version = self.leave_group_version;
-        conn.consumer_group_heartbeat_version = self.consumer_group_heartbeat_version;
-        conn.share_group_heartbeat_version = self.share_group_heartbeat_version;
-        conn.sasl_handshake_version = self.sasl_handshake_version;
-        conn.sasl_authenticate_version = self.sasl_authenticate_version;
-        conn.find_coordinator_version = self.find_coordinator_version;
+        conn.offset_commit_range = self.offset_commit_range;
+        conn.offset_fetch_range = self.offset_fetch_range;
+        conn.offset_commit_version = self.offset_commit;
+        conn.offset_fetch_version = self.offset_fetch;
+        conn.heartbeat_version = self.heartbeat;
+        conn.sync_group_version = self.sync_group;
+        conn.join_group_version = self.join_group;
+        conn.leave_group_version = self.leave_group;
+        conn.consumer_group_heartbeat_version = self.consumer_group_heartbeat;
+        conn.share_group_heartbeat_version = self.share_group_heartbeat;
+        conn.sasl_handshake_version = self.sasl_handshake;
+        conn.sasl_authenticate_version = self.sasl_authenticate;
+        conn.find_coordinator_version = self.find_coordinator;
     }
 }
 
@@ -813,18 +480,14 @@ impl KnownCoord {
 /// A canceled handshake must not leave a partially initialized socket reusable.
 struct PendingCoordinatorReplacement<'a> {
     conn: &'a mut BrokerConn,
-    known: KnownCoord,
-    offset_commit_range: Option<(i16, i16)>,
-    offset_fetch_range: Option<(i16, i16)>,
+    previous: CoordVersions,
     ready: bool,
 }
 
 impl Drop for PendingCoordinatorReplacement<'_> {
     fn drop(&mut self) {
         if !self.ready {
-            self.known.apply(self.conn);
-            self.conn.offset_commit_range = self.offset_commit_range;
-            self.conn.offset_fetch_range = self.offset_fetch_range;
+            self.previous.apply(self.conn);
             self.conn.clear_sasl_session();
             let _retired = self.conn.try_retire_physical();
         }
@@ -838,16 +501,15 @@ pub(super) async fn replace_known_coord(
     cfg: &ConsumerConfig,
     deadline: crate::net::Deadline,
 ) -> Result<()> {
-    let known = KnownCoord::capture(coord);
-    let offset_commit_range = coord.offset_commit_range;
-    let offset_fetch_range = coord.offset_fetch_range;
+    let previous = CoordVersions::of(coord);
+    let addr = coord.addr().to_string();
     coord.clear_sasl_session();
     coord.retire_physical_deadline(deadline).await?;
     let remaining = deadline.remaining()?;
     let replacement = tokio::time::timeout_at(
         deadline.target(),
         BrokerConn::connect_tls(
-            &known.addr,
+            &addr,
             &cfg.client_id,
             cfg.connect_timeout.min(remaining),
             cfg.tls.as_ref(),
@@ -861,12 +523,10 @@ pub(super) async fn replace_known_coord(
     *coord = replacement;
     let mut pending = PendingCoordinatorReplacement {
         conn: coord,
-        known,
-        offset_commit_range,
-        offset_fetch_range,
+        previous,
         ready: false,
     };
-    pending.known.apply(pending.conn);
+    pending.previous.apply(pending.conn);
     let remaining = deadline.remaining()?;
     let response = tokio::time::timeout_at(
         deadline.target(),
@@ -875,107 +535,53 @@ pub(super) async fn replace_known_coord(
     .await
     .map_err(|_| Error::Timeout)??;
     deadline.check_expired()?;
-    let _version = stamp_coord_versions(pending.conn, &response)?;
+    stamp_coord_versions(pending.conn, &response)?;
     authenticate_coord(pending.conn, cfg, deadline).await?;
     deadline.check_expired()?;
     pending.ready = true;
     Ok(())
 }
 
-/// Dial `known.addr` and negotiate versions on the new socket.
-pub(crate) async fn connect_known_coord(
-    cfg: &ConsumerConfig,
-    known: &KnownCoord,
-) -> Result<BrokerConn> {
-    let opened = async {
-        let deadline = deadline_after(cfg.request_timeout)?;
-        let bound = crate::net::Deadline::from_std(deadline);
-        let remaining = bound.remaining()?;
-        let mut conn = tokio::time::timeout(
-            remaining,
-            BrokerConn::connect_tls(
-                &known.addr,
-                &cfg.client_id,
-                cfg.connect_timeout.min(remaining),
-                cfg.tls.as_ref(),
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        known.apply(&mut conn);
-        let remaining = bound.remaining()?;
-        let resp = tokio::time::timeout(
-            remaining,
-            crate::protocol::api::negotiate_api_versions(&mut conn, remaining),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        let _version = stamp_coord_versions(&mut conn, &resp)?;
-        let remaining = bound.remaining()?;
-        tokio::time::timeout(
-            remaining,
-            sasl::authenticate(
-                &mut conn,
-                cfg.sasl_plain.as_ref(),
-                cfg.sasl_scram.as_ref(),
-                cfg.sasl_scram_sha512.as_ref(),
-                cfg.sasl_oauthbearer.as_deref(),
-                cfg.sasl_oauthbearer_oidc.as_ref(),
-                remaining,
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        Ok(conn)
-    }
-    .await;
-    if opened.is_err() {
-        crate::net::settle_closed_socket().await;
-    }
-    opened
-}
-
-/// Discover through an authenticated live bootstrap socket when possible.
-/// A returned `None` keeps the existing coordinator connection; a new address
-/// is opened and negotiated before it can replace that connection.
-pub(super) async fn rediscover_with_live_bootstrap(
+/// Find the coordinator again and replace `coord` if it moved.
+///
+/// An open connection to a bootstrap server answers the lookup itself. Any
+/// other lookup dials again.
+pub(super) async fn refresh_coord(
     coord: &mut BrokerConn,
     cfg: &ConsumerConfig,
     group_id: &str,
-    key_type: i8,
-    known: &KnownCoord,
-    prior: &mut HashMap<String, KnownCoord>,
     deadline: crate::net::Deadline,
-) -> Result<Option<BrokerConn>> {
+) -> Result<()> {
     let usable = !coord.is_closed()
         && coord.find_coordinator_version >= 0
         && cfg.bootstrap.iter().any(|addr| addr == coord.addr());
+    let mut replacement = None;
     if usable {
-        let _stored = prior.insert(known.addr.clone(), known.clone());
-        let version = coord.find_coordinator_version;
         let attempt = async {
-            let addr = coordinator_address_of(coord, version, group_id, key_type, deadline).await?;
+            let addr = coordinator_address_of(coord, group_id, deadline).await?;
             if addr == coord.addr() {
                 return Ok(None);
             }
             let bounded = bounded_coord_config(cfg, deadline)?;
-            open_discovered_coord(&bounded, &addr, known, prior)
-                .await
-                .map(Some)
+            open_coord(&bounded, &addr).await.map(Some)
         }
         .await;
         match attempt {
-            Ok(conn) => return Ok(conn),
+            Ok(None) => return Ok(()),
+            Ok(moved) => replacement = moved,
             Err(error) if rediscovery_retryable(&error, cfg.bootstrap.len() > 1) => {}
             Err(error) => return Err(error),
         }
     }
-    let bounded = bounded_coord_config(cfg, deadline)?;
-    let conn = Box::pin(rediscover_known_coord(
-        &bounded, group_id, key_type, known, prior,
-    ))
-    .await?;
-    Ok(Some(conn))
+    let replacement = match replacement {
+        Some(conn) => conn,
+        None => {
+            let bounded = bounded_coord_config(cfg, deadline)?;
+            Box::pin(rediscover_coord(&bounded, group_id, coord.addr())).await?
+        }
+    };
+    retire_lookup_conn(std::mem::replace(coord, replacement)).await;
+    Ok(())
 }
 
 fn rediscovery_retryable(error: &Error, multiple_bootstraps: bool) -> bool {
@@ -992,158 +598,83 @@ fn rediscovery_retryable(error: &Error, multiple_bootstraps: bool) -> bool {
 ///
 /// A coordinator that stays put reuses that handshake. A moved coordinator
 /// is dialed after the lookup.
-pub(crate) async fn rediscover_known_coord(
+pub(crate) async fn rediscover_coord(
     cfg: &ConsumerConfig,
     group_id: &str,
-    key_type: i8,
-    known: &KnownCoord,
-    prior: &mut HashMap<String, KnownCoord>,
+    previous: &str,
 ) -> Result<BrokerConn> {
-    let _stored = prior.insert(known.addr.clone(), known.clone());
-    if known.find_coordinator_version < 0 {
-        // Heap-allocate the full handshake. Inlining it here makes the
-        // caller's state machine large enough to overflow the stack.
-        return Box::pin(rediscover_coord(cfg, group_id, key_type, &known.addr)).await;
-    }
-    if cfg.bootstrap.len() != 1 {
-        let deadline = deadline_after(cfg.request_timeout)?;
-        let deadline = crate::net::Deadline::from_std(deadline);
-        let bounded = bounded_coord_config(cfg, deadline)?;
-        let (conn, _) = Box::pin(discover_coord_raced(
-            &bounded,
-            group_id,
-            key_type,
-            deadline,
-            Some(known),
-            prior,
-        ))
-        .await?;
-        return Ok(conn);
-    }
     let deadline = deadline_after(cfg.request_timeout)?;
-    let bounded = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
-    // The lookup and the previous address are dialed together. The lookup
-    // future has to finish, including a broker error, before this returns,
-    // and the speculative socket has to be gone by then.
-    let discovered = async {
-        let speculative = connect_known_coord(&bounded, known);
-        let located = locate_known_coordinator(&bounded, group_id, key_type, deadline, known);
-        tokio::pin!(speculative);
-        tokio::pin!(located);
-        let (addr, hop) = tokio::select! {
-            biased;
-            located = &mut located => located?,
-            opened = &mut speculative => {
-                let (addr, hop) = match located.await {
-                    Ok(located) => located,
-                    Err(error) => {
-                        if let Ok(conn) = opened {
-                            retire_lookup_conn(conn).await;
-                        }
-                        return Err(error);
-                    }
-                };
-                if addr == hop.addr() {
-                    if let Ok(conn) = opened {
-                        retire_lookup_conn(conn).await;
-                    }
-                    return finish_reused_lookup(hop, crate::net::Deadline::from_std(deadline)).await;
-                }
-                retire_lookup_conn(hop).await;
-                if addr == known.addr {
-                    return opened;
-                }
-                if let Ok(conn) = opened {
-                    retire_lookup_conn(conn).await;
-                }
-                let remaining = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
-                return open_discovered_coord(&remaining, &addr, known, prior).await;
+    let bound = crate::net::Deadline::from_std(deadline);
+    let bounded = bounded_coord_config(cfg, bound)?;
+    let bootstrap = match cfg.bootstrap.as_slice() {
+        [bootstrap] if bootstrap != previous => bootstrap,
+        // The lookup itself dials the previous address, or races several
+        // bootstrap servers.
+        _ => {
+            let found = Box::pin(discover_coord_once(&bounded, group_id, deadline)).await;
+            crate::net::settle_closed_socket().await;
+            return found;
+        }
+    };
+    // The lookup has to finish, including a broker error, before this
+    // returns, and an unused socket has to be gone by then.
+    let found = async {
+        let lookup = locate_coordinator(&bounded, bootstrap, group_id, bound);
+        let dial = open_coord(&bounded, previous);
+        tokio::pin!(lookup);
+        tokio::pin!(dial);
+        let mut dialed = None;
+        let located = loop {
+            tokio::select! {
+                biased;
+                located = &mut lookup => break located,
+                opened = &mut dial, if dialed.is_none() => dialed = Some(opened),
+            }
+        };
+        let (addr, hop) = match located {
+            Ok(located) => located,
+            Err(error) => {
+                retire_dialed(dialed).await;
+                return Err(error);
             }
         };
         if addr == hop.addr() {
-            return finish_reused_lookup(hop, crate::net::Deadline::from_std(deadline)).await;
+            retire_dialed(dialed).await;
+            return Ok(hop);
         }
         retire_lookup_conn(hop).await;
-        if addr == known.addr {
-            return speculative.await;
-        }
-        let remaining = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
-        open_discovered_coord(&remaining, &addr, known, prior).await
+        let opened = if addr == previous {
+            match dialed {
+                Some(opened) => opened,
+                None => dial.await,
+            }
+        } else {
+            retire_dialed(dialed).await;
+            open_coord(&bounded_coord_config(cfg, bound)?, &addr).await
+        };
+        opened
     }
     .await;
     crate::net::settle_closed_socket().await;
-    match discovered {
-        Ok(conn) => finish_reused_lookup(conn, crate::net::Deadline::from_std(deadline)).await,
-        Err(error) => Err(error),
+    found
+}
+
+async fn retire_dialed(dialed: Option<Result<BrokerConn>>) {
+    if let Some(Ok(conn)) = dialed {
+        retire_lookup_conn(conn).await;
     }
 }
 
-async fn finish_reused_lookup(
-    hop: BrokerConn,
-    deadline: crate::net::Deadline,
-) -> Result<BrokerConn> {
-    if let Err(error) = deadline.remaining() {
-        retire_lookup_conn(hop).await;
-        return Err(error);
-    }
-    Ok(hop)
-}
-
-/// Dial a coordinator found by lookup.
-///
-/// Every newly opened coordinator socket negotiates its own versions.
-async fn open_discovered_coord(
+/// Ask `bootstrap` for the coordinator's address. The connection that
+/// answered is returned too, because that broker may be the coordinator.
+async fn locate_coordinator(
     cfg: &ConsumerConfig,
-    addr: &str,
-    known: &KnownCoord,
-    prior: &HashMap<String, KnownCoord>,
-) -> Result<BrokerConn> {
-    if cfg
-        .bootstrap
-        .first()
-        .is_some_and(|bootstrap| bootstrap == addr)
-        && !known.bootstrap_keys.is_empty()
-    {
-        let (conn, _, _) = open_coord_with_keys(cfg, addr, &known.bootstrap_keys).await?;
-        return Ok(conn);
-    }
-    if let Some(keys) = known.address_keys.get(addr).filter(|keys| !keys.is_empty()) {
-        let (conn, _, _) = open_coord_with_keys(cfg, addr, keys).await?;
-        return Ok(conn);
-    }
-    if let Some(previous) = prior.get(addr) {
-        return connect_known_coord(cfg, previous).await;
-    }
-    let (conn, _, _) = open_coord_with_find_version(cfg, addr).await?;
-    Ok(conn)
-}
-
-async fn locate_known_coordinator(
-    cfg: &ConsumerConfig,
+    bootstrap: &str,
     group_id: &str,
-    key_type: i8,
-    deadline: Instant,
-    known: &KnownCoord,
+    deadline: crate::net::Deadline,
 ) -> Result<(String, BrokerConn)> {
-    let bootstrap = cfg
-        .bootstrap
-        .first()
-        .ok_or_else(|| Error::protocol("find coordinator failed"))?;
-    let deadline = crate::net::Deadline::from_std(deadline);
-    let bounded = bounded_coord_config(cfg, deadline)?;
-    let (mut hop, version) = if bootstrap == &known.addr {
-        let conn = connect_known_coord(&bounded, known).await?;
-        let version = conn.find_coordinator_version;
-        (conn, version)
-    } else if known.bootstrap_keys.is_empty() {
-        let (conn, version, _) = open_coord_with_find_version(&bounded, bootstrap).await?;
-        (conn, version)
-    } else {
-        let (conn, version, _) =
-            open_coord_with_keys(&bounded, bootstrap, &known.bootstrap_keys).await?;
-        (conn, version)
-    };
-    match coordinator_address_of(&mut hop, version, group_id, key_type, deadline).await {
+    let mut hop = open_coord(cfg, bootstrap).await?;
+    match coordinator_address_of(&mut hop, group_id, deadline).await {
         Ok(addr) => Ok((addr, hop)),
         Err(error) => {
             retire_lookup_conn(hop).await;
@@ -1152,76 +683,17 @@ async fn locate_known_coordinator(
     }
 }
 
-async fn rediscover_coord(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    previous: &str,
-) -> Result<BrokerConn> {
-    if cfg.bootstrap.len() != 1 {
-        return discover_coord(cfg, group_id, key_type).await;
-    }
-    let deadline = deadline_after(cfg.request_timeout)?;
-    let bounded = bounded_coord_config(cfg, crate::net::Deadline::from_std(deadline))?;
-    let discovered = async {
-        let speculative = open_coord_with_find_version(&bounded, previous);
-        let located = locate_coordinator_address(&bounded, group_id, key_type, deadline);
-        tokio::pin!(speculative);
-        tokio::pin!(located);
-        let addr = tokio::select! {
-            biased;
-            addr = &mut located => addr?,
-            opened = &mut speculative => {
-                let addr = located.await?;
-                if addr == previous {
-                    return Ok(opened?.0);
-                }
-                let next = open_coord_with_find_version(&bounded, &addr).await;
-                if let Ok((conn, _, _)) = opened {
-                    retire_lookup_conn(conn).await;
-                }
-                return Ok(next?.0);
-            }
-        };
-        if addr == previous {
-            return Ok(speculative.await?.0);
-        }
-        Ok(open_coord_with_find_version(&bounded, &addr).await?.0)
-    }
-    .await;
-    crate::net::settle_closed_socket().await;
-    discovered
-}
-
-async fn locate_coordinator_address(
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    deadline: Instant,
-) -> Result<String> {
-    let deadline = crate::net::Deadline::from_std(deadline);
-    let bounded = bounded_coord_config(cfg, deadline)?;
-    let Some(addr) = cfg.bootstrap.first() else {
-        return Err(Error::protocol("find coordinator failed"));
-    };
-    let (mut hop, version, _) = open_coord_with_find_version(&bounded, addr).await?;
-    let address = coordinator_address_of(&mut hop, version, group_id, key_type, deadline).await;
-    retire_lookup_conn(hop).await;
-    address
-}
-
 pub(super) async fn coordinator_address_of(
     hop: &mut BrokerConn,
-    version: i16,
     group_id: &str,
-    key_type: i8,
     deadline: crate::net::Deadline,
 ) -> Result<String> {
+    let version = hop.find_coordinator_version;
     let body = hop
         .roundtrip_deadline(
             FIND_COORDINATOR,
             version,
-            |buf| encode_find_coordinator_request_typed(buf, version, group_id, key_type),
+            |buf| encode_find_coordinator_request_typed(buf, version, group_id, COORDINATOR_GROUP),
             deadline,
         )
         .await?;
@@ -1234,7 +706,7 @@ pub(super) async fn coordinator_address_of(
         .ok_or_else(|| Error::protocol("invalid coordinator address"))
 }
 
-fn stamp_coord_versions(conn: &mut BrokerConn, resp: &ApiVersionsResponse) -> Result<i16> {
+fn stamp_coord_versions(conn: &mut BrokerConn, resp: &ApiVersionsResponse) -> Result<()> {
     let version = resp
         .api_version(FIND_COORDINATOR)
         .and_then(|v| pick_version(v.min_version, v.max_version, 0, 6))
@@ -1279,7 +751,7 @@ fn stamp_coord_versions(conn: &mut BrokerConn, resp: &ApiVersionsResponse) -> Re
         .unwrap_or(-1);
     conn.find_coordinator_version = version;
     sasl::apply_api_keys(conn, &resp.api_keys);
-    Ok(version)
+    Ok(())
 }
 
 async fn open_coord_socket(
@@ -1325,18 +797,8 @@ async fn authenticate_coord(
     .map_err(|_| Error::Timeout)?
 }
 
-pub(super) async fn open_coord_with_keys(
-    cfg: &ConsumerConfig,
-    addr: &str,
-    _keys: &[ApiVersion],
-) -> Result<(BrokerConn, i16, ApiVersionsResponse)> {
-    open_coord_with_find_version(cfg, addr).await
-}
-
-pub(super) async fn open_coord_with_find_version(
-    cfg: &ConsumerConfig,
-    addr: &str,
-) -> Result<(BrokerConn, i16, ApiVersionsResponse)> {
+/// Dial `addr`, negotiate versions and authenticate.
+pub(crate) async fn open_coord(cfg: &ConsumerConfig, addr: &str) -> Result<BrokerConn> {
     let opened = async {
         let (mut conn, bound) = open_coord_socket(cfg, addr).await?;
         let remaining = bound.remaining()?;
@@ -1346,9 +808,9 @@ pub(super) async fn open_coord_with_find_version(
         )
         .await
         .map_err(|_| Error::Timeout)??;
-        let version = stamp_coord_versions(&mut conn, &resp)?;
+        stamp_coord_versions(&mut conn, &resp)?;
         authenticate_coord(&mut conn, cfg, bound).await?;
-        Ok((conn, version, resp))
+        Ok(conn)
     }
     .await;
     // A failed handshake drops its socket in this call. Yield so the broker
@@ -1360,20 +822,17 @@ pub(super) async fn open_coord_with_find_version(
     opened
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "coordinator RPC carries the learned bootstrap versions"
-)]
-pub(crate) fn coord_roundtrip_with_bootstrap<'a, F>(
+/// Send a group request to the coordinator.
+///
+/// A lost connection is reopened once. If the response says the coordinator
+/// moved, it is looked up again and asked once more. One deadline covers all
+/// of it.
+pub(crate) fn coord_roundtrip<'a, F>(
     coord: &'a mut BrokerConn,
     cfg: &'a ConsumerConfig,
     group_id: &'a str,
-    key_type: i8,
     api_key: i16,
     mut encode_body: F,
-    bootstrap_keys: &'a [ApiVersion],
-    address_keys: &'a HashMap<String, Vec<ApiVersion>>,
-    prior: &'a mut HashMap<String, KnownCoord>,
     request_timeout: Duration,
 ) -> impl std::future::Future<Output = Result<(i16, Bytes)>> + Send + 'a
 where
@@ -1381,71 +840,31 @@ where
 {
     Box::pin(async move {
         let deadline = crate::net::Deadline::from_std(deadline_after(request_timeout)?);
-        if api_key == OFFSET_COMMIT || api_key == OFFSET_FETCH {
-            let version = negotiated_coord_version(coord, api_key)?;
-            return offsets::coord_offsets_legacy(
-                coord,
-                cfg,
-                group_id,
-                key_type,
-                api_key,
-                version,
-                |version, buf| encode_body(version, buf),
-                bootstrap_keys,
-                address_keys,
-                prior,
-                deadline.remaining()?,
-            )
-            .await;
-        }
         if coord.idle_expired(cfg.connections_max_idle) {
             replace_known_coord(coord, cfg, deadline).await?;
         }
-        let version = negotiated_coord_version(coord, api_key)?;
-        let body = match coord
+        let mut version = negotiated_coord_version(coord, api_key)?;
+        let mut body = match coord
             .roundtrip_deadline(api_key, version, |buf| encode_body(version, buf), deadline)
             .await
         {
-            Ok(body) => body,
             Err(e) if e.is_retriable() || matches!(e, Error::Closed) => {
                 replace_known_coord(coord, cfg, deadline).await?;
-                let version = negotiated_coord_version(coord, api_key)?;
-                let body = coord
+                version = negotiated_coord_version(coord, api_key)?;
+                coord
                     .roundtrip_deadline(api_key, version, |buf| encode_body(version, buf), deadline)
-                    .await?;
-                return finish_coord_roundtrip(
-                    coord,
-                    cfg,
-                    group_id,
-                    key_type,
-                    api_key,
-                    version,
-                    body,
-                    &mut encode_body,
-                    bootstrap_keys,
-                    address_keys,
-                    prior,
-                    deadline,
-                )
-                .await;
+                    .await?
             }
-            Err(e) => return Err(e),
+            sent => sent?,
         };
-        finish_coord_roundtrip(
-            coord,
-            cfg,
-            group_id,
-            key_type,
-            api_key,
-            version,
-            body,
-            &mut encode_body,
-            bootstrap_keys,
-            address_keys,
-            prior,
-            deadline,
-        )
-        .await
+        if coordinator_error(api_key, version, &body).is_some_and(error::coordinator_retriable) {
+            refresh_coord(coord, cfg, group_id, deadline).await?;
+            version = negotiated_coord_version(coord, api_key)?;
+            body = coord
+                .roundtrip_deadline(api_key, version, |buf| encode_body(version, buf), deadline)
+                .await?;
+        }
+        Ok((version, body))
     })
 }
 
@@ -1460,57 +879,8 @@ fn bounded_coord_config(
     Ok(bounded)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "coordinator rediscovery carries startup addresses and earlier visits"
-)]
-async fn finish_coord_roundtrip(
-    coord: &mut BrokerConn,
-    cfg: &ConsumerConfig,
-    group_id: &str,
-    key_type: i8,
-    api_key: i16,
-    version: i16,
-    body: Bytes,
-    encode_body: &mut (impl FnMut(i16, &mut BytesMut) -> Result<()> + Send),
-    bootstrap_keys: &[ApiVersion],
-    address_keys: &HashMap<String, Vec<ApiVersion>>,
-    prior: &mut HashMap<String, KnownCoord>,
-    deadline: crate::net::Deadline,
-) -> Result<(i16, Bytes)> {
-    let coordinator = if api_key == OFFSET_FETCH {
-        offset_fetch_error(version, &body)
-    } else if api_key == OFFSET_COMMIT {
-        offset_commit_error(version, &body)
-    } else {
-        coordinator_error(api_key, version, &body)
-    };
-    if coordinator.is_some_and(error::coordinator_retriable) {
-        let known = KnownCoord::capture(coord)
-            .with_bootstrap_keys(bootstrap_keys)
-            .with_address_keys(address_keys);
-        if let Some(replacement) = Box::pin(rediscover_with_live_bootstrap(
-            coord, cfg, group_id, key_type, &known, prior, deadline,
-        ))
-        .await?
-        {
-            let previous = std::mem::replace(coord, replacement);
-            retire_lookup_conn(previous).await;
-        }
-        let version = negotiated_coord_version(coord, api_key)?;
-        let body = coord
-            .roundtrip_deadline(api_key, version, |buf| encode_body(version, buf), deadline)
-            .await?;
-        Ok((version, body))
-    } else {
-        Ok((version, body))
-    }
-}
-
 pub(crate) fn negotiated_coord_version(coord: &BrokerConn, api_key: i16) -> Result<i16> {
     match api_key {
-        OFFSET_FETCH => spoken_offset_fetch(coord.offset_fetch_version),
-        OFFSET_COMMIT => spoken_offset_commit(coord.offset_commit_version),
         JOIN_GROUP => spoken_join_group(coord.join_group_version),
         SYNC_GROUP => spoken_sync_group(coord.sync_group_version),
         HEARTBEAT => spoken_heartbeat(coord.heartbeat_version),

@@ -28,14 +28,6 @@ pub(super) struct ShareDialConfig {
     sasl_scram_sha512: Option<(String, String)>,
     sasl_oauthbearer: Option<String>,
     sasl_oauthbearer_oidc: Option<crate::OidcConfig>,
-    bootstrap_addr: String,
-    known_keys: Vec<crate::protocol::api::ApiVersion>,
-    /// Versions already learned for each share leader.
-    node_keys: HashMap<i32, Vec<crate::protocol::api::ApiVersion>>,
-    /// Versions learned for a broker address, including sibling bootstraps.
-    addr_keys: HashMap<String, Vec<crate::protocol::api::ApiVersion>>,
-    coord_addr: String,
-    coord_keys: Vec<crate::protocol::api::ApiVersion>,
 }
 
 type ShareDialAttempt = (
@@ -86,7 +78,6 @@ fn push_opened_share_dial(
         conn,
         fetch_version,
         acknowledge_version,
-        keys: versions.api_keys,
     });
 }
 
@@ -96,7 +87,6 @@ pub(super) struct OpenedShareDial {
     conn: BrokerConn,
     fetch_version: i16,
     acknowledge_version: i16,
-    keys: Vec<crate::protocol::api::ApiVersion>,
 }
 
 impl ShareGroup {
@@ -152,12 +142,6 @@ impl ShareGroup {
             sasl_scram_sha512: self.cfg.sasl_scram_sha512.clone(),
             sasl_oauthbearer: self.cfg.sasl_oauthbearer.clone(),
             sasl_oauthbearer_oidc: self.cfg.sasl_oauthbearer_oidc.clone(),
-            bootstrap_addr: self.consumer.bootstrap_addr().to_string(),
-            known_keys: self.consumer.copy_api_keys(),
-            node_keys: self.share_api_keys.clone(),
-            addr_keys: self.consumer.copy_learned_broker_keys(),
-            coord_addr: self.coord_addr.clone(),
-            coord_keys: self.coord_keys.clone(),
         }
     }
 
@@ -184,54 +168,22 @@ impl ShareGroup {
                     sasl_scram_sha512: cfg.sasl_scram_sha512.clone(),
                     sasl_oauthbearer: cfg.sasl_oauthbearer.clone(),
                     sasl_oauthbearer_oidc: cfg.sasl_oauthbearer_oidc.clone(),
-                    bootstrap_addr: cfg.bootstrap_addr.clone(),
-                    known_keys: cfg.known_keys.clone(),
-                    node_keys: cfg.node_keys.clone(),
-                    addr_keys: cfg.addr_keys.clone(),
-                    coord_addr: cfg.coord_addr.clone(),
-                    coord_keys: cfg.coord_keys.clone(),
                 };
                 let addr_for_task = addr.clone();
-                let reused = if addr_for_task == cfg.bootstrap_addr && !cfg.known_keys.is_empty() {
-                    Some(cfg.known_keys.clone())
-                } else if addr_for_task == cfg.coord_addr && !cfg.coord_keys.is_empty() {
-                    Some(cfg.coord_keys.clone())
-                } else if let Some(keys) = cfg.addr_keys.get(&addr_for_task).cloned() {
-                    Some(keys)
-                } else {
-                    cfg.node_keys.get(&node).cloned()
-                };
                 let _ = inflight.spawn(async move {
-                    let result = if let Some(keys) = reused {
-                        Consumer::open_fetch_conn_known(
-                            &addr_for_task,
-                            &cfg.client_id,
-                            cfg.connect_timeout,
-                            cfg.tls.as_ref(),
-                            cfg.sasl_plain.as_ref(),
-                            cfg.sasl_scram.as_ref(),
-                            cfg.sasl_scram_sha512.as_ref(),
-                            cfg.sasl_oauthbearer.as_deref(),
-                            cfg.sasl_oauthbearer_oidc.as_ref(),
-                            &keys,
-                            deadline,
-                        )
-                        .await
-                    } else {
-                        Consumer::open_fetch_conn(
-                            &addr_for_task,
-                            &cfg.client_id,
-                            cfg.connect_timeout,
-                            cfg.tls.as_ref(),
-                            cfg.sasl_plain.as_ref(),
-                            cfg.sasl_scram.as_ref(),
-                            cfg.sasl_scram_sha512.as_ref(),
-                            cfg.sasl_oauthbearer.as_deref(),
-                            cfg.sasl_oauthbearer_oidc.as_ref(),
-                            deadline,
-                        )
-                        .await
-                    };
+                    let result = Consumer::open_fetch_conn(
+                        &addr_for_task,
+                        &cfg.client_id,
+                        cfg.connect_timeout,
+                        cfg.tls.as_ref(),
+                        cfg.sasl_plain.as_ref(),
+                        cfg.sasl_scram.as_ref(),
+                        cfg.sasl_scram_sha512.as_ref(),
+                        cfg.sasl_oauthbearer.as_deref(),
+                        cfg.sasl_oauthbearer_oidc.as_ref(),
+                        deadline,
+                    )
+                    .await;
                     (node, addr, result)
                 });
             };
@@ -323,7 +275,6 @@ impl ShareGroup {
     pub(super) fn store_opened_share_dials(&mut self, opened: Vec<OpenedShareDial>) {
         for dial in opened {
             let _ = self.share_addresses.insert(dial.node, dial.addr);
-            let _stored = self.share_api_keys.insert(dial.node, dial.keys);
             let _ = self.share_conns.insert(
                 dial.node,
                 ShareNodeConnection {
@@ -390,48 +341,19 @@ impl ShareGroup {
                     .or_else(|| self.share_addresses.get(&node).cloned())
                     .ok_or_else(|| Error::protocol(format!("unknown share broker {node}")))?;
                 let _ = time_left(deadline)?;
-                let reuse = addr == self.consumer.bootstrap_addr() && self.consumer.has_api_keys();
-                let remembered = if reuse {
-                    None
-                } else if addr == self.coord_addr && !self.coord_keys.is_empty() {
-                    Some(self.coord_keys.clone())
-                } else if let Some(keys) = self.consumer.learned_keys_for(&addr) {
-                    Some(keys)
-                } else {
-                    self.share_api_keys.get(&node).cloned()
-                };
-                let (conn, versions) = if reuse {
-                    self.consumer.open_leader_socket(&addr, deadline).await?
-                } else if let Some(keys) = remembered {
-                    Consumer::open_fetch_conn_known(
-                        &addr,
-                        &self.cfg.client_id,
-                        self.cfg.connect_timeout,
-                        self.cfg.tls.as_ref(),
-                        self.cfg.sasl_plain.as_ref(),
-                        self.cfg.sasl_scram.as_ref(),
-                        self.cfg.sasl_scram_sha512.as_ref(),
-                        self.cfg.sasl_oauthbearer.as_deref(),
-                        self.cfg.sasl_oauthbearer_oidc.as_ref(),
-                        &keys,
-                        deadline,
-                    )
-                    .await?
-                } else {
-                    Consumer::open_fetch_conn(
-                        &addr,
-                        &self.cfg.client_id,
-                        self.cfg.connect_timeout,
-                        self.cfg.tls.as_ref(),
-                        self.cfg.sasl_plain.as_ref(),
-                        self.cfg.sasl_scram.as_ref(),
-                        self.cfg.sasl_scram_sha512.as_ref(),
-                        self.cfg.sasl_oauthbearer.as_deref(),
-                        self.cfg.sasl_oauthbearer_oidc.as_ref(),
-                        deadline,
-                    )
-                    .await?
-                };
+                let (conn, versions) = Consumer::open_fetch_conn(
+                    &addr,
+                    &self.cfg.client_id,
+                    self.cfg.connect_timeout,
+                    self.cfg.tls.as_ref(),
+                    self.cfg.sasl_plain.as_ref(),
+                    self.cfg.sasl_scram.as_ref(),
+                    self.cfg.sasl_scram_sha512.as_ref(),
+                    self.cfg.sasl_oauthbearer.as_deref(),
+                    self.cfg.sasl_oauthbearer_oidc.as_ref(),
+                    deadline,
+                )
+                .await?;
                 let fetch_version = versions
                     .api_version(SHARE_FETCH)
                     .and_then(|v| {
@@ -454,7 +376,6 @@ impl ShareGroup {
                         )
                     })
                     .unwrap_or(-1);
-                let _stored = self.share_api_keys.insert(node, versions.api_keys);
                 let _ = self.share_addresses.insert(node, addr);
                 let _ = entry.insert(ShareNodeConnection {
                     conn,
