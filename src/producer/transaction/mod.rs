@@ -7,14 +7,13 @@ pub(super) mod state;
 mod state_races;
 
 use super::complete::clone_err;
-use super::coordinator::requests::{timeout_remaining, txn_retry_sleep, txn_roundtrip};
+use super::coordinator::requests::{timeout_remaining, txn_roundtrip};
 use super::identity::bump_producer_epoch;
 use super::Producer;
 use crate::error::{Error, Result};
 use crate::protocol::api_keys::END_TXN;
 use crate::protocol::txn::{
     classify_end_txn_error, decode_end_txn_response, encode_end_txn_request, TransactionResult,
-    TxnErrorDisposition,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -181,66 +180,44 @@ impl Producer {
     }
 
     async fn end_txn(&self, committed: bool) -> Result<()> {
-        let Some(tid) = self.inner.shared.cfg.transactional_id.clone() else {
+        let shared = &self.inner.shared;
+        let Some(transactional_id) = shared.cfg.transactional_id.as_deref() else {
             return Err(reject_java_no_transaction_manager());
         };
-        let timeout = self.inner.shared.cfg.request_timeout;
-        let pid = self.inner.shared.producer_id.load(Ordering::SeqCst);
-        let epoch = self.inner.shared.producer_epoch.load(Ordering::SeqCst);
-        let end_txn_version = self.inner.shared.end_txn_version;
-        let is_abort = !committed;
-        let deadline = Instant::now() + timeout;
+        let id = shared.producer_id.load(Ordering::SeqCst);
+        let epoch = shared.producer_epoch.load(Ordering::SeqCst);
+        let version = shared.versions.end_txn;
+        let deadline = Instant::now() + shared.cfg.request_timeout;
         let mut attempt = 0u32;
-        let (new_pid, new_epoch) = loop {
+        let (new_id, new_epoch) = loop {
             // A transport error here is ambiguous (the broker may have
             // applied `EndTxn` anyway). It sets no sticky state: the
             // transaction stays open and the caller retries the same
             // idempotent `EndTxn`, which can never split one transaction
             // into two outcomes.
             let body = txn_roundtrip(
-                &self.inner.shared,
+                shared,
                 END_TXN,
-                end_txn_version,
-                |buf| encode_end_txn_request(buf, end_txn_version, &tid, pid, epoch, committed),
+                version,
+                |buf| encode_end_txn_request(buf, version, transactional_id, id, epoch, committed),
                 timeout_remaining(deadline)?,
-                |body| {
-                    Box::pin(async move {
-                        Ok(decode_end_txn_response(&mut { body }, end_txn_version)?.0)
-                    })
-                },
+                |mut body| Ok(decode_end_txn_response(&mut body, version)?.0),
             )
             .await?;
-            let (err, new_pid, new_epoch, ..) =
-                decode_end_txn_response(&mut body.clone(), end_txn_version)?;
-            if err == 0 {
-                break (new_pid, new_epoch);
+            let (code, new_id, new_epoch, ..) =
+                decode_end_txn_response(&mut body.as_ref(), version)?;
+            if code == 0 {
+                break (new_id, new_epoch);
             }
-            // Java `EndTxnHandler`: retry retriable codes (an `EndTxn`
-            // commit is idempotent), otherwise fence or require an abort
-            // (see the `AddOffsetsToTxn` loop for the exhausted-budget rule).
-            let can_handle = self.inner.shared.txn_can_handle_abortable();
-            if classify_end_txn_error(err, is_abort, can_handle) == TxnErrorDisposition::Retriable
-                && Instant::now() < deadline
-            {
-                attempt += 1;
-                txn_retry_sleep(&self.inner.shared, attempt, deadline).await;
-                if Instant::now() < deadline {
-                    continue;
-                }
-            }
-            let e = Error::broker(err, "EndTxn");
-            self.inner.shared.apply_txn_disposition(
-                classify_end_txn_error(err, is_abort, can_handle),
-                clone_err(&e),
-            );
-            return Err(e);
+            let fate = classify_end_txn_error(code, !committed, shared.txn_can_handle_abortable());
+            shared
+                .retry_txn_error(code, "EndTxn", fate, &mut attempt, deadline)
+                .await?;
         };
-        self.inner
-            .shared
-            .apply_end_txn_identity(end_txn_version, new_pid, new_epoch);
-        self.inner.shared.in_txn.store(false, Ordering::SeqCst);
-        self.inner.shared.txn_partitions.lock().clear();
-        self.inner.shared.txn_added.lock().clear();
+        shared.apply_end_txn_identity(version, new_id, new_epoch);
+        shared.in_txn.store(false, Ordering::SeqCst);
+        shared.txn_partitions.lock().clear();
+        shared.txn_added.lock().clear();
         Ok(())
     }
 }

@@ -2,7 +2,7 @@
 
 use super::config::{PreSendFault, ProducerConfig};
 use super::coordinator::{
-    discover_group_coordinator, discover_typed_coord, required_find_coordinator,
+    discover_group_coordinator, required_find_coordinator, CoordinatorLookup,
 };
 use super::worker::slots::try_nudge_slot;
 use super::Producer;
@@ -22,9 +22,13 @@ impl Producer {
         let deadline = Instant::now()
             .checked_add(cfg.request_timeout)
             .ok_or(Error::Timeout)?;
-        let _found =
-            discover_typed_coord(&cfg, "txn-race", COORDINATOR_TRANSACTION, 1, deadline, None)
-                .await?;
+        let lookup = CoordinatorLookup {
+            cfg: &cfg,
+            key: "txn-race",
+            key_type: COORDINATOR_TRANSACTION,
+            deadline,
+        };
+        let _found = lookup.discover().await?;
         Ok(())
     }
 
@@ -37,7 +41,7 @@ impl Producer {
         let deadline = Instant::now()
             .checked_add(self.inner.shared.cfg.request_timeout)
             .ok_or(Error::Timeout)?;
-        let version = required_find_coordinator(self.inner.shared.find_coord_version)?;
+        let version = required_find_coordinator(self.inner.shared.versions.find_coordinator)?;
         let found =
             discover_group_coordinator(&self.inner.shared, group_id, version, deadline).await?;
         drop(found);

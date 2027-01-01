@@ -1,7 +1,7 @@
 //! Cluster metadata: refreshing and reading it.
 
 use super::complete::clone_err;
-use super::connection::{idle_socket_quiet, open_idle_replacement, retire_produce_conn};
+use super::connection::{idle_socket_quiet, open_conn, pick, retire_produce_conn};
 use super::coordinator::requests::timeout_remaining;
 use super::record::ProduceRecord;
 use super::retry::leader_may_appear;
@@ -12,13 +12,14 @@ use crate::error::{Error, Result};
 use crate::net::BrokerConn;
 use crate::protocol::api::{
     decode_metadata_response_into, encode_metadata_request, encode_metadata_request_ref,
-    MetadataResponse,
+    ApiVersionsResponse, MetadataResponse,
 };
-use crate::protocol::api_keys::{pick_version, GET_TELEMETRY_SUBSCRIPTIONS, METADATA};
+use crate::protocol::api_keys::{GET_TELEMETRY_SUBSCRIPTIONS, METADATA};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 impl Producer {
     pub(crate) async fn ensure_ready(
@@ -116,6 +117,48 @@ impl Producer {
     }
 }
 
+impl Shared {
+    /// Use the versions that the broker behind the metadata socket offers.
+    pub(crate) fn note_metadata_versions(&self, versions: &ApiVersionsResponse) -> Result<()> {
+        let metadata = pick(versions, METADATA, 0, 13)
+            .ok_or_else(|| Error::Unsupported("broker does not support Metadata".into()))?;
+        let telemetry = pick(versions, GET_TELEMETRY_SUBSCRIPTIONS, 0, 0).unwrap_or(-1);
+        self.metadata_version.store(metadata, Ordering::Relaxed);
+        self.telemetry_version.store(telemetry, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+/// Refresh topics as sends ask for them and watch the idle sockets.
+pub(crate) async fn metadata_loop(weak: Weak<Shared>, mut topics: mpsc::Receiver<Arc<str>>) {
+    let mut queued = Vec::new();
+    while let Some(shared) = weak.upgrade() {
+        if shared.closed.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::select! {
+            biased;
+            topic = topics.recv() => {
+                let Some(topic) = topic else {
+                    break;
+                };
+                queued.clear();
+                queued.push(topic);
+                while let Ok(topic) = topics.try_recv() {
+                    queued.push(topic);
+                }
+                let timeout = shared.cfg.request_timeout;
+                if let Some(result) = refresh_queued_topics(&shared, &queued, timeout).await {
+                    publish_meta_err(&shared, result.err());
+                }
+                shared.cache_nudge.notify_waiters();
+            }
+            () = watch_idle_metadata_socket(&shared) => {}
+            () = watch_idle_txn_socket(&shared) => {}
+        }
+    }
+}
+
 /// Replace a closed or idle metadata socket before the next RPC.
 ///
 /// Each replacement negotiates its own API ranges. `deadline` bounds the
@@ -130,33 +173,12 @@ pub(crate) async fn reopen_meta_if_idle(
     }
     let addr = conn.addr().to_string();
     retire_produce_conn(conn).await;
-    let (mut replacement, versions) = open_idle_replacement(
-        &addr,
-        &shared.cfg,
-        &shared.api_keys,
-        shared.transaction_v2,
-        deadline,
-    )
-    .await?;
-    let Some(metadata_version) = versions
-        .api_version(METADATA)
-        .and_then(|v| pick_version(v.min_version, v.max_version, 0, 13))
-    else {
+    let (mut replacement, versions) =
+        open_conn(&addr, &shared.cfg, shared.versions.transaction_v2, deadline).await?;
+    if let Err(error) = shared.note_metadata_versions(&versions) {
         retire_produce_conn(&mut replacement).await;
-        return Err(Error::Unsupported(
-            "broker does not support Metadata".into(),
-        ));
-    };
-    shared
-        .metadata_version
-        .store(metadata_version, Ordering::Relaxed);
-    let telemetry_version = versions
-        .api_version(GET_TELEMETRY_SUBSCRIPTIONS)
-        .and_then(|v| pick_version(v.min_version, v.max_version, 0, 0))
-        .unwrap_or(-1);
-    shared
-        .telemetry_version
-        .store(telemetry_version, Ordering::Relaxed);
+        return Err(error);
+    }
     *conn = replacement;
     Ok(())
 }

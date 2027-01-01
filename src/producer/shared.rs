@@ -13,13 +13,33 @@ use crate::cluster::Cluster;
 use crate::error::Error;
 use crate::net::BrokerConn;
 use crate::partitioner::{Partitioner, StickyState};
-use crate::protocol::api::{ApiVersion, MetadataResponse};
+use crate::protocol::api::MetadataResponse;
 use crate::protocol::records::RecordBatch;
 use crate::protocol::txn::EndTxnRequest;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex, Notify};
+
+/// API versions chosen when the producer connects. They do not change later.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ProducerVersions {
+    /// The cluster finalized `transaction.version` 2 and offers EndTxn v5.
+    pub(crate) transaction_v2: bool,
+    pub(crate) add_partitions: i16,
+    pub(crate) add_offsets: i16,
+    pub(crate) end_txn: i16,
+    pub(crate) txn_offset_commit: i16,
+    pub(crate) find_coordinator: Option<i16>,
+    pub(crate) init_producer_id: i16,
+}
+
+/// The receiving ends of the channels that a producer's background tasks read.
+pub(crate) struct TaskInputs {
+    pub(crate) meta: mpsc::Receiver<Arc<str>>,
+    pub(crate) connect: mpsc::Receiver<(i32, usize)>,
+    pub(crate) retry: mpsc::UnboundedReceiver<Pending>,
+}
 
 pub(crate) struct Shared {
     pub(crate) cfg: ProducerConfig,
@@ -28,21 +48,9 @@ pub(crate) struct Shared {
     /// Transaction coordinator. `None` when `transactional.id` is unset.
     pub(crate) txn: Mutex<Option<CoordinatorConnection>>,
     pub(crate) metadata_version: AtomicI16,
-    /// ApiVersions learned on the initial metadata socket.
-    pub(crate) api_keys: Vec<ApiVersion>,
-    /// API ranges observed on prior sessions, keyed by address. A replacement
-    /// physical socket negotiates its own ranges.
-    pub(crate) produce_keys: parking_lot::Mutex<HashMap<String, Vec<ApiVersion>>>,
     /// Last metadata image. The next refresh refills it.
     pub(crate) metadata_image: parking_lot::Mutex<MetadataResponse>,
-    /// Fixed at initialization: finalized transaction.version >= 2 and EndTxn v5.
-    pub(crate) transaction_v2: bool,
-    pub(crate) add_partitions_version: i16,
-    pub(crate) add_offsets_version: i16,
-    pub(crate) end_txn_version: i16,
-    pub(crate) txn_offset_version: i16,
-    pub(crate) find_coord_version: Option<i16>,
-    pub(crate) init_producer_id_version: i16,
+    pub(crate) versions: ProducerVersions,
     // Stored with the metadata socket; -1 means the API is unavailable.
     pub(crate) telemetry_version: AtomicI16,
     pub(crate) client_instance_id: parking_lot::Mutex<Option<[u8; 16]>>,
@@ -144,6 +152,90 @@ impl Drop for BufferReservation<'_> {
 }
 
 impl Shared {
+    pub(crate) fn new(
+        cfg: ProducerConfig,
+        meta: BrokerConn,
+        txn: Option<CoordinatorConnection>,
+        versions: ProducerVersions,
+        (producer_id, producer_epoch): (i64, i16),
+    ) -> (Arc<Self>, TaskInputs) {
+        let (meta_tx, meta_rx) = mpsc::channel(8);
+        let (connect_tx, connect_rx) = mpsc::channel(16);
+        let (retry_tx, retry_rx) = mpsc::unbounded_channel();
+        let partitioner = cfg.partitioner.arc();
+        let sticky_policy = partitioner.unkeyed_batching_policy();
+        let sticky = sticky_policy.map(|policy| {
+            let (bytes, records) = (cfg.produce_batch_bytes(), cfg.batch_records);
+            parking_lot::Mutex::new(StickyState::new(policy, bytes, records))
+        });
+        let sticky_records = sticky_policy
+            .map(|policy| Arc::new(StickyRecordBudget::new(policy.max_pending_records)));
+        let shared = Self {
+            cluster: parking_lot::Mutex::default(),
+            meta: Mutex::new(meta),
+            txn: Mutex::new(txn),
+            metadata_version: AtomicI16::new(0),
+            metadata_image: parking_lot::Mutex::new(MetadataResponse::blank()),
+            versions,
+            telemetry_version: AtomicI16::new(-1),
+            client_instance_id: parking_lot::Mutex::default(),
+            partitioner,
+            sticky,
+            sticky_records,
+            producer_id: AtomicI64::new(producer_id),
+            producer_epoch: AtomicI16::new(producer_epoch),
+            epoch_gen: AtomicU64::new(0),
+            settled: parking_lot::Mutex::default(),
+            restarts: parking_lot::Mutex::default(),
+            epoch_bump_required: AtomicBool::new(false),
+            txn_error_state: AtomicU64::new(0),
+            txn_error: parking_lot::Mutex::default(),
+            seqs: parking_lot::Mutex::default(),
+            cache_nudge: Notify::new(),
+            buffer_nudge: Notify::new(),
+            meta_tx,
+            connect_tx,
+            retry_tx,
+            retry_admission: WorkerAdmission::new(),
+            meta_task: parking_lot::Mutex::default(),
+            connect_task: parking_lot::Mutex::default(),
+            retry_task: parking_lot::Mutex::default(),
+            last_meta_err: parking_lot::Mutex::default(),
+            meta_err_set: AtomicBool::new(false),
+            nodes: parking_lot::Mutex::default(),
+            broker_throttles: parking_lot::Mutex::default(),
+            throttle_metrics: crate::metrics::ThrottleTracker::default(),
+            reconnect_fails: parking_lot::Mutex::default(),
+            reconnect_busy: parking_lot::Mutex::default(),
+            reconnect_tasks: parking_lot::Mutex::default(),
+            live_workers: AtomicUsize::new(0),
+            live_metadata_refreshes: AtomicUsize::new(0),
+            metadata_refreshes: parking_lot::Mutex::default(),
+            retries_out: AtomicUsize::new(0),
+            in_txn: AtomicBool::new(false),
+            txn_partitions: parking_lot::Mutex::default(),
+            txn_added: parking_lot::Mutex::default(),
+            fast: parking_lot::RwLock::default(),
+            m_queued: AtomicU64::new(0),
+            m_acked: AtomicU64::new(0),
+            m_errors: AtomicU64::new(0),
+            m_bytes: AtomicU64::new(0),
+            buffered_bytes: AtomicU64::new(0),
+            closed: Arc::new(AtomicBool::new(false)),
+            ack_latency: crate::metrics::LatencyTracker::new(),
+            interceptors: cfg.interceptors.clone(),
+            topics: parking_lot::Mutex::default(),
+            pre_send_fault: parking_lot::Mutex::new(cfg.pre_send_fault),
+            cfg,
+        };
+        let inputs = TaskInputs {
+            meta: meta_rx,
+            connect: connect_rx,
+            retry: retry_rx,
+        };
+        (Arc::new(shared), inputs)
+    }
+
     /// Hand a record to the retry task. A closed producer gives it back.
     #[expect(
         clippy::result_large_err,

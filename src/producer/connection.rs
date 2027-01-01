@@ -2,23 +2,25 @@
 
 use super::config::ProducerConfig;
 use super::coordinator::requests::timeout_remaining;
-use super::coordinator::ProducerHandshake;
 use super::shared::Shared;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
-use crate::protocol::api::{ApiVersion, ApiVersionsResponse, ProduceRequest};
+use crate::protocol::api::{ApiVersionsResponse, ProduceRequest};
 use crate::protocol::api_keys::{pick_version, END_TXN, METADATA, PRODUCE};
-use std::collections::HashMap;
 use std::time::Instant;
 
+/// An open connection and the API versions its broker answered with.
+pub(crate) type ProducerHandshake = (BrokerConn, ApiVersionsResponse);
+
+/// The newest version of an API that both sides support.
 pub(crate) fn pick(
-    versions: &HashMap<i16, ApiVersion>,
+    versions: &ApiVersionsResponse,
     api_key: i16,
     client_min: i16,
     client_max: i16,
 ) -> Option<i16> {
     versions
-        .get(&api_key)
+        .api_version(api_key)
         .and_then(|v| pick_version(v.min_version, v.max_version, client_min, client_max))
 }
 
@@ -47,156 +49,87 @@ fn configure_produce_conn(
     {
         produce_max = ProduceRequest::LAST_STABLE_VERSION_BEFORE_TRANSACTION_V2;
     }
-    if let Some(pv) = versions_resp
-        .api_version(PRODUCE)
-        .and_then(|v| pick_version(v.min_version, v.max_version, 3, produce_max))
-    {
+    if let Some(pv) = pick(versions_resp, PRODUCE, 3, produce_max) {
         conn.set_produce_version(pv);
     }
     crate::protocol::sasl::apply_api_keys(conn, &versions_resp.api_keys);
 }
 
-pub(crate) async fn open_idle_replacement(
+/// Connect to `addr`, negotiate API versions and sign in.
+pub(crate) async fn open_conn(
     addr: &str,
     cfg: &ProducerConfig,
-    _keys: &[ApiVersion],
     transaction_v2: bool,
     deadline: Instant,
-) -> Result<(BrokerConn, ApiVersionsResponse)> {
-    let opened = async {
-        let remaining = timeout_remaining(deadline)?;
-        let mut conn = tokio::time::timeout(
-            remaining,
-            BrokerConn::connect_tls(
-                addr,
-                &cfg.client_id,
-                cfg.connect_timeout.min(remaining),
-                cfg.tls.as_ref(),
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        let remaining = timeout_remaining(deadline)?;
-        let versions_resp = tokio::time::timeout(
-            remaining,
-            crate::protocol::api::negotiate_api_versions(&mut conn, remaining),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        configure_produce_conn(&mut conn, &versions_resp, cfg, transaction_v2);
-        let remaining = timeout_remaining(deadline)?;
-        tokio::time::timeout(
-            remaining,
-            crate::protocol::sasl::authenticate(
-                &mut conn,
-                cfg.sasl_plain.as_ref(),
-                cfg.sasl_scram.as_ref(),
-                cfg.sasl_scram_sha512.as_ref(),
-                cfg.sasl_oauthbearer.as_deref(),
-                cfg.sasl_oauthbearer_oidc.as_ref(),
-                remaining,
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        Ok((conn, versions_resp))
-    }
-    .await;
-    // A failed replacement drops its socket in this call. Yield so the broker
-    // observes that close before the error returns.
+) -> Result<ProducerHandshake> {
+    let remaining = timeout_remaining(deadline)?;
+    let dial = BrokerConn::connect_tls(
+        addr,
+        &cfg.client_id,
+        cfg.connect_timeout.min(remaining),
+        cfg.tls.as_ref(),
+    );
+    let opened = match within(deadline, dial).await {
+        Ok(mut conn) => match handshake(&mut conn, cfg, transaction_v2, deadline).await {
+            Ok(versions) => Ok((conn, versions)),
+            Err(error) => {
+                retire_produce_conn(&mut conn).await;
+                Err(error)
+            }
+        },
+        Err(error) => Err(error),
+    };
+    // Yield so the broker observes a failed socket closing before the error
+    // returns. A successful dial keeps the socket and does not wait.
     if opened.is_err() {
         crate::net::settle_closed_socket().await;
     }
     opened
 }
 
-pub(crate) async fn open_conn_with_known_versions(
-    addr: &str,
+async fn handshake(
+    conn: &mut BrokerConn,
     cfg: &ProducerConfig,
     transaction_v2: bool,
-    _keys: &[ApiVersion],
-) -> Result<(BrokerConn, ApiVersionsResponse)> {
-    // A broker can be upgraded or replaced at the same address. Cached API
-    // ranges describe the old connection and cannot qualify this new socket.
-    open_conn_with_versions(addr, cfg, transaction_v2).await
+    deadline: Instant,
+) -> Result<ApiVersionsResponse> {
+    let remaining = timeout_remaining(deadline)?;
+    let versions = within(
+        deadline,
+        crate::protocol::api::negotiate_api_versions(conn, remaining),
+    )
+    .await?;
+    configure_produce_conn(conn, &versions, cfg, transaction_v2);
+    let remaining = timeout_remaining(deadline)?;
+    let sign_in = crate::protocol::sasl::authenticate(
+        conn,
+        cfg.sasl_plain.as_ref(),
+        cfg.sasl_scram.as_ref(),
+        cfg.sasl_scram_sha512.as_ref(),
+        cfg.sasl_oauthbearer.as_deref(),
+        cfg.sasl_oauthbearer_oidc.as_ref(),
+        remaining,
+    );
+    within(deadline, sign_in).await?;
+    Ok(versions)
+}
+
+/// Run one connection step, failing with a timeout at `deadline`.
+async fn within<T>(
+    deadline: Instant,
+    step: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::time::timeout(timeout_remaining(deadline)?, step)
+        .await
+        .map_err(|_| Error::Timeout)?
 }
 
 pub(crate) async fn open_produce_socket(shared: &Shared, addr: &str) -> Result<BrokerConn> {
-    let (conn, versions) =
-        open_conn_with_versions(addr, &shared.cfg, shared.transaction_v2).await?;
-    let _stored = shared
-        .produce_keys
-        .lock()
-        .insert(addr.to_string(), versions.api_keys);
+    let deadline = Instant::now()
+        .checked_add(shared.cfg.request_timeout)
+        .ok_or(Error::Timeout)?;
+    let (conn, _) = open_conn(addr, &shared.cfg, shared.versions.transaction_v2, deadline).await?;
     Ok(conn)
-}
-
-pub(crate) async fn open_conn_with_versions(
-    addr: &str,
-    cfg: &ProducerConfig,
-    transaction_v2: bool,
-) -> Result<(BrokerConn, ApiVersionsResponse)> {
-    let opened = async {
-        let deadline = Instant::now()
-            .checked_add(cfg.request_timeout)
-            .ok_or(Error::Timeout)?;
-        let remaining = timeout_remaining(deadline)?;
-        let mut conn = tokio::time::timeout(
-            remaining,
-            BrokerConn::connect_tls(
-                addr,
-                &cfg.client_id,
-                cfg.connect_timeout.min(remaining),
-                cfg.tls.as_ref(),
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        let remaining = timeout_remaining(deadline)?;
-        let versions_resp = tokio::time::timeout(
-            remaining,
-            crate::protocol::api::negotiate_api_versions(&mut conn, remaining),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        configure_produce_conn(&mut conn, &versions_resp, cfg, transaction_v2);
-        let remaining = timeout_remaining(deadline)?;
-        tokio::time::timeout(
-            remaining,
-            crate::protocol::sasl::authenticate(
-                &mut conn,
-                cfg.sasl_plain.as_ref(),
-                cfg.sasl_scram.as_ref(),
-                cfg.sasl_scram_sha512.as_ref(),
-                cfg.sasl_oauthbearer.as_deref(),
-                cfg.sasl_oauthbearer_oidc.as_ref(),
-                remaining,
-            ),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        Ok((conn, versions_resp))
-    }
-    .await;
-    // A failed handshake drops its socket in this call. Yield so the broker
-    // observes that close before the error returns. A successful dial keeps
-    // the socket and does not wait.
-    if opened.is_err() {
-        crate::net::settle_closed_socket().await;
-    }
-    opened
-}
-
-pub(crate) fn remembered_produce_keys(shared: &Shared, addr: &str) -> Option<Vec<ApiVersion>> {
-    shared.produce_keys.lock().get(addr).cloned()
-}
-
-pub(crate) fn remember_produce_keys(shared: &Shared, addr: &str, keys: &[ApiVersion]) {
-    if keys.is_empty() {
-        return;
-    }
-    let mut known = shared.produce_keys.lock();
-    let _stored = known.insert(addr.to_string(), keys.to_vec());
 }
 
 /// One idle poll. A queued response leaves the socket connected.

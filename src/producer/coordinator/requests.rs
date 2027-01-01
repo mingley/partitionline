@@ -1,52 +1,66 @@
 //! Requests to a coordinator, with retries.
 
-use super::super::config::ProducerConfig;
-use super::super::connection::{remember_produce_keys, retire_owned_conn};
+use super::super::complete::clone_err;
+use super::super::connection::retire_owned_conn;
 use super::super::coordinator::{
-    discover_group_coordinator, discover_within, rediscover_producer_coordinator,
-    require_coord_version, required_find_coordinator, CoordinatorConnection, RediscoverProducer,
+    discover_group_coordinator, require_coord_version, required_find_coordinator,
+    CoordinatorConnection, CoordinatorLookup,
 };
+use super::super::identity::watch_backoff;
 use super::super::shared::Shared;
 use super::super::transaction::reject_java_no_transaction_manager;
 use crate::error;
 use crate::error::{Error, Result};
+use crate::net::Deadline;
 use crate::protocol::group::{COORDINATOR_GROUP, COORDINATOR_TRANSACTION};
+use crate::protocol::txn::TxnErrorDisposition;
 use bytes::{Bytes, BytesMut};
-use std::future::Future;
-use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-/// Bounded Java `reenqueue` for transactional RPCs: backoff between retries
-/// of a retriable broker code. Retries never invent identities: every
-/// attempt reuses the broker-authorized producer id and epoch.
-pub(crate) async fn txn_retry_sleep(shared: &Shared, attempt: u32, deadline: Instant) {
-    let delay = crate::config::retry_backoff_delay(
-        shared.cfg.retry_backoff,
-        shared.cfg.retry_backoff_max,
-        attempt,
-    );
-    if delay.is_zero() || Instant::now() >= deadline {
-        return;
+impl Shared {
+    /// Decide what follows a broker error on a transactional request.
+    ///
+    /// Returns `Ok` after a backoff if the same request should be sent again.
+    /// Every attempt reuses the producer id and epoch the broker handed out.
+    /// Otherwise the producer is fenced or has to abort, and the error comes
+    /// back. Running out of time also requires an abort: aborting and retrying
+    /// the whole transaction is always safe.
+    pub(crate) async fn retry_txn_error(
+        &self,
+        code: i16,
+        api: &str,
+        disposition: TxnErrorDisposition,
+        attempt: &mut u32,
+        deadline: Instant,
+    ) -> Result<()> {
+        if disposition == TxnErrorDisposition::Retriable && Instant::now() < deadline {
+            *attempt += 1;
+            self.txn_backoff(*attempt, deadline).await;
+            if Instant::now() < deadline {
+                return Ok(());
+            }
+        }
+        let error = Error::broker(code, api);
+        self.apply_txn_disposition(disposition, clone_err(&error));
+        Err(error)
     }
-    let rest = delay.min(deadline.saturating_duration_since(Instant::now()));
-    let sleep = tokio::time::sleep(rest);
-    tokio::pin!(sleep);
-    let mut guard = shared.txn.lock().await;
-    let Some(coord) = guard.as_mut() else {
-        drop(guard);
-        sleep.await;
-        return;
-    };
-    if coord.conn.is_closed() {
-        coord.conn.release_if_closed().await;
-        return;
-    }
-    tokio::select! {
-        biased;
-        // A queued response must not finish this wait. The coordinator is
-        // still up, and the next attempt reuses this socket after the backoff.
-        _ = coord.conn.peer_left() => {}
-        () = &mut sleep => {}
+
+    /// Wait before the next attempt, or until the coordinator leaves.
+    async fn txn_backoff(&self, attempt: u32, deadline: Instant) {
+        let (base, max) = (self.cfg.retry_backoff, self.cfg.retry_backoff_max);
+        let delay = crate::config::retry_backoff_delay(base, max, attempt);
+        let until = tokio::time::Instant::from_std((Instant::now() + delay).min(deadline));
+        let mut guard = self.txn.lock().await;
+        match guard.as_mut() {
+            _ if delay.is_zero() => {}
+            Some(coord) => {
+                let _left = watch_backoff(&mut coord.conn, until).await;
+            }
+            None => {
+                drop(guard);
+                tokio::time::sleep_until(until).await;
+            }
+        }
     }
 }
 
@@ -59,110 +73,70 @@ pub(crate) fn timeout_remaining(deadline: Instant) -> Result<Duration> {
     }
 }
 
-pub(crate) fn bounded_producer_config(
-    cfg: &ProducerConfig,
-    deadline: Instant,
-) -> Result<ProducerConfig> {
-    let remaining = timeout_remaining(deadline)?;
-    let mut bounded = cfg.clone();
-    bounded.request_timeout = remaining;
-    bounded.connect_timeout = cfg.connect_timeout.min(remaining);
-    Ok(bounded)
-}
-
+/// Send one request to the transaction coordinator.
+///
+/// If the coordinator moved or its connection is gone, it is looked up again
+/// and the request is sent once more. `error_of` reads the response's error.
 pub(crate) async fn txn_roundtrip(
     shared: &Shared,
     api_key: i16,
     api_version: i16,
     encode_body: impl Fn(&mut BytesMut) -> Result<()>,
     request_timeout: Duration,
-    error_of: impl for<'a> Fn(&'a [u8]) -> Pin<Box<dyn Future<Output = Result<i16>> + Send + 'a>>,
+    error_of: impl Fn(&[u8]) -> Result<i16>,
 ) -> Result<Bytes> {
     let deadline = Instant::now() + request_timeout;
-    let tid = shared
+    let key = shared
         .cfg
         .transactional_id
-        .clone()
+        .as_deref()
         .ok_or_else(reject_java_no_transaction_manager)?;
-    let first = {
+    let limit = Deadline::from_std(deadline);
+    let (first, previous) = {
         let mut guard = tokio::time::timeout(timeout_remaining(deadline)?, shared.txn.lock())
             .await
             .map_err(|_| Error::Timeout)?;
         let _remaining = timeout_remaining(deadline)?;
-        match guard.as_mut() {
-            Some(conn) if !conn.conn.is_closed() => {
-                require_coord_version(conn, api_key, api_version)?;
-                let _remaining = timeout_remaining(deadline)?;
-                conn.conn
-                    .roundtrip_deadline(
-                        api_key,
-                        api_version,
-                        |buf| encode_body(buf),
-                        crate::net::Deadline::from_std(deadline),
-                    )
+        let first = match guard.as_mut() {
+            Some(coord) if !coord.conn.is_closed() => {
+                require_coord_version(coord, api_key, api_version)?;
+                coord
+                    .conn
+                    .roundtrip_deadline(api_key, api_version, &encode_body, limit)
                     .await
             }
             _ => Err(Error::Closed),
-        }
+        };
+        let previous = guard.as_ref().map(|coord| coord.conn.addr().to_string());
+        (first, previous)
     };
     match first {
-        Ok(body) if !error::coordinator_retriable(error_of(&body).await?) => return Ok(body),
+        Ok(body) if !error::coordinator_retriable(error_of(&body)?) => return Ok(body),
         Ok(_) => {}
-        // `Closed` is a dead socket, not a dead producer: rediscover and
-        // retry once like any other transport failure (KL03-10). Without
-        // this, one broker-side close bricks the coordinator channel.
+        // `Closed` is a dead socket, not a dead producer, so it is retried like
+        // any other transport failure (KL03-10).
         Err(e) if e.is_retriable() || matches!(e, Error::Closed) => {}
         Err(e) => return Err(e),
     }
-    let find_version = required_find_coordinator(shared.find_coord_version)?;
-    let found = {
-        let guard = tokio::time::timeout(timeout_remaining(deadline)?, shared.txn.lock())
-            .await
-            .map_err(|_| Error::Timeout)?;
-        let _remaining = timeout_remaining(deadline)?;
-        guard
-            .as_ref()
-            .map(|coord| (coord.conn.addr().to_string(), coord.keys.clone()))
+    let _usable = required_find_coordinator(shared.versions.find_coordinator)?;
+    let lookup = CoordinatorLookup {
+        cfg: &shared.cfg,
+        key,
+        key_type: COORDINATOR_TRANSACTION,
+        deadline,
     };
-    let recorded = shared.produce_keys.lock().clone();
-    let new = if let Some((previous_addr, previous_keys)) = found {
-        rediscover_producer_coordinator(
-            &shared.cfg,
-            &tid,
-            COORDINATOR_TRANSACTION,
-            find_version,
-            RediscoverProducer {
-                previous: &previous_addr,
-                previous_keys: &previous_keys,
-                bootstrap_keys: &shared.api_keys,
-                known_by_addr: &recorded,
-            },
-            deadline,
-        )
-        .await?
-    } else {
-        discover_within(
-            &shared.cfg,
-            &tid,
-            COORDINATOR_TRANSACTION,
-            find_version,
-            deadline,
-        )
-        .await?
+    let new = match &previous {
+        Some(previous) => lookup.rediscover(previous).await?,
+        None => lookup.discover().await?,
     };
-    remember_produce_keys(shared, new.conn.addr(), &new.keys);
     require_coord_version(&new, api_key, api_version)?;
     let mut guard = replace_txn_coordinator(shared, new, deadline).await?;
-    let conn = guard
+    let coord = guard
         .as_mut()
         .ok_or_else(|| Error::protocol("no transaction coordinator"))?;
-    conn.conn
-        .roundtrip_deadline(
-            api_key,
-            api_version,
-            |buf| encode_body(buf),
-            crate::net::Deadline::from_std(deadline),
-        )
+    coord
+        .conn
+        .roundtrip_deadline(api_key, api_version, &encode_body, limit)
         .await
 }
 
@@ -189,6 +163,9 @@ pub(crate) async fn replace_txn_coordinator(
     Ok(guard)
 }
 
+/// Send one request to a group's coordinator, on a connection of its own.
+///
+/// A coordinator that moved is looked up again once.
 pub(crate) async fn group_coord_roundtrip(
     shared: &Shared,
     group_id: &str,
@@ -196,56 +173,47 @@ pub(crate) async fn group_coord_roundtrip(
     api_version: i16,
     encode_body: impl Fn(&mut BytesMut) -> Result<()>,
     request_timeout: Duration,
-    error_of: impl for<'a> Fn(&'a [u8]) -> Pin<Box<dyn Future<Output = Result<i16>> + Send + 'a>>,
+    error_of: impl Fn(&[u8]) -> Result<i16>,
 ) -> Result<Bytes> {
     let deadline = Instant::now() + request_timeout;
-    let find_coord_version = required_find_coordinator(shared.find_coord_version)?;
-    let mut coord =
-        discover_group_coordinator(shared, group_id, find_coord_version, deadline).await?;
+    let find_version = required_find_coordinator(shared.versions.find_coordinator)?;
+    let mut coord = discover_group_coordinator(shared, group_id, find_version, deadline).await?;
     require_coord_version(&coord, api_key, api_version)?;
     let body = coord
         .conn
         .roundtrip(
             api_key,
             api_version,
-            |buf| encode_body(buf),
+            &encode_body,
             timeout_remaining(deadline)?,
         )
         .await?;
-    if !error::coordinator_retriable(error_of(&body).await?) {
+    if !error::coordinator_retriable(error_of(&body)?) {
         retire_owned_conn(coord.conn).await;
         return Ok(body);
     }
-    let previous = coord.conn.addr().to_string();
-    let recorded = shared.produce_keys.lock().clone();
-    let mut replacement = rediscover_producer_coordinator(
-        &shared.cfg,
-        group_id,
-        COORDINATOR_GROUP,
-        find_coord_version,
-        RediscoverProducer {
-            previous: &previous,
-            previous_keys: &coord.keys,
-            bootstrap_keys: &shared.api_keys,
-            known_by_addr: &recorded,
-        },
+    let lookup = CoordinatorLookup {
+        cfg: &shared.cfg,
+        key: group_id,
+        key_type: COORDINATOR_GROUP,
         deadline,
-    )
-    .await?;
+    };
+    let mut moved = lookup.rediscover(coord.conn.addr()).await?;
     retire_owned_conn(coord.conn).await;
-    if let Err(err) = require_coord_version(&replacement, api_key, api_version) {
-        retire_owned_conn(replacement.conn).await;
-        return Err(err);
-    }
-    let result = replacement
-        .conn
-        .roundtrip(
-            api_key,
-            api_version,
-            |buf| encode_body(buf),
-            timeout_remaining(deadline)?,
-        )
-        .await;
-    retire_owned_conn(replacement.conn).await;
+    let result = match require_coord_version(&moved, api_key, api_version) {
+        Ok(()) => {
+            moved
+                .conn
+                .roundtrip_deadline(
+                    api_key,
+                    api_version,
+                    &encode_body,
+                    Deadline::from_std(deadline),
+                )
+                .await
+        }
+        Err(error) => Err(error),
+    };
+    retire_owned_conn(moved.conn).await;
     result
 }

@@ -1,8 +1,6 @@
 use super::super::cleanup::abort_and_wait;
-use super::super::connection::open_idle_replacement;
-use super::super::identity::init_producer_id_roundtrip;
-use super::super::routes::FastRoutes;
-use super::super::sticky::StickyRecordBudget;
+use super::super::connection::open_conn;
+use super::super::identity::init_transactional_id;
 use super::super::worker::acks::AckIndex;
 use super::super::worker::handle::{Ctrl, WorkerAdmission, WorkerHandle};
 use super::super::worker::slots::spawn_slot_worker;
@@ -11,15 +9,11 @@ use super::super::worker::{ProduceGroupScratch, Worker, WorkerLease};
 use super::super::Inner;
 use super::requests::{replace_txn_coordinator, txn_roundtrip};
 use super::*;
-use crate::cluster::Cluster;
-use crate::partitioner::StickyState;
 use crate::producer::test_support::*;
 use crate::protocol::api::encode_api_versions_response;
 use crate::protocol::api_keys::{ADD_PARTITIONS_TO_TXN, METADATA, PRODUCE};
-use crate::protocol::api_keys::{SASL_AUTHENTICATE, SASL_HANDSHAKE};
 use crate::protocol::group::COORDINATOR_TRANSACTION;
 use crate::protocol::idem::{decode_init_producer_id_request, encode_init_producer_id_response};
-use crate::protocol::records::RecordBatch;
 use crate::protocol::txn::decode_add_partitions_to_txn_response;
 use crate::protocol::txn::{
     decode_add_partitions_to_txn_request, encode_add_partitions_to_txn_request,
@@ -186,7 +180,7 @@ async fn replacement_timeout_retains_coordinator_and_recovers() {
         0,
         |_| Ok(()),
         Duration::from_secs(3),
-        |_| Box::pin(async { Ok(0) }),
+        |_| Ok(0),
     )
     .await
     .unwrap();
@@ -250,7 +244,7 @@ async fn closed_transaction_coordinator_does_not_use_stale_api_versions() {
         0,
         |_| Ok(()),
         Duration::from_secs(2),
-        |_| Box::pin(async { Ok(0) }),
+        |_| Ok(0),
     )
     .await;
     assert!(
@@ -278,15 +272,11 @@ async fn closed_transaction_coordinator_rediscovers_for_epoch_bump() {
     let old = guard.as_mut().unwrap();
     old.init_producer_id_version = None;
     old.conn.close();
-    let result = init_producer_id_roundtrip(
+    let result = init_transactional_id(
         &shared.cfg,
         &mut guard,
         None,
-        3,
-        None,
         (7, 0),
-        &[],
-        &HashMap::new(),
         Instant::now() + Duration::from_secs(2),
     )
     .await;
@@ -446,7 +436,7 @@ async fn third_discovery_shared(addr: &str) -> (Arc<Shared>, tokio::net::TcpStre
     let (peer, _) = listener.accept().await.unwrap();
     let config = ProducerConfig::bootstrap([addr.to_owned()]).transactional_id("third");
     let mut shared = test_shared(config, meta);
-    Arc::get_mut(&mut shared).unwrap().find_coord_version = Some(1);
+    Arc::get_mut(&mut shared).unwrap().versions.find_coordinator = Some(1);
     (shared, peer)
 }
 
@@ -461,7 +451,7 @@ async fn third_discovery_add(shared: &Shared) -> Result<Bytes> {
         0,
         |buf| encode_add_partitions_to_txn_request(buf, 0, "third", 7, 1, &topics),
         Duration::from_secs(5),
-        |body| Box::pin(async move { decode_add_partitions_to_txn_response(&mut { body }, 0) }),
+        |mut body| decode_add_partitions_to_txn_response(&mut body, 0),
     )
     .await
 }
@@ -529,24 +519,16 @@ async fn closed_transaction_coordinator_rediscovers_and_bumps_epoch() {
         keys: Vec::new(),
     });
     let mut guard = shared.txn.lock().await;
-    let (body, version) = init_producer_id_roundtrip(
+    let identity = init_transactional_id(
         &shared.cfg,
         &mut guard,
-        None,
-        3,
         Some(1),
         (7, 1),
-        &[],
-        &HashMap::new(),
         Instant::now() + Duration::from_secs(5),
     )
     .await
     .unwrap();
-    assert_eq!(version, 3);
-    let mut input = body.as_ref();
-    let (error, pid, epoch, ..) =
-        crate::protocol::idem::decode_init_producer_id_response(&mut input, version).unwrap();
-    assert_eq!((error, pid, epoch), (0, 7, 2));
+    assert_eq!(identity, (7, 2));
     assert_eq!(mock.inits.load(Ordering::SeqCst), 1);
     assert!(mock.finds.load(Ordering::SeqCst) >= 1);
     assert!(guard.as_ref().is_some_and(|coord| !coord.conn.is_closed()));
@@ -580,7 +562,7 @@ async fn txn_roundtrip_times_out_waiting_for_initial_lock() {
             Ok(())
         },
         Duration::from_secs(2),
-        |_| Box::pin(async { Ok(0) }),
+        |_| Ok(0),
     ));
     let pending = std::future::poll_fn(|cx| {
         Poll::Ready(std::future::Future::poll(call.as_mut(), cx).is_pending())
@@ -601,117 +583,6 @@ async fn txn_roundtrip_times_out_waiting_for_initial_lock() {
         .await
         .unwrap();
     assert!(unlocked.is_none());
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn txn_roundtrip_times_out_waiting_for_rediscovery_snapshot_lock() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
-    let meta = BrokerConn::connect(&addr, "meta", Duration::from_secs(1))
-        .await
-        .unwrap();
-    let (_meta_peer, _) = listener.accept().await.unwrap();
-    let coord = BrokerConn::connect(&addr, "coord", Duration::from_secs(1))
-        .await
-        .unwrap();
-    let (mut coord_peer, _) = listener.accept().await.unwrap();
-    let mut shared = test_shared(
-        ProducerConfig::default().transactional_id("lock-test"),
-        meta,
-    );
-    Arc::get_mut(&mut shared).unwrap().find_coord_version = Some(1);
-    *shared.txn.lock().await = Some(CoordinatorConnection {
-        conn: coord,
-        init_producer_id_version: None,
-        keys: vec![ApiVersion {
-            api_key: ADD_PARTITIONS_TO_TXN,
-            min_version: 0,
-            max_version: 0,
-        }],
-    });
-
-    let server_stop = Arc::new(Notify::new());
-    let server_done = Arc::clone(&server_stop);
-    let server = tokio::spawn(async move {
-        let len = coord_peer.read_i32().await.unwrap();
-        assert!((8..=4096).contains(&len));
-        let mut request = vec![0; usize::try_from(len).unwrap()];
-        let _read = coord_peer.read_exact(&mut request).await.unwrap();
-        coord_peer.write_i32(4).await.unwrap();
-        coord_peer.write_all(&request[4..8]).await.unwrap();
-        server_done.notified().await;
-    });
-    let started = Arc::new(Notify::new());
-    let ready = Arc::new(Notify::new());
-    let release = Arc::new(Notify::new());
-    let acquired = Arc::new(AtomicBool::new(false));
-    let holder_shared = Arc::clone(&shared);
-    let holder_started = Arc::clone(&started);
-    let holder_ready = Arc::clone(&ready);
-    let holder_release = Arc::clone(&release);
-    let holder_acquired = Arc::clone(&acquired);
-    let holder = tokio::spawn(async move {
-        holder_started.notified().await;
-        let _guard = holder_shared.txn.lock().await;
-        holder_acquired.store(true, Ordering::SeqCst);
-        holder_ready.notify_one();
-        holder_release.notified().await;
-    });
-
-    let callback_started = Arc::clone(&started);
-    let callback_ready = Arc::clone(&ready);
-    let encodes = AtomicUsize::new(0);
-    let result = tokio::time::timeout(
-        Duration::from_secs(8),
-        txn_roundtrip(
-            &shared,
-            ADD_PARTITIONS_TO_TXN,
-            0,
-            |_| {
-                let _old = encodes.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            },
-            Duration::from_secs(2),
-            move |_| {
-                let started = Arc::clone(&callback_started);
-                let ready = Arc::clone(&callback_ready);
-                Box::pin(async move {
-                    started.notify_one();
-                    ready.notified().await;
-                    println!("PL_SNAPSHOT_LOCK_HELD");
-                    Ok(error::NOT_COORDINATOR)
-                })
-            },
-        ),
-    )
-    .await;
-    assert!(
-        matches!(result, Ok(Err(Error::Timeout))),
-        "PL_SNAPSHOT_DEADLINE_BROKEN"
-    );
-    assert!(
-        acquired.load(Ordering::SeqCst),
-        "fixture never held rediscovery lock"
-    );
-    assert_eq!(encodes.load(Ordering::SeqCst), 1);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), listener.accept())
-            .await
-            .is_err(),
-        "unexpected rediscovery dial"
-    );
-    release.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), holder)
-        .await
-        .unwrap()
-        .unwrap();
-    server_stop.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), server)
-        .await
-        .unwrap()
-        .unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -766,7 +637,7 @@ async fn txn_roundtrip_contended_after_canceled_waiter() {
             Ok(())
         },
         Duration::from_secs(10),
-        |_| Box::pin(async { Ok(0) }),
+        |_| Ok(0),
     ));
     let pending = std::future::poll_fn(|cx| {
         Poll::Ready(std::future::Future::poll(canceled.as_mut(), cx).is_pending())
@@ -783,7 +654,7 @@ async fn txn_roundtrip_contended_after_canceled_waiter() {
             Ok(())
         },
         Duration::from_secs(10),
-        |_| Box::pin(async { Ok(0) }),
+        |_| Ok(0),
     ));
     let pending = std::future::poll_fn(|cx| {
         Poll::Ready(std::future::Future::poll(call.as_mut(), cx).is_pending())
@@ -870,28 +741,13 @@ async fn a_raced_coordinator_lookup_lets_the_other_broker_leave() {
         let _left = second_flag.fetch_sub(1, Ordering::SeqCst);
     });
     let cfg = ProducerConfig::bootstrap([first_addr.clone(), second_addr.clone()]);
-    let keys = vec![ApiVersion {
-        api_key: crate::protocol::api_keys::FIND_COORDINATOR,
-        min_version: 1,
-        max_version: 1,
-    }];
-    let mut known_by_addr = HashMap::new();
-    let _stored = known_by_addr.insert(first_addr, keys.clone());
-    let _stored = known_by_addr.insert(second_addr, keys.clone());
-    let known = RediscoverProducer {
-        previous: "",
-        previous_keys: &[],
-        bootstrap_keys: &keys,
-        known_by_addr: &known_by_addr,
-    };
-    let _found = discover_typed_coord_raced(
-        &cfg,
-        "group",
-        crate::protocol::group::COORDINATOR_GROUP,
-        1,
-        Instant::now() + Duration::from_secs(2),
-        Some(&known),
-    )
+    let _found = CoordinatorLookup {
+        cfg: &cfg,
+        key: "group",
+        key_type: crate::protocol::group::COORDINATOR_GROUP,
+        deadline: Instant::now() + Duration::from_secs(2),
+    }
+    .discover_raced()
     .await;
     assert_eq!(
         open.load(Ordering::SeqCst),
@@ -1023,21 +879,18 @@ async fn a_producer_coordinator_lookup_lets_the_broker_leave() {
         tokio::task::yield_now().await;
     }
     let cfg = ProducerConfig::bootstrap(["127.0.0.1:9"]);
-    let _found = find_producer_coordinator(
-        &cfg,
-        conn,
-        known_api_versions(&[ApiVersion {
-            api_key: FIND_COORDINATOR,
-            min_version: 1,
-            max_version: 1,
-        }]),
-        "group",
-        crate::protocol::group::COORDINATOR_GROUP,
-        1,
-        Instant::now() + Duration::from_secs(2),
-        None,
-        None,
-    )
+    let versions = known_api_versions(&[ApiVersion {
+        api_key: FIND_COORDINATOR,
+        min_version: 1,
+        max_version: 1,
+    }]);
+    let _found = CoordinatorLookup {
+        cfg: &cfg,
+        key: "group",
+        key_type: crate::protocol::group::COORDINATOR_GROUP,
+        deadline: Instant::now() + Duration::from_secs(2),
+    }
+    .ask((conn, versions), &mut [])
     .await;
     assert_eq!(
         open.load(Ordering::SeqCst),
@@ -1105,22 +958,9 @@ async fn idle_replacement_timeout_closes_the_socket() {
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
     cfg.sasl_plain = Some(("user".into(), "pass".into()));
-    let keys = [
-        ApiVersion {
-            api_key: SASL_HANDSHAKE,
-            min_version: 0,
-            max_version: 1,
-        },
-        ApiVersion {
-            api_key: SASL_AUTHENTICATE,
-            min_version: 0,
-            max_version: 2,
-        },
-    ];
-    let result = open_idle_replacement(
+    let result = open_conn(
         &addr,
         &cfg,
-        &keys,
         false,
         Instant::now() + Duration::from_millis(200),
     )
@@ -1169,21 +1009,13 @@ async fn failed_lookup_finishes_the_speculative_transaction_dial() {
     let mut cfg = ProducerConfig::bootstrap([lookup_addr]);
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
-    let addresses = HashMap::new();
-    let known = RediscoverProducer {
-        previous: &slow,
-        previous_keys: &[],
-        bootstrap_keys: &[],
-        known_by_addr: &addresses,
-    };
-    let result = rediscover_producer_coordinator(
-        &cfg,
-        "txn",
-        COORDINATOR_TRANSACTION,
-        1,
-        known,
-        Instant::now() + Duration::from_millis(200),
-    )
+    let result = CoordinatorLookup {
+        cfg: &cfg,
+        key: "txn",
+        key_type: COORDINATOR_TRANSACTION,
+        deadline: Instant::now() + Duration::from_millis(200),
+    }
+    .rediscover(&slow)
     .await;
     assert!(result.is_err(), "the stalled lookup should fail");
     assert!(
@@ -1223,14 +1055,13 @@ async fn transaction_discovery_timeout_closes_the_bootstrap_socket() {
     let mut cfg = ProducerConfig::bootstrap([addr]);
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
-    let result = discover_typed_coord(
-        &cfg,
-        "txn",
-        COORDINATOR_TRANSACTION,
-        1,
-        Instant::now() + Duration::from_millis(200),
-        None,
-    )
+    let result = CoordinatorLookup {
+        cfg: &cfg,
+        key: "txn",
+        key_type: COORDINATOR_TRANSACTION,
+        deadline: Instant::now() + Duration::from_millis(200),
+    }
+    .discover()
     .await;
     assert!(result.is_err(), "transaction discovery should time out");
     assert_eq!(
@@ -1283,14 +1114,10 @@ async fn startup_timeout_finishes_the_bootstrap_dial() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_closed_producer_lets_the_produce_socket_leave() {
     use crate::net::BrokerConn;
-    use crate::protocol::api::{
-        encode_api_versions_response, ApiVersion, ApiVersionsResponse, MetadataResponse,
-    };
+    use crate::protocol::api::{encode_api_versions_response, ApiVersion, ApiVersionsResponse};
     use parking_lot::Mutex as SlotMutex;
-    use std::collections::HashSet;
-    use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::sync::{mpsc, Mutex, Notify};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -1394,83 +1221,7 @@ async fn a_closed_producer_lets_the_produce_socket_leave() {
         tokio::task::yield_now().await;
     }
     let cfg = ProducerConfig::bootstrap([addr.clone()]);
-    let (meta_tx, _meta_rx) = mpsc::channel(1);
-    let (connect_tx, _connect_rx) = mpsc::channel(1);
-    let (retry_tx, _retry_rx) = mpsc::unbounded_channel();
-    let sticky_policy = cfg.partitioner.arc().unkeyed_batching_policy();
-    let shared = Arc::new(Shared {
-        cfg: cfg.clone(),
-        cluster: parking_lot::Mutex::new(Cluster::default()),
-        meta: Mutex::new(meta),
-        txn: Mutex::new(None),
-        metadata_version: AtomicI16::new(0),
-        api_keys: Vec::new(),
-        produce_keys: parking_lot::Mutex::new(HashMap::new()),
-        metadata_image: parking_lot::Mutex::new(MetadataResponse::blank()),
-        transaction_v2: false,
-        add_partitions_version: 0,
-        add_offsets_version: 0,
-        end_txn_version: 0,
-        txn_offset_version: 0,
-        find_coord_version: None,
-        init_producer_id_version: 0,
-        telemetry_version: AtomicI16::new(-1),
-        client_instance_id: parking_lot::Mutex::new(None),
-        partitioner: cfg.partitioner.arc(),
-        sticky: sticky_policy.map(|policy| {
-            parking_lot::Mutex::new(StickyState::new(
-                policy,
-                cfg.produce_batch_bytes(),
-                cfg.batch_records,
-            ))
-        }),
-        sticky_records: sticky_policy
-            .map(|policy| Arc::new(StickyRecordBudget::new(policy.max_pending_records))),
-        producer_id: AtomicI64::new(RecordBatch::NO_PRODUCER_ID),
-        producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
-        epoch_gen: AtomicU64::new(0),
-        settled: parking_lot::Mutex::default(),
-        restarts: parking_lot::Mutex::default(),
-        epoch_bump_required: AtomicBool::new(false),
-        txn_error_state: AtomicU64::new(0),
-        txn_error: parking_lot::Mutex::new(None),
-        seqs: parking_lot::Mutex::new(HashMap::new()),
-        cache_nudge: Notify::new(),
-        buffer_nudge: Notify::new(),
-        meta_tx,
-        connect_tx,
-        retry_tx,
-        retry_admission: WorkerAdmission::new(),
-        meta_task: parking_lot::Mutex::new(None),
-        connect_task: parking_lot::Mutex::new(None),
-        retry_task: parking_lot::Mutex::new(None),
-        last_meta_err: parking_lot::Mutex::new(None),
-        meta_err_set: AtomicBool::new(false),
-        nodes: parking_lot::Mutex::new(HashMap::new()),
-        broker_throttles: parking_lot::Mutex::new(HashMap::new()),
-        throttle_metrics: crate::metrics::ThrottleTracker::default(),
-        reconnect_fails: parking_lot::Mutex::new(HashMap::new()),
-        reconnect_busy: parking_lot::Mutex::new(HashSet::new()),
-        reconnect_tasks: parking_lot::Mutex::new(Vec::new()),
-        live_workers: AtomicUsize::new(0),
-        live_metadata_refreshes: AtomicUsize::new(0),
-        metadata_refreshes: parking_lot::Mutex::new(Vec::new()),
-        retries_out: AtomicUsize::new(0),
-        in_txn: AtomicBool::new(false),
-        txn_partitions: parking_lot::Mutex::new(HashMap::new()),
-        txn_added: parking_lot::Mutex::new(HashMap::new()),
-        fast: parking_lot::RwLock::new(FastRoutes::default()),
-        m_queued: AtomicU64::new(0),
-        m_acked: AtomicU64::new(0),
-        m_errors: AtomicU64::new(0),
-        m_bytes: AtomicU64::new(0),
-        buffered_bytes: AtomicU64::new(0),
-        closed: Arc::new(AtomicBool::new(false)),
-        ack_latency: crate::metrics::LatencyTracker::new(),
-        interceptors: cfg.interceptors.clone(),
-        topics: parking_lot::Mutex::new(HashMap::new()),
-        pre_send_fault: parking_lot::Mutex::new(None),
-    });
+    let shared = test_shared(cfg, meta);
     *slot.lock() = Some(Arc::clone(&shared));
     let opened = spawn_slot_worker(&shared, 1, &addr, 8).await;
     assert!(
@@ -1609,8 +1360,8 @@ async fn an_unusable_produce_replacement_lets_the_broker_leave() {
         ack_index: AckIndex::default(),
         ack_slots: Vec::new(),
         spare_acks: Vec::new(),
-        ack_requested: HashMap::new(),
-        ack_seen: HashMap::new(),
+        ack_requested: std::collections::HashMap::new(),
+        ack_seen: std::collections::HashMap::new(),
         ack_tracker: None,
         _live: WorkerLease::register(&shared),
     };

@@ -2,34 +2,31 @@
 
 use super::config::ProducerConfig;
 use super::connection::retire_owned_conn;
+use super::identity::NO_IDENTITY;
 use super::pending::Pending;
 use super::pending::RecordSize;
 use super::record::measure_record;
-use super::routes::FastRoutes;
-use super::shared::Shared;
-use super::sticky::StickyRecordBudget;
+use super::shared::{ProducerVersions, Shared};
 use super::transaction::partitions::TxnPartSet;
 use super::worker::encode::encode_produce_body_async;
 use super::worker::handle::WorkerAdmission;
 use super::worker::ProduceGroupScratch;
-use crate::cluster::Cluster;
 use crate::error::{Error, Result};
 use crate::net::BrokerConn;
-use crate::partitioner::StickyState;
 use crate::producer::record::ProduceRecord;
 use crate::producer::worker::handle::WorkerHandle;
-use crate::protocol::api::{ApiVersion, ApiVersionsResponse, MetadataResponse};
+use crate::protocol::api::{ApiVersion, ApiVersionsResponse};
 use crate::protocol::api_keys::FIND_COORDINATOR;
 use crate::protocol::group::{
     decode_find_coordinator_response, encode_find_coordinator_request_typed,
 };
-use crate::protocol::records::{CompressScratch, Compression, RecordBatch};
+use crate::protocol::records::{CompressScratch, Compression};
 use bytes::BytesMut;
-use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::mpsc;
 
 #[cfg(test)]
 pub(crate) fn known_api_versions(keys: &[ApiVersion]) -> ApiVersionsResponse {
@@ -80,83 +77,7 @@ pub(crate) async fn read_producer_find(
 /// workers up front, so a 1-partition producer holds 1 worker socket.
 #[cfg(test)]
 pub(crate) fn test_shared(cfg: ProducerConfig, meta: BrokerConn) -> Arc<Shared> {
-    let (meta_tx, _meta_rx) = mpsc::channel(1);
-    let (connect_tx, _connect_rx) = mpsc::channel(1);
-    let (retry_tx, _retry_rx) = mpsc::unbounded_channel();
-    let sticky_policy = cfg.partitioner.arc().unkeyed_batching_policy();
-    Arc::new(Shared {
-        cfg: cfg.clone(),
-        cluster: parking_lot::Mutex::new(Cluster::default()),
-        meta: Mutex::new(meta),
-        txn: Mutex::new(None),
-        metadata_version: AtomicI16::new(0),
-        api_keys: Vec::new(),
-        produce_keys: parking_lot::Mutex::new(HashMap::new()),
-        metadata_image: parking_lot::Mutex::new(MetadataResponse::blank()),
-        transaction_v2: false,
-        add_partitions_version: 0,
-        add_offsets_version: 0,
-        end_txn_version: 0,
-        txn_offset_version: 0,
-        find_coord_version: None,
-        init_producer_id_version: 0,
-        telemetry_version: AtomicI16::new(-1),
-        client_instance_id: parking_lot::Mutex::new(None),
-        partitioner: cfg.partitioner.arc(),
-        sticky: sticky_policy.map(|policy| {
-            parking_lot::Mutex::new(StickyState::new(
-                policy,
-                cfg.produce_batch_bytes(),
-                cfg.batch_records,
-            ))
-        }),
-        sticky_records: sticky_policy
-            .map(|policy| Arc::new(StickyRecordBudget::new(policy.max_pending_records))),
-        producer_id: AtomicI64::new(RecordBatch::NO_PRODUCER_ID),
-        producer_epoch: AtomicI16::new(RecordBatch::NO_PRODUCER_EPOCH),
-        epoch_gen: AtomicU64::new(0),
-        settled: parking_lot::Mutex::default(),
-        restarts: parking_lot::Mutex::default(),
-        epoch_bump_required: AtomicBool::new(false),
-        txn_error_state: AtomicU64::new(0),
-        txn_error: parking_lot::Mutex::new(None),
-        seqs: parking_lot::Mutex::new(HashMap::new()),
-        cache_nudge: Notify::new(),
-        buffer_nudge: Notify::new(),
-        meta_tx,
-        connect_tx,
-        retry_tx,
-        retry_admission: WorkerAdmission::new(),
-        meta_task: parking_lot::Mutex::new(None),
-        connect_task: parking_lot::Mutex::new(None),
-        retry_task: parking_lot::Mutex::new(None),
-        last_meta_err: parking_lot::Mutex::new(None),
-        meta_err_set: AtomicBool::new(false),
-        nodes: parking_lot::Mutex::new(HashMap::new()),
-        broker_throttles: parking_lot::Mutex::new(HashMap::new()),
-        throttle_metrics: crate::metrics::ThrottleTracker::default(),
-        reconnect_fails: parking_lot::Mutex::new(HashMap::new()),
-        reconnect_busy: parking_lot::Mutex::new(HashSet::new()),
-        reconnect_tasks: parking_lot::Mutex::new(Vec::new()),
-        live_workers: AtomicUsize::new(0),
-        live_metadata_refreshes: AtomicUsize::new(0),
-        metadata_refreshes: parking_lot::Mutex::new(Vec::new()),
-        retries_out: AtomicUsize::new(0),
-        in_txn: AtomicBool::new(false),
-        txn_partitions: parking_lot::Mutex::new(HashMap::new()),
-        txn_added: parking_lot::Mutex::new(HashMap::new()),
-        fast: parking_lot::RwLock::new(FastRoutes::default()),
-        m_queued: AtomicU64::new(0),
-        m_acked: AtomicU64::new(0),
-        m_errors: AtomicU64::new(0),
-        m_bytes: AtomicU64::new(0),
-        buffered_bytes: AtomicU64::new(0),
-        closed: Arc::new(AtomicBool::new(false)),
-        ack_latency: crate::metrics::LatencyTracker::new(),
-        interceptors: cfg.interceptors.clone(),
-        topics: parking_lot::Mutex::new(HashMap::new()),
-        pre_send_fault: parking_lot::Mutex::new(None),
-    })
+    Shared::new(cfg, meta, None, ProducerVersions::default(), NO_IDENTITY).0
 }
 
 #[cfg(test)]

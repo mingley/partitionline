@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_producer_bootstrap_race_lets_the_other_broker_leave() {
@@ -129,9 +130,13 @@ async fn bootstrap_handshake_timeout_closes_the_socket() {
     let mut cfg = ProducerConfig::bootstrap([addr.clone()]);
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
-    let result =
-        Producer::open_one_bootstrap(&cfg, &addr, Instant::now() + Duration::from_millis(200))
-            .await;
+    let result = open_conn(
+        &addr,
+        &cfg,
+        false,
+        Instant::now() + Duration::from_millis(200),
+    )
+    .await;
     assert!(
         matches!(result, Err(Error::Timeout)),
         "a silent bootstrap should time out the handshake"

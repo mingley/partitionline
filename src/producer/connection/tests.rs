@@ -313,8 +313,6 @@ async fn queued_byte_does_not_skip_the_init_producer_id_backoff() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn remembered_sasl_timeout_closes_the_socket() {
-    use crate::protocol::api::ApiVersion;
-    use crate::protocol::api_keys::{SASL_AUTHENTICATE, SASL_HANDSHAKE};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -333,19 +331,13 @@ async fn remembered_sasl_timeout_closes_the_socket() {
     cfg.request_timeout = Duration::from_millis(200);
     cfg.connect_timeout = Duration::from_millis(200);
     cfg.sasl_plain = Some(("user".into(), "pass".into()));
-    let keys = [
-        ApiVersion {
-            api_key: SASL_HANDSHAKE,
-            min_version: 0,
-            max_version: 1,
-        },
-        ApiVersion {
-            api_key: SASL_AUTHENTICATE,
-            min_version: 0,
-            max_version: 2,
-        },
-    ];
-    let result = open_conn_with_known_versions(&addr, &cfg, false, &keys).await;
+    let result = open_conn(
+        &addr,
+        &cfg,
+        false,
+        Instant::now() + Duration::from_millis(200),
+    )
+    .await;
     assert!(matches!(result, Err(Error::Timeout)));
     assert!(saw_sasl.load(Ordering::SeqCst));
     assert_eq!(

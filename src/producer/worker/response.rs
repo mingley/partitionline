@@ -275,8 +275,8 @@ impl Worker {
                 shared.set_txn_abortable(error.clone());
                 // Newer coordinators bump the epoch themselves in EndTxn.
                 if client_epoch_bump_capable(
-                    shared.init_producer_id_version,
-                    shared.end_txn_version,
+                    shared.versions.init_producer_id,
+                    shared.versions.end_txn,
                 ) {
                     shared.epoch_bump_required.store(true, Ordering::SeqCst);
                 }

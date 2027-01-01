@@ -221,7 +221,7 @@ impl Shared {
     /// Java `TransactionManager.canHandleAbortableError` for the negotiated
     /// coordinator versions.
     pub(crate) fn txn_can_handle_abortable(&self) -> bool {
-        can_handle_abortable_error(self.init_producer_id_version, self.end_txn_version)
+        can_handle_abortable_error(self.versions.init_producer_id, self.versions.end_txn)
     }
 
     /// Record a terminal [`TxnErrorDisposition`]. A retriable code only
