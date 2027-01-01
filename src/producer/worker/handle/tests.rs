@@ -591,12 +591,12 @@ async fn retired_fast_route_falls_back_to_the_live_worker() {
         let _previous = shared.nodes.lock().insert(1, vec![Some(old)]);
         let rec = ProduceRecord::to("t").partition(0).value("value");
         producer.remember_fast(&rec);
-        assert!(producer.fast_route(&rec).is_some());
+        assert!(producer.fast_route(&rec, false).is_some());
         let retired = retire_worker_nudge(&shared, 1, &old_id).unwrap();
         let (replacement, mut replacement_rx) = admission_worker(1);
         let _previous = shared.nodes.lock().insert(1, vec![Some(replacement)]);
-        assert!(producer.fast_route(&rec).is_none());
-        assert!(producer.fresh_fast_route(&rec).is_none());
+        assert!(producer.fast_route(&rec, false).is_none());
+        assert!(producer.fast_route(&rec, true).is_none());
         let rx = if asynchronous {
             Some(producer.enqueue_one(rec).await.unwrap())
         } else {

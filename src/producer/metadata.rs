@@ -5,7 +5,7 @@ use super::connection::{idle_socket_quiet, open_conn, pick, retire_produce_conn}
 use super::coordinator::requests::timeout_remaining;
 use super::record::ProduceRecord;
 use super::retry::leader_may_appear;
-use super::shared::Shared;
+use super::shared::{nudged, Shared};
 use super::Producer;
 use crate::cluster::Cluster;
 use crate::error::{Error, Result};
@@ -45,7 +45,7 @@ impl Producer {
                 if rest.is_zero() {
                     return Err(Error::Timeout);
                 }
-                self.reconnect_cached_leaders(std::iter::once(&*rec)).await;
+                self.reconnect_cached_leaders(std::iter::once(&*rec));
                 let timeout = self.inner.shared.cfg.request_timeout.min(rest);
                 let _ = partitions_for_timeout(&self.inner.shared, &rec.topic, timeout).await?;
             }
@@ -54,16 +54,13 @@ impl Producer {
                 return Ok(());
             }
             self.nudge_topic(rec);
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            let rest = deadline.saturating_duration_since(Instant::now());
-            let notified = self.inner.shared.cache_nudge.notified();
-            tokio::pin!(notified);
-            tokio::select! {
-                _ = notified => {}
-                _ = tokio::time::sleep(rest.min(Duration::from_millis(5))) => {}
-            }
+            let _rest = timeout_remaining(deadline)?;
+            nudged(
+                &self.inner.shared.cache_nudge,
+                deadline,
+                Duration::from_millis(5),
+            )
+            .await;
         }
     }
 
@@ -159,6 +156,25 @@ pub(crate) async fn metadata_loop(weak: Weak<Shared>, mut topics: mpsc::Receiver
     }
 }
 
+/// Counts a `send_all` metadata refresh until its task has ended.
+pub(crate) struct LiveRefresh(pub(crate) Arc<Shared>);
+
+impl LiveRefresh {
+    pub(crate) fn enter(shared: Arc<Shared>) -> Self {
+        let _before = shared
+            .live_metadata_refreshes
+            .fetch_add(1, Ordering::SeqCst);
+        Self(shared)
+    }
+}
+
+impl Drop for LiveRefresh {
+    fn drop(&mut self) {
+        let live = &self.0.live_metadata_refreshes;
+        let _before = live.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Replace a closed or idle metadata socket before the next RPC.
 ///
 /// Each replacement negotiates its own API ranges. `deadline` bounds the
@@ -227,45 +243,19 @@ fn metadata_topic<'a>(
         .find(|item| item.name.as_deref() == Some(name))
 }
 
-/// First topic slot for each name. A later copy of the same name is ignored.
-///
-/// A topic name is still stored.
-async fn index_metadata_image_cooperative(
-    image: &parking_lot::Mutex<MetadataResponse>,
-) -> HashMap<String, (i16, bool)> {
-    let mut slots = HashMap::new();
-    let mut start = 0usize;
-    loop {
-        let more = {
-            let stored = image.lock();
-            let topics = &stored.topics;
-            if start >= topics.len() {
-                false
-            } else {
-                let end = start.saturating_add(8 * 1024).min(topics.len());
-                if let Some(slice) = topics.get(start..end) {
-                    for topic in slice {
-                        let Some(name) = topic.name.as_deref() else {
-                            continue;
-                        };
-                        if !slots.contains_key(name) {
-                            let _ = slots.insert(
-                                name.to_string(),
-                                (topic.error_code, !topic.partitions.is_empty()),
-                            );
-                        }
-                    }
-                }
-                start = end;
-                start < topics.len()
-            }
-        };
-        if !more {
-            break;
+/// What a metadata response said of each topic: its error code, and whether
+/// it has partitions. The first answer for a name counts.
+fn topic_answers(image: &parking_lot::Mutex<MetadataResponse>) -> HashMap<String, (i16, bool)> {
+    let image = image.lock();
+    let mut answers = HashMap::with_capacity(image.topics.len());
+    for topic in &image.topics {
+        if let Some(name) = &topic.name {
+            let _ = answers
+                .entry(name.to_string())
+                .or_insert((topic.error_code, !topic.partitions.is_empty()));
         }
-        tokio::task::yield_now().await;
     }
-    slots
+    answers
 }
 
 pub(crate) fn prepared_topic_error(
@@ -278,7 +268,7 @@ pub(crate) fn prepared_topic_error(
 /// Broker errors for topics that a shared metadata response did not make fresh.
 ///
 /// The image is indexed once. A topic that already has an error keeps it.
-pub(crate) async fn record_unfresh_topics(
+pub(crate) fn record_unfresh_topics(
     shared: &Shared,
     requested: &[Arc<str>],
     failed: &mut HashMap<Arc<str>, Error>,
@@ -299,7 +289,7 @@ pub(crate) async fn record_unfresh_topics(
     if pending.is_empty() {
         return;
     }
-    let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
+    let slots = topic_answers(&shared.metadata_image);
     for topic in pending {
         let error = match slots.get(topic.as_ref()) {
             Some((code, _)) if *code != 0 => Error::broker(*code, topic.to_string()),
@@ -327,7 +317,7 @@ pub(crate) async fn refresh_queued_topics(
         Ok(names) => names,
         Err(error) => return Some(Err(error)),
     };
-    let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
+    let slots = topic_answers(&shared.metadata_image);
     Some(last_metadata_topic_result(&slots, &requested))
 }
 
@@ -457,7 +447,7 @@ pub(crate) async fn refresh_topics_within(
     drop(conn);
     let mut body = body;
     decode_shared_metadata(shared, &mut body, version)?;
-    let slots = index_metadata_image_cooperative(&shared.metadata_image).await;
+    let slots = topic_answers(&shared.metadata_image);
     let mut succeeded = Vec::new();
     for topic in &requested {
         let Some((code, has_partitions)) = slots.get(topic.as_ref()) else {

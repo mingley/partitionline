@@ -41,6 +41,7 @@ pub(crate) use decode::{decode_record_batch_reusing, decode_record_batches_with_
 pub(crate) use display::{
     write_java_optional, write_java_optional_bytes, write_java_record_headers,
 };
+pub(crate) use encode::encoded_record_wire;
 pub use encode::{
     encode_record_batch, encode_record_batch_with_offsets, uncompressed_batch_len,
     write_packed_batch, write_record_batch, write_record_batch_scratch, BatchHeader, EncodeRecord,
@@ -50,18 +51,13 @@ pub use encode::{
     encode_record_batch_cooperative, uncompressed_batch_len_cooperative,
     write_uncompressed_batch_cooperative,
 };
-pub(crate) use encode::{encoded_record_wire, finish_record_batch, start_record_batch};
 pub(crate) use encoded_batch::EncodedBatch;
 pub(crate) use framing::{small_framed_batch_count, split_record_batches_cooperative_with_budget};
 pub use header::Header;
 pub use layout::Records;
 pub use record::Record;
-pub(crate) use record_wire::{
-    absolute_offset_delta, encode_record, record_size_upper_bound, timestamp_delta,
-};
-pub(crate) use scratch::{
-    abandon_packed, append_packed_record, begin_packed_section, finish_packed_section_cooperative,
-};
+pub(crate) use record_wire::record_size_upper_bound;
+pub(crate) use scratch::pack_compressed_batch_yielding;
 pub use scratch::{pack_compressed_batch, CompressScratch};
 pub(crate) use slot_list::{BatchList, SlotList};
 pub use timestamp_type::TimestampType;

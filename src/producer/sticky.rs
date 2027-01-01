@@ -1,9 +1,10 @@
 //! Sticky partitioning: filling one partition at a time.
 
-use super::metadata::{partitions_for_timeout, report_meta_err};
+use super::coordinator::requests::timeout_remaining;
+use super::metadata::{fresh_partition_count, partitions_for_timeout, report_meta_err};
 use super::pending::{Pending, RecordSize, StickyMember};
-use super::record::{ProduceRecord, RecordMetadata};
-use super::shared::BufferReservation;
+use super::record::{measure_record, reject_java_producer_record, ProduceRecord, RecordMetadata};
+use super::shared::nudged;
 use super::worker::slots::retire_closed_worker;
 use super::Producer;
 use crate::error::{Error, Result};
@@ -111,15 +112,8 @@ impl Producer {
         let Ok(node) = cluster.leader_id(&pending.rec.topic, partition) else {
             return Err(Error::QueueFull);
         };
-        let slot = usize::try_from(partition).unwrap_or(0) % shared.cfg.connections.max(1);
-        let worker = shared
-            .nodes
-            .lock()
-            .get(&node)
-            .and_then(|slots| slots.get(slot))
-            .cloned()
-            .flatten();
-        let Some(worker) = worker else {
+        let slot = shared.slot_of(partition);
+        let Some(worker) = shared.worker_at(node, slot) else {
             return Err(Error::QueueFull);
         };
         let topic = Arc::clone(&pending.rec.topic);
@@ -173,10 +167,39 @@ impl Producer {
             if let Some(permit) = records.acquire() {
                 return Ok(permit);
             }
-            let notified = records.nudge.notified();
-            tokio::pin!(notified);
-            tokio::select! { _ = notified => {}, _ = tokio::time::sleep(deadline.saturating_duration_since(now).min(Duration::from_millis(5))) => {} }
+            nudged(&records.nudge, deadline, Duration::from_millis(5)).await;
         }
+    }
+
+    /// Queue a record now or fail with [`Error::QueueFull`].
+    pub(crate) fn try_send_sticky(&self, mut rec: ProduceRecord) -> Result<()> {
+        let shared = &self.inner.shared;
+        reject_java_producer_record(&rec, false)?;
+        let size = measure_record(&shared.cfg, &rec)?;
+        let permit = shared
+            .sticky_records
+            .as_ref()
+            .and_then(StickyRecordBudget::acquire)
+            .ok_or(Error::QueueFull)?;
+        let space = shared
+            .reserve_buffer(size.payload)
+            .ok_or(Error::QueueFull)?;
+        crate::producer::payload::own_large(&mut rec);
+        let unkeyed = rec.partition.is_none() && rec.key.is_none();
+        let topic = Arc::clone(&rec.topic);
+        let mut pending = self.new_pending(rec, size, None, Instant::now());
+        pending.sticky = Some(StickyMember::new(permit));
+        let mut pending = Some(pending);
+        let queued = self.sticky_enqueue(&mut pending, unkeyed, None);
+        match (&queued, &pending) {
+            (Ok(()), _) => {
+                space.keep();
+                shared.note_queued(&shared.topic_tracker(&topic), size.payload);
+            }
+            (Err(Error::QueueFull), Some(pending)) => self.nudge_topic(&pending.rec),
+            _ => {}
+        }
+        queued
     }
 
     pub(crate) async fn enqueue_sticky(
@@ -186,36 +209,20 @@ impl Producer {
         size: RecordSize,
         deadline: Instant,
     ) -> Result<()> {
-        let bytes = size.payload;
         let shared = &self.inner.shared;
         let unkeyed = rec.partition.is_none() && rec.key.is_none();
         let topic = Arc::clone(&rec.topic);
-        let mut pending = Some(self.new_pending(rec, size, tx, Instant::now()));
+        let mut pending = self.new_pending(rec, size, tx, Instant::now());
         // Metadata waits consume the same absolute max_block budget as admission.
-        if !shared
-            .cluster
-            .lock()
-            .topic_fresh(&topic, shared.cfg.metadata_max_age)
-        {
-            let rest = deadline.saturating_duration_since(Instant::now());
-            if rest.is_zero() {
-                return Err(Error::Timeout);
-            }
-            let _ = partitions_for_timeout(shared, &topic, shared.cfg.request_timeout.min(rest))
-                .await?;
+        if fresh_partition_count(shared, &topic).is_none() {
+            let timeout = shared.cfg.request_timeout.min(timeout_remaining(deadline)?);
+            let _ = partitions_for_timeout(shared, &topic, timeout).await?;
         }
-        let record_permit = self.wait_sticky_record(deadline).await?;
-        pending.as_mut().ok_or(Error::Closed)?.sticky = Some(Box::new(StickyMember {
-            _record: Some(record_permit),
-            tag: None,
-        }));
-        self.wait_buffer(bytes, deadline).await?;
-        let mut reservation = BufferReservation {
-            shared,
-            bytes,
-            active: true,
-        };
-        crate::producer::payload::own_large(&mut pending.as_mut().ok_or(Error::Closed)?.rec);
+        let permit = self.wait_sticky_record(deadline).await?;
+        pending.sticky = Some(StickyMember::new(permit));
+        let space = self.wait_buffer(size.payload, deadline).await?;
+        crate::producer::payload::own_large(&mut pending.rec);
+        let mut pending = Some(pending);
         loop {
             if shared.closed.load(Ordering::SeqCst) {
                 return Err(Error::Closed);
@@ -223,38 +230,24 @@ impl Producer {
             if let Some(err) = report_meta_err(shared) {
                 return Err(err);
             }
-            let now = Instant::now();
-            if now >= deadline {
-                return Err(Error::Timeout);
-            }
-            let current = pending.as_mut().ok_or(Error::Closed)?;
-            current.queued_at = now;
-            current.retry_after = now;
-            current.deadline = now + shared.cfg.delivery_timeout;
             match self.sticky_enqueue(&mut pending, unkeyed, Some(deadline)) {
                 Ok(()) => {
-                    reservation.active = false;
-                    shared.note_queued_n(&topic, 1, bytes);
+                    space.keep();
+                    shared.note_queued(&shared.topic_tracker(&topic), size.payload);
                     return Ok(());
                 }
-                Err(Error::QueueFull) => {
-                    if let Some(current) = &pending {
-                        self.nudge_topic(&current.rec);
-                    }
-                }
+                Err(Error::QueueFull) => {}
                 Err(err) => return Err(err),
             }
-            // Capacity/readiness notifications and the bounded fallback wake are
-            // outside the policy lock. Cancellation drops the reserved budget.
-            let notified = shared.cache_nudge.notified();
-            tokio::pin!(notified);
-            let rest = deadline.saturating_duration_since(Instant::now());
-            tokio::select! { _ = notified => {}, _ = tokio::time::sleep(rest.min(Duration::from_millis(5))) => {} }
+            if let Some(pending) = &pending {
+                self.nudge_topic(&pending.rec);
+            }
+            let _rest = timeout_remaining(deadline)?;
+            nudged(&shared.cache_nudge, deadline, Duration::from_millis(5)).await;
         }
     }
 }
 
-/// How many leading records share `base`.
 /// How many queued records carry this sticky cohort id.
 pub(crate) fn count_sticky_id(pending: &PendingQueue, id: u128) -> usize {
     let mut count = 0usize;

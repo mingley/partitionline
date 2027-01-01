@@ -1,14 +1,14 @@
 //! Queueing records.
 
 use super::cleanup::AbortOnDrop;
+use super::coordinator::requests::timeout_remaining;
 use super::metadata::{
     prepared_topic_error, record_unfresh_topics, refresh_topics_within, remember_unready_topic,
-    topic_needs_metadata,
+    topic_needs_metadata, LiveRefresh,
 };
-use super::pending::{Pending, RecordSize, StickyMember};
+use super::pending::{Pending, RecordSize};
 use super::record::{measure_record, reject_java_producer_record, ProduceRecord, RecordMetadata};
-use super::shared::{BufferReservation, Shared};
-use super::sticky::StickyRecordBudget;
+use super::shared::{nudged, BufferReservation};
 use super::worker::slots::retire_observed_worker;
 use super::Producer;
 use crate::error::{Error, Result};
@@ -18,25 +18,36 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 
+/// Tells the caller how the delivery of one record ended.
+type Delivery = oneshot::Receiver<Result<RecordMetadata>>;
+
+/// The records of one [`Producer::send_all`] call.
+struct SendAll {
+    /// Records not queued yet, with their place in the input.
+    waiting: VecDeque<(usize, ProduceRecord)>,
+    /// The delivery of each record, in input order.
+    deliveries: Vec<Option<Delivery>>,
+    /// Topics that the cluster refused to describe.
+    failed: HashMap<Arc<str>, Error>,
+}
+
 impl Producer {
-    pub(crate) async fn wait_buffer(&self, bytes: u64, deadline: Instant) -> Result<()> {
+    /// Reserve `buffer_memory` for a record, waiting for other records to settle.
+    pub(crate) async fn wait_buffer(
+        &self,
+        bytes: u64,
+        deadline: Instant,
+    ) -> Result<BufferReservation<'_>> {
+        let shared = &self.inner.shared;
         loop {
-            if self.inner.shared.closed.load(Ordering::SeqCst) {
+            if shared.closed.load(Ordering::SeqCst) {
                 return Err(Error::Closed);
             }
-            if self.inner.shared.try_reserve_buffer(bytes) {
-                return Ok(());
+            if let Some(reservation) = shared.reserve_buffer(bytes) {
+                return Ok(reservation);
             }
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            let rest = deadline.saturating_duration_since(Instant::now());
-            let notified = self.inner.shared.buffer_nudge.notified();
-            tokio::pin!(notified);
-            tokio::select! {
-                _ = notified => {}
-                _ = tokio::time::sleep(rest.min(Duration::from_millis(5))) => {}
-            }
+            let _rest = timeout_remaining(deadline)?;
+            nudged(&shared.buffer_nudge, deadline, Duration::from_millis(5)).await;
         }
     }
 
@@ -65,44 +76,6 @@ impl Producer {
         rx.await.map_err(|_| Error::Closed)?
     }
 
-    /// Queue each send with the place it had in the input.
-    ///
-    /// Order stays the same.
-    fn queue_pending_sends(
-        recs: impl IntoIterator<Item = ProduceRecord>,
-    ) -> VecDeque<(usize, ProduceRecord)> {
-        let iter = recs.into_iter();
-        let (lower, upper) = iter.size_hint();
-        let mut pending = VecDeque::with_capacity(upper.unwrap_or(lower));
-        for (index, rec) in iter.enumerate() {
-            pending.push_back((index, rec));
-        }
-        pending
-    }
-
-    /// Split later sends into ones that still need metadata and ones that do not.
-    ///
-    /// A topic that needs metadata is recorded once. Each side keeps its order.
-    fn split_unready_sends(
-        pending: &mut VecDeque<(usize, ProduceRecord)>,
-        topics: &mut Vec<Arc<str>>,
-        seen: &mut HashSet<Arc<str>>,
-        mut needs_metadata: impl FnMut(&ProduceRecord) -> bool,
-    ) -> Vec<(usize, ProduceRecord)> {
-        let mut ready = Vec::new();
-        let mut rest = VecDeque::with_capacity(pending.len());
-        while let Some(later) = pending.pop_front() {
-            if needs_metadata(&later.1) {
-                remember_unready_topic(topics, seen, &later.1.topic);
-                rest.push_back(later);
-            } else {
-                ready.push(later);
-            }
-        }
-        *pending = rest;
-        ready
-    }
-
     /// Queue records and wait for their delivery results.
     ///
     /// Records that already have metadata are handed to workers while a stale
@@ -116,118 +89,107 @@ impl Producer {
         recs: impl IntoIterator<Item = ProduceRecord>,
     ) -> Result<Vec<RecordMetadata>> {
         self.ensure_send_open()?;
-        let mut pending = Self::queue_pending_sends(recs);
-        if pending.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut slots = Vec::new();
-        slots.resize_with(pending.len(), || None);
-        let mut failed: HashMap<Arc<str>, Error> = HashMap::new();
-        while let Some((index, rec)) = pending.pop_front() {
-            if let Some(error) = prepared_topic_error(&failed, &rec.topic) {
+        let waiting: VecDeque<_> = recs.into_iter().enumerate().collect();
+        let mut deliveries = Vec::new();
+        deliveries.resize_with(waiting.len(), || None);
+        let mut batch = SendAll {
+            waiting,
+            deliveries,
+            failed: HashMap::new(),
+        };
+        let mut nudged = false;
+        while let Some((index, rec)) = batch.waiting.pop_front() {
+            let unready = topic_needs_metadata(&self.inner.shared, &rec.topic);
+            if unready {
+                self.prepare_topics(&rec, &mut batch).await?;
+            }
+            if let Some(error) = prepared_topic_error(&batch.failed, &rec.topic) {
                 return Err(error);
             }
-            if topic_needs_metadata(&self.inner.shared, &rec.topic) {
-                let mut topics = Vec::new();
-                let mut seen_topics = HashSet::new();
-                remember_unready_topic(&mut topics, &mut seen_topics, &rec.topic);
-                let ready = Self::split_unready_sends(
-                    &mut pending,
-                    &mut topics,
-                    &mut seen_topics,
-                    |record| topic_needs_metadata(&self.inner.shared, &record.topic),
-                );
-                let refresh_now = !ready.is_empty() || topics.len() > 1;
-                if refresh_now {
-                    let budget = self.inner.shared.cfg.max_block;
-                    if budget.is_zero() {
-                        return Err(Error::Timeout);
-                    }
-                    let timeout = self.inner.shared.cfg.request_timeout.min(budget);
-                    self.reconnect_cached_leaders(
-                        std::iter::once(&rec)
-                            .chain(ready.iter().map(|(_, rec)| rec))
-                            .chain(pending.iter().map(|(_, rec)| rec)),
-                    )
-                    .await;
-                    let requested = if ready.is_empty() {
-                        refresh_topics_within(&self.inner.shared, &topics, timeout).await?
-                    } else {
-                        self.nudge_known_leaders(ready.iter().map(|(_, rec)| rec))
-                            .await;
-                        let shared = Arc::clone(&self.inner.shared);
-                        let refresh_topics = topics.clone();
-                        let task = tokio::spawn(async move {
-                            struct ExitRefresh(Arc<Shared>);
-                            impl ExitRefresh {
-                                fn enter(shared: Arc<Shared>) -> Self {
-                                    let _started = shared
-                                        .live_metadata_refreshes
-                                        .fetch_add(1, Ordering::SeqCst);
-                                    Self(shared)
-                                }
-                            }
-                            impl Drop for ExitRefresh {
-                                fn drop(&mut self) {
-                                    let _left = self
-                                        .0
-                                        .live_metadata_refreshes
-                                        .fetch_sub(1, Ordering::SeqCst);
-                                }
-                            }
-                            let _exit = ExitRefresh::enter(Arc::clone(&shared));
-                            refresh_topics_within(&shared, &refresh_topics, timeout).await
-                        });
-                        {
-                            let mut refreshes = self.inner.shared.metadata_refreshes.lock();
-                            refreshes.retain(|handle| !handle.is_finished());
-                            refreshes.push(task.abort_handle());
-                        }
-                        let refresh = AbortOnDrop::new(task);
-                        for (ready_index, ready_rec) in ready {
-                            let rx = match self.enqueue_one(ready_rec).await {
-                                Ok(rx) => rx,
-                                Err(error) => {
-                                    drop(refresh);
-                                    self.finish_metadata_refreshes(Some(Instant::now())).await;
-                                    return Err(error);
-                                }
-                            };
-                            if let Some(slot) = slots.get_mut(ready_index) {
-                                *slot = Some(rx);
-                            }
-                        }
-                        match refresh.await {
-                            Ok(Ok(requested)) => requested,
-                            Ok(Err(error)) => return Err(error),
-                            Err(_) => return Err(Error::Closed),
-                        }
-                    };
-                    record_unfresh_topics(&self.inner.shared, &requested, &mut failed).await;
-                    if let Some(error) = prepared_topic_error(&failed, &rec.topic) {
-                        return Err(error);
-                    }
-                }
+            // Start connecting to every known leader before this record waits
+            // for its own. Metadata that arrives later can name more leaders.
+            if unready || !nudged {
+                let waiting = batch.waiting.iter().map(|(_, rec)| rec);
+                self.nudge_known_leaders(std::iter::once(&rec).chain(waiting));
             }
-            // Start every known leader handshake before this record waits
-            // for its own worker, so a later leader is already dialing.
-            self.nudge_known_leaders(
-                std::iter::once(&rec).chain(pending.iter().map(|(_, rec)| rec)),
-            )
-            .await;
-            let rx = self.enqueue_one(rec).await?;
-            if let Some(slot) = slots.get_mut(index) {
-                *slot = Some(rx);
+            nudged = !unready;
+            let delivery = self.enqueue_one(rec).await?;
+            if let Some(slot) = batch.deliveries.get_mut(index) {
+                *slot = Some(delivery);
             }
         }
-        let mut out = Vec::with_capacity(slots.len());
-        for slot in slots {
-            let Some(rx) = slot else {
-                return Err(Error::protocol("missing produce result"));
-            };
-            out.push(rx.await.map_err(|_| Error::Closed)??);
+        let mut out = Vec::with_capacity(batch.deliveries.len());
+        for delivery in batch.deliveries {
+            let delivery = delivery.ok_or_else(|| Error::protocol("missing produce result"))?;
+            out.push(delivery.await.map_err(|_| Error::Closed)??);
         }
         Ok(out)
+    }
+
+    /// Look up every topic in `batch` that needs it with one request, and queue
+    /// the records that need nothing meanwhile.
+    ///
+    /// A single record with nothing else to do is left to look up its own topic.
+    async fn prepare_topics(&self, next: &ProduceRecord, batch: &mut SendAll) -> Result<()> {
+        let shared = &self.inner.shared;
+        let mut topics = Vec::new();
+        let mut seen = HashSet::new();
+        remember_unready_topic(&mut topics, &mut seen, &next.topic);
+        let (unready, ready): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut batch.waiting)
+            .into_iter()
+            .partition(|(_, rec)| topic_needs_metadata(shared, &rec.topic));
+        for (_, rec) in &unready {
+            remember_unready_topic(&mut topics, &mut seen, &rec.topic);
+        }
+        batch.waiting = unready;
+        if ready.is_empty() && topics.len() == 1 {
+            return Ok(());
+        }
+        if shared.cfg.max_block.is_zero() {
+            return Err(Error::Timeout);
+        }
+        let timeout = shared.cfg.request_timeout.min(shared.cfg.max_block);
+        let later = ready.iter().chain(&batch.waiting).map(|(_, rec)| rec);
+        self.reconnect_cached_leaders(std::iter::once(next).chain(later));
+        let requested = if ready.is_empty() {
+            refresh_topics_within(shared, &topics, timeout).await?
+        } else {
+            self.nudge_known_leaders(ready.iter().map(|(_, rec)| rec));
+            let refresh = self.spawn_refresh(topics, timeout);
+            for (index, rec) in ready {
+                let delivery = match self.enqueue_one(rec).await {
+                    Ok(delivery) => delivery,
+                    Err(error) => {
+                        drop(refresh);
+                        self.finish_metadata_refreshes(Some(Instant::now())).await;
+                        return Err(error);
+                    }
+                };
+                if let Some(slot) = batch.deliveries.get_mut(index) {
+                    *slot = Some(delivery);
+                }
+            }
+            refresh.await.map_err(|_| Error::Closed)??
+        };
+        record_unfresh_topics(shared, &requested, &mut batch.failed);
+        Ok(())
+    }
+
+    /// Refresh topics in the background. [`Self::close`] stops it.
+    fn spawn_refresh(
+        &self,
+        topics: Vec<Arc<str>>,
+        timeout: Duration,
+    ) -> AbortOnDrop<Result<Vec<Arc<str>>>> {
+        let shared = Arc::clone(&self.inner.shared);
+        let task = tokio::spawn(async move {
+            let live = LiveRefresh::enter(shared);
+            refresh_topics_within(&live.0, &topics, timeout).await
+        });
+        let mut refreshes = self.inner.shared.metadata_refreshes.lock();
+        refreshes.retain(|handle| !handle.is_finished());
+        refreshes.push(task.abort_handle());
+        AbortOnDrop::new(task)
     }
 
     fn ensure_send_open(&self) -> Result<()> {
@@ -248,73 +210,50 @@ impl Producer {
         Ok(())
     }
 
-    pub(crate) async fn enqueue_one(
-        &self,
-        rec: ProduceRecord,
-    ) -> Result<oneshot::Receiver<Result<RecordMetadata>>> {
+    /// Queue one record, waiting for its leader and for buffer space.
+    pub(crate) async fn enqueue_one(&self, rec: ProduceRecord) -> Result<Delivery> {
+        let shared = &self.inner.shared;
         let (tx, rx) = oneshot::channel();
-        let mut rec = self.inner.shared.interceptors.on_send(rec);
-        let block_deadline = Instant::now() + self.inner.shared.cfg.max_block;
-        let fast = self.fresh_fast_route(&rec);
+        let mut rec = shared.interceptors.on_send(rec);
+        let deadline = Instant::now() + shared.cfg.max_block;
+        let fast = self.fast_route(&rec, true);
         reject_java_producer_record(&rec, fast.is_some())?;
-        let size = measure_record(&self.inner.shared.cfg, &rec)?;
-        let bytes = size.payload;
-        if self.inner.shared.sticky.is_some() {
-            self.enqueue_sticky(rec, Some(tx), size, block_deadline)
-                .await?;
+        let size = measure_record(&shared.cfg, &rec)?;
+        if shared.sticky.is_some() {
+            self.enqueue_sticky(rec, Some(tx), size, deadline).await?;
             return Ok(rx);
         }
-        let (w, tracker) = if let Some((partition, handle, tracker)) = fast {
-            rec.partition = Some(partition);
-            (handle, Some(tracker))
-        } else {
-            self.ensure_ready(&mut rec, block_deadline).await?;
-            let handle = self.worker_for(&rec).ok_or(Error::Closed)?;
-            self.remember_fast(&rec);
-            (Arc::new(handle), None)
+        let mut route = match fast {
+            Some(route) => route,
+            None => {
+                self.ensure_ready(&mut rec, deadline).await?;
+                self.slow_route(&rec).ok_or(Error::Closed)?
+            }
         };
-        self.wait_buffer(bytes, block_deadline).await?;
-        let mut reservation = BufferReservation {
-            shared: &self.inner.shared,
-            bytes,
-            active: true,
-        };
-        if self.inner.shared.closed.load(Ordering::SeqCst) {
+        rec.partition = Some(route.partition);
+        let space = self.wait_buffer(size.payload, deadline).await?;
+        if shared.closed.load(Ordering::SeqCst) {
             return Err(Error::Closed);
         }
         crate::producer::payload::own_large(&mut rec);
-        let topic = tracker.is_none().then(|| Arc::clone(&rec.topic));
         let mut pending = self.new_pending(rec, size, Some(tx), Instant::now());
-        let mut worker = w;
         loop {
-            let rest_block = block_deadline.saturating_duration_since(Instant::now());
-            if rest_block.is_zero() {
-                return Err(Error::Timeout);
-            }
-            match tokio::time::timeout(rest_block, worker.send(pending)).await {
-                Ok(Ok(())) => {
-                    reservation.active = false;
-                    break;
-                }
-                Ok(Err(mpsc::error::SendError(returned))) => {
-                    pending = returned;
-                    if self.inner.shared.closed.load(Ordering::SeqCst) {
-                        return Err(Error::Closed);
-                    }
-                    retire_observed_worker(&self.inner.shared, &worker.id);
-                    self.ensure_ready(&mut pending.rec, block_deadline).await?;
-                    worker = Arc::new(self.worker_for(&pending.rec).ok_or(Error::Closed)?);
-                    self.remember_fast(&pending.rec);
-                }
+            let send = route.worker.send(pending);
+            match tokio::time::timeout(timeout_remaining(deadline)?, send).await {
+                Ok(Ok(())) => break,
+                Ok(Err(mpsc::error::SendError(returned))) => pending = returned,
                 Err(_) => return Err(Error::Timeout),
             }
+            // That worker stopped. Wait for the one that replaces it.
+            if shared.closed.load(Ordering::SeqCst) {
+                return Err(Error::Closed);
+            }
+            retire_observed_worker(shared, &route.worker.id);
+            self.ensure_ready(&mut pending.rec, deadline).await?;
+            route = self.slow_route(&pending.rec).ok_or(Error::Closed)?;
         }
-        if let Some(tracker) = tracker {
-            self.inner.shared.note_queued_totals(1, bytes);
-            tracker.note_queued(1, bytes);
-        } else if let Some(topic) = topic {
-            self.inner.shared.note_queued_n(&topic, 1, bytes);
-        }
+        space.keep();
+        shared.note_queued(&route.tracker, size.payload);
         Ok(rx)
     }
 
@@ -352,105 +291,46 @@ impl Producer {
     /// Records are never queued without a partition, so each partition is
     /// pinned to one TCP connection on its current leader.
     pub fn try_send(&self, rec: ProduceRecord) -> Result<()> {
-        if self.inner.shared.closed.load(Ordering::SeqCst) {
-            return Err(Error::Closed);
+        self.ensure_send_open()?;
+        let shared = &self.inner.shared;
+        let mut rec = shared.interceptors.on_send(rec);
+        if shared.sticky.is_some() {
+            return self.try_send_sticky(rec);
         }
-        // Same fencing rule as [`Self::send_all`]: fatal blocks, abortable
-        // does not (see the comment there).
-        if self.inner.shared.cfg.transactional_id.is_some() {
-            self.inner.shared.fail_on_txn_fatal()?;
-        }
-        let mut rec = self.inner.shared.interceptors.on_send(rec);
-        let sticky = self.inner.shared.sticky.is_some();
-        let fast = if sticky { None } else { self.fast_route(&rec) };
+        let fast = self.fast_route(&rec, false);
         reject_java_producer_record(&rec, fast.is_some())?;
-        let size = measure_record(&self.inner.shared.cfg, &rec)?;
-        let bytes = size.payload;
-        if sticky {
-            let record_permit = self
-                .inner
-                .shared
-                .sticky_records
-                .as_ref()
-                .and_then(StickyRecordBudget::acquire)
-                .ok_or(Error::QueueFull)?;
-            if !self.inner.shared.try_reserve_buffer(bytes) {
-                return Err(Error::QueueFull);
+        let size = measure_record(&shared.cfg, &rec)?;
+        let route = match fast {
+            Some(route) => route,
+            None => {
+                let _ = self.apply_cached_partition(&mut rec);
+                let Some(route) = self.slow_route(&rec) else {
+                    self.nudge_topic(&rec);
+                    return Err(Error::QueueFull);
+                };
+                route
             }
-            let mut reservation = BufferReservation {
-                shared: &self.inner.shared,
-                bytes,
-                active: true,
-            };
-            crate::producer::payload::own_large(&mut rec);
-            let unkeyed = rec.partition.is_none() && rec.key.is_none();
-            let now = Instant::now();
-            let topic = Arc::clone(&rec.topic);
-            let mut current = self.new_pending(rec, size, None, now);
-            current.sticky = Some(Box::new(StickyMember {
-                _record: Some(record_permit),
-                tag: None,
-            }));
-            let mut pending = Some(current);
-            match self.sticky_enqueue(&mut pending, unkeyed, None) {
-                Ok(()) => {
-                    reservation.active = false;
-                    self.inner.shared.note_queued_n(&topic, 1, bytes);
-                    return Ok(());
-                }
-                Err(err) => {
-                    if matches!(err, Error::QueueFull) {
-                        if let Some(current) = &pending {
-                            self.nudge_topic(&current.rec);
-                        }
-                    }
-                    return Err(err);
-                }
-            }
-        }
-        let (w, tracker) = if let Some((p, w, tracker)) = fast {
-            rec.partition = Some(p);
-            (w, Some(tracker))
-        } else {
-            let _ = self.apply_cached_partition(&mut rec);
-            let Some(w) = self.worker_for(&rec) else {
-                self.nudge_topic(&rec);
-                return Err(Error::QueueFull);
-            };
-            self.remember_fast(&rec);
-            (Arc::new(w), None)
         };
-        let topic = tracker.is_none().then(|| Arc::clone(&rec.topic));
-        if !self.inner.shared.try_reserve_buffer(bytes) {
-            return Err(Error::QueueFull);
-        }
-        let mut reservation = BufferReservation {
-            shared: &self.inner.shared,
-            bytes,
-            active: true,
-        };
+        rec.partition = Some(route.partition);
+        let space = shared
+            .reserve_buffer(size.payload)
+            .ok_or(Error::QueueFull)?;
         crate::producer::payload::own_large(&mut rec);
         let pending = self.new_pending(rec, size, None, Instant::now());
-        if let Err(e) = w.try_send(pending) {
-            return Err(match e {
-                mpsc::error::TrySendError::Full(_) => Error::QueueFull,
-                mpsc::error::TrySendError::Closed(_) => {
-                    if self.inner.shared.closed.load(Ordering::SeqCst) {
-                        Error::Closed
-                    } else {
-                        retire_observed_worker(&self.inner.shared, &w.id);
-                        Error::QueueFull
-                    }
+        match route.worker.try_send(pending) {
+            Ok(()) => {
+                space.keep();
+                shared.note_queued(&route.tracker, size.payload);
+                Ok(())
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => Err(Error::QueueFull),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                if shared.closed.load(Ordering::SeqCst) {
+                    return Err(Error::Closed);
                 }
-            });
+                retire_observed_worker(shared, &route.worker.id);
+                Err(Error::QueueFull)
+            }
         }
-        reservation.active = false;
-        if let Some(tracker) = tracker {
-            self.inner.shared.note_queued_totals(1, bytes);
-            tracker.note_queued(1, bytes);
-        } else if let Some(topic) = topic {
-            self.inner.shared.note_queued_n(&topic, 1, bytes);
-        }
-        Ok(())
     }
 }

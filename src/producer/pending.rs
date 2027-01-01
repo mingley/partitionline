@@ -41,6 +41,15 @@ pub(crate) struct StickyMember {
     pub(crate) tag: Option<StickyTag>,
 }
 
+impl StickyMember {
+    pub(crate) fn new(permit: StickyRecordPermit) -> Box<Self> {
+        Box::new(Self {
+            _record: Some(permit),
+            tag: None,
+        })
+    }
+}
+
 /// Sizes of a record, measured once when it is accepted.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RecordSize {

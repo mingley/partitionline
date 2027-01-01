@@ -8,10 +8,8 @@ use super::pending::RecordSize;
 use super::record::measure_record;
 use super::shared::{ProducerVersions, Shared};
 use super::transaction::partitions::TxnPartSet;
-use super::worker::encode::encode_produce_body_async;
 use super::worker::handle::WorkerAdmission;
-use super::worker::ProduceGroupScratch;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::net::BrokerConn;
 use crate::producer::record::ProduceRecord;
 use crate::producer::worker::handle::WorkerHandle;
@@ -20,7 +18,6 @@ use crate::protocol::api_keys::FIND_COORDINATOR;
 use crate::protocol::group::{
     decode_find_coordinator_response, encode_find_coordinator_request_typed,
 };
-use crate::protocol::records::{CompressScratch, Compression};
 use bytes::BytesMut;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -89,48 +86,6 @@ pub(crate) fn remember_txn_part_owned(map: &mut TxnPartSet, topic: Arc<str>, par
     let mut parts = HashSet::new();
     let _ = parts.insert(partition);
     let _ = map.insert(topic, parts);
-}
-
-#[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "produce body needs pid, epoch, seq, and batch knobs together"
-)]
-pub(crate) fn encode_produce_body(
-    buf: &mut BytesMut,
-    version: i16,
-    acks: i16,
-    timeout_ms: i32,
-    groups: &mut [(Arc<str>, i32, Vec<Pending>)],
-    topic_ids: &[(Arc<str>, [u8; 16])],
-    compression: Compression,
-    now: i64,
-    producer_id: i64,
-    producer_epoch: i16,
-    transactional_id: Option<&str>,
-    scratch: &mut CompressScratch,
-    groups_scratch: &mut ProduceGroupScratch,
-) -> Result<()> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| Error::protocol("produce encode runtime"))?
-        .block_on(encode_produce_body_async(
-            buf,
-            version,
-            acks,
-            timeout_ms,
-            groups,
-            topic_ids,
-            compression,
-            now,
-            producer_id,
-            producer_epoch,
-            0,
-            transactional_id,
-            scratch,
-            groups_scratch,
-        ))
 }
 
 pub(crate) fn queued(topic: &str, partition: Option<i32>) -> Pending {
@@ -207,17 +162,6 @@ pub(crate) async fn stall_after_producer_api_versions(
     saw_sasl.store(true, Ordering::SeqCst);
     let mut buf = [0u8; 64];
     while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
-}
-
-pub(crate) struct MetadataRefreshExit(pub(crate) Arc<Shared>);
-
-impl Drop for MetadataRefreshExit {
-    fn drop(&mut self) {
-        let _left = self
-            .0
-            .live_metadata_refreshes
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
 }
 
 pub(crate) fn record_size(rec: &ProduceRecord) -> RecordSize {

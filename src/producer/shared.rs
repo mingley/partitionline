@@ -19,6 +19,7 @@ use crate::protocol::txn::EndTxnRequest;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex, Notify};
 
 /// API versions chosen when the producer connects. They do not change later.
@@ -135,20 +136,30 @@ pub(crate) struct Shared {
     pub(crate) pre_send_fault: parking_lot::Mutex<Option<(PreSendFault, Option<u32>)>>,
 }
 
-/// Owns a reserved payload budget until the real enqueue transfers ownership.
-/// Dropping an async admission future before enqueue releases its reservation.
+/// Buffer space for one record. Dropping it gives the space back, unless the
+/// record was queued and [`Self::keep`] was called.
 pub(crate) struct BufferReservation<'a> {
-    pub(crate) shared: &'a Shared,
-    pub(crate) bytes: u64,
-    pub(crate) active: bool,
+    shared: &'a Shared,
+    bytes: u64,
+}
+
+impl BufferReservation<'_> {
+    /// Leave the space reserved until the record settles.
+    pub(crate) fn keep(mut self) {
+        self.bytes = 0;
+    }
 }
 
 impl Drop for BufferReservation<'_> {
     fn drop(&mut self) {
-        if self.active {
-            self.shared.release_buffer(self.bytes);
-        }
+        self.shared.release_buffer(self.bytes);
     }
+}
+
+/// Wait for `nudge`, for `longest` at most and never past `deadline`.
+pub(crate) async fn nudged(nudge: &Notify, deadline: Instant, longest: Duration) {
+    let rest = deadline.saturating_duration_since(Instant::now());
+    let _woken = tokio::time::timeout(rest.min(longest), nudge.notified()).await;
 }
 
 impl Shared {
@@ -299,9 +310,10 @@ impl Shared {
         tracker
     }
 
-    pub(crate) fn note_queued_totals(&self, n: u64, bytes: u64) {
-        let _ = self.m_queued.fetch_add(n, Ordering::Relaxed);
+    pub(crate) fn note_queued(&self, tracker: &crate::metrics::ProduceTopicTracker, bytes: u64) {
+        let _ = self.m_queued.fetch_add(1, Ordering::Relaxed);
         let _ = self.m_bytes.fetch_add(bytes, Ordering::Relaxed);
+        tracker.note_queued(1, bytes);
     }
 
     /// Apply EndTxn v5 ProducerId / ProducerEpoch. Ignores
@@ -335,11 +347,6 @@ impl Shared {
         self.epoch_gen
             .load(Ordering::SeqCst)
             .saturating_add(restarts.unsigned_abs())
-    }
-
-    pub(crate) fn note_queued_n(&self, topic: &Arc<str>, n: u64, bytes: u64) {
-        self.note_queued_totals(n, bytes);
-        self.topic_tracker(topic).note_queued(n, bytes);
     }
 
     /// True when two topic handles name the same metrics row.
@@ -386,25 +393,44 @@ impl Shared {
         self.topic_tracker(topic).note_errors(n);
     }
 
-    pub(crate) fn try_reserve_buffer(&self, bytes: u64) -> bool {
-        let cap = self.cfg.buffer_memory;
-        if cap == 0 {
-            // Unlimited capacity still owns a counted reservation: failed
-            // admission, cancellation and delivery each release it once.
-            let _ = self.buffered_bytes.fetch_add(bytes, Ordering::Relaxed);
-            return true;
-        }
-        let cap = u64::try_from(cap).unwrap_or(u64::MAX);
-        if bytes == 0 {
-            return self.buffered_bytes.load(Ordering::Relaxed) < cap;
-        }
-        let prev = self.buffered_bytes.fetch_add(bytes, Ordering::Relaxed);
-        if prev.saturating_add(bytes) > cap {
+    /// Reserve `bytes` of `buffer_memory`, or `None` if they do not fit now.
+    pub(crate) fn reserve_buffer(&self, bytes: u64) -> Option<BufferReservation<'_>> {
+        let limit = match u64::try_from(self.cfg.buffer_memory).unwrap_or(u64::MAX) {
+            0 => u64::MAX,
+            limit => limit,
+        };
+        let before = self.buffered_bytes.fetch_add(bytes, Ordering::Relaxed);
+        let fits = match bytes {
+            0 => before < limit,
+            _ => before.saturating_add(bytes) <= limit,
+        };
+        if !fits {
             let _ = self.buffered_bytes.fetch_sub(bytes, Ordering::Relaxed);
-            false
-        } else {
-            true
+            return None;
         }
+        Some(BufferReservation {
+            shared: self,
+            bytes,
+        })
+    }
+
+    /// Whether a record is out of time, or the producer closed.
+    pub(crate) fn gave_up(&self, deadline: Instant) -> bool {
+        self.closed.load(Ordering::SeqCst) || Instant::now() >= deadline
+    }
+
+    /// The connection, among those to its leader, that carries a partition.
+    pub(crate) fn slot_of(&self, partition: i32) -> usize {
+        usize::try_from(partition).unwrap_or(0) % self.cfg.connections.max(1)
+    }
+
+    pub(crate) fn worker_at(&self, node: i32, slot: usize) -> Option<WorkerHandle> {
+        self.nodes.lock().get(&node)?.get(slot)?.clone()
+    }
+
+    pub(crate) fn workers(&self) -> Vec<WorkerHandle> {
+        let nodes = self.nodes.lock();
+        nodes.values().flatten().flatten().cloned().collect()
     }
 
     pub(crate) fn release_buffer(&self, bytes: u64) {

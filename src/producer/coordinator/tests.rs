@@ -1673,7 +1673,7 @@ async fn stopping_a_metadata_refresh_lets_the_broker_leave() {
         let _started = shared_task
             .live_metadata_refreshes
             .fetch_add(1, Ordering::SeqCst);
-        let _exit = MetadataRefreshExit(Arc::clone(&shared_task));
+        let _exit = crate::producer::metadata::LiveRefresh(Arc::clone(&shared_task));
         let mut guard = shared_task.meta.lock().await;
         ready_tx.send(true).unwrap_or(());
         let _unused_result = guard

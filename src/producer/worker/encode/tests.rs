@@ -3,6 +3,20 @@ use super::*;
 use crate::producer::test_support::*;
 use bytes::Bytes;
 
+fn plain(version: i16, compression: Compression) -> ProduceEncoding<'static> {
+    ProduceEncoding {
+        version,
+        acks: 1,
+        timeout_ms: 1_000,
+        compression,
+        now: 5,
+        producer_id: RecordBatch::NO_PRODUCER_ID,
+        producer_epoch: RecordBatch::NO_PRODUCER_EPOCH,
+        epoch_gen: 0,
+        transactional_id: None,
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn ordinary_produce_keeps_timestamp_bounds_on_reencode() {
     use crate::protocol::api::{decode_produce_request, decode_produce_request_with_topic_ids};
@@ -37,19 +51,18 @@ async fn ordinary_produce_keeps_timestamp_bounds_on_reencode() {
             let mut prior = None;
             for now in [12_000, 90_000] {
                 buf.clear();
-                encode_produce_body_async(
+                ProduceEncoding {
+                    acks: -1,
+                    now,
+                    producer_id: 57,
+                    producer_epoch: 3,
+                    transactional_id: Some("writer"),
+                    ..plain(version, compression)
+                }
+                .encode(
                     &mut buf,
-                    version,
-                    -1,
-                    1_000,
                     &mut groups,
                     &topic_ids,
-                    compression,
-                    now,
-                    57,
-                    3,
-                    0,
-                    Some("writer"),
                     &mut scratch,
                     &mut grouped,
                 )
@@ -84,8 +97,8 @@ async fn ordinary_produce_keeps_timestamp_bounds_on_reencode() {
     }
 }
 
-#[test]
-fn an_uncompressed_produce_sizes_its_batch_once() {
+#[tokio::test(flavor = "current_thread")]
+async fn an_uncompressed_produce_sizes_its_batch_once() {
     let topic = Arc::<str>::from("orders");
     let pendings: Vec<_> = (0..32)
         .map(|_| {
@@ -102,50 +115,26 @@ fn an_uncompressed_produce_sizes_its_batch_once() {
     let mut grouped = ProduceGroupScratch::default();
     for version in [3_i16, 9] {
         let mut buf = BytesMut::new();
-        encode_produce_body(
-            &mut buf,
-            version,
-            1,
-            1_000,
-            &mut groups,
-            &[],
-            Compression::None,
-            5,
-            RecordBatch::NO_PRODUCER_ID,
-            RecordBatch::NO_PRODUCER_EPOCH,
-            None,
-            &mut scratch,
-            &mut grouped,
-        )
-        .unwrap();
+        plain(version, Compression::None)
+            .encode(&mut buf, &mut groups, &[], &mut scratch, &mut grouped)
+            .await
+            .unwrap();
         let len = buf.len();
         let capacity = buf.capacity();
         assert!(capacity >= len);
         assert!(capacity < 64 * 1024);
         buf.clear();
-        encode_produce_body(
-            &mut buf,
-            version,
-            1,
-            1_000,
-            &mut groups,
-            &[],
-            Compression::None,
-            5,
-            RecordBatch::NO_PRODUCER_ID,
-            RecordBatch::NO_PRODUCER_EPOCH,
-            None,
-            &mut scratch,
-            &mut grouped,
-        )
-        .unwrap();
+        plain(version, Compression::None)
+            .encode(&mut buf, &mut groups, &[], &mut scratch, &mut grouped)
+            .await
+            .unwrap();
         assert_eq!(buf.len(), len);
         assert_eq!(buf.capacity(), capacity);
     }
 }
 
-#[test]
-fn a_classic_gzip_produce_sizes_its_batch_once() {
+#[tokio::test(flavor = "current_thread")]
+async fn a_classic_gzip_produce_sizes_its_batch_once() {
     let topic = Arc::<str>::from("orders");
     let pendings: Vec<_> = (0..8)
         .map(|_| {
@@ -160,71 +149,35 @@ fn a_classic_gzip_produce_sizes_its_batch_once() {
     let mut scratch = CompressScratch::default();
     let mut grouped = ProduceGroupScratch::default();
     let mut buf = BytesMut::new();
-    encode_produce_body(
-        &mut buf,
-        3,
-        1,
-        1_000,
-        &mut groups,
-        &[],
-        Compression::Gzip,
-        5,
-        RecordBatch::NO_PRODUCER_ID,
-        RecordBatch::NO_PRODUCER_EPOCH,
-        None,
-        &mut scratch,
-        &mut grouped,
-    )
-    .unwrap();
+    plain(3, Compression::Gzip)
+        .encode(&mut buf, &mut groups, &[], &mut scratch, &mut grouped)
+        .await
+        .unwrap();
     let len = buf.len();
     let capacity = buf.capacity();
     assert!(capacity >= len);
     assert!(capacity < 64 * 1024);
     buf.clear();
-    encode_produce_body(
-        &mut buf,
-        3,
-        1,
-        1_000,
-        &mut groups,
-        &[],
-        Compression::Gzip,
-        5,
-        RecordBatch::NO_PRODUCER_ID,
-        RecordBatch::NO_PRODUCER_EPOCH,
-        None,
-        &mut scratch,
-        &mut grouped,
-    )
-    .unwrap();
+    plain(3, Compression::Gzip)
+        .encode(&mut buf, &mut groups, &[], &mut scratch, &mut grouped)
+        .await
+        .unwrap();
     assert_eq!(buf.len(), len);
     assert_eq!(buf.capacity(), capacity);
 }
 
-#[test]
-fn uncompressed_produce_writes_the_sized_batch_header() {
+#[tokio::test(flavor = "current_thread")]
+async fn uncompressed_produce_writes_the_sized_batch_header() {
     let pending = queued("orders", Some(0));
     let mut groups = [(Arc::clone(&pending.rec.topic), 0, vec![pending])];
     let mut scratch = CompressScratch::default();
     let mut grouped = ProduceGroupScratch::default();
     for version in [3_i16, 9] {
         let mut buf = BytesMut::new();
-        encode_produce_body(
-            &mut buf,
-            version,
-            1,
-            1_000,
-            &mut groups,
-            &[],
-            Compression::None,
-            5,
-            RecordBatch::NO_PRODUCER_ID,
-            RecordBatch::NO_PRODUCER_EPOCH,
-            None,
-            &mut scratch,
-            &mut grouped,
-        )
-        .unwrap();
+        plain(version, Compression::None)
+            .encode(&mut buf, &mut groups, &[], &mut scratch, &mut grouped)
+            .await
+            .unwrap();
         assert!(buf.len() > 12, "v{version} produce body");
     }
 }

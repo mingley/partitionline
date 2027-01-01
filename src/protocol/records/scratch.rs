@@ -145,6 +145,16 @@ impl CompressScratch {
         Ok(framed)
     }
 
+    /// Forget a batch that could not be packed.
+    fn abandon(&mut self) {
+        self.section.clear();
+        self.packed.clear();
+        #[cfg(feature = "zstd")]
+        {
+            self.zstd_encoder = None;
+        }
+    }
+
     pub(crate) fn shrink_to_caps(&mut self) {
         #[cfg(feature = "zstd")]
         if self.section.capacity() > self.section_cap.saturating_mul(2)
@@ -179,23 +189,71 @@ pub fn pack_compressed_batch<'a, I>(
 where
     I: IntoIterator<Item = EncodeRecord<'a>>,
 {
-    let compression = Compression::from_attributes(header.attributes)?;
-    let pack = || {
-        begin_packed_section(scratch);
-        let mut written = 0;
-        for (index, record) in records.into_iter().enumerate() {
-            append_packed_record(scratch, header, index, &record, compression)?;
-            written = index + 1;
-        }
-        check_count(header, written)?;
+    let framed = fill_section(header, records, scratch).and_then(|compression| {
         scratch.compress(compression)?;
         scratch.framed_len(compression)
-    };
-    let framed = pack();
+    });
     if framed.is_err() {
-        abandon_packed(scratch);
+        scratch.abandon();
     }
     framed
+}
+
+/// Like [`pack_compressed_batch`], yielding while compression takes long.
+pub(crate) async fn pack_compressed_batch_yielding<'a, I>(
+    header: &BatchHeader,
+    records: I,
+    scratch: &mut CompressScratch,
+) -> Result<usize>
+where
+    I: IntoIterator<Item = EncodeRecord<'a>>,
+{
+    let framed = match fill_section(header, records, scratch) {
+        Ok(compression) => scratch
+            .compress_yielding(compression)
+            .await
+            .and_then(|()| scratch.framed_len(compression)),
+        Err(error) => Err(error),
+    };
+    if framed.is_err() {
+        scratch.abandon();
+    }
+    framed
+}
+
+/// Write the uncompressed records into the scratch section.
+fn fill_section<'a, I>(
+    header: &BatchHeader,
+    records: I,
+    scratch: &mut CompressScratch,
+) -> Result<Compression>
+where
+    I: IntoIterator<Item = EncodeRecord<'a>>,
+{
+    let compression = Compression::from_attributes(header.attributes)?;
+    scratch.section.clear();
+    scratch.section.reserve(1024);
+    let mut written = 0;
+    for (index, record) in records.into_iter().enumerate() {
+        #[cfg(feature = "zstd")]
+        if compression == Compression::Zstd {
+            // Check before copying the record: the decoder has the same limit.
+            let size = encoded_record_wire(header, index, &record)?;
+            if scratch.section.len().saturating_add(size) > DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES {
+                return Err(Error::protocol("zstd record section exceeds 64 MiB"));
+            }
+        }
+        encode_record(
+            &mut scratch.section,
+            &record,
+            absolute_offset_delta(header.base_offset, index)?,
+            timestamp_delta(header.base_timestamp, record.timestamp)?,
+            &mut scratch.header_wires,
+        )?;
+        written = index + 1;
+    }
+    check_count(header, written)?;
+    Ok(compression)
 }
 
 pub(super) fn check_count(header: &BatchHeader, written: usize) -> Result<()> {
@@ -203,65 +261,6 @@ pub(super) fn check_count(header: &BatchHeader, written: usize) -> Result<()> {
         return Err(Error::protocol("record count differs from header"));
     }
     Ok(())
-}
-
-pub(crate) fn begin_packed_section(scratch: &mut CompressScratch) {
-    scratch.section.clear();
-    scratch.section.reserve(1024);
-}
-
-pub(crate) fn abandon_packed(scratch: &mut CompressScratch) {
-    scratch.section.clear();
-    scratch.packed.clear();
-    #[cfg(feature = "zstd")]
-    {
-        scratch.zstd_encoder = None;
-    }
-}
-
-pub(crate) fn append_packed_record(
-    scratch: &mut CompressScratch,
-    header: &BatchHeader,
-    index: usize,
-    record: &EncodeRecord<'_>,
-    compression: Compression,
-) -> Result<()> {
-    #[cfg(feature = "zstd")]
-    if compression == Compression::Zstd {
-        // Check before copying the record: the decoder has the same limit.
-        let size = encoded_record_wire(header, index, record)?;
-        if scratch.section.len().saturating_add(size) > DEFAULT_MAX_RECORD_BATCH_DECODE_BYTES {
-            return Err(Error::protocol("zstd record section exceeds 64 MiB"));
-        }
-    }
-    #[cfg(not(feature = "zstd"))]
-    let _ = compression;
-    encode_record(
-        &mut scratch.section,
-        record,
-        absolute_offset_delta(header.base_offset, index)?,
-        timestamp_delta(header.base_timestamp, record.timestamp)?,
-        &mut scratch.header_wires,
-    )
-}
-
-/// Compress the appended records, yielding while that takes long.
-pub(crate) async fn finish_packed_section_cooperative(
-    scratch: &mut CompressScratch,
-    header: &BatchHeader,
-    written: usize,
-    compression: Compression,
-) -> Result<usize> {
-    let framed = async {
-        check_count(header, written)?;
-        scratch.compress_yielding(compression).await?;
-        scratch.framed_len(compression)
-    }
-    .await;
-    if framed.is_err() {
-        abandon_packed(scratch);
-    }
-    framed
 }
 
 #[cfg(test)]

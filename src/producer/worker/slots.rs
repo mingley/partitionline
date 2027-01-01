@@ -4,9 +4,6 @@ use super::super::complete::clone_err;
 use super::super::connection::{open_produce_socket, retire_produce_conn};
 use super::super::metadata::publish_meta_err;
 use super::super::record::ProduceRecord;
-use super::super::retry::{
-    leader_scan_chunk, remember_known_leader_slots, remember_reconnect_slots,
-};
 use super::super::sequences::SettledSequences;
 use super::super::shared::Shared;
 use super::super::worker::{ProduceGroupScratch, Worker, WorkerLease};
@@ -18,103 +15,55 @@ use crate::producer::worker::backlog::PendingQueue;
 use crate::producer::worker::grouping::Grouper;
 use crate::protocol::records::CompressScratch;
 use bytes::BytesMut;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
 impl Producer {
+    /// The worker for a record whose partition is set. Asks for a connection to
+    /// its leader if there is none.
     pub(crate) fn worker_for(&self, rec: &ProduceRecord) -> Option<WorkerHandle> {
-        let p = rec.partition?;
-        let cluster = self.inner.shared.cluster.lock();
-        let node = cluster.leader_id(rec.topic.as_ref(), p).ok()?;
-        drop(cluster);
-        let n_conn = self.inner.shared.cfg.connections.max(1);
-        let slot = usize::try_from(p).unwrap_or(0) % n_conn;
-        try_nudge_slot(&self.inner.shared.connect_tx, node, slot);
-        let nodes = self.inner.shared.nodes.lock();
-        let slots = nodes.get(&node)?;
-        slots.get(slot).cloned().flatten()
+        let (node, slot) = self.nudge_leader(rec)?;
+        self.inner.shared.worker_at(node, slot)
     }
 
+    fn nudge_leader(&self, rec: &ProduceRecord) -> Option<(i32, usize)> {
+        let shared = &self.inner.shared;
+        let partition = rec.partition?;
+        let node = shared
+            .cluster
+            .lock()
+            .leader_id(&rec.topic, partition)
+            .ok()?;
+        let slot = shared.slot_of(partition);
+        try_nudge_slot(&shared.connect_tx, node, slot);
+        Some((node, slot))
+    }
+
+    /// Ask for the metadata and the connection that `rec` needs.
     pub(crate) fn nudge_topic(&self, rec: &ProduceRecord) {
-        drop(self.inner.shared.meta_tx.try_send(rec.topic.clone()));
-        if let Some(p) = rec.partition {
-            if let Ok(node) = self
-                .inner
-                .shared
-                .cluster
-                .lock()
-                .leader_id(rec.topic.as_ref(), p)
-            {
-                let n_conn = self.inner.shared.cfg.connections.max(1);
-                let slot = usize::try_from(p).unwrap_or(0) % n_conn;
-                try_nudge_slot(&self.inner.shared.connect_tx, node, slot);
-            }
-        }
+        drop(self.inner.shared.meta_tx.try_send(Arc::clone(&rec.topic)));
+        let _leader = self.nudge_leader(rec);
     }
 
     /// Redial idle leader sockets while a metadata refresh is still running.
-    pub(crate) async fn reconnect_cached_leaders<'a>(
+    pub(crate) fn reconnect_cached_leaders<'a>(
         &self,
         recs: impl Iterator<Item = &'a ProduceRecord>,
     ) {
-        if self.inner.shared.sticky.is_some() {
-            return;
-        }
         let shared = &self.inner.shared;
-        let n_conn = shared.cfg.connections.max(1);
-        let mut slots = HashSet::new();
-        let mut chunk = Vec::new();
-        for rec in recs {
-            chunk.push(rec);
-            if chunk.len() == leader_scan_chunk() {
-                remember_reconnect_slots(shared, &chunk, n_conn, &mut slots);
-                chunk.clear();
-                tokio::task::yield_now().await;
+        for (node, slot) in shared.leader_slots(recs, None) {
+            if let Some(worker) = shared.worker_at(node, slot) {
+                worker.ctrl.try_send(Ctrl::Reconnect).unwrap_or(());
             }
-        }
-        if !chunk.is_empty() {
-            remember_reconnect_slots(shared, &chunk, n_conn, &mut slots);
-        }
-        let nodes = shared.nodes.lock();
-        for (node, slot) in slots {
-            let Some(handle) = nodes
-                .get(&node)
-                .and_then(|slots| slots.get(slot))
-                .and_then(|handle| handle.as_ref())
-            else {
-                continue;
-            };
-            handle.ctrl.try_send(Ctrl::Reconnect).unwrap_or(());
         }
     }
 
     /// Nudge a connection for every record whose leader is already known.
-    pub(crate) async fn nudge_known_leaders<'a>(
-        &self,
-        recs: impl Iterator<Item = &'a ProduceRecord>,
-    ) {
-        if self.inner.shared.sticky.is_some() {
-            return;
-        }
+    pub(crate) fn nudge_known_leaders<'a>(&self, recs: impl Iterator<Item = &'a ProduceRecord>) {
         let shared = &self.inner.shared;
-        let n_conn = shared.cfg.connections.max(1);
-        let max_age = shared.cfg.metadata_max_age;
-        let mut slots = HashSet::new();
-        let mut chunk = Vec::new();
-        for rec in recs {
-            chunk.push(rec);
-            if chunk.len() == leader_scan_chunk() {
-                remember_known_leader_slots(shared, &chunk, n_conn, max_age, &mut slots);
-                chunk.clear();
-                tokio::task::yield_now().await;
-            }
-        }
-        if !chunk.is_empty() {
-            remember_known_leader_slots(shared, &chunk, n_conn, max_age, &mut slots);
-        }
-        for (node, slot) in slots {
+        for (node, slot) in shared.leader_slots(recs, Some(shared.cfg.metadata_max_age)) {
             try_nudge_slot(&shared.connect_tx, node, slot);
         }
     }

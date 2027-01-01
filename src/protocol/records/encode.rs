@@ -383,7 +383,7 @@ where
     Ok(total.saturating_sub(overhead))
 }
 
-pub(crate) fn start_record_batch(
+pub(super) fn start_record_batch(
     buf: &mut BytesMut,
     header: &BatchHeader,
 ) -> (usize, usize, usize, usize) {
@@ -412,7 +412,7 @@ pub(crate) fn start_record_batch(
     (batch_start, batch_len_pos, crc_pos, crc_start)
 }
 
-pub(crate) fn finish_record_batch(
+pub(super) fn finish_record_batch(
     buf: &mut BytesMut,
     batch_start: usize,
     batch_len_pos: usize,

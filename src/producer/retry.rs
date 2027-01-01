@@ -1,6 +1,6 @@
 //! Retrying records after a retriable error.
 
-use super::complete::{clone_err, fail_one_pending, fail_record, one_failure_topic};
+use super::complete::{fail_one_pending, fail_record, one_failure_topic};
 use super::metadata::{
     invalidate_cached_topic, partitions_for_timeout, publish_meta_err, refresh_queued_topics,
     remember_unique_arc,
@@ -8,9 +8,8 @@ use super::metadata::{
 use super::pending::{sum_pending_bytes, Pending};
 use super::record::ProduceRecord;
 use super::routes::pick_part;
-use super::shared::Shared;
+use super::shared::{nudged, Shared};
 use super::worker::slots::{retire_closed_worker, try_nudge_slot};
-use crate::cluster::Cluster;
 use crate::error::Error;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -48,11 +47,11 @@ pub(crate) fn retry_loop(
     let drainer = RetryReceiver { weak, rx };
     async move {
         let mut drainer = drainer;
-        while let Some(p) = drainer.rx.recv().await {
+        while let Some(first) = drainer.rx.recv().await {
             let Some(shared) = drainer.weak.upgrade() else {
                 break;
             };
-            let mut drained = vec![p];
+            let mut drained = vec![first];
             while let Ok(next) = drainer.rx.try_recv() {
                 drained.push(next);
             }
@@ -61,49 +60,13 @@ pub(crate) fn retry_loop(
                 remaining: drained.into_iter(),
             };
             if shared.closed.load(Ordering::SeqCst) {
-                drop(batch);
                 continue;
             }
-            let mut topics = Vec::new();
-            let mut seen = HashSet::new();
-            for pending in batch.remaining.as_slice() {
-                if pending.skip_meta_refresh {
-                    continue;
-                }
-                let _ = remember_unique_arc(&mut topics, &mut seen, &pending.rec.topic);
-            }
-            let refreshed = if topics.is_empty() {
-                true
-            } else {
-                for topic in &topics {
-                    invalidate_cached_topic(&shared, topic);
-                }
-                let now = Instant::now();
-                let mut meta_timeout = shared.cfg.request_timeout;
-                for pending in batch.remaining.as_slice() {
-                    let rest = pending.deadline.saturating_duration_since(now);
-                    if rest < meta_timeout {
-                        meta_timeout = rest;
-                    }
-                }
-                match refresh_queued_topics(&shared, &topics, meta_timeout).await {
-                    None | Some(Ok(())) => true,
-                    Some(Err(error)) => {
-                        // The retried records wait for a passing error. New
-                        // sends must not fail because of it.
-                        if !leader_may_appear(&error) {
-                            publish_meta_err(&shared, Some(clone_err(&error)));
-                        }
-                        false
-                    }
-                }
-            };
-            if refreshed {
+            if refresh_retry_topics(&shared, batch.remaining.as_slice()).await {
                 for pending in batch.remaining.as_mut_slice() {
                     pending.skip_meta_refresh = true;
                 }
                 // The sockets start while each record still waits for retry_after.
-                // Nothing is sent until that per-record deadline.
                 nudge_retry_leaders(&shared, batch.remaining.as_slice());
             }
             // One failed lookup answers for every record of its topic.
@@ -119,6 +82,34 @@ pub(crate) fn retry_loop(
                 }
                 no_leader = retry_one(&shared, pending).await;
             }
+        }
+    }
+}
+
+/// Refresh the topics of records that failed. Returns false if that failed too.
+async fn refresh_retry_topics(shared: &Shared, batch: &[Pending]) -> bool {
+    let mut topics = Vec::new();
+    let mut seen = HashSet::new();
+    for pending in batch.iter().filter(|pending| !pending.skip_meta_refresh) {
+        let _ = remember_unique_arc(&mut topics, &mut seen, &pending.rec.topic);
+    }
+    for topic in &topics {
+        invalidate_cached_topic(shared, topic);
+    }
+    let now = Instant::now();
+    let timeout = batch
+        .iter()
+        .map(|pending| pending.deadline.saturating_duration_since(now))
+        .fold(shared.cfg.request_timeout, Duration::min);
+    match refresh_queued_topics(shared, &topics, timeout).await {
+        None | Some(Ok(())) => true,
+        Some(Err(error)) => {
+            // The retried records wait for a passing error. New sends must not
+            // fail because of it.
+            if !leader_may_appear(&error) {
+                publish_meta_err(shared, Some(error));
+            }
+            false
         }
     }
 }
@@ -192,104 +183,43 @@ impl Drop for RetryGuard<'_> {
 
 /// Open a leader socket for every retried partition whose leader is known.
 fn nudge_retry_leaders(shared: &Shared, batch: &[Pending]) {
-    if shared.sticky.is_some() {
-        return;
-    }
-    let n_conn = shared.cfg.connections.max(1);
-    let slots = collect_retry_leader_slots(&shared.cluster, batch, n_conn);
-    for (node, slot) in slots {
+    let pinned = batch
+        .iter()
+        .filter(|pending| pending.rec.partition.is_some());
+    for (node, slot) in shared.leader_slots(pinned.map(|pending| &pending.rec), None) {
         try_nudge_slot(&shared.connect_tx, node, slot);
     }
 }
 
-pub(crate) fn leader_scan_chunk() -> usize {
-    8 * 1024
-}
-
-/// A missing topic is still skipped.
-fn collect_retry_leader_slots(
-    cluster: &parking_lot::Mutex<Cluster>,
-    batch: &[Pending],
-    n_conn: usize,
-) -> HashSet<(i32, usize)> {
-    let mut slots = HashSet::new();
-    let mut start = 0usize;
-    let n_conn = n_conn.max(1);
-    while start < batch.len() {
-        let end = start.saturating_add(leader_scan_chunk()).min(batch.len());
-        if let Some(slice) = batch.get(start..end) {
-            let stored = cluster.lock();
-            for pending in slice {
-                let Some(part) = pending.rec.partition else {
-                    continue;
-                };
-                let Ok(node) = stored.leader_id(pending.rec.topic.as_ref(), part) else {
-                    continue;
-                };
-                let slot = usize::try_from(part).unwrap_or(0) % n_conn;
-                let _ = slots.insert((node, slot));
+impl Shared {
+    /// The leader connections these records will use, as far as they are known.
+    ///
+    /// With `max_age`, topics with older metadata are left out. Sticky
+    /// partitioning chooses later, so it has none.
+    pub(crate) fn leader_slots<'a>(
+        &self,
+        recs: impl Iterator<Item = &'a ProduceRecord>,
+        max_age: Option<Duration>,
+    ) -> HashSet<(i32, usize)> {
+        let mut slots = HashSet::new();
+        if self.sticky.is_some() {
+            return slots;
+        }
+        let cluster = self.cluster.lock();
+        for rec in recs {
+            let topic = rec.topic.as_ref();
+            if max_age.is_some_and(|max_age| !cluster.topic_fresh(topic, max_age)) {
+                continue;
+            }
+            let Some(np) = cluster.partition_count(topic).filter(|np| *np > 0) else {
+                continue;
+            };
+            let partition = pick_part(rec, np, self.partitioner.as_ref());
+            if let Ok(node) = cluster.leader_id(topic, partition) {
+                let _ = slots.insert((node, self.slot_of(partition)));
             }
         }
-        start = end;
-    }
-    slots
-}
-
-pub(crate) fn remember_reconnect_slots(
-    shared: &Shared,
-    chunk: &[&ProduceRecord],
-    n_conn: usize,
-    slots: &mut HashSet<(i32, usize)>,
-) {
-    let cluster = shared.cluster.lock();
-    let n_conn = n_conn.max(1);
-    for rec in chunk {
-        let Some(np) = cluster.partition_count(rec.topic.as_ref()) else {
-            continue;
-        };
-        if np <= 0 {
-            continue;
-        }
-        let partition = match rec.partition {
-            Some(partition) => partition,
-            None => pick_part(rec, np, shared.partitioner.as_ref()),
-        };
-        let Ok(node) = cluster.leader_id(rec.topic.as_ref(), partition) else {
-            continue;
-        };
-        let slot = usize::try_from(partition).unwrap_or(0) % n_conn;
-        let _ = slots.insert((node, slot));
-    }
-}
-
-pub(crate) fn remember_known_leader_slots(
-    shared: &Shared,
-    chunk: &[&ProduceRecord],
-    n_conn: usize,
-    max_age: Duration,
-    slots: &mut HashSet<(i32, usize)>,
-) {
-    let cluster = shared.cluster.lock();
-    let n_conn = n_conn.max(1);
-    for rec in chunk {
-        if !cluster.topic_fresh(rec.topic.as_ref(), max_age) {
-            continue;
-        }
-        let Some(np) = cluster.partition_count(rec.topic.as_ref()) else {
-            continue;
-        };
-        if np <= 0 {
-            continue;
-        }
-        let partition = match rec.partition {
-            Some(partition) => partition,
-            None => pick_part(rec, np, shared.partitioner.as_ref()),
-        };
-        let Ok(node) = cluster.leader_id(rec.topic.as_ref(), partition) else {
-            continue;
-        };
-        let slot = usize::try_from(partition).unwrap_or(0) % n_conn;
-        let _ = slots.insert((node, slot));
+        slots
     }
 }
 
@@ -321,124 +251,142 @@ pub(crate) fn leader_may_appear(error: &Error) -> bool {
 async fn retry_one(shared: &Arc<Shared>, p: Pending) -> Option<Arc<str>> {
     let mut guard = RetryGuard { shared, p: Some(p) };
     let p = guard.p.as_mut()?;
-    if shared.closed.load(Ordering::SeqCst) || Instant::now() >= p.deadline {
+    let deadline = p.deadline;
+    if shared.gave_up(deadline) {
         return None;
     }
-    let now = Instant::now();
-    if now < p.retry_after {
-        let wait = p.retry_after.saturating_duration_since(now);
-        let rest = p.deadline.saturating_duration_since(now);
-        tokio::time::sleep(wait.min(rest)).await;
+    if Instant::now() < p.retry_after {
+        tokio::time::sleep_until(p.retry_after.min(deadline).into()).await;
     }
-    if shared.closed.load(Ordering::SeqCst) || Instant::now() >= p.deadline {
+    if shared.gave_up(deadline) {
         return None;
     }
-    let skip_meta = p.skip_meta_refresh;
-    p.skip_meta_refresh = false;
-    let cached_node = if skip_meta {
-        match p.rec.partition {
-            Some(part) => shared
-                .cluster
-                .lock()
-                .leader_id(p.rec.topic.as_ref(), part)
-                .ok(),
-            None => None,
-        }
-    } else {
-        None
+    let refreshed = std::mem::take(&mut p.skip_meta_refresh);
+    let mut leader = match p.rec.partition {
+        Some(partition) if refreshed => known_leader(shared, p, partition),
+        _ => None,
     };
-    let need_meta = cached_node.is_none();
-    if need_meta {
-        invalidate_cached_topic(shared, p.rec.topic.as_ref());
-        let rest = p.deadline.saturating_duration_since(Instant::now());
-        if rest.is_zero() {
-            return None;
-        }
-        let meta_timeout = shared.cfg.request_timeout.min(rest);
-        if let Err(error) = partitions_for_timeout(shared, &p.rec.topic, meta_timeout).await {
-            if !leader_may_appear(&error) {
-                return None;
+    if leader.is_none() {
+        invalidate_cached_topic(shared, &p.rec.topic);
+        let rest = deadline.saturating_duration_since(Instant::now());
+        let timeout = shared.cfg.request_timeout.min(rest);
+        if let Err(error) = partitions_for_timeout(shared, &p.rec.topic, timeout).await {
+            if leader_may_appear(&error) && !rest.is_zero() {
+                return guard.postpone();
             }
-            let pending = guard.p.take()?;
-            let topic = Arc::clone(&pending.rec.topic);
-            postpone_retry(shared, pending);
-            return Some(topic);
+            return None;
         }
         if shared.closed.load(Ordering::SeqCst) {
             return None;
         }
     }
     if shared.sticky.is_some() {
-        retry_sticky_one(shared, &mut guard).await;
+        retry_sticky_one(&mut guard, deadline).await;
         return None;
     }
     if p.rec.partition.is_none() {
-        if let Some(np) = shared.cluster.lock().partition_count(p.rec.topic.as_ref()) {
-            p.rec.partition = Some(pick_part(&p.rec, np, shared.partitioner.as_ref()));
+        let count = shared.cluster.lock().partition_count(&p.rec.topic);
+        p.rec.partition = count.map(|np| pick_part(&p.rec, np, shared.partitioner.as_ref()));
+    }
+    let partition = p.rec.partition?;
+    leader = leader.or_else(|| known_leader(shared, p, partition));
+    let Some(node) = leader else {
+        return guard.postpone();
+    };
+    let slot = shared.slot_of(partition);
+    try_nudge_slot(&shared.connect_tx, node, slot);
+    guard.hand_over(node, slot, deadline).await;
+    None
+}
+
+fn known_leader(shared: &Shared, pending: &Pending, partition: i32) -> Option<i32> {
+    let cluster = shared.cluster.lock();
+    cluster.leader_id(&pending.rec.topic, partition).ok()
+}
+
+impl RetryGuard<'_> {
+    /// Put the record back in line and return its topic.
+    fn postpone(&mut self) -> Option<Arc<str>> {
+        let pending = self.p.take()?;
+        let topic = Arc::clone(&pending.rec.topic);
+        postpone_retry(self.shared, pending);
+        Some(topic)
+    }
+
+    /// Queue the record at a worker, waiting for one to connect if necessary.
+    async fn hand_over(&mut self, node: i32, slot: usize, deadline: Instant) {
+        let shared = self.shared;
+        while !shared.gave_up(deadline) {
+            if let Some(worker) = shared.worker_at(node, slot) {
+                let rest = deadline.saturating_duration_since(Instant::now());
+                let Ok(reserved) = tokio::time::timeout(rest, worker.reserve()).await else {
+                    return;
+                };
+                if let Ok(permit) = reserved {
+                    let Some(pending) = self.p.take() else {
+                        return;
+                    };
+                    match permit.send(pending) {
+                        Ok(()) => return,
+                        Err(pending) => self.p = Some(pending),
+                    }
+                }
+                // A worker can exit after its handle was read. The record stays
+                // here until another one connects.
+                retire_closed_worker(shared, node, slot, &worker.id);
+            }
+            nudged(&shared.cache_nudge, deadline, Duration::from_millis(10)).await;
         }
     }
-    let part = p.rec.partition?;
-    let node = if let Some(node) = cached_node {
-        node
-    } else {
-        let found = shared.cluster.lock().leader_id(p.rec.topic.as_ref(), part);
-        let Ok(node) = found else {
-            let pending = guard.p.take()?;
-            let topic = Arc::clone(&pending.rec.topic);
-            postpone_retry(shared, pending);
-            return Some(topic);
+
+    /// Queue a record of a sticky cohort, if its leader has room now.
+    ///
+    /// Returns true when the record needs no more attempts.
+    fn try_sticky(&mut self) -> bool {
+        let shared = self.shared;
+        let (Some(policy), Some(pending)) = (&shared.sticky, &self.p) else {
+            return true;
         };
-        node
-    };
-    let n_conn = shared.cfg.connections.max(1);
-    let slot = usize::try_from(part).unwrap_or(0) % n_conn;
-    try_nudge_slot(&shared.connect_tx, node, slot);
-    let deadline = p.deadline;
-    loop {
-        if shared.closed.load(Ordering::SeqCst) || Instant::now() >= deadline {
-            return None;
-        }
-        let handle = {
-            let nodes = shared.nodes.lock();
-            nodes
-                .get(&node)
-                .and_then(|s| s.get(slot).cloned().flatten())
+        let Some(partition) = pending.rec.partition else {
+            return true;
         };
-        if let Some(w) = handle {
-            let rest = deadline.saturating_duration_since(Instant::now());
-            if rest.is_zero() {
-                return None;
-            }
-            match tokio::time::timeout(rest, w.reserve()).await {
-                Ok(Ok(permit)) => {
-                    if let Some(p) = guard.p.take() {
-                        if let Err(p) = permit.send(p) {
-                            guard.p = Some(p);
-                            retire_closed_worker(shared, node, slot, &w.id);
-                            continue;
-                        }
-                    }
-                    return None;
-                }
-                Ok(Err(_)) => {
-                    // A worker can exit after its handle was read. Keep the
-                    // original pending record and reservation through redial.
-                    retire_closed_worker(shared, node, slot, &w.id);
-                }
-                Err(_) => {
-                    return None;
-                }
-            }
+        let tag = pending.tag();
+        let cluster = shared.cluster.lock();
+        let mut policy = policy.lock();
+        if tag.is_some_and(|tag| policy.cancelled(tag)) {
+            return true;
         }
-        let notified = shared.cache_nudge.notified();
-        tokio::pin!(notified);
-        let rest = deadline.saturating_duration_since(Instant::now());
-        tokio::select! {
-            _ = notified => {}
-            _ = tokio::time::sleep(rest.min(Duration::from_millis(10))) => {
-                if Instant::now() >= deadline || shared.closed.load(Ordering::SeqCst) {
-                    return None;
+        let Ok(node) = cluster.leader_id(&pending.rec.topic, partition) else {
+            return false;
+        };
+        let slot = shared.slot_of(partition);
+        try_nudge_slot(&shared.connect_tx, node, slot);
+        let Some(worker) = shared.worker_at(node, slot) else {
+            return false;
+        };
+        let Some(pending) = self.p.take() else {
+            return true;
+        };
+        match worker.try_send(pending) {
+            Ok(()) => {
+                if let Some(tag) = tag {
+                    policy.rebind(tag, &worker.id);
                 }
+                drop(policy);
+                drop(cluster);
+                shared.cache_nudge.notify_waiters();
+                true
+            }
+            Err(mpsc::error::TrySendError::Full(pending)) => {
+                self.p = Some(pending);
+                false
+            }
+            Err(mpsc::error::TrySendError::Closed(pending)) => {
+                self.p = Some(pending);
+                drop(policy);
+                drop(cluster);
+                retire_closed_worker(shared, node, slot, &worker.id);
+                false
             }
         }
     }
@@ -447,86 +395,10 @@ async fn retry_one(shared: &Arc<Shared>, p: Pending) -> Option<Arc<str>> {
 /// Retry records stay pinned to their admitted partition and never enter the
 /// accounting path again. Rebinding a cohort wakes displaced workers so a
 /// metadata change between member transfers cannot strand half of a cohort.
-async fn retry_sticky_one(shared: &Arc<Shared>, guard: &mut RetryGuard<'_>) {
-    loop {
-        let Some(pending) = guard.p.as_ref() else {
-            return;
-        };
-        let deadline = pending.deadline;
-        if shared.closed.load(Ordering::SeqCst) || Instant::now() >= deadline {
-            return;
-        }
-        let Some(partition) = pending.rec.partition else {
-            return;
-        };
-        let topic = Arc::clone(&pending.rec.topic);
-        let outcome = {
-            let cluster = shared.cluster.lock();
-            let Some(policy) = &shared.sticky else {
-                return;
-            };
-            let mut policy = policy.lock();
-            if guard
-                .p
-                .as_ref()
-                .and_then(|p| p.tag())
-                .is_some_and(|tag| policy.cancelled(tag))
-            {
-                return;
-            }
-            if let Ok(node) = cluster.leader_id(&topic, partition) {
-                let slot = usize::try_from(partition).unwrap_or(0) % shared.cfg.connections.max(1);
-                try_nudge_slot(&shared.connect_tx, node, slot);
-                let worker = shared
-                    .nodes
-                    .lock()
-                    .get(&node)
-                    .and_then(|slots| slots.get(slot))
-                    .cloned()
-                    .flatten();
-                if let Some(worker) = worker {
-                    if let Some(pending) = guard.p.take() {
-                        let tag = pending.tag();
-                        match worker.try_send(pending) {
-                            Ok(()) => {
-                                if let Some(tag) = tag {
-                                    policy.rebind(tag, &worker.id);
-                                }
-                                Some(Ok(()))
-                            }
-                            Err(mpsc::error::TrySendError::Full(pending)) => {
-                                guard.p = Some(pending);
-                                None
-                            }
-                            Err(mpsc::error::TrySendError::Closed(pending)) => {
-                                guard.p = Some(pending);
-                                Some(Err((node, slot, Arc::clone(&worker.id))))
-                            }
-                        }
-                    } else {
-                        Some(Ok(()))
-                    }
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        };
-        match outcome {
-            Some(Ok(())) => {
-                shared.cache_nudge.notify_waiters();
-                return;
-            }
-            Some(Err((node, slot, id))) => {
-                retire_closed_worker(shared, node, slot, &id);
-            }
-            None => {}
-        }
-        let notified = shared.cache_nudge.notified();
-        tokio::pin!(notified);
-        let rest = deadline.saturating_duration_since(Instant::now());
-        tokio::select! { _ = notified => {}, _ = tokio::time::sleep(rest.min(Duration::from_millis(10))) => {} }
+async fn retry_sticky_one(guard: &mut RetryGuard<'_>, deadline: Instant) {
+    let shared = guard.shared;
+    while !shared.gave_up(deadline) && !guard.try_sticky() {
+        nudged(&shared.cache_nudge, deadline, Duration::from_millis(10)).await;
     }
 }
 

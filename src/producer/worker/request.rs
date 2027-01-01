@@ -8,7 +8,7 @@ use super::super::record::{now_ms, RecordMetadata};
 use super::super::sequences::{assign_sequences, rollback_sequences};
 use super::super::shared::Shared;
 use super::super::worker::Worker;
-use super::encode::encode_produce_body_async;
+use super::encode::ProduceEncoding;
 use super::grouping::ProduceGroups;
 use super::slots::retire_worker_nudge;
 use super::topic_ids::collect_produce_topic_ids;
@@ -293,23 +293,26 @@ impl Worker {
             correlation,
             Some(self.conn.client_id()),
         )?;
-        encode_produce_body_async(
-            &mut self.write_buf,
+        let encoding = ProduceEncoding {
             version,
-            cfg.acks,
-            i32::try_from(cfg.request_timeout.as_millis()).unwrap_or(i32::MAX),
-            groups,
-            topic_ids,
-            cfg.compression,
+            acks: cfg.acks,
+            timeout_ms: i32::try_from(cfg.request_timeout.as_millis()).unwrap_or(i32::MAX),
+            compression: cfg.compression,
             now,
-            identity.producer_id,
-            identity.epoch,
-            identity.epoch_gen,
+            producer_id: identity.producer_id,
+            producer_epoch: identity.epoch,
+            epoch_gen: identity.epoch_gen,
             transactional_id,
-            &mut self.compress_scratch,
-            &mut self.group_scratch,
-        )
-        .await?;
+        };
+        encoding
+            .encode(
+                &mut self.write_buf,
+                groups,
+                topic_ids,
+                &mut self.compress_scratch,
+                &mut self.group_scratch,
+            )
+            .await?;
         let size = buf::i32_from_usize(self.write_buf.len().saturating_sub(4))?;
         buf::patch_i32(&mut self.write_buf, 0, size)?;
         if fault == Some(PreSendFault::Write) {
