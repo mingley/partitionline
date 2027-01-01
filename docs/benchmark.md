@@ -227,7 +227,7 @@ Everything else is in the [evidence folder][evidence] and the
 [admin-offsets]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/admin-live-coordinator-20261204/README.md
 [admin-tls]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/admin-sasl-renewal-20261204/README.md
 [sticky]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/sticky-balance-20261205/README.md
-[broker-kafka]: https://github.com/mingley/partitionline/blob/ba20a6fbb2dfc7f8446f6fb78c16c49de4810163/docs/evidence/perf/broker-kafka-20270101/README.md
+[broker-kafka]: https://github.com/mingley/partitionline/blob/ab2d72d20544cbdca3dc990810923003195e1516/docs/evidence/perf/broker-kafka-20270101/README.md
 [fetch-framing]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/fetch-framing-20261216/README.md
 [catchup]: https://github.com/mingley/partitionline/blob/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence/perf/rf1-catchup-20261204/README.md
 [evidence]: https://github.com/mingley/partitionline/tree/c884f84744dee8fbbd07e96a4251143a07a56115/docs/evidence
