@@ -1,6 +1,6 @@
 //! Retrying records after a retriable error.
 
-use super::complete::{clone_err, fail_one_pending, fail_pendings, one_failure_topic};
+use super::complete::{clone_err, fail_one_pending, fail_record, one_failure_topic};
 use super::metadata::{
     invalidate_cached_topic, partitions_for_timeout, publish_meta_err, refresh_queued_topics,
     remember_unique_arc,
@@ -33,7 +33,7 @@ impl Drop for RetryReceiver {
                     shared: &shared,
                     count: 1,
                 };
-                fail_pendings(&shared, vec![p], Error::Timeout);
+                fail_record(&shared, p, &Error::Timeout);
             }
         }
     }
@@ -185,7 +185,7 @@ struct RetryGuard<'a> {
 impl Drop for RetryGuard<'_> {
     fn drop(&mut self) {
         if let Some(p) = self.p.take() {
-            fail_pendings(self.shared, vec![p], Error::Timeout);
+            fail_record(self.shared, p, &Error::Timeout);
         }
     }
 }
@@ -305,7 +305,7 @@ fn postpone_retry(shared: &Shared, mut pending: Pending) {
     let _ = shared.retries_out.fetch_add(1, Ordering::SeqCst);
     if let Err(pending) = shared.try_retry(pending) {
         let _ = shared.retries_out.fetch_sub(1, Ordering::SeqCst);
-        fail_pendings(shared, vec![pending], Error::Timeout);
+        fail_record(shared, pending, &Error::Timeout);
     }
 }
 

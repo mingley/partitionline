@@ -1,11 +1,11 @@
-use super::super::super::complete::fail_pendings;
+use super::super::super::complete::{fail_pendings, fail_record};
 use super::super::super::config::ProducerConfig;
 use super::super::super::record::RecordMetadata;
 use super::super::super::sequences::SettledSequences;
 use super::super::super::worker::{ProduceGroupScratch, WorkerLease};
 use super::super::acks::AckIndex;
 use super::super::handle::WorkerAdmission;
-use super::super::in_flight::{InFlight, ProduceTopicIds};
+use super::super::{in_flight::InFlight, topic_ids::ProduceTopicIds};
 use super::*;
 use crate::error::Result;
 use crate::net::BrokerConn;
@@ -162,7 +162,7 @@ async fn check_drain(count: usize, total: usize) {
     let retained: Vec<_> = worker.pending.iter().skip(count).collect();
     let retained_estimate: usize = retained.iter().map(|pending| pending.wire_size()).sum();
     let retained_deadline = retained.iter().map(|pending| pending.deadline).min();
-    let batch = records_of(worker.take_batch(count));
+    let mut batch = records_of(worker.take_batch(count));
     assert_eq!(batch.len(), count);
     assert_eq!(worker.pending.fresh_len(), total - count);
     assert_eq!(worker.pending_estimate, retained_estimate);
@@ -172,7 +172,7 @@ async fn check_drain(count: usize, total: usize) {
     }
 
     let shared = Arc::clone(&worker.shared);
-    fail_pendings(&shared, batch, Error::Closed);
+    fail_pendings(&shared, &mut batch, &Error::Closed);
     drop(worker);
     assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
     assert!(receivers
@@ -239,7 +239,7 @@ async fn a_connection_closed_by_the_idle_watch_retries_its_records() {
         groups,
         deadline: Instant::now() + Duration::from_secs(60),
     });
-    worker.connection_failed(Error::Closed).await.unwrap();
+    worker.connection_failed(Error::Closed).unwrap();
     // Sent records go first, then the one still queued.
     for partition in 0..3 {
         let retried = retries.try_recv().unwrap();
@@ -248,7 +248,7 @@ async fn a_connection_closed_by_the_idle_watch_retries_its_records() {
         assert!(receipts[usize::try_from(partition).unwrap()]
             .try_recv()
             .is_err());
-        fail_pendings(&worker.shared, vec![retried], Error::Timeout);
+        fail_record(&worker.shared, retried, &Error::Timeout);
     }
     assert!(worker.in_flight.is_empty() && worker.pending.is_empty());
 }
@@ -261,7 +261,7 @@ async fn purging_removes_only_expired_records() {
         worker.pending.record_mut(index).deadline = past;
     }
     worker.recompute_pending_estimate();
-    worker.purge_expired_pending().await;
+    worker.purge_expired_pending();
     let kept: Vec<_> = worker.pending.iter().map(|p| p.rec.partition).collect();
     assert_eq!(kept, [Some(0), Some(2)]);
     let estimated: usize = worker.pending.iter().map(Pending::wire_size).sum();

@@ -5,7 +5,6 @@ pub(super) mod backlog;
 pub(super) mod batching;
 pub(super) mod encode;
 pub(super) mod grouping;
-pub(super) mod groups;
 pub(super) mod handle;
 pub(super) mod in_flight;
 pub(super) mod queue;
@@ -16,7 +15,6 @@ pub(super) mod slots;
 pub(super) mod throttle;
 pub(super) mod topic_ids;
 
-use super::complete::clone_err;
 use super::connection::{linger_socket_left, open_produce_socket, retire_produce_conn};
 use super::pending::Pending;
 use super::sequences::SettledSequences;
@@ -167,7 +165,7 @@ impl Worker {
                 break;
             }
             self.pull_ready();
-            self.purge_expired_pending().await;
+            self.purge_expired_pending();
             self.requeue_displaced_sticky().await;
             if self.pending.is_empty() || linger_start.is_none() {
                 linger_start = self.new_linger_start();
@@ -176,7 +174,7 @@ impl Worker {
                 if let Err(e) = self.fire().await {
                     self.note_fail(e);
                 }
-                self.purge_expired_pending().await;
+                self.purge_expired_pending();
                 linger_start = self.new_linger_start();
                 continue;
             }
@@ -189,59 +187,13 @@ impl Worker {
                 })
             {
                 if let Err(e) = self.wait_one().await {
-                    self.fail_kept_inflight(clone_err(&e)).await;
+                    self.fail_in_flight(&e);
                     self.note_fail(e);
                 }
                 continue;
             }
 
-            let linger = self.shared.cfg.linger;
-            let wait_linger =
-                linger_start.filter(|_| !linger.is_zero() && !self.pending.is_empty());
-
-            let now = Instant::now();
-            // A completed linger must not spin while a broker is muted. The
-            // original delivery deadline still wakes us to expire queued work.
-            // A zero delay is not a timer: an immediately ready sleep wins the
-            // biased select every poll and never yields, so a later record
-            // cannot arrive and a deadline cannot move.
-            let next_wake = if !self.sticky_complete() {
-                Worker::worker_wake_delay(
-                    Duration::ZERO,
-                    None,
-                    self.earliest_pending_deadline(),
-                    now,
-                )
-            } else if let Some(rest) = self.throttle.remaining() {
-                let until_quota = now + rest;
-                let until = self
-                    .earliest_pending_deadline()
-                    .map(|deadline| deadline.min(until_quota))
-                    .unwrap_or(until_quota);
-                Worker::worker_wake_delay(Duration::ZERO, None, Some(until), now)
-            } else {
-                Worker::worker_wake_delay(
-                    linger,
-                    wait_linger,
-                    self.earliest_pending_deadline(),
-                    now,
-                )
-            };
-
-            // A silent broker must still time out while no record is queued.
-            let ack_wait = ack_deadline.map(|deadline| deadline.saturating_duration_since(now));
-            let next_wake = match (next_wake, ack_wait) {
-                (Some(wake), Some(ack)) => Some(wake.min(ack)),
-                (wake, ack) => wake.or(ack),
-            };
-
-            // Another connection may settle what a held batch waits for.
-            let next_wake = if self.in_flight.is_empty() && self.pending.has_sequenced(|_| true) {
-                Some(next_wake.map_or(HELD_BATCH_POLL, |wake| wake.min(HELD_BATCH_POLL)))
-            } else {
-                next_wake
-            };
-
+            let next_wake = self.next_wake(linger_start, ack_deadline);
             let demand = self.batch_demand();
             if self.pending.is_empty() && self.in_flight.is_empty() {
                 self.release_burst_buffers();
@@ -263,69 +215,77 @@ impl Worker {
                         self.drain_inflight().await;
                         break;
                     }
-                    self.purge_expired_pending().await;
+                    self.purge_expired_pending();
                     if linger_start.is_none() {
                         linger_start = self.new_linger_start();
                     }
                 }
-                c = self.ctrl.recv() => {
-                    match c {
-                        None => {
-                            self.pull_ready();
-                            self.drain_inflight().await;
+                command = self.ctrl.recv() => match command {
+                    Some(Ctrl::Reconnect) => self.reconnect_if_idle().await,
+                    command => {
+                        self.pull_ready();
+                        self.drain_inflight().await;
+                        let close = !matches!(command, Some(Ctrl::Flush(_)));
+                        if let Some(Ctrl::Flush(tx) | Ctrl::Close(tx)) = command {
+                            drop(tx.send(self.take_fail()));
+                        }
+                        if close {
                             break;
                         }
-                        Some(Ctrl::Reconnect) => {
-                            self.reconnect_if_idle().await;
-                        }
-                        Some(c) => {
-                            let close = matches!(&c, Ctrl::Close(_));
-                            self.pull_ready();
-                            self.drain_inflight().await;
-                            match c {
-                                Ctrl::Flush(tx) | Ctrl::Close(tx) => {
-                                    drop(tx.send(self.take_fail()));
-                                }
-                                Ctrl::Reconnect => {}
-                            }
-                            linger_start = None;
-                            if close {
-                                break;
-                            }
-                        }
+                        linger_start = None;
                     }
-                }
+                },
                 _ = linger_timer.as_mut(), if next_wake.is_some() => {
-                    self.purge_expired_pending().await;
+                    self.purge_expired_pending();
                 }
                 ready = linger_socket_left(&mut self.conn, !self.in_flight.is_empty()), if !self.conn.is_closed() => {
                     if self.in_flight.is_empty() {
-                        // Linger has not sent yet. A broker that closes cannot
-                        // take the next Produce. A queued response is not that
-                        // close; replacing the socket would drop a live broker.
                         drop(ready);
-                        self.conn.close();
-                        let addr = self.conn.addr().to_string();
-                        if let Ok(mut conn) = open_produce_socket(&self.shared, &addr).await {
-                            if conn.produce_version() >= 0 {
-                                self.conn = conn;
-                            } else {
-                                retire_produce_conn(&mut conn).await;
-                            }
-                        }
-                    } else {
-                        let read = match ready {
-                            Ok(()) => self.wait_one().await,
-                            Err(error) => self.connection_failed(error).await,
-                        };
-                        if let Err(error) = read {
-                            self.fail_kept_inflight(clone_err(&error)).await;
-                            self.note_fail(error);
-                        }
+                        self.replace_left_connection().await;
+                        continue;
+                    }
+                    let read = match ready {
+                        Ok(()) => self.wait_one().await,
+                        Err(error) => self.connection_failed(error),
+                    };
+                    if let Err(error) = read {
+                        self.fail_in_flight(&error);
+                        self.note_fail(error);
                     }
                 }
             }
         }
+    }
+
+    /// How long to sleep when no record, command or response arrives.
+    ///
+    /// `None` means there is nothing to wake for. That also covers a time that
+    /// has already passed: a timer that is always ready would win every poll,
+    /// so no new record could arrive.
+    fn next_wake(
+        &self,
+        linger_start: Option<Instant>,
+        ack_deadline: Option<Instant>,
+    ) -> Option<Duration> {
+        let now = Instant::now();
+        let linger = self.shared.cfg.linger;
+        let due = self.earliest_pending_deadline();
+        let wake = if !self.sticky_complete() {
+            Self::worker_wake_delay(Duration::ZERO, None, due, now)
+        } else if let Some(rest) = self.throttle.remaining() {
+            let quota = now + rest;
+            let until = due.map_or(quota, |due| due.min(quota));
+            Self::worker_wake_delay(Duration::ZERO, None, Some(until), now)
+        } else {
+            let lingering = linger_start.filter(|_| !linger.is_zero() && !self.pending.is_empty());
+            Self::worker_wake_delay(linger, lingering, due, now)
+        };
+        // A silent broker must still time out while no record is queued.
+        let ack_wait = ack_deadline.map(|deadline| deadline.saturating_duration_since(now));
+        // Another connection may settle what a held batch waits for.
+        let held = self.in_flight.is_empty() && self.pending.has_sequenced(|_| true);
+        let held = held.then_some(HELD_BATCH_POLL);
+        [wake, ack_wait, held].into_iter().flatten().min()
     }
 
     /// Free queue space that only a burst needed.
@@ -355,7 +315,7 @@ impl Worker {
 
     async fn drain_inflight(&mut self) {
         while !self.pending.is_empty() || !self.in_flight.is_empty() {
-            self.purge_expired_pending().await;
+            self.purge_expired_pending();
             // A closed connection hands everything back in `fire`.
             let sendable = self.pending.fresh_len() > 0
                 || self.has_sequenced()
@@ -363,7 +323,7 @@ impl Worker {
             if sendable {
                 while self.in_flight.len() >= self.shared.cfg.max_in_flight {
                     if let Err(e) = self.wait_one().await {
-                        self.fail_kept_inflight(clone_err(&e)).await;
+                        self.fail_in_flight(&e);
                         self.note_fail(e);
                     }
                 }
@@ -372,7 +332,7 @@ impl Worker {
                 }
             } else if !self.in_flight.is_empty() {
                 if let Err(e) = self.wait_one().await {
-                    self.fail_kept_inflight(clone_err(&e)).await;
+                    self.fail_in_flight(&e);
                     self.note_fail(e);
                 }
             } else if !self.pending.is_empty() {

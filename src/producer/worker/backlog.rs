@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use crate::producer::pending::Pending;
 use crate::producer::record::RecordMetadata;
-use crate::producer::worker::groups::ProduceGroups;
+use crate::producer::worker::grouping::ProduceGroups;
 
 /// A receive smaller than this is copied behind the records already queued.
 const SMALL_RECEIVE: usize = 64;

@@ -7,7 +7,7 @@ use super::shared::BufferReservation;
 use super::worker::slots::retire_closed_worker;
 use super::Producer;
 use crate::error::{Error, Result};
-use crate::partitioner::{partition_for_key, StickyState};
+use crate::partitioner::partition_for_key;
 use crate::producer::worker::backlog::PendingQueue;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -251,29 +251,6 @@ impl Producer {
             let rest = deadline.saturating_duration_since(Instant::now());
             tokio::select! { _ = notified => {}, _ = tokio::time::sleep(rest.min(Duration::from_millis(5))) => {} }
         }
-    }
-}
-
-/// Mark sticky cohorts sealed.
-///
-/// The policy lock covers one slice. A long queue can still reach a deadline.
-pub(crate) async fn seal_queued_sticky(
-    policy: &parking_lot::Mutex<StickyState>,
-    pendings: &[Pending],
-) {
-    let mut start = 0usize;
-    while start < pendings.len() {
-        let end = start.saturating_add(8 * 1024).min(pendings.len());
-        if let Some(slice) = pendings.get(start..end) {
-            let mut guard = policy.lock();
-            for record in slice {
-                if let Some(tag) = record.tag() {
-                    guard.seal(tag);
-                }
-            }
-        }
-        start = end;
-        tokio::task::yield_now().await;
     }
 }
 

@@ -1,4 +1,4 @@
-use super::super::super::complete::fail_pendings;
+use super::super::super::complete::fail_record;
 use super::super::super::config::ProducerConfig;
 use super::super::super::record::ProduceRecord;
 use super::super::super::sequences::SettledSequences;
@@ -609,7 +609,7 @@ async fn retired_fast_route_falls_back_to_the_live_worker() {
             .expect("replacement never received the record");
         assert_eq!(accepted.rec.partition, Some(0));
         assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 5);
-        fail_pendings(&shared, vec![accepted], Error::Timeout);
+        fail_record(&shared, accepted, &Error::Timeout);
         assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
         if let Some(rx) = rx {
             assert!(matches!(rx.await.unwrap(), Err(Error::Timeout)));

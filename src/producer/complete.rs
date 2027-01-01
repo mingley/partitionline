@@ -1,6 +1,6 @@
 //! Completing records with a result or an error.
 
-use super::pending::{detach_pending_chunks, sum_pending_bytes, Pending};
+use super::pending::{sum_pending_bytes, Pending};
 use super::record::{now_ms, record_metadata, RecordMetadata};
 use super::shared::Shared;
 use crate::error::Error;
@@ -89,13 +89,27 @@ pub(crate) fn fail_groups(
     groups: impl IntoIterator<Item = (Arc<str>, i32, Vec<Pending>)>,
     err: Error,
 ) {
-    for (_, _, pendings) in groups {
-        fail_pendings(shared, pendings, clone_err(&err));
+    for (_, _, mut pendings) in groups {
+        fail_pendings(shared, &mut pendings, &err);
     }
 }
 
-pub(crate) fn fail_pendings(shared: &Shared, pendings: Vec<Pending>, err: Error) {
-    let _empty = fail_kept_pendings_sync(shared, pendings, err);
+pub(crate) fn fail_record(shared: &Shared, pending: Pending, err: &Error) {
+    fail_pendings(shared, &mut vec![pending], err);
+}
+
+/// Fail every record, leaving the emptied list for reuse.
+pub(crate) fn fail_pendings(shared: &Shared, pendings: &mut Vec<Pending>, err: &Error) {
+    shared.retire_sticky(pendings, true);
+    shared.release_buffer(sum_pending_bytes(pendings));
+    let one_topic = one_failure_topic(pendings);
+    if let Some(first) = pendings.first().filter(|_| one_topic) {
+        let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
+        shared.note_errors(&first.rec.topic, n);
+    }
+    for pending in pendings.drain(..) {
+        fail_one_pending(shared, pending, err, one_topic);
+    }
 }
 
 pub(crate) fn fail_one_pending(shared: &Shared, pending: Pending, err: &Error, one_topic: bool) {
@@ -115,56 +129,6 @@ pub(crate) fn one_failure_topic(pendings: &[Pending]) -> bool {
             .iter()
             .all(|pending| Arc::ptr_eq(&pending.rec.topic, &first.rec.topic))
     })
-}
-
-/// Fail every record and return the emptied batch so its allocation can be reused.
-///
-/// Drop paths use this synchronous form. The worker uses
-/// [`fail_kept_pendings`], which pauses while a long batch is still being released.
-fn fail_kept_pendings_sync(
-    shared: &Shared,
-    mut pendings: Vec<Pending>,
-    err: Error,
-) -> Vec<Pending> {
-    shared.retire_sticky(&pendings, true);
-    shared.release_buffer(sum_pending_bytes(&pendings));
-    let one_topic = one_failure_topic(&pendings);
-    if one_topic {
-        if let Some(first) = pendings.first() {
-            let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
-            shared.note_errors(&first.rec.topic, n);
-        }
-    }
-    for pending in pendings.drain(..) {
-        fail_one_pending(shared, pending, &err, one_topic);
-    }
-    pendings
-}
-
-/// [`fail_kept_pendings_sync`], pausing while record sizes and callbacks are still running.
-pub(crate) async fn fail_kept_pendings(
-    shared: &Shared,
-    mut pendings: Vec<Pending>,
-    err: Error,
-) -> Vec<Pending> {
-    shared.retire_sticky(&pendings, true);
-    let bytes = sum_pending_bytes(&pendings);
-    shared.release_buffer(bytes);
-    let one_topic = one_failure_topic(&pendings);
-    if one_topic {
-        if let Some(first) = pendings.first() {
-            let n = u64::try_from(pendings.len()).unwrap_or(u64::MAX);
-            shared.note_errors(&first.rec.topic, n);
-        }
-    }
-    let chunks = detach_pending_chunks(&mut pendings);
-    for mut chunk in chunks {
-        for pending in chunk.drain(..) {
-            fail_one_pending(shared, pending, &err, one_topic);
-        }
-        tokio::task::yield_now().await;
-    }
-    pendings
 }
 
 pub(crate) fn clone_err(err: &Error) -> Error {

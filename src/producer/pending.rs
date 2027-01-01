@@ -154,16 +154,6 @@ where
 ///
 /// Each slice is taken from the tail and the slices are restored to front-to-back
 /// order.
-pub(crate) fn detach_pending_chunks(pendings: &mut Vec<Pending>) -> Vec<Vec<Pending>> {
-    let mut chunks = Vec::new();
-    while !pendings.is_empty() {
-        let start = pendings.len().saturating_sub(512);
-        chunks.push(pendings.split_off(start));
-    }
-    chunks.reverse();
-    chunks
-}
-
 pub(crate) fn sum_pending_bytes(pendings: &[Pending]) -> u64 {
     pendings.iter().fold(0u64, |total, pending| {
         total.saturating_add(pending.size.payload)

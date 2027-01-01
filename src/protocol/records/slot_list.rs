@@ -5,6 +5,7 @@ use super::encoded_batch::EncodedBatch;
 use crate::error::Result;
 
 /// A short list that keeps its first item inline.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SlotList<T> {
     /// The list has no items.
     Empty,
@@ -66,6 +67,17 @@ impl<T> SlotList<T> {
     }
 }
 
+impl<T> SlotList<T> {
+    /// The single item, or else the vector, which can then be reused.
+    pub(crate) fn into_parts(self) -> (Option<T>, Vec<T>) {
+        match self {
+            Self::Empty => (None, Vec::new()),
+            Self::One(item) => (Some(item), Vec::new()),
+            Self::Many(items) => (None, items),
+        }
+    }
+}
+
 impl<T> std::ops::Deref for SlotList<T> {
     type Target = [T];
 
@@ -73,6 +85,16 @@ impl<T> std::ops::Deref for SlotList<T> {
         match self {
             Self::Empty => &[],
             Self::One(item) => std::slice::from_ref(item),
+            Self::Many(items) => items,
+        }
+    }
+}
+
+impl<T> std::ops::DerefMut for SlotList<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Empty => &mut [],
+            Self::One(item) => std::slice::from_mut(item),
             Self::Many(items) => items,
         }
     }
@@ -92,11 +114,7 @@ impl<T> IntoIterator for SlotList<T> {
     type IntoIter = SlotListIntoIter<T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        let (one, many) = match self {
-            Self::Empty => (None, Vec::new()),
-            Self::One(item) => (Some(item), Vec::new()),
-            Self::Many(items) => (None, items),
-        };
+        let (one, many) = self.into_parts();
         one.into_iter().chain(many)
     }
 }

@@ -16,61 +16,20 @@ pub(crate) struct AckIndex {
 }
 
 impl AckIndex {
-    pub(crate) async fn fill(&mut self, groups: &[(Arc<str>, i32, Vec<Pending>)]) {
+    pub(crate) fn fill(&mut self, groups: &[(Arc<str>, i32, Vec<Pending>)]) {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
-        let one_topic = match groups.first() {
-            Some((topic, _, _)) => {
-                let mut same = true;
-                for (name, _, _) in groups {
-                    if !Arc::ptr_eq(name, topic) {
-                        same = false;
-                        break;
-                    }
-                }
-                same
+        for (slot, (topic, part, _)) in groups.iter().enumerate() {
+            if !self.topics.contains_key(topic.as_ref()) {
+                let _ = self.topics.insert(Arc::clone(topic), HashMap::new());
             }
-            None => false,
-        };
-        if one_topic {
-            if let Some(topic) = groups.first().map(|(topic, _, _)| Arc::clone(topic)) {
-                if !self.topics.contains_key(topic.as_ref()) {
-                    let _ = self.topics.insert(Arc::clone(&topic), HashMap::new());
-                }
-                for chunk_start in (0..groups.len()).step_by(2 * 1024) {
-                    let chunk_end = chunk_start.saturating_add(2 * 1024).min(groups.len());
-                    if let (Some(chunk), Some(parts)) = (
-                        groups.get(chunk_start..chunk_end),
-                        self.topics.get_mut(topic.as_ref()),
-                    ) {
-                        for (offset, (_, part, _)) in chunk.iter().enumerate() {
-                            let slot = chunk_start.saturating_add(offset);
-                            match parts.get_mut(part) {
-                                Some(entry) if entry.1 == generation => {}
-                                Some(entry) => *entry = (slot, generation),
-                                None => {
-                                    let _ = parts.insert(*part, (slot, generation));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            for (slot, (topic, part, _)) in groups.iter().enumerate() {
-                if let Some(parts) = self.topics.get_mut(topic.as_ref()) {
-                    match parts.get_mut(part) {
-                        Some(entry) if entry.1 == generation => {}
-                        Some(entry) => *entry = (slot, generation),
-                        None => {
-                            let _ = parts.insert(*part, (slot, generation));
-                        }
-                    }
-                } else {
-                    let mut parts = HashMap::new();
-                    let _ = parts.insert(*part, (slot, generation));
-                    let _ = self.topics.insert(Arc::clone(topic), parts);
-                }
+            let Some(parts) = self.topics.get_mut(topic.as_ref()) else {
+                continue;
+            };
+            let entry = parts.entry(*part).or_insert((slot, generation));
+            // The first slot of a partition wins.
+            if entry.1 != generation {
+                *entry = (slot, generation);
             }
         }
         self.drop_previous_generation(generation);

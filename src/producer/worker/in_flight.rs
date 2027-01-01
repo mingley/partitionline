@@ -1,10 +1,11 @@
 //! Requests that wait for a response.
 
-use super::super::complete::{fail_groups, fail_pendings};
+use super::super::complete::{fail_groups, fail_record};
 use super::super::shared::Shared;
 use super::super::worker::Worker;
-use super::groups::ProduceGroups;
+use super::grouping::ProduceGroups;
 use super::handle::Ctrl;
+use super::topic_ids::ProduceTopicIds;
 use crate::error::Error;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -20,48 +21,6 @@ pub(crate) struct InFlight {
     /// When the broker's answer stops being useful: the request timeout from
     /// the send, or the earliest delivery deadline in the batch.
     pub(crate) deadline: Instant,
-}
-
-/// Topic ids carried with one Produce request.
-///
-/// One topic stays inline. Several topics own a vector.
-pub(crate) enum ProduceTopicIds {
-    Empty,
-    One((Arc<str>, [u8; 16])),
-    Many(Vec<(Arc<str>, [u8; 16])>),
-}
-
-impl ProduceTopicIds {
-    pub(crate) fn as_slice(&self) -> &[(Arc<str>, [u8; 16])] {
-        match self {
-            Self::Empty => &[],
-            Self::One(id) => std::slice::from_ref(id),
-            Self::Many(ids) => ids,
-        }
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        match self {
-            Self::Empty => 0,
-            Self::One(_) => 1,
-            Self::Many(ids) => ids.len(),
-        }
-    }
-
-    pub(crate) fn first(&self) -> Option<&(Arc<str>, [u8; 16])> {
-        self.as_slice().first()
-    }
-
-    pub(crate) fn from_vec(ids: Vec<(Arc<str>, [u8; 16])>) -> Self {
-        match ids.len() {
-            0 => Self::Empty,
-            1 => match ids.into_iter().next() {
-                Some(id) => Self::One(id),
-                None => Self::Empty,
-            },
-            _ => Self::Many(ids),
-        }
-    }
 }
 
 pub(crate) struct InFlightGuard {
@@ -91,13 +50,7 @@ impl Drop for Worker {
             }
         }
         if !self.shared.closed.load(Ordering::SeqCst) {
-            while let Some(inf) = self.in_flight.pop_front() {
-                self.requeue_sync(inf.groups);
-            }
-            if !self.pending.is_empty() {
-                let pendings = self.pending.take();
-                self.requeue_pendings_sync(pendings);
-            }
+            self.requeue_all(None);
         } else {
             while let Some(inflight) = self.in_flight.pop_front() {
                 fail_groups(&self.shared, inflight.groups, Error::Timeout);
@@ -110,7 +63,7 @@ impl Drop for Worker {
                     } else {
                         Error::Closed
                     };
-                    fail_pendings(&self.shared, vec![p], err);
+                    fail_record(&self.shared, p, &err);
                 }
             }
         }

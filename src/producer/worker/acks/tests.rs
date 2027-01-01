@@ -89,11 +89,11 @@ async fn ack_index_keeps_the_first_slot_and_drops_the_previous_response() {
         (Arc::clone(&topic), 1, Vec::new()),
     ];
     let mut index = AckIndex::default();
-    index.fill(&groups).await;
+    index.fill(&groups);
     assert_eq!(index.get("t", 0), Some(0));
     assert_eq!(index.get("t", 1), Some(2));
     let next = vec![(Arc::clone(&topic), 1, Vec::new())];
-    index.fill(&next).await;
+    index.fill(&next);
     assert_eq!(index.get("t", 1), Some(0));
     assert_eq!(index.get("t", 0), None);
     assert_eq!(index.topics.get("t").map(|parts| parts.len()), Some(1));

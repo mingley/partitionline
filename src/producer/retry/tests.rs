@@ -258,7 +258,7 @@ async fn retry_actor_cancellation_preserves_records_already_transferred_to_a_wor
         if let Some(records) = &shared.sticky_records {
             assert_eq!(records.used.load(Ordering::Acquire), 1);
         }
-        fail_pendings(&shared, vec![transferred], Error::Timeout);
+        fail_record(&shared, transferred, &Error::Timeout);
         assert!(matches!(outcome.await, Ok(Err(Error::Timeout))));
         assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
         assert_eq!(shared.m_errors.load(Ordering::SeqCst), 1);
@@ -352,7 +352,7 @@ async fn retry_actor_final_channel_drain_keeps_counts_until_callbacks_finish() {
         seed_outcome.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
     ));
-    fail_pendings(&shared, vec![transferred], Error::Timeout);
+    fail_record(&shared, transferred, &Error::Timeout);
     assert!(matches!(seed_outcome.await, Ok(Err(Error::Timeout))));
     assert_eq!(shared.buffered_bytes.load(Ordering::SeqCst), 0);
 }

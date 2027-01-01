@@ -4,7 +4,7 @@ use super::super::pending::{partition_pending, Pending};
 use super::super::sequences::{refresh_sequence_epoch, sequence_of, stamp_sequences};
 use super::super::sticky::count_sticky_id;
 use super::super::worker::Worker;
-use super::groups::ProduceGroups;
+use super::grouping::ProduceGroups;
 use crate::error::Error;
 use crate::producer::worker::queue::Demand;
 use std::sync::Arc;
@@ -75,14 +75,14 @@ impl Worker {
             first.is_some_and(|first| !self.shared.may_send(&self.sent, first))
         };
         if groups.iter().any(early) {
-            let taken = std::mem::replace(groups, ProduceGroups::Empty).into_one_many();
-            let (held, ready): (Vec<_>, Vec<_>) =
-                taken.one.into_iter().chain(taken.shell).partition(early);
-            for (_, _, records) in held {
-                self.pending.park(records);
+            for group in std::mem::replace(groups, ProduceGroups::Empty) {
+                if early(&group) {
+                    self.pending.park(group.2);
+                } else {
+                    groups.push(group);
+                }
             }
             self.earliest_deadline = self.pending.earliest_deadline();
-            *groups = ProduceGroups::Many(ready);
         }
         for (topic, partition, records) in groups.iter() {
             if let Some((last, seq)) = records.last().and_then(|p| p.seq.map(|seq| (p, seq))) {
@@ -108,7 +108,7 @@ impl Worker {
         };
         renumber(rejected);
         for sent in &mut self.in_flight {
-            for (name, part, batch) in sent.groups.as_mut_slice() {
+            for (name, part, batch) in &mut *sent.groups {
                 if *part == partition && name == topic {
                     renumber(batch);
                 }
@@ -193,7 +193,7 @@ impl Worker {
         self.pending = retained.into();
         self.recompute_pending_estimate();
         if !displaced.is_empty() {
-            self.requeue_pendings(displaced).await;
+            self.requeue_batch(displaced);
         }
     }
 
@@ -201,7 +201,7 @@ impl Worker {
         let shared = Arc::clone(&self.shared);
         loop {
             self.pull_ready();
-            self.purge_expired_pending().await;
+            self.purge_expired_pending();
             self.requeue_displaced_sticky().await;
             if self.pending.is_empty() {
                 return Vec::new();
@@ -274,7 +274,7 @@ impl Worker {
                 self.pending = retained.into();
                 self.recompute_pending_estimate();
                 if cancelled {
-                    self.fail_kept_batch(batch, Error::Timeout).await;
+                    self.fail_batch(batch, &Error::Timeout);
                     continue;
                 }
                 batch.sort_by_key(|p| p.tag().map_or(0, |tag| tag.index));
@@ -310,7 +310,7 @@ impl Worker {
             })
     }
 
-    pub(crate) async fn purge_expired_pending(&mut self) {
+    pub(crate) fn purge_expired_pending(&mut self) {
         if self.pending.is_empty() {
             return;
         }
@@ -328,7 +328,7 @@ impl Worker {
         self.pending = kept.into();
         self.recompute_pending_estimate();
         if !expired.is_empty() {
-            self.fail_kept_batch(expired, Error::Timeout).await;
+            self.fail_batch(expired, &Error::Timeout);
         }
     }
 

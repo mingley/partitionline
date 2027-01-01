@@ -7,10 +7,14 @@ use std::sync::Arc;
 use crate::producer::pending::Pending;
 use crate::producer::record::RecordMetadata;
 use crate::producer::worker::backlog::PendingQueue;
-use crate::producer::worker::groups::ProduceGroups;
 use crate::protocol::records::RecordBatch;
+use crate::protocol::records::SlotList;
 
-type Group = (Arc<str>, i32, Vec<Pending>);
+/// The records for one partition of a request.
+pub(crate) type Group = (Arc<str>, i32, Vec<Pending>);
+
+/// The records of one request. One partition needs no allocation.
+pub(crate) type ProduceGroups = SlotList<Group>;
 
 /// Emptied record lists kept for later batches.
 const SPARE_LISTS: usize = 64;

@@ -1,4 +1,3 @@
-use super::super::in_flight::ProduceTopicIds;
 use super::*;
 
 #[test]
@@ -13,7 +12,7 @@ fn produce_topic_ids_keep_the_first_name_and_reject_a_shared_uuid() {
         (&orders_again, Some(id_b)),
         (&payments, Some(id_b)),
     ]);
-    assert_eq!(kept.as_ref().map(Vec::len), Ok(2));
+    assert_eq!(kept.as_ref().map(|ids| ids.len()), Ok(2));
     assert_eq!(
         kept.as_ref()
             .ok()
@@ -43,33 +42,9 @@ fn produce_topic_ids_keep_the_first_name_and_reject_a_shared_uuid() {
     assert_eq!(
         collect_produce_topic_ids([(&orders, Some([0; 16]))])
             .as_ref()
-            .map(Vec::len),
+            .map(|ids| ids.len()),
         Ok(1)
     );
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn one_produce_topic_id_stays_inline() {
-    let orders = Arc::<str>::from("orders");
-    let one = ProduceTopicIds::One((Arc::clone(&orders), [1; 16]));
-    assert!(matches!(one, ProduceTopicIds::One(_)));
-    assert_eq!(one.len(), 1);
-    assert_eq!(
-        one.first().map(|(topic, id)| (topic.as_ref(), *id)),
-        Some(("orders", [1; 16]))
-    );
-    let folded = ProduceTopicIds::from_vec(vec![(orders, [1; 16])]);
-    assert!(matches!(folded, ProduceTopicIds::One(_)));
-    assert!(matches!(
-        ProduceTopicIds::from_vec(Vec::new()),
-        ProduceTopicIds::Empty
-    ));
-    let many = ProduceTopicIds::from_vec(vec![
-        (Arc::<str>::from("orders"), [1; 16]),
-        (Arc::<str>::from("payments"), [2; 16]),
-    ]);
-    assert!(matches!(many, ProduceTopicIds::Many(_)));
-    assert_eq!(many.len(), 2);
 }
 
 #[tokio::test(flavor = "current_thread")]

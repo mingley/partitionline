@@ -1,21 +1,23 @@
 //! Topic ids in Produce requests.
 
+use crate::protocol::records::SlotList;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 type ProduceTopicId = (Arc<str>, [u8; 16]);
 
+/// The topic ids of one request. One topic needs no allocation.
+pub(crate) type ProduceTopicIds = SlotList<ProduceTopicId>;
+
 /// First id for each topic name. A repeated name keeps that first id. A
 /// later topic that reuses an id already kept is an ambiguous UUID. `None`
 /// is a missing id and stops the walk. A provided all-zero id is kept: only
 /// the metadata lookup treats zero as absent.
-pub(crate) fn collect_produce_topic_ids<'a, I>(
-    topics: I,
-) -> std::result::Result<Vec<ProduceTopicId>, String>
+pub(crate) fn collect_produce_topic_ids<'a, I>(topics: I) -> Result<ProduceTopicIds, String>
 where
     I: IntoIterator<Item = (&'a Arc<str>, Option<[u8; 16]>)>,
 {
-    let mut identities: Vec<ProduceTopicId> = Vec::new();
+    let mut identities = ProduceTopicIds::Empty;
     let mut seen_names: HashSet<&str> = HashSet::new();
     let mut seen_ids: HashSet<[u8; 16]> = HashSet::new();
     for (topic, id) in topics {

@@ -1,4 +1,4 @@
-use super::super::groups::{OpenedProduceGroups, ProduceGroups};
+use super::super::grouping::ProduceGroups;
 use super::*;
 use crate::producer::test_support::*;
 use bytes::Bytes;
@@ -232,7 +232,7 @@ fn uncompressed_produce_writes_the_sized_batch_header() {
 #[test]
 fn a_one_partition_produce_group_has_no_shell() {
     let groups = ProduceGroups::One((Arc::from("t"), 0, vec![queued("t", Some(0))]));
-    let OpenedProduceGroups { one, shell } = groups.into_one_many();
+    let (one, shell) = groups.into_parts();
     assert!(one.is_some());
     assert_eq!(shell.capacity(), 0);
 }
