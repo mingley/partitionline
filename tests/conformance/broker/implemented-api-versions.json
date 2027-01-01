@@ -176,7 +176,7 @@
     }
   ],
   "metadata_source": "partitionline-broker/src/metadata.rs",
-  "metadata_source_sha256": "46cfd6dac4de0a38943be85968d81324e799f49c97db69fa33ab8068f50d4a21",
+  "metadata_source_sha256": "5e9a674e1dfa2fc25e10411213eb8c6f0ca3b6cbad340052a67957f9480134f6",
   "metadata_test_source": "partitionline-broker/tests/metadata.rs",
   "metadata_test_source_sha256": "a500a6cbc819d9fdef11a9bce27ef03153ddde39221a15b5442e3ae9b7aba17c",
   "metadata_fixture_root": "partitionline-broker/tests/fixtures/metadata",
@@ -2297,7 +2297,7 @@
   "controller_implementation_gate": "KL11-13",
   "produce_fixture_root": "partitionline-broker/tests/fixtures/produce",
   "produce_source": "partitionline-broker/src/produce.rs",
-  "produce_source_sha256": "eb59a60b39051050256c36ba27681f8d712e3870494309d91e62a8147da86ff2",
+  "produce_source_sha256": "200f2fe6f6273815e2be2e5806a5e84ae88b650b911f277cd91b166bfd379119",
   "produce_inventory_source": "partitionline-broker/src/produce/inventory.rs",
   "produce_inventory_source_sha256": "525ea0d6abb5b205694f6582ad612b976e0f7b9084f24c5ef66c314993f17aed",
   "produce_sync_source": "partitionline-broker/src/produce/sync.rs",
@@ -5128,7 +5128,7 @@
   "segments_test_source": "partitionline-broker/tests/segments.rs",
   "segments_test_source_sha256": "1b861e89e02e05a93e6956c0a56c87e122497b4b3f1992b78bac371d303fc11e",
   "partition_source": "partitionline-broker/src/partition.rs",
-  "partition_source_sha256": "b4a1485ae90301cbc8ccec82ae4ec7cca76760accff142350b05daad94e09950",
+  "partition_source_sha256": "fa9463e5e477adcb15d1dce091149b2e9315eaa921f24bb9404b2b29686aa80c",
   "partition_test_source": "partitionline-broker/tests/partition.rs",
   "partition_test_source_sha256": "b8ebb79ffbb3f2d89e7e4cf47fc39f0ba30ef719a01e4638e32692ee787e62e7"
 }

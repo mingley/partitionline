@@ -7,6 +7,14 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Changed
+
+- **Experimental broker write speed.** The broker shares one disk sync across up
+  to 64 queued requests, up from 8, and joins checksums at least 60 times faster.
+  Writes of small batches are 1.3 to 2.3 times as fast. `operator serve --sync
+  os` acknowledges before the disk sync, like Apache Kafka's default. The
+  default still syncs first.
+
 ## [0.3.0] - 2026-12-31
 
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
