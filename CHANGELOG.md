@@ -17,6 +17,21 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   test broker that answers at once, 30,000 records took 55 seconds. They now
   take 0.04 seconds.
 
+### Changed
+
+- Each socket read or write now moves up to 256 KiB instead of 8 KiB. On a test
+  broker that answers at once, the producer sends 1 KB records about 80% faster
+  and 100-byte records about 17% faster. Against Apache Kafka on the same
+  machine, the broker is the limit and the difference is within noise.
+- A producer worker that loses its connection always puts its records back in
+  the order they were sent.
+
+### Deprecated
+
+- The three `*_cooperative` record-batch encoders in `protocol::records`. Call
+  the function without the suffix, or `write_record_batch_scratch` for
+  `write_uncompressed_batch_cooperative`.
+
 ## [0.3.0] - 2026-12-31
 
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
