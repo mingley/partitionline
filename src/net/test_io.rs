@@ -1,5 +1,6 @@
 //! Sockets for tests: scripted reads and a stuck TLS shutdown.
 
+use super::frame::IO_CHUNK;
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,9 +46,9 @@ impl AsyncRead for ScriptIo {
         buf.put_slice(chunk);
         self.pos = end;
         // A large ready read spends time in proportion to the bytes copied.
-        // One pause covers one kibibyte, so a single poll that fills a whole
-        // frame outruns a short deadline.
-        let units = u32::try_from(n.div_ceil(1024)).unwrap_or(u32::MAX);
+        // One pause covers an eighth of a chunk, so a single poll that fills a
+        // whole frame outruns a short deadline.
+        let units = u32::try_from(n.div_ceil(IO_CHUNK / 8)).unwrap_or(u32::MAX);
         stall_ready_test_io(self.pause.saturating_mul(units));
         Poll::Ready(Ok(()))
     }
@@ -60,7 +61,7 @@ impl AsyncWrite for ScriptIo {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         if !buf.is_empty() {
-            let units = u32::try_from(buf.len().div_ceil(1024)).unwrap_or(u32::MAX);
+            let units = u32::try_from(buf.len().div_ceil(IO_CHUNK / 8)).unwrap_or(u32::MAX);
             stall_ready_test_io(self.pause.saturating_mul(units));
         }
         Poll::Ready(Ok(buf.len()))

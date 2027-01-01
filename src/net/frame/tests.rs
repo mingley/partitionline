@@ -39,19 +39,19 @@ fn reserve_frame_grows_once_to_known_size() {
 fn next_read_fills_only_the_open_frame() {
     let mut buf = BytesMut::new();
     let (budget, end) = next_read(&buf, &mut 0);
-    assert_eq!(budget, IO_CHUNK);
+    assert_eq!(budget, FIRST_READ);
     assert!(end.is_none());
 
     buf.extend_from_slice(&[0, 1]);
     let (budget, end) = next_read(&buf, &mut 0);
-    assert_eq!(budget, IO_CHUNK);
+    assert_eq!(budget, FIRST_READ);
     assert!(end.is_none());
 
     let mut framed = BytesMut::new();
     framed.extend_from_slice(&3i32.to_be_bytes());
     framed.extend_from_slice(b"one");
     let (budget, end) = next_read(&framed, &mut 0);
-    assert_eq!(budget, IO_CHUNK);
+    assert_eq!(budget, FIRST_READ);
     assert!(end.is_none());
 
     let at = framed.len();
@@ -63,7 +63,7 @@ fn next_read_fills_only_the_open_frame() {
     let mut illegal = BytesMut::new();
     illegal.extend_from_slice(&i32::MAX.to_be_bytes());
     let (budget, end) = next_read(&illegal, &mut 0);
-    assert_eq!(budget, IO_CHUNK);
+    assert_eq!(budget, FIRST_READ);
     assert!(end.is_none());
 }
 

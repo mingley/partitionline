@@ -59,7 +59,7 @@ async fn a_run_of_empty_frames_does_not_hold_the_write() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_ready_write_stops_for_a_deadline() {
     let mut conn = BrokerConn::script_conn(Vec::new(), usize::MAX, Duration::from_millis(2));
-    let payload = vec![1u8; 64 * 1024];
+    let payload = vec![1u8; 8 * IO_CHUNK];
     let started = std::time::Instant::now();
     let result = conn
         .write_all_deadline(&payload, Deadline::from_timeout(Duration::from_millis(40)))
@@ -198,7 +198,7 @@ impl AsyncRead for GreedyStall {
         };
         buf.put_slice(chunk);
         this.pos = end;
-        let units = u32::try_from(n.div_ceil(1024)).unwrap_or(u32::MAX);
+        let units = u32::try_from(n.div_ceil(IO_CHUNK / 8)).unwrap_or(u32::MAX);
         stall_ready_test_io(Duration::from_millis(2).saturating_mul(units));
         Poll::Ready(Ok(()))
     }
@@ -224,7 +224,7 @@ impl AsyncWrite for GreedyStall {
 
 #[tokio::test(flavor = "current_thread")]
 async fn write_deadline_stops_a_greedy_stalled_read() {
-    let body_len = 64 * 1024;
+    let body_len = 8 * IO_CHUNK;
     let mut body = Vec::with_capacity(4 + body_len);
     body.extend_from_slice(&i32::try_from(body_len).unwrap().to_be_bytes());
     body.resize(4 + body_len, 2);

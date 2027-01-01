@@ -4,7 +4,11 @@ use super::MAX_FRAME;
 use bytes::BytesMut;
 
 /// Most bytes one read or write moves before the deadline is checked again.
-pub(super) const IO_CHUNK: usize = 8 * 1024;
+/// Smaller chunks cost a system call each, which slows large requests down.
+pub(super) const IO_CHUNK: usize = 256 * 1024;
+
+/// Room to make for a read while the next frame's length is unknown.
+pub(super) const FIRST_READ: usize = 8 * 1024;
 
 /// Most buffered bytes walked before the caller gets a turn.
 const SCAN_BUDGET: usize = 64 * 1024;
@@ -72,7 +76,7 @@ pub(super) fn next_read(buf: &[u8], scanned: &mut usize) -> (usize, Option<usize
         }
         *scanned = end;
     }
-    (IO_CHUNK, None)
+    (FIRST_READ, None)
 }
 
 pub(super) enum Scan {

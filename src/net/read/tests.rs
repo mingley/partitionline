@@ -53,7 +53,7 @@ async fn a_ready_frame_stops_for_a_deadline() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_greedy_ready_frame_stops_for_a_deadline() {
-    let body_len = 64 * 1024;
+    let body_len = 8 * IO_CHUNK;
     let mut body = Vec::with_capacity(4 + body_len);
     body.extend_from_slice(&i32::try_from(body_len).unwrap().to_be_bytes());
     body.resize(4 + body_len, 1);
@@ -73,7 +73,7 @@ async fn a_greedy_ready_frame_stops_for_a_deadline() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_ready_response_stops_for_a_deadline() {
-    let body_len = 64 * 1024;
+    let body_len = 8 * IO_CHUNK;
     let mut body = Vec::with_capacity(4 + body_len);
     body.extend_from_slice(&i32::try_from(body_len).unwrap().to_be_bytes());
     body.resize(4 + body_len, 1);

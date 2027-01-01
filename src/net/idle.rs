@@ -1,6 +1,5 @@
 //! Watching a connection that nobody is reading.
 
-use super::frame::IO_CHUNK;
 use super::link::Link;
 use super::transport::ConnIo;
 use super::MAX_FRAME;
@@ -9,6 +8,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, ReadBuf};
+
+/// Bytes to take from a flood before other tasks get a turn.
+const YIELD_AFTER: usize = 8 * 1024;
 
 enum IdleRead {
     /// The owner holds the stream.
@@ -58,7 +60,7 @@ fn store_prefetch(link: &Link, io: &ConnIo, bytes: &[u8]) -> IdleRead {
 /// Shutdown only closes the write half. A peer blocked in its own write stays
 /// there until those bytes are read or the socket is dropped.
 async fn discard_peer_write(link: &Link) {
-    let mut buf = [0u8; IO_CHUNK];
+    let mut buf = [0u8; YIELD_AFTER];
     while !link.is_retiring() {
         let seen = tokio::select! {
             biased;
@@ -136,7 +138,7 @@ async fn watch(link: &Link) {
             IdleRead::Data(n) => {
                 // Let other tasks run during a flood.
                 since_yield += n;
-                if since_yield >= IO_CHUNK {
+                if since_yield >= YIELD_AFTER {
                     since_yield = 0;
                     tokio::task::yield_now().await;
                 }
