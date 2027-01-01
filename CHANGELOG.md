@@ -13,6 +13,9 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
   report this), the producer restarts only the affected partition. Before, a
   record on another partition whose answer had been lost could be stored twice,
   and records in flight could be stored out of order.
+- `Producer::send_all` no longer slows down with the square of its input. On a
+  test broker that answers at once, 30,000 records took 55 seconds. They now
+  take 0.04 seconds.
 
 ## [0.3.0] - 2026-12-31
 
