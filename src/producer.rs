@@ -2838,11 +2838,13 @@ impl Producer {
         let mut slots = Vec::new();
         slots.resize_with(pending.len(), || None);
         let mut failed: HashMap<Arc<str>, Error> = HashMap::new();
+        let mut nudged = false;
         while let Some((index, rec)) = pending.pop_front() {
             if let Some(error) = prepared_topic_error(&failed, &rec.topic) {
                 return Err(error);
             }
-            if topic_needs_metadata(&self.inner.shared, &rec.topic) {
+            let unready = topic_needs_metadata(&self.inner.shared, &rec.topic);
+            if unready {
                 let mut topics = Vec::new();
                 let mut seen_topics = HashSet::new();
                 remember_unready_topic(&mut topics, &mut seen_topics, &rec.topic);
@@ -2924,12 +2926,15 @@ impl Producer {
                     }
                 }
             }
-            // Start every known leader handshake before this record waits
-            // for its own worker, so a later leader is already dialing.
-            self.nudge_known_leaders(
-                std::iter::once(&rec).chain(pending.iter().map(|(_, rec)| rec)),
-            )
-            .await;
+            // Start connecting to every known leader before this record waits
+            // for its own. Once is enough until new metadata names more.
+            if unready || !nudged {
+                self.nudge_known_leaders(
+                    std::iter::once(&rec).chain(pending.iter().map(|(_, rec)| rec)),
+                )
+                .await;
+            }
+            nudged = !unready;
             let rx = self.enqueue_one(rec).await?;
             if let Some(slot) = slots.get_mut(index) {
                 *slot = Some(rx);

@@ -2136,6 +2136,23 @@ async fn idempotent_lost_ack_multi_record_batch_retries_without_duplicate() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn send_all_cost_does_not_grow_with_the_square_of_its_input() {
+    const RECORDS: usize = 30_000;
+    let mock = common::Mock::start().await;
+    let producer = Producer::new(ProducerConfig::bootstrap([mock.addr.clone()]))
+        .await
+        .unwrap();
+    let records = (0..RECORDS).map(|_| ProduceRecord::to("t").partition(0).value(&b"v"[..]));
+    // Visiting every waiting record for each one sent takes minutes here.
+    let sent = tokio::time::timeout(Duration::from_secs(30), producer.send_all(records))
+        .await
+        .expect("send_all is slow")
+        .unwrap();
+    assert_eq!(sent.len(), RECORDS);
+    producer.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() {
     const RECORDS: usize = 12_000;
     let mock = common::Mock::start().await;
