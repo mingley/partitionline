@@ -1303,8 +1303,8 @@ struct Shared {
     sticky_records: Option<Arc<StickyRecordBudget>>,
     producer_id: AtomicI64,
     producer_epoch: AtomicI16,
-    /// Generation of the shared idempotent identity. Incremented on every
-    /// local epoch bump and on every producer-identity renewal, so retained
+    /// Generation of the shared idempotent identity. Incremented whenever the
+    /// broker hands out a new producer identity or epoch, so retained
     /// batches (pending, in-flight, retry queue, any worker or partition)
     /// can detect that their assigned sequence belongs to a superseded
     /// epoch and must be re-assigned (KL03-09).
@@ -1595,27 +1595,6 @@ impl Shared {
         self.producer_epoch.store(producer_epoch, Ordering::SeqCst);
     }
 
-    /// Local epoch bump for the idempotent producer (KIP-360). Clears
-    /// per-partition sequences and advances [`Self::epoch_gen`] so every
-    /// retained batch re-takes its sequence under the new epoch instead of
-    /// reusing a stale one. At `i16::MAX` no bump is possible; the caller
-    /// must renew the producer identity instead (KL03-09).
-    ///
-    /// Nontransactional only: the transactional fencing path never bumps
-    /// locally. Transactional recovery identities always come from the broker
-    /// (`InitProducerId` re-init or `EndTxn` v5+ response); retries reuse the
-    /// broker-authorized identity and never invent one.
-    fn bump_idempotent_epoch(&self) {
-        let epoch = self.producer_epoch.load(Ordering::SeqCst);
-        if epoch <= RecordBatch::NO_PRODUCER_EPOCH || epoch == i16::MAX {
-            return;
-        }
-        self.producer_epoch
-            .store(epoch.saturating_add(1), Ordering::SeqCst);
-        self.seqs.lock().clear();
-        let _ = self.epoch_gen.fetch_add(1, Ordering::SeqCst);
-    }
-
     /// The current [`Pending::epoch_gen`] of a partition.
     fn generation(&self, topic: &str, partition: i32) -> u64 {
         let restarts = sequence_at(&self.restarts.lock(), topic, partition);
@@ -1661,7 +1640,11 @@ impl Shared {
         partition: i32,
         pendings: &[Pending],
     ) -> bool {
-        if code != error::OUT_OF_ORDER_SEQUENCE_NUMBER && code != error::INVALID_PRODUCER_EPOCH {
+        // A broker that forgot the producer rejects everything in flight. Only the
+        // oldest batch restarts the partition; the others follow it.
+        let out_of_order = code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
+            || (code == error::UNKNOWN_PRODUCER_ID && self.cfg.transactional_id.is_none());
+        if !out_of_order && code != error::INVALID_PRODUCER_EPOCH {
             return false;
         }
         let Some((first, base)) = pendings.first().and_then(|p| p.seq.map(|seq| (p, seq))) else {
@@ -1670,8 +1653,7 @@ impl Shared {
         if first.epoch_gen != self.generation(topic, partition) {
             return self.cfg.transactional_id.is_none();
         }
-        code == error::OUT_OF_ORDER_SEQUENCE_NUMBER
-            && base > self.settled.lock().next(first.epoch_gen, topic, partition)
+        out_of_order && base > self.settled.lock().next(first.epoch_gen, topic, partition)
     }
 
     /// Whether every batch before `first`'s is settled or was sent ahead of it on
@@ -8911,35 +8893,30 @@ impl Worker {
                             && self.shared.cfg.transactional_id.is_none()
                             && self.shared.producer_id.load(Ordering::SeqCst) >= 0
                         {
-                            // Nontransactional idempotent recovery (KL03-09):
-                            // a local epoch bump while the epoch can advance,
-                            // a brand-new producer identity once it is
-                            // exhausted. The transactional fencing path below
-                            // is untouched: this never serves as fencing
-                            // recovery.
-                            if self.shared.producer_epoch.load(Ordering::SeqCst) == i16::MAX {
-                                match renew_nontransactional_identity(&self.shared).await {
-                                    Ok(()) => {
-                                        let mut pendings = pendings;
-                                        for p in &mut pendings {
-                                            p.skip_meta_refresh = true;
-                                        }
-                                        self.requeue_pendings(pendings).await;
-                                    }
-                                    Err(renew_err) => {
-                                        self.fail_kept_batch(pendings, clone_err(&renew_err)).await;
-                                        if first_err.is_none() {
-                                            first_err = Some(renew_err);
-                                        }
-                                    }
-                                }
+                            // Only this partition restarts. A batch elsewhere whose
+                            // answer was lost keeps the epoch and sequence that let
+                            // the broker recognize its retry. A new producer
+                            // identity is the last resort, once no epoch is left.
+                            let mut pendings = pendings;
+                            let recovered = if self.shared.restart_partition(&topic, part) {
+                                self.renumber_waiting(&topic, part, &mut pendings);
+                                Ok(())
                             } else {
-                                self.shared.bump_idempotent_epoch();
-                                let mut pendings = pendings;
-                                for p in &mut pendings {
-                                    p.skip_meta_refresh = true;
+                                renew_nontransactional_identity(&self.shared).await
+                            };
+                            match recovered {
+                                Ok(()) => {
+                                    for p in &mut pendings {
+                                        p.skip_meta_refresh = true;
+                                    }
+                                    self.requeue_pendings(pendings).await;
                                 }
-                                self.requeue_pendings(pendings).await;
+                                Err(renew_err) => {
+                                    self.fail_kept_batch(pendings, clone_err(&renew_err)).await;
+                                    if first_err.is_none() {
+                                        first_err = Some(renew_err);
+                                    }
+                                }
                             }
                         } else if self.shared.cfg.transactional_id.is_some() {
                             // Java `maybeTransitionToErrorState` (KL03-10):

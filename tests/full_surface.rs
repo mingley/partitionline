@@ -609,8 +609,8 @@ async fn idempotent_unknown_producer_id_other_partition_progresses() {
         .unwrap();
     assert_eq!(base.offset, 0);
 
-    // The next failure bumps the shared epoch; both partitions must then
-    // restart their sequences at zero under the new epoch.
+    // The next failure restarts the partition it hits under a new epoch. Its
+    // retry comes last, after the other partition's send.
     mock.set_produce_error_times(error::UNKNOWN_PRODUCER_ID, 1);
     let p0 = producer.clone();
     let f0 = tokio::spawn(async move {
@@ -632,7 +632,7 @@ async fn idempotent_unknown_producer_id_other_partition_progresses() {
     assert_eq!(
         mock.last_produce_producer_epoch(),
         Some(1),
-        "both partitions must produce under the bumped epoch"
+        "the rejected partition must retry under the bumped epoch"
     );
     producer.close().await.unwrap();
 }
@@ -680,6 +680,72 @@ async fn idempotent_unknown_producer_id_after_lost_ack_still_recovers() {
         vec![(pid, 0, 0, 1), (pid, 0, 0, 1), (pid, 1, 0, 1)],
         "lost-ack retry keeps (epoch 0, seq 0); post-bump batch restarts at seq 0, got {seqs:?}"
     );
+    producer.close().await.unwrap();
+}
+
+/// A batch whose answer was lost must be retried under its own epoch and
+/// sequence, or the broker stores it again. Another partition losing its
+/// producer state must not change either.
+#[tokio::test]
+async fn unknown_producer_id_leaves_a_lost_ack_elsewhere_recognizable() {
+    let mock = common::Mock::start().await;
+    mock.set_topic_partitions("t", 2);
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::ZERO;
+    pcfg.enable_idempotence = true;
+    pcfg.connections = 2;
+    pcfg.retry_backoff = Duration::from_millis(300);
+    pcfg.retry_backoff_max = Duration::from_millis(300);
+    let producer = Producer::new(pcfg).await.unwrap();
+    let record = |partition| {
+        ProduceRecord::to("t")
+            .partition(partition)
+            .value(&b"value"[..])
+    };
+    producer.send(record(0)).await.unwrap();
+    producer.send(record(1)).await.unwrap();
+
+    // Partition 0 is stored, but its answer never arrives.
+    mock.set_produce_drop_response_times(1);
+    let sender = producer.clone();
+    let lost = tokio::spawn(async move { sender.send(record(0)).await });
+    common::wait_pred("partition 0 stored the record", || {
+        mock.log_len("t", 0) == 2
+    })
+    .await;
+
+    // The broker forgets the producer on partition 1 before the retry.
+    mock.set_produce_error_times(error::UNKNOWN_PRODUCER_ID, 1);
+    producer.send(record(1)).await.unwrap();
+    lost.await.unwrap().unwrap();
+
+    let sent = mock.produce_sequences();
+    assert_eq!(mock.log_len("t", 0), 2, "stored twice: {sent:?}");
+    assert_eq!(mock.log_len("t", 1), 2);
+    producer.close().await.unwrap();
+}
+
+/// Every batch in flight is rejected when the broker forgets the producer.
+/// They must all be stored again, once, in order.
+#[tokio::test]
+async fn unknown_producer_id_keeps_batches_in_flight_in_order() {
+    let mock = common::Mock::start().await;
+    let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+    pcfg.linger = Duration::ZERO;
+    pcfg.enable_idempotence = true;
+    pcfg.connections = 1;
+    pcfg.max_in_flight = 5;
+    pcfg.batch_records = 1;
+    pcfg.retry_backoff = Duration::from_millis(5);
+    pcfg.retry_backoff_max = Duration::from_millis(5);
+    let producer = Producer::new(pcfg).await.unwrap();
+    let record = |n: u8| ProduceRecord::to("t").partition(0).value(vec![n]);
+    producer.send(record(0)).await.unwrap();
+    mock.set_produce_error_times(error::UNKNOWN_PRODUCER_ID, 4);
+    let sent = producer.send_all((1..=12).map(record)).await.unwrap();
+    let offsets: Vec<i64> = sent.iter().map(|md| md.offset).collect();
+    assert_eq!(offsets, (1..=12).collect::<Vec<i64>>());
+    assert_eq!(mock.log_len("t", 0), 13);
     producer.close().await.unwrap();
 }
 

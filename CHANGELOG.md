@@ -7,6 +7,13 @@ and this project adheres to the 0.x policy in [`docs/RELEASE.md`](docs/RELEASE.m
 
 ## [Unreleased]
 
+### Fixed
+
+- When a broker no longer knows an idempotent producer (Kafka 2.4 and older
+  report this), the producer restarts only the affected partition. Before, a
+  record on another partition whose answer had been lost could be stored twice,
+  and records in flight could be stored out of order.
+
 ## [0.3.0] - 2026-12-31
 
 Coming from 0.2.0? Versions 0.2.1 and 0.2.2 were tagged but never published, so
