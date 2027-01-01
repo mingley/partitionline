@@ -64,6 +64,9 @@ Producer:
 - `Producer::send_all` no longer slows down with the square of its input. On a
   test broker that answers at once, 30,000 records took 55 seconds. They now
   take 0.04 seconds.
+- A record can no longer wait up to the 30-second request or delivery timeout
+  before it is sent. This happened rarely, when the linger time ran out in the
+  moment between two of the worker's checks and no later record arrived.
 - An idempotent producer no longer loses records when a connection drops or a
   broker restarts under load. A retried batch could wait for its delivery
   timeout, be overtaken by newer ones, or fail because the starting broker did

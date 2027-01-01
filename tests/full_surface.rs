@@ -2153,6 +2153,26 @@ async fn send_all_cost_does_not_grow_with_the_square_of_its_input() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_linger_that_ends_while_the_worker_decides_still_sends() {
+    let mock = common::Mock::start().await;
+    // A linger this short often ends between the worker's check for a ready
+    // batch and the timer it sets next.
+    for nanos in [500, 1_000, 2_000, 4_000, 8_000, 16_000] {
+        let mut pcfg = ProducerConfig::bootstrap([mock.addr.clone()]);
+        pcfg.linger = Duration::from_nanos(nanos);
+        let producer = Producer::new(pcfg).await.unwrap();
+        for _ in 0..200 {
+            let record = ProduceRecord::to("t").partition(0).value(&b"v"[..]);
+            let _sent = tokio::time::timeout(Duration::from_secs(5), producer.send(record))
+                .await
+                .expect("the record was never sent")
+                .unwrap();
+        }
+        producer.close().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn idempotent_batches_survive_lost_connections_while_new_records_arrive() {
     const RECORDS: usize = 12_000;
     let mock = common::Mock::start().await;

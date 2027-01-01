@@ -8033,7 +8033,7 @@ impl Worker {
         })
     }
 
-    fn linger_expired(&self, start: Option<Instant>) -> bool {
+    fn linger_expired(&self, start: Option<Instant>, now: Instant) -> bool {
         let linger = self.shared.cfg.linger;
         if self.pending.fresh_len() == 0 {
             return false;
@@ -8041,7 +8041,7 @@ impl Worker {
         if linger.is_zero() {
             return true;
         }
-        start.map(|s| s.elapsed() >= linger).unwrap_or(false)
+        start.is_some_and(|start| now.saturating_duration_since(start) >= linger)
     }
 
     fn can_fire(&self, linger_start: Option<Instant>) -> bool {
@@ -8061,7 +8061,7 @@ impl Worker {
         }
         // Zero linger is ready as soon as a record is queued. Checking it
         // first skips a size scan of the whole pending queue.
-        self.linger_expired(linger_start) || self.queued_batch_ready()
+        self.linger_expired(linger_start, Instant::now()) || self.queued_batch_ready()
     }
 
     async fn run(mut self) {
@@ -8139,6 +8139,11 @@ impl Worker {
                     .map(|deadline| deadline.min(until_quota))
                     .unwrap_or(until_quota);
                 Worker::worker_wake_delay(Duration::ZERO, None, Some(until), now)
+            } else if self.linger_expired(linger_start, now) {
+                // The batch became ready after the check above. Its linger no
+                // longer sets a timer, so waiting here could last until the
+                // delivery deadline.
+                continue;
             } else {
                 Worker::worker_wake_delay(
                     linger,
