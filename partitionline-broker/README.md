@@ -23,7 +23,7 @@ Then connect any Kafka client to `127.0.0.1:9092`.
 | | Status |
 |---|---|
 | Create and delete topics | Yes |
-| Produce and fetch, saved to disk before acknowledgment | Yes |
+| Produce and fetch, saved to disk before acknowledgment by default | Yes |
 | Look up earliest and latest offsets | Yes |
 | Recovery after a crash, and verified backups | Yes |
 | Consumer groups, transactions, idempotent producers | Not in the server |

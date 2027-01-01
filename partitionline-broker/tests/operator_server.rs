@@ -682,6 +682,54 @@ fn durable_rf1_server_restarts_and_rejects_shared_or_wrong_identity() {
 }
 
 #[test]
+fn rf1_sync_os_survives_a_broker_crash_and_a_clean_stop() {
+    let data = std::env::temp_dir().join(format!(
+        "partitionline-sync-os-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    drop(held);
+    let invalid = Command::new(env!("CARGO_BIN_EXE_operator"))
+        .args(args(&data, port, "operator-test"))
+        .args(["--sync", "sometimes"])
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("expected --sync always or os"));
+
+    let request = include_bytes!("fixtures/produce/4.1.2/produce-v3-acks1.request.bin");
+    let fetch = include_bytes!("fixtures/fetch/4.1.2/fetch-v4-offset0.request.bin");
+    let mut process = start_with(&data, port, &["--sync", "os"]);
+    let _created = exchange(port, &create_alpha(2));
+    for offset in 0..3i64 {
+        let reply = exchange(port, request);
+        assert_eq!(i16::from_be_bytes(reply[23..25].try_into().unwrap()), 0);
+        assert_eq!(
+            i64::from_be_bytes(reply[25..33].try_into().unwrap()),
+            offset
+        );
+    }
+    process.0.kill().unwrap();
+    let _ = process.0.wait().unwrap();
+
+    let process = start_with(&data, port, &["--sync", "os"]);
+    let reply = exchange(port, request);
+    assert_eq!(i64::from_be_bytes(reply[25..33].try_into().unwrap()), 3);
+    stop(process);
+    // The setting is not stored, and the files are the same either way.
+    let process = start(&data, port);
+    let fetched = exchange(port, fetch);
+    assert_eq!(i64::from_be_bytes(fetched[29..37].try_into().unwrap()), 4);
+    stop(process);
+    fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
 #[allow(
     clippy::disallowed_methods,
     reason = "This synchronous process test checks the stopped directory"

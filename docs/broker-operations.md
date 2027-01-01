@@ -24,7 +24,8 @@ It prints `ready` when it accepts connections. Ctrl-C or `SIGTERM` stops it
 cleanly. Keep the same `--cluster` and `--broker-id` every time you use a data
 directory.
 
-It writes a record to disk before it acknowledges it.
+It writes a record to disk before it acknowledges it. To trade that for speed,
+see [Sync mode](#sync-mode).
 
 ## Options
 
@@ -39,7 +40,8 @@ It writes a record to disk before it acknowledges it.
 | `--max-stores` | 64 | Partitions that can hold data, up to 1,024 |
 | `--max-index-entries` | 65,536 | Batches each partition can hold |
 | `--max-request-partitions` | 1,024 | Partitions in one request, up to 4,096 |
-| `--sync-concurrency` | 4 | Partitions written to disk at once, 1 to 64 |
+| `--sync` | `always` | See [below](#sync-mode) |
+| `--sync-concurrency` | 8 | Partitions written to disk at once, 1 to 64 |
 | `--list-offsets-mode` | `legacy` | See [below](#listoffsets-mode) |
 | `--produce-quota` | off | See [below](#limit-produce-traffic) |
 
@@ -94,6 +96,18 @@ use the backup.
 The broker checks all stored data before it accepts connections, so a larger
 directory takes longer. With 311,296 records it was serving in about 30 ms.
 It refuses to start if a file is missing or damaged.
+
+## Sync mode
+
+| Mode | A record is acknowledged once it is | What you can lose |
+|---|---|---|
+| `always` | on disk | Nothing that was acknowledged |
+| `os` | handed to the operating system, like Apache Kafka's default | The newest records, if the machine loses power or its kernel crashes |
+
+`os` is much faster for small writes. A crash of the broker alone loses nothing
+in either mode, and a clean stop writes everything to disk. After a power loss in
+`os` mode the broker can refuse to open a damaged partition, so keep a backup.
+Topic changes always go to disk first.
 
 ## ListOffsets mode
 

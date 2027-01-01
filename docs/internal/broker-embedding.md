@@ -275,9 +275,9 @@ generic Kafka error code.
 On Unix, an idle flat partition store keeps two file descriptors: its journal
 and an inode pin. An idle rolling store keeps those two plus a directory pin.
 Other journals, catalog files, sockets, temporary readers and replacements need
-additional descriptors. Each staged flat-log partition also keeps a sync
-descriptor. The storage actor can group up to eight Produce requests, each
-limited by `max_partitions`.
+additional descriptors. On Unix a staged flat-log append opens none: its sync
+uses the inode pin. The storage actor can group up to 64 queued Produce
+requests, and stops adding to a group once it holds 16 MiB.
 
 `max_stores` limits the number of partition stores, and `max_sync_concurrency`
 limits concurrent sync workers. Neither setting limits the process's total file

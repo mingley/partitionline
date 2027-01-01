@@ -24,6 +24,7 @@ pub mod catalog;
 pub mod compaction;
 pub mod configs;
 pub mod controller;
+mod crc;
 pub mod fetch;
 pub mod groups;
 pub mod high_watermark;

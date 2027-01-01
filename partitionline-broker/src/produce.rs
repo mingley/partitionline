@@ -48,7 +48,20 @@ pub const MAX_SYNC_CONCURRENCY: usize = 64;
 
 mod inventory;
 
-const DEFAULT_SYNC_CONCURRENCY: usize = 4;
+const DEFAULT_SYNC_CONCURRENCY: usize = 8;
+
+/// What a flat-log append must reach before it is acknowledged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SyncPolicy {
+    /// The disk. An acknowledged record survives a power loss.
+    #[default]
+    BeforeAck,
+    /// The operating system, like Apache Kafka's default. An acknowledged
+    /// record survives a broker crash. A power loss or kernel crash can lose
+    /// the newest records, or leave a partition that recovery refuses to open.
+    /// [`metadata::Router::shutdown`] synchronizes every log.
+    OperatingSystem,
+}
 
 /// Positive storage, normalized-work and historical-resource envelopes.
 #[derive(Debug, Clone)]
@@ -67,15 +80,18 @@ pub struct Config {
     /// Staging queues, allocator overhead and excess allocation capacity are separate.
     pub max_index_bytes: usize,
     /// Aggregate partitions in a request, 1..=4096.
-    /// Each staged flat-log partition retains one sync descriptor. The actor
-    /// can group up to eight requests before syncing.
+    /// The actor can group up to 64 queued requests before syncing. On Unix a
+    /// staged flat-log append opens no descriptor.
     pub max_partitions: usize,
     /// Concurrent partition fsync operations per actor, including the actor.
-    /// Valid values are 1..=64. The default is 4.
+    /// Valid values are 1..=64. The default is 8.
     /// Flat storage starts helpers as needed and joins them at actor shutdown.
     /// Each helper starts with a requested 256 KiB stack. Staged sync
     /// descriptors have a separate limit.
     pub max_sync_concurrency: usize,
+    /// When flat-log appends reach the disk. Rolling storage only supports
+    /// [`SyncPolicy::BeforeAck`]. Topic metadata is always synchronized.
+    pub sync_policy: SyncPolicy,
     /// Aggregate owned normalized batches retained before append, at most64MiB.
     pub max_normalized_bytes: usize,
     /// Per-file/index/entry/read budgets for the selected storage backend.
@@ -107,6 +123,7 @@ impl Config {
             max_index_bytes: 256 * 1024 * 1024,
             max_partitions: 1024,
             max_sync_concurrency: DEFAULT_SYNC_CONCURRENCY,
+            sync_policy: SyncPolicy::default(),
             max_normalized_bytes: 16 * 1024 * 1024,
             journal_limits: journal::Limits::default(),
             segment_limits: None,
@@ -145,6 +162,7 @@ impl Config {
         if !(1..=4096).contains(&self.max_stores)
             || !(1..=MAX_REQUEST_PARTITIONS).contains(&self.max_partitions)
             || !(1..=MAX_SYNC_CONCURRENCY).contains(&self.max_sync_concurrency)
+            || (self.sync_policy == SyncPolicy::OperatingSystem && self.segment_limits.is_some())
             || !(1..=64 * 1024 * 1024).contains(&self.max_normalized_bytes)
             || self.directory.as_os_str().is_empty()
             || self.directory.as_os_str().len() > 4096
@@ -592,6 +610,17 @@ impl Store {
         });
         let _ = self.located.insert((id, index), position);
         Ok(position)
+    }
+    /// Close every log. Returns whether all acknowledged records are on disk.
+    pub(crate) fn close(self) -> bool {
+        let mut synced = true;
+        if self.config.sync_policy == SyncPolicy::OperatingSystem {
+            // Keep going after a failure so the other logs are still saved.
+            for slot in &self.slots {
+                synced &= slot.partition.synchronize();
+            }
+        }
+        synced
     }
     pub(crate) fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
@@ -1399,7 +1428,7 @@ fn normalize<'a>(
                 .try_into()
                 .map_err(|_| 87i16)?,
         );
-        if crc32c::crc32c(&input[batch::ATTRIBUTES..]) != crc {
+        if crate::crc::hash(&input[batch::ATTRIBUTES..]) != crc {
             return Err(2);
         }
         records::validate_known_crc(input, config.record_limits).map_err(record_error)?;
@@ -1487,6 +1516,9 @@ fn reserve_count<T>(items: &mut Vec<T>, count: usize) {
 }
 
 fn sync_staged(store: &mut Store, items: &mut [PendingSync]) {
+    if store.config.sync_policy == SyncPolicy::OperatingSystem {
+        return;
+    }
     for wave in items.chunks_mut(store.config.max_sync_concurrency) {
         let width = wave.len();
         let failed = store.sync_workers.wave(
@@ -1515,6 +1547,10 @@ struct CapturedProduce {
     results: List<ResultTopic>,
     pending_sync: List<PendingSync>,
 }
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Returned once per request and consumed at once; a box would allocate on every grouped Produce."
+)]
 enum ProcessOut {
     Reply(Option<Vec<u8>>),
     Captured(CapturedProduce),
@@ -1631,6 +1667,9 @@ fn latest_sync_slots(
 }
 
 fn sync_partition_once(store: &mut Store, captured: &mut [Option<CapturedProduce>]) {
+    if store.config.sync_policy == SyncPolicy::OperatingSystem {
+        return;
+    }
     sync_partition_once_with(store, captured, |workers, captured, wave| {
         workers.wave(
             captured,
@@ -2337,7 +2376,7 @@ mod tests {
             if !rolling {
                 let mut requests = Vec::new();
                 let mut captured = Vec::new();
-                for count in 1..=8 {
+                for _ in 0..8 {
                     let mut request = cancellation_test_request(&[0, 1])?;
                     let result = process_inner(
                         &catalog,
@@ -2355,7 +2394,7 @@ mod tests {
                     assert_eq!(item.pending_sync.len(), 2);
                     requests.push(request);
                     captured.push(Some(item));
-                    assert_eq!(descriptors()?, idle + 2 * count);
+                    assert_eq!(descriptors()?, idle, "a staged append opens no file");
                 }
                 let staged = descriptors()?;
                 sync_partition_once(&mut store, &mut captured);
@@ -3017,6 +3056,21 @@ mod tests {
     }
 
     #[test]
+    fn rolling_storage_rejects_acknowledging_before_the_sync() {
+        let mut config = Config::new(PathBuf::from("partition-data"));
+        assert_eq!(config.sync_policy, SyncPolicy::BeforeAck);
+        config.sync_policy = SyncPolicy::OperatingSystem;
+        assert!(config.validate().is_ok());
+        config.max_stores = 1;
+        config.segment_limits =
+            segments::Limits::new(150, 2, 4, 2, 8 * 1024 * 1024, 65_536, 2 * 1024 * 1024).ok();
+        assert!(config.segment_limits.is_some());
+        assert!(matches!(config.validate(), Err(Error::InvalidConfig)));
+        config.sync_policy = SyncPolicy::BeforeAck;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
     #[allow(
         clippy::disallowed_methods,
         reason = "This synchronous test holds worker threads briefly to observe overlap"
@@ -3051,6 +3105,8 @@ mod tests {
             thread: Cell<Option<ThreadId>>,
         }
 
+        // Lane 2 is never given a helper, so the owner runs it.
+        const LANES: usize = 4;
         let counts = Arc::new(Counts::default());
         let mut items: Vec<_> = (0..33)
             .map(|index| {
@@ -3077,7 +3133,7 @@ mod tests {
             Ok(())
         });
         let mut threads = [Some(owner), None, Some(owner), None];
-        for wave in items.chunks_mut(DEFAULT_SYNC_CONCURRENCY) {
+        for wave in items.chunks_mut(LANES) {
             let width = wave.len();
             let results = workers.wave(wave, width, |wave, i| wave.get_mut(i), |i| i != 2);
             assert_eq!(
@@ -3099,7 +3155,7 @@ mod tests {
             }
         }
         assert_ne!(threads[1], threads[3]);
-        assert!(counts.peak.load(Ordering::SeqCst) <= DEFAULT_SYNC_CONCURRENCY);
+        assert!(counts.peak.load(Ordering::SeqCst) <= LANES);
     }
 
     #[test]

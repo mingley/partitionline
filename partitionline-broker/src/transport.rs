@@ -1267,7 +1267,7 @@ async fn read_frame_buffered<S: AsyncRead + Unpin>(
 
 // Tokio TCP writes go straight to a nonblocking socket. Buffered streams
 // (including TLS) can perform additional synchronous work per offered byte.
-const TCP_WRITE_CHUNK: usize = 64 * 1024;
+const TCP_WRITE_CHUNK: usize = 256 * 1024;
 #[cfg(any(test, feature = "tls"))]
 const BUFFERED_WRITE_CHUNK: usize = 8 * 1024;
 

@@ -41,6 +41,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 | "--max-request-partitions"
                 | "--max-stores"
                 | "--max-index-entries"
+                | "--sync"
                 | "--sync-concurrency"
                 | "--produce-quota"
                 | "--produce-quota-clients"
@@ -124,6 +125,11 @@ fn parse(args: &[String]) -> Result<Config, String> {
     if let Some(concurrency) = sync_concurrency {
         storage.max_sync_concurrency = concurrency;
     }
+    storage.sync_policy = match options.get("--sync").copied().unwrap_or("always") {
+        "always" => produce::SyncPolicy::BeforeAck,
+        "os" => produce::SyncPolicy::OperatingSystem,
+        _ => return Err("expected --sync always or os".into()),
+    };
     let produce_quota = options
         .get("--produce-quota")
         .map(|value| parse_produce_quota(value, options.get("--produce-quota-clients").copied()))

@@ -442,7 +442,7 @@ impl CheckedCursor {
             dest.truncate(mark);
             return Err(error);
         }
-        let Some(payload_crc) = dest.get(mark..).map(crc32c::crc32c) else {
+        let Some(payload_crc) = dest.get(mark..).map(crate::crc::hash) else {
             dest.truncate(mark);
             return Err(corrupt(position, Corruption::PayloadChecksum));
         };
@@ -976,7 +976,7 @@ impl Journal {
             .append_checksummed(record_count, payload, checksum)
     }
 
-    /// Write one entry and return a cloned descriptor for a later `sync_data`.
+    /// Write one entry and return a handle for a later `sync_data`.
     ///
     /// The offset index advances only in [`Self::commit_staged`], after that
     /// sync succeeds. [`Self::abort_staged`] poisons the handle instead.
@@ -996,7 +996,7 @@ impl Journal {
 
     /// Queue another entry behind one already staged on this handle.
     ///
-    /// Writes stay in order. One `sync_data` on the last cloned descriptor
+    /// Writes stay in order. One `sync_data` on the last handle
     /// covers every earlier write. [`Self::commit_staged`] must then run once
     /// per entry, oldest first. A crash before that sync recovers whatever
     /// complete entries reached disk, the same window as one staged append.
@@ -1017,19 +1017,19 @@ impl Journal {
         extend: bool,
     ) -> Result<SyncFile, Error> {
         self.inner.stage(record_count, payload, checksum, extend)?;
-        let result = self
-            .inner
-            .storage
-            .try_clone()
-            .map_err(Error::from)
-            .and_then(|file| self._ownership.sync_file(file));
+        let result = self._ownership.sync_file(&self.inner.storage);
         if result.is_err() {
             self.inner.abort_staged();
         }
         result
     }
 
-    /// Publish the staged entry after its cloned descriptor has been synchronized.
+    /// Synchronize everything written through this handle.
+    pub(crate) fn synchronize(&self) -> Result<(), Error> {
+        Ok(self.inner.storage.sync_data()?)
+    }
+
+    /// Publish the staged entry after its handle has been synchronized.
     pub(crate) fn commit_staged(&mut self) -> Result<Append, Error> {
         self.inner.commit_staged()
     }
@@ -1205,7 +1205,7 @@ pub(crate) fn extend_fingerprint(
     payload_len: usize,
 ) -> u32 {
     let with_header = crc32c::crc32c_append(fingerprint, header);
-    crc32c::crc32c_combine(with_header, payload_crc, payload_len)
+    crate::crc::combine(with_header, payload_crc, payload_len)
 }
 
 /// Journal checksum of `payload`.
@@ -1219,7 +1219,7 @@ pub(crate) fn checksum_reusing_record_crc(payload: &[u8], batches: usize) -> u32
         let mut crc_bytes = [0u8; 4];
         crc_bytes.copy_from_slice(&payload[batch::CRC..batch::ATTRIBUTES]);
         let suffix = u32::from_be_bytes(crc_bytes);
-        return crc32c::crc32c_combine(
+        return crate::crc::combine(
             crc32c::crc32c(&payload[..batch::ATTRIBUTES]),
             suffix,
             payload.len() - batch::ATTRIBUTES,
@@ -1230,7 +1230,7 @@ pub(crate) fn checksum_reusing_record_crc(payload: &[u8], batches: usize) -> u32
             return sum;
         }
     }
-    crc32c::crc32c(payload)
+    crate::crc::hash(payload)
 }
 
 /// Journal checksum from each batch CRC when `payload` is exactly `batches` batches.
@@ -1518,7 +1518,7 @@ mod ownership {
     // Remove the key before closing the pin; no usable descriptor is left then.
     struct Lease {
         key: Key,
-        _pin: Option<File>,
+        pin: Option<File>,
     }
     impl Drop for Lease {
         fn drop(&mut self) {
@@ -1540,7 +1540,7 @@ mod ownership {
             open.try_reserve(1).map_err(|_| Error::AllocationFailed)?;
             open.insert(key.clone());
         }
-        Ok(Arc::new(Lease { key, _pin: pin }))
+        Ok(Arc::new(Lease { key, pin }))
     }
 
     pub(super) struct Guard {
@@ -1556,24 +1556,35 @@ mod ownership {
     }
 
     /// A staged sync retains both the path and the original inode reservation.
+    ///
+    /// On Unix that reservation already holds a duplicate of the journal's
+    /// descriptor, so a staged sync opens nothing.
     pub(crate) struct SyncFile {
-        file: File,
+        file: Option<File>,
         _path: Option<Arc<Lease>>,
         #[cfg(unix)]
-        _inode: Option<Arc<Lease>>,
+        inode: Option<Arc<Lease>>,
     }
     impl SyncFile {
         pub(crate) fn sync_data(&self) -> io::Result<()> {
-            self.file.sync_data()
+            #[cfg(unix)]
+            let pinned = self.inode.as_ref().and_then(|lease| lease.pin.as_ref());
+            #[cfg(not(unix))]
+            let pinned = None;
+            self.file
+                .as_ref()
+                .or(pinned)
+                .ok_or_else(|| io::Error::other("staged sync has no file"))?
+                .sync_data()
         }
 
         #[cfg(test)]
         pub(crate) fn untracked(file: File) -> Self {
             Self {
-                file,
+                file: Some(file),
                 _path: None,
                 #[cfg(unix)]
-                _inode: None,
+                inode: None,
             }
         }
     }
@@ -1626,7 +1637,7 @@ mod ownership {
             let metadata = self
                 .inode
                 .as_ref()
-                .and_then(|lease| lease._pin.as_ref())
+                .and_then(|lease| lease.pin.as_ref())
                 .ok_or(Error::OwnershipUnavailable)?
                 .metadata()?;
             Ok((metadata.dev(), metadata.ino(), metadata.nlink()))
@@ -1665,18 +1676,20 @@ mod ownership {
             }
         }
 
-        pub(super) fn sync_file(&self, file: File) -> Result<SyncFile, Error> {
+        pub(super) fn sync_file(&self, file: &File) -> Result<SyncFile, Error> {
             #[cfg(unix)]
-            let inode = self
-                .inode
-                .as_ref()
-                .ok_or(Error::OwnershipUnavailable)?
-                .clone();
+            let (inode, file) = {
+                let _ = file;
+                let inode = self.inode.as_ref().ok_or(Error::OwnershipUnavailable)?;
+                (Arc::clone(inode), None)
+            };
+            #[cfg(not(unix))]
+            let file = Some(file.try_clone()?);
             Ok(SyncFile {
                 file,
                 _path: Some(Arc::clone(&self.path)),
                 #[cfg(unix)]
-                _inode: Some(inode),
+                inode: Some(inode),
             })
         }
     }
@@ -1784,7 +1797,7 @@ impl<S: Storage> Engine<S> {
             while remaining > 0 {
                 let length = remaining.min(scratch.len());
                 require_read(&mut reader, &mut scratch[..length])?;
-                checksum = crc32c::crc32c_append(checksum, &scratch[..length]);
+                checksum = crate::crc::extend(checksum, &scratch[..length]);
                 remaining -= length;
             }
             if checksum != index.checksum {
@@ -1941,7 +1954,7 @@ impl<S: Storage> Engine<S> {
         Ok(self.publish(index, file_bytes))
     }
     fn append(&mut self, record_count: u32, payload: &[u8]) -> Result<Append, Error> {
-        self.append_checksummed(record_count, payload, crc32c::crc32c(payload))
+        self.append_checksummed(record_count, payload, crate::crc::hash(payload))
     }
     fn stage(
         &mut self,
@@ -2241,7 +2254,7 @@ fn check_indexed_header(
 }
 
 fn check_indexed_payload(payload: &[u8], index: &Index) -> Result<(), Error> {
-    if crc32c::crc32c(payload) != index.checksum {
+    if crate::crc::hash(payload) != index.checksum {
         return Err(corrupt(index.position, Corruption::PayloadChecksum));
     }
     Ok(())
@@ -2632,8 +2645,8 @@ mod tests {
             "PL_FD_COST baseline={baseline} journal={journal_open} staged={staged} ticket_only={ticket_only} after={after} directory={directory_open} directory_closed={directory_closed}"
         );
         assert_eq!(journal_open, baseline + 2);
-        assert_eq!(staged, baseline + 3);
-        assert_eq!(ticket_only, baseline + 2);
+        assert_eq!(staged, journal_open, "a staged append opens no file");
+        assert_eq!(ticket_only, baseline + 1);
         assert_eq!(after, baseline);
         assert_eq!(directory_open, baseline + 1);
         assert_eq!(directory_closed, baseline);
@@ -2672,15 +2685,15 @@ mod tests {
         drop(held);
         let (mut log, _) = Journal::open(&path, 0, Limits::default())?;
         let held = exhaust()?;
-        assert!(matches!(
-            log.append_staged(1, b"unconfirmed", crc32c::crc32c(b"unconfirmed")),
-            Err(Error::Io(error)) if error.raw_os_error() == Some(24)
-        ));
-        assert!(log.is_poisoned());
+        // Appends keep working: a staged sync reuses the journal's own pin.
+        let ticket = log.append_staged(1, b"staged", crc32c::crc32c(b"staged"))?;
+        ticket.sync_data()?;
+        let _appended = log.commit_staged()?;
+        drop(ticket);
         drop(held);
         drop(log);
         let (mut reopened, _) = Journal::open(&path, 0, Limits::default())?;
-        assert_eq!(reopened.fetch(0, 1, 1024)?[0].payload, b"unconfirmed");
+        assert_eq!(reopened.fetch(0, 1, 1024)?[0].payload, b"staged");
         drop(reopened);
 
         let mut directory = DirectoryOwnership::acquire(&root)?;

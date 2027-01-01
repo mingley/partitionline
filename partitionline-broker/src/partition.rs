@@ -153,7 +153,7 @@ impl Backend {
 
 /// A monolithic journal write waiting for `sync_data` on `file`.
 pub(crate) struct StagedWrite {
-    /// Cloned descriptor. Synchronize this before [`Partition::commit_staged`].
+    /// Handle on the written file. Synchronize this before [`Partition::commit_staged`].
     pub file: journal::SyncFile,
     /// Batches in the staged input.
     pub batch_count: usize,
@@ -483,6 +483,15 @@ impl Partition {
             self.next_offset = next_offset;
         }
         Ok(Stage::Sync(StagedWrite { file, batch_count }))
+    }
+
+    /// Whether every byte written so far reached the disk. Rolling storage
+    /// synchronizes inside each append.
+    pub(crate) fn synchronize(&self) -> bool {
+        match &self.journal {
+            Backend::Journal(log) => log.synchronize().is_ok(),
+            Backend::Segments(_) => true,
+        }
     }
 
     pub(crate) fn commit_staged(&mut self, batch_count: usize) -> Result<Append, Error> {

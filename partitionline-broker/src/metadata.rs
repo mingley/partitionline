@@ -337,7 +337,7 @@ pub struct Router {
     config: Config,
     sender: mpsc::Sender<Command>,
     stopping: Arc<AtomicBool>,
-    failed: AtomicBool,
+    failed: Arc<AtomicBool>,
     task: Mutex<Option<JoinHandle<()>>>,
     data: bool,
     rf1_profile: bool,
@@ -678,6 +678,8 @@ impl Router {
         let (ready_tx, ready_rx) = oneshot::channel();
         let stopping = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stopping);
+        let failed = Arc::new(AtomicBool::new(false));
+        let worker_failed = Arc::clone(&failed);
         let worker_config = config.clone();
         let (change_tx, changes) = watch::channel(());
         let change_tx = Arc::new(change_tx);
@@ -721,7 +723,7 @@ impl Router {
                         }
                     };
                     if ready_tx.send(Ok(recovery)).is_ok() {
-                        actor(
+                        let clean = actor(
                             catalog,
                             store,
                             receiver,
@@ -736,6 +738,9 @@ impl Router {
                             #[cfg(test)]
                             None,
                         );
+                        if !clean {
+                            worker_failed.store(true, Ordering::Release);
+                        }
                     }
                 }
                 Err(error) => {
@@ -764,7 +769,7 @@ impl Router {
                 config,
                 sender,
                 stopping,
-                failed: AtomicBool::new(false),
+                failed,
                 task: Mutex::new(Some(task)),
                 data,
                 rf1_profile: false,
@@ -1126,6 +1131,11 @@ fn fetch_wait_budget(admitted: Instant, end: Instant) -> Duration {
     remaining - (remaining / 4).min(Duration::from_secs(1))
 }
 
+/// Most queued Produce requests that share one sync of each partition.
+const MAX_PRODUCE_GROUP: usize = 64;
+/// A group takes no further request once it holds this many request bytes.
+const MAX_PRODUCE_GROUP_BYTES: usize = 16 * 1024 * 1024;
+
 fn reserve_count<T>(items: &mut Vec<T>, count: usize) {
     if items.capacity() < count {
         items.reserve(count - items.len());
@@ -1176,7 +1186,7 @@ fn actor(
     options: DataOptions<'_>,
     changes: &watch::Sender<()>,
     #[cfg(test)] mut pending: Option<Command>,
-) {
+) -> bool {
     #[cfg(not(test))]
     let mut pending: Option<Command> = None;
     let mut grouped: Vec<DataJob> = Vec::new();
@@ -1258,13 +1268,13 @@ fn actor(
                 let produce_key = job.lease.request.get(..2) == Some(&[0, 0]);
                 grouped.clear();
                 if produce_key {
-                    reserve_count(&mut grouped, 7);
-                    while grouped.len() < 7 {
+                    let mut bytes = job.lease.request.len();
+                    while grouped.len() < MAX_PRODUCE_GROUP - 1 && bytes < MAX_PRODUCE_GROUP_BYTES {
                         match receiver.try_recv() {
                             Ok(Command::Data(next))
-                                if next.lease.request.get(..2) == Some(&[0, 0])
-                                    && next.lease.request.len() <= 64 * 1024 =>
+                                if next.lease.request.get(..2) == Some(&[0, 0]) =>
                             {
+                                bytes = bytes.saturating_add(next.lease.request.len());
                                 if next.reply.is_closed() {
                                     continue;
                                 }
@@ -1467,6 +1477,7 @@ fn actor(
     while let Some(command) = receiver.blocking_recv() {
         reject(command);
     }
+    store.is_none_or(produce::Store::close)
 }
 fn finish_data_job(job: DataJob, result: Result<DataReply, Error>) {
     let DataJob { lease, reply, .. } = job;
@@ -3926,7 +3937,7 @@ mod tests {
                 config,
                 sender,
                 stopping,
-                failed: AtomicBool::new(false),
+                failed: Arc::new(AtomicBool::new(false)),
                 task: Mutex::new(Some(task)),
                 data,
                 data_slots: Arc::new(Semaphore::new(capacity)),
@@ -4042,7 +4053,7 @@ mod tests {
                 config,
                 sender,
                 stopping,
-                failed: AtomicBool::new(false),
+                failed: Arc::new(AtomicBool::new(false)),
                 task: Mutex::new(Some(task)),
                 data: true,
                 data_slots: Arc::new(Semaphore::new(1)),

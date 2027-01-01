@@ -822,7 +822,7 @@ fn validate_batch(
         return Err(invalid(at, Invalid::Truncated));
     }
     let crc = c.u32()?;
-    if check_crc && crc32c::crc32c(c.remaining()) != crc {
+    if check_crc && crate::crc::hash(c.remaining()) != crc {
         return Err(invalid(at + batch::CRC, Invalid::Checksum));
     }
     let attrs = c.u16()?;
