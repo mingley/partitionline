@@ -728,6 +728,28 @@ impl Partition {
         Ok((Some(view), work))
     }
 
+    /// Plan a read of whole entries from `offset`. See [`journal::Journal::plan_read`].
+    pub(crate) fn plan_read(
+        &mut self,
+        offset: i64,
+        watermark: i64,
+        available: usize,
+        max_entries: usize,
+    ) -> Option<journal::PlannedRead> {
+        #[cfg(unix)]
+        if let (false, Backend::Journal(log)) = (self.poisoned, &mut self.journal) {
+            return log.plan_read(
+                u64::try_from(offset).ok()?,
+                u64::try_from(watermark).ok()?,
+                available,
+                max_entries,
+            );
+        }
+        #[cfg(not(unix))]
+        let _ = (offset, watermark, available, max_entries);
+        None
+    }
+
     fn check_view(
         &self,
         first_offset: u64,

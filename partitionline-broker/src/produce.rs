@@ -752,6 +752,27 @@ impl Store {
     pub(crate) fn begin_read(&mut self) {
         self.read_epoch = self.read_epoch.wrapping_add(1);
     }
+    /// Plan a large read for another thread, or `None` to read in place.
+    pub(crate) fn plan_read(
+        &mut self,
+        log: Option<OpenLog>,
+        offset: i64,
+        watermark: i64,
+        available: usize,
+        max_entries: usize,
+    ) -> Option<journal::PlannedRead> {
+        let log = log?;
+        let slot = self
+            .slots
+            .get_mut(log.position)
+            .filter(|slot| slot.id == log.id && slot.index == log.index)?;
+        if slot.seen_epoch != self.read_epoch {
+            slot.partition.invalidate_length_observation();
+            slot.seen_epoch = self.read_epoch;
+        }
+        slot.partition
+            .plan_read(offset, watermark, available, max_entries)
+    }
     pub(crate) fn read_entry_at(
         &mut self,
         log: Option<OpenLog>,

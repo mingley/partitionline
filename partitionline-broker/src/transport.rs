@@ -286,6 +286,9 @@ pub trait Handler: Send + Sync {
     ///
     /// The default drops the request buffer. A handler that still owns it
     /// after the response is built can return that storage instead.
+    ///
+    /// `spare` can still hold the bytes of an earlier response on this
+    /// connection. Overwrite or clear them.
     fn exchange_request(
         &self,
         peer: &Peer,
@@ -877,9 +880,8 @@ fn park_request(mut bytes: Vec<u8>) -> Frame {
     frame_from_vec(bytes)
 }
 
-fn park_response(mut current: Vec<u8>, mut incoming: Vec<u8>) -> Vec<u8> {
-    current.clear();
-    incoming.clear();
+/// Keep the larger buffer, with its bytes, for the next response.
+fn park_response(current: Vec<u8>, incoming: Vec<u8>) -> Vec<u8> {
     if incoming.capacity() > current.capacity() {
         incoming
     } else {

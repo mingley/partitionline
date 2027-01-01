@@ -3790,8 +3790,9 @@ impl Handler for ControllerHandler {
         &self,
         _peer: &Peer,
         request: Vec<u8>,
-        spare: Vec<u8>,
+        mut spare: Vec<u8>,
     ) -> Result<ExchangeOutcome, Error> {
+        spare.clear();
         let (response, request) = self.submit(request, spare).await?;
         Ok(ExchangeOutcome {
             response: Some(response),

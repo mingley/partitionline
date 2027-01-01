@@ -164,6 +164,8 @@ impl std::error::Error for Error {}
 pub(crate) enum ReadMode {
     Initial(ListOffsetsMode),
     Retry(Vec<bool>),
+    /// A retry that reads every record on the actor, after a planned read failed.
+    InPlace(Vec<bool>),
 }
 
 impl Default for ReadMode {
@@ -172,13 +174,56 @@ impl Default for ReadMode {
     }
 }
 
+/// Responses of at least this size are worth reusing for a planned read.
+pub(crate) const LARGE_RESPONSE: usize = 32 * 1024;
+
 pub(crate) struct Snapshot {
     pub(crate) missing: Vec<bool>,
+    /// The whole response, except for the records in `reads`.
     pub(crate) response: Vec<u8>,
+    /// Large reads left for [`Snapshot::read`], with their place in `response`.
+    pub(crate) reads: Vec<(usize, journal::PlannedRead)>,
     pub(crate) record_bytes: usize,
     pub(crate) minimum_bytes: usize,
     pub(crate) wait: Duration,
     pub(crate) immediate: bool,
+}
+impl Snapshot {
+    /// Read the planned records into a complete response.
+    ///
+    /// `None` means a read failed or the bytes changed. Fetching again with
+    /// [`ReadMode::InPlace`] finds the damaged partition and reports it.
+    ///
+    /// `out` is an earlier response. Its bytes are overwritten rather than
+    /// cleared, because clearing a megabyte costs as much as copying it.
+    pub(crate) fn read(self, mut out: Vec<u8>) -> Option<Vec<u8>> {
+        let records = self.reads.iter().map(|(_, read)| read.bytes).sum::<usize>();
+        let slack = self
+            .reads
+            .iter()
+            .map(|(_, read)| read.room() - read.bytes)
+            .max()
+            .unwrap_or(0);
+        let length = self.response.len() + records;
+        out.try_reserve_exact((length + slack).saturating_sub(out.len()))
+            .ok()?;
+        out.resize(length + slack, 0);
+        let (mut from, mut to) = (0, 0);
+        for (at, read) in &self.reads {
+            let fixed = self.response.get(from..*at)?;
+            out.get_mut(to..to + fixed.len())?.copy_from_slice(fixed);
+            to += fixed.len();
+            if !read.read(out.get_mut(to..)?) {
+                return None;
+            }
+            to += read.bytes;
+            from = *at;
+        }
+        let fixed = self.response.get(from..)?;
+        out.get_mut(to..length)?.copy_from_slice(fixed);
+        out.truncate(length);
+        Some(out)
+    }
 }
 #[derive(Clone, Copy)]
 struct Part {
@@ -864,13 +909,15 @@ pub(crate) fn process(
     let key = header.api_key;
     let version = header.api_version;
     let mut request = parse(key, version, body, common, store.max_partitions())?;
+    let in_place = matches!(mode, ReadMode::InPlace(_));
+    let mut reads: Vec<(usize, journal::PlannedRead)> = Vec::new();
     let (initial, mut missing, kafka_offsets) = match mode {
         ReadMode::Initial(offsets) => (
             true,
             Vec::new(),
             key == 2 && offsets == ListOffsetsMode::Kafka,
         ),
-        ReadMode::Retry(missing) => (false, missing, false),
+        ReadMode::Retry(missing) | ReadMode::InPlace(missing) => (false, missing, false),
     };
     let duplicates = if kafka_offsets {
         Some(canonical_offsets(&mut request.topics, &active)?)
@@ -1160,6 +1207,8 @@ pub(crate) fn process(
             let length_at = out.bytes.len();
             out.i32(0)?;
             let data_at = out.bytes.len();
+            let part_reads = reads.len();
+            let mut planned_bytes = 0usize;
             if part.offset < watermark {
                 let mut cursor = part.offset;
                 let part_maximum =
@@ -1184,6 +1233,23 @@ pub(crate) fn process(
                                 .saturating_sub(fixed)
                                 .saturating_sub(record_bytes),
                         );
+                    let plan = if in_place {
+                        None
+                    } else {
+                        let available = available.min(budget.bytes);
+                        store.plan_read(position, cursor, watermark, available, budget.entries)
+                    };
+                    if let Some(read) = plan {
+                        budget.bytes -= read.bytes;
+                        budget.entries -= read.entry_count();
+                        record_bytes += read.bytes;
+                        planned_bytes += read.bytes;
+                        reads.try_reserve(1).map_err(|_| Error::Allocation)?;
+                        reads.push((payload_at, read));
+                        // The next entry did not fit. Leave it for the next
+                        // Fetch instead of reading it to return part of it.
+                        break;
+                    }
                     let loaded = match budget.read_into(
                         store,
                         position,
@@ -1320,12 +1386,13 @@ pub(crate) fn process(
             }
             if error != 0 {
                 immediate = true;
-                let removed = out.bytes.len().saturating_sub(data_at);
+                let removed = out.bytes.len().saturating_sub(data_at) + planned_bytes;
+                reads.truncate(part_reads);
                 record_bytes = record_bytes.saturating_sub(removed);
                 out.bytes.truncate(part_start);
                 out.fetch_error(version, part.index, error)?;
-            } else if out.bytes.len() != data_at {
-                out.patch_length(length_at, out.bytes.len() - data_at)?;
+            } else if out.bytes.len() + planned_bytes != data_at {
+                out.patch_length(length_at, out.bytes.len() + planned_bytes - data_at)?;
             }
         }
     }
@@ -1333,6 +1400,7 @@ pub(crate) fn process(
     store.keep_scan_buf(scan_buf);
     Ok(Snapshot {
         response: out.bytes,
+        reads,
         record_bytes,
         minimum_bytes: minimum,
         wait: Duration::from_millis(u64::from(

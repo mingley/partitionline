@@ -911,6 +911,12 @@ impl Router {
             let permit = Arc::clone(&self.data_slots)
                 .try_acquire_owned()
                 .map_err(|_| Error::QueueFull)?;
+            // A large earlier response is kept for the next large read.
+            let mut large = Vec::new();
+            if data_key == Some(1) && spare.len() >= fetch::LARGE_RESPONSE {
+                large = std::mem::take(&mut spare);
+            }
+            spare.clear();
             let mut lease = DataLease {
                 request: std::mem::take(&mut request),
                 spare: std::mem::take(&mut spare),
@@ -990,13 +996,29 @@ impl Router {
                             || snapshot.record_bytes >= snapshot.minimum_bytes
                             || Instant::now() >= deadline
                         {
+                            // Large reads run here, so that other requests do
+                            // not wait for them on the actor.
+                            let response = if snapshot.reads.is_empty() {
+                                snapshot.response
+                            } else {
+                                let missing = snapshot.missing.clone();
+                                let out = std::mem::take(&mut large);
+                                let read = tokio::task::spawn_blocking(move || snapshot.read(out))
+                                    .await
+                                    .map_err(|_| Error::ActorFailed)?;
+                                let Some(response) = read else {
+                                    read_mode = fetch::ReadMode::InPlace(missing);
+                                    continue;
+                                };
+                                response
+                            };
                             let DataLease {
                                 request,
                                 spare,
                                 permit: _permit,
                             } = lease;
                             return Ok(Reused {
-                                response: Some(snapshot.response),
+                                response: Some(response),
                                 request,
                                 spare,
                             });
@@ -1024,6 +1046,7 @@ impl Router {
                 }
             }
         }
+        spare.clear();
         // The RF1 endpoint is fixed for this router's lifetime. Like ApiVersions,
         // discovery needs no catalog snapshot or wait behind a partition sync.
         if data_key == Some(DESCRIBE_CLUSTER.api_key) && self.reads.is_some() {

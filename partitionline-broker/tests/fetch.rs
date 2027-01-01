@@ -1135,6 +1135,165 @@ async fn real_tcp_supported_goldens_and_unsupported_version_eof() -> Result<(), 
     Ok(())
 }
 
+/// One uncompressed batch of two records, each holding `value` bytes of `fill`.
+fn two_record_batch(value: usize, fill: u8) -> Vec<u8> {
+    fn varint(out: &mut Vec<u8>, value: i64) {
+        let mut bits = ((value << 1) ^ (value >> 63)) as u64;
+        while bits >= 0x80 {
+            out.push(bits as u8 | 0x80);
+            bits >>= 7;
+        }
+        out.push(bits as u8);
+    }
+    let mut body = Vec::new();
+    body.extend_from_slice(&0i16.to_be_bytes());
+    body.extend_from_slice(&1i32.to_be_bytes());
+    for _ in 0..2 {
+        body.extend_from_slice(&1_000i64.to_be_bytes());
+    }
+    body.extend_from_slice(&(-1i64).to_be_bytes());
+    body.extend_from_slice(&(-1i16).to_be_bytes());
+    body.extend_from_slice(&(-1i32).to_be_bytes());
+    body.extend_from_slice(&2i32.to_be_bytes());
+    for delta in 0..2 {
+        let mut record = vec![0];
+        varint(&mut record, 0);
+        varint(&mut record, delta);
+        varint(&mut record, -1);
+        varint(&mut record, value as i64);
+        record.resize(record.len() + value, fill);
+        varint(&mut record, 0);
+        varint(&mut body, record.len() as i64);
+        body.extend_from_slice(&record);
+    }
+    let mut batch = Vec::new();
+    batch.extend_from_slice(&0i64.to_be_bytes());
+    batch.extend_from_slice(&(body.len() as i32 + 9).to_be_bytes());
+    batch.extend_from_slice(&0i32.to_be_bytes());
+    batch.push(2);
+    batch.extend_from_slice(&crc32c::crc32c(&body).to_be_bytes());
+    batch.extend_from_slice(&body);
+    batch
+}
+
+/// Partition 0 mixes small and large entries; partition 1 holds small ones.
+/// Returns the stored batches of each, with their base offsets set.
+async fn seed_large(router: &Router) -> Result<[Vec<Vec<u8>>; 2], Box<dyn StdError>> {
+    let mixed = (0..40)
+        .map(|_| 500)
+        .chain([20_000, 30_000, 4_000, 20_000])
+        .chain((0..30).map(|_| 2_000));
+    let sizes = [mixed.collect::<Vec<_>>(), vec![1_000; 40]];
+    let mut stored = [Vec::new(), Vec::new()];
+    for (index, sizes) in sizes.iter().enumerate() {
+        for (n, &size) in sizes.iter().enumerate() {
+            let mut batch = two_record_batch(size, n as u8);
+            router.respond(produce(&batch, index as i32)).await?;
+            batch[..8].copy_from_slice(&(2 * n as i64).to_be_bytes());
+            stored[index].push(batch);
+        }
+    }
+    Ok(stored)
+}
+
+/// Large reads leave the storage actor. Their bytes must be the stored ones,
+/// for every starting offset, limit and mix of partitions, also when the
+/// connection reuses the buffer of an earlier response.
+#[tokio::test]
+async fn large_reads_return_exactly_the_stored_batches() -> Result<(), Box<dyn StdError>> {
+    let root = scratch("large-reads");
+    seed(root.clone(), false, false).await?;
+    let router = Arc::new(open(&root, common(), fetch::Limits::default()).await?);
+    let stored = seed_large(&router).await?;
+    let mut transport = Transport::bind(
+        ([127, 0, 0, 1], 0).into(),
+        transport::Config::default(),
+        Arc::clone(&router),
+    )
+    .await?;
+    let mut socket = TcpStream::connect(transport.local_addr()).await?;
+    for offset in [0i64, 1, 39, 78, 80, 81, 84, 88, 120] {
+        for limit in [20_000usize, 32_768, 40_000, 65_000, 100_000] {
+            for both in [false, true] {
+                let parts = [(0, limit as i32), (1, limit as i32)];
+                let parts = if both { &parts[..] } else { &parts[..1] };
+                let request = fetch_request(6, offset, 0, 1, 110_000, parts);
+                send(&mut socket, &request).await?;
+                let response = receive(&mut socket).await?;
+                let mut total = 0;
+                for (_, index, error, records) in fetch_rows(&response, 6) {
+                    let case = format!("offset {offset}, limit {limit}, partition {index}");
+                    assert_eq!(
+                        error,
+                        if index == 1 && offset > 80 { 1 } else { 0 },
+                        "{case}"
+                    );
+                    let from = stored[index as usize].len().min(offset as usize / 2);
+                    let log = &stored[index as usize][from..];
+                    let whole = log.concat();
+                    assert!(whole.starts_with(records), "{case}");
+                    // Every batch that fits is there.
+                    let room = limit.min(110_000usize.saturating_sub(total));
+                    let fits = log
+                        .iter()
+                        .scan(0, |sum, batch| {
+                            *sum += batch.len();
+                            (*sum <= room).then_some(*sum)
+                        })
+                        .last()
+                        .unwrap_or(0);
+                    assert!(
+                        error != 0 || records.len() >= fits,
+                        "{case}: {} of {fits}",
+                        records.len()
+                    );
+                    total += records.len();
+                }
+            }
+        }
+    }
+    drop(socket);
+    transport.shutdown().await?;
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
+/// Bytes that changed on disk are never returned by a large read, and only
+/// their own partition fails.
+#[tokio::test]
+async fn a_large_read_of_damaged_bytes_fails_only_its_partition() -> Result<(), Box<dyn StdError>> {
+    use std::io::{Seek, SeekFrom};
+    let root = scratch("large-read-damage");
+    seed(root.clone(), false, false).await?;
+    let router = open(&root, common(), fetch::Limits::default()).await?;
+    let stored = seed_large(&router).await?;
+    let path = root.join("partitions/00000000000000000000000000000002-0.journal");
+    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        let mut byte = [0];
+        file.seek(SeekFrom::Start(70_000))?;
+        file.read_exact(&mut byte)?;
+        file.seek(SeekFrom::Start(70_000))?;
+        file.write_all(&[byte[0] ^ 1])
+    })
+    .await??;
+    let parts = [(1, 100_000), (0, 100_000)];
+    for _ in 0..2 {
+        let response = router
+            .respond(fetch_request(6, 0, 0, 1, 1_000_000, &parts))
+            .await?;
+        let rows = fetch_rows(&response, 6);
+        assert_eq!((rows[0].1, rows[0].2), (1, 0));
+        assert_eq!(rows[0].3, stored[1].concat());
+        assert_eq!((rows[1].1, rows[1].2), (0, 56));
+        assert!(rows[1].3.is_empty());
+    }
+    router.shutdown().await?;
+    clean(root).await?;
+    Ok(())
+}
+
 /// Independent actual Apache/native peer harness; normal test runs are inert.
 #[tokio::test]
 async fn serve_live_probe() -> Result<(), Box<dyn StdError>> {

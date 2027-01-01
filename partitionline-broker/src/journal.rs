@@ -298,6 +298,86 @@ pub(crate) struct FetchWindow {
     next_index: usize,
 }
 
+struct PlannedEntry {
+    /// First payload byte in the file.
+    position: u64,
+    len: usize,
+    checksum: u32,
+}
+
+/// Committed entries to read later, without the journal.
+pub(crate) struct PlannedRead {
+    file: SyncFile,
+    entries: Vec<PlannedEntry>,
+    /// Payload bytes the read produces.
+    pub(crate) bytes: usize,
+}
+
+impl PlannedRead {
+    /// A smaller read is cheaper in place than on another thread.
+    #[cfg(unix)]
+    const MIN_BYTES: usize = 32 * 1024;
+    /// Entries below this size are read together.
+    const SMALL_ENTRY: usize = 16 * 1024;
+    /// Most file bytes read together.
+    const MAX_SPAN: usize = 256 * 1024;
+
+    pub(crate) fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Bytes `dest` needs in [`Self::read`]: entry headers between payloads
+    /// are read with them, then overwritten.
+    pub(crate) fn room(&self) -> usize {
+        self.bytes + self.entries.len() * ENTRY_HEADER
+    }
+
+    /// Read every payload to the start of `dest`, one after another.
+    ///
+    /// Each payload must match the checksum the index has held since its
+    /// records were validated. Any failure returns false.
+    pub(crate) fn read(&self, dest: &mut [u8]) -> bool {
+        let mut rest = self.entries.as_slice();
+        let mut at = 0;
+        while let Some(first) = rest.first() {
+            let mut span = first.len;
+            let mut count = 1;
+            while let Some(entry) = rest.get(count) {
+                let joined = span + ENTRY_HEADER + entry.len;
+                if first.len.max(entry.len) > Self::SMALL_ENTRY
+                    || entry.position != first.position + (span + ENTRY_HEADER) as u64
+                    || joined > Self::MAX_SPAN
+                {
+                    break;
+                }
+                span = joined;
+                count += 1;
+            }
+            let Some(bytes) = dest.get_mut(at..at + span) else {
+                return false;
+            };
+            if self.file.read_exact_at(bytes, first.position).is_err() {
+                return false;
+            }
+            let (group, later) = rest.split_at(count);
+            let mut from = at;
+            for entry in group {
+                let end = from + entry.len;
+                if crate::crc::hash(&dest[from..end]) != entry.checksum {
+                    return false;
+                }
+                if from != at {
+                    dest.copy_within(from..end, at);
+                }
+                at += entry.len;
+                from = end + ENTRY_HEADER;
+            }
+            rest = later;
+        }
+        at == self.bytes
+    }
+}
+
 pub(crate) struct ReadAhead<'a> {
     window: &'a mut FetchWindow,
     payload_bytes: usize,
@@ -1064,6 +1144,56 @@ impl Journal {
         self.inner.fetch(first_offset, max_entries, max_bytes)
     }
 
+    /// Locate the committed entries from exactly `offset` up to `end_offset`
+    /// that fit `available` bytes, without reading them.
+    ///
+    /// The plan can be read on another thread: committed bytes never change.
+    /// `None` means the caller must use the ordinary read, which also reports
+    /// every error.
+    #[cfg(unix)]
+    pub(crate) fn plan_read(
+        &mut self,
+        offset: u64,
+        end_offset: u64,
+        available: usize,
+        max_entries: usize,
+    ) -> Option<PlannedRead> {
+        let inner = &mut self.inner;
+        if inner.poisoned || !inner.staged.is_empty() || inner.ensure_length().is_err() {
+            return None;
+        }
+        let start = inner
+            .index
+            .partition_point(|entry| entry.next_offset <= offset);
+        let mut entries = Vec::new();
+        let (mut next_offset, mut bytes) = (offset, 0usize);
+        for entry in inner.index[start..].iter().take(max_entries) {
+            let total = bytes.saturating_add(entry.payload_len as usize);
+            if entry.first_offset != next_offset
+                || entry.next_offset > end_offset
+                || total > available
+            {
+                break;
+            }
+            entries.try_reserve(1).ok()?;
+            entries.push(PlannedEntry {
+                position: entry.position + ENTRY_HEADER as u64,
+                len: entry.payload_len as usize,
+                checksum: entry.checksum,
+            });
+            bytes = total;
+            next_offset = entry.next_offset;
+        }
+        if bytes < PlannedRead::MIN_BYTES {
+            return None;
+        }
+        Some(PlannedRead {
+            file: self._ownership.sync_file(&self.inner.storage).ok()?,
+            entries,
+            bytes,
+        })
+    }
+
     /// The next read stats the file again. Fetch checks the length once per request.
     pub(crate) fn invalidate_length_observation(&mut self) {
         self.inner.length_ok = false;
@@ -1518,6 +1648,7 @@ mod ownership {
     // Remove the key before closing the pin; no usable descriptor is left then.
     struct Lease {
         key: Key,
+        #[cfg_attr(not(unix), allow(dead_code))]
         pin: Option<File>,
     }
     impl Drop for Lease {
@@ -1566,7 +1697,7 @@ mod ownership {
         inode: Option<Arc<Lease>>,
     }
     impl SyncFile {
-        pub(crate) fn sync_data(&self) -> io::Result<()> {
+        fn file(&self) -> io::Result<&File> {
             #[cfg(unix)]
             let pinned = self.inode.as_ref().and_then(|lease| lease.pin.as_ref());
             #[cfg(not(unix))]
@@ -1574,8 +1705,19 @@ mod ownership {
             self.file
                 .as_ref()
                 .or(pinned)
-                .ok_or_else(|| io::Error::other("staged sync has no file"))?
-                .sync_data()
+                .ok_or_else(|| io::Error::other("no journal file"))
+        }
+        pub(crate) fn sync_data(&self) -> io::Result<()> {
+            self.file()?.sync_data()
+        }
+        /// Read without moving the file cursor the journal uses.
+        #[cfg(unix)]
+        pub(crate) fn read_exact_at(&self, dest: &mut [u8], position: u64) -> io::Result<()> {
+            std::os::unix::fs::FileExt::read_exact_at(self.file()?, dest, position)
+        }
+        #[cfg(not(unix))]
+        pub(crate) fn read_exact_at(&self, _: &mut [u8], _: u64) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
         }
 
         #[cfg(test)]
