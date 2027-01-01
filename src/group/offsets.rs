@@ -1023,7 +1023,7 @@ async fn send_typed_offset(
         return Err(Error::protocol("missing encoded offset request"));
     };
     coord
-        .roundtrip_preencoded_cooperative(request.api(), version, body, deadline)
+        .roundtrip_preencoded(request.api(), version, body, deadline)
         .await
 }
 

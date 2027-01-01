@@ -189,8 +189,8 @@ if [[ -f tests/credential_redact.rs && -f docs/security.md ]] \
   && grep -qF 'producer_config_debug_redacts_embedded_secrets' tests/credential_redact.rs \
   && grep -qF 'field("password", &"<redacted>")' src/config.rs \
   && grep -qF 'field("client_secret", &"<redacted>")' src/protocol/oidc.rs \
-  && grep -qF 'client_key_pem' src/net.rs \
-  && grep -qF '"<redacted>"' src/net.rs; then
+  && grep -qF 'client_key_pem' src/net/tls.rs \
+  && grep -qF '"<redacted>"' src/net/tls.rs; then
   ok "KL-06 credential Debug redaction (Sasl/Oidc/Tls + config cascade; security.md)"
 else
   bad "KL-06 credential Debug redaction missing"

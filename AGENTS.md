@@ -30,7 +30,7 @@ Three Cargo packages, each with its own manifest and lockfile:
 | Groups | `src/group/` | `tests/consumer_close_commit.rs` |
 | Share groups | `src/share/` | `tests/full_surface.rs` |
 | Admin | `src/admin/` | `tests/list_transactions_routing.rs`, `tests/offset_client.rs` |
-| Connections, TLS and SASL | `src/net.rs` | `tests/bootstrap_handshake.rs`, `tests/credential_redact.rs` |
+| Connections, TLS and SASL | `src/net/` | `tests/bootstrap_handshake.rs`, `tests/credential_redact.rs` |
 | Wire formats | `src/protocol/` | `tests/protocol_oracles.rs` |
 
 ## Rules for the docs

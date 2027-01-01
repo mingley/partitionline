@@ -245,7 +245,7 @@
     "layer": "runtime",
     "disposition": "present",
     "entrypoint": "partitionline::producer::ProducerConfig::connections_max_idle",
-    "evidence": "src/net.rs",
+    "evidence": "src/net/mod.rs",
     "notes": "Closes idle TCP connections to broker partition leaders after configured duration.",
     "qualification_backlog_tasks": [
       "KL01-14"

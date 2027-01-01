@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - src/producer.rs
-      - src/net.rs
+      - src/net/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
